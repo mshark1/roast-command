@@ -205,7 +205,10 @@ class CookEngine:
         obs = Obs(used, ts, ys)
         key = tuple(used)
         warm = self._warm if self._warm_key == key else None
-        oven_sd = PRIOR_SD_OVEN_AMB_C if sched.ambient else PRIOR_SD_OVEN_C
+        # a few manual ambient readings catch random points of the thermostat cycle, so the
+        # offset they give is only trusted as more of them come in
+        n_amb = len(sched.ambient)
+        oven_sd = (max(PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C / np.sqrt(n_amb)) if n_amb else PRIOR_SD_OVEN_C)
         fit = self.fitter.fit(obs, air_c, t0m, t0s, warm=warm, oven_sd_c=oven_sd)
         self._warm, self._warm_key = fit.theta.copy(), key
         rho = fit.rho()
