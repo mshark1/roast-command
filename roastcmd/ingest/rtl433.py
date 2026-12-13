@@ -58,13 +58,14 @@ THERMOPRO_MODELS: dict[str, int] = {MODEL_TP12: 2, MODEL_TP11: 1}
 
 DEFAULT_EXE = "rtl_433"
 # -R 84 / -R 97 restrict decoding to the two ThermoPro decoders: fewer false positives from
-# neighbors' gear and less CPU. -M time:unix:usec gives unambiguous absolute timestamps.
+# neighbors' gear and less CPU. -M time:iso:usec gives local wall-clock ISO timestamps; the
+# time:unix variants are broken in the rtl_433 25.12 Windows build (verified 2026-12-13).
 DEFAULT_ARGS: tuple[str, ...] = (
     "-f", "433.92M",
     "-R", "84",
     "-R", "97",
     "-F", "json",
-    "-M", "time:unix:usec",
+    "-M", "time:iso:usec",
 )
 
 # Plausibility window. The raw encoding spans -20.0..389.5 C; raw 0 (-20.0 C) and raw 0xFFF
@@ -137,14 +138,14 @@ def parse_time(value: Any) -> datetime | None:
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return datetime.fromtimestamp(float(value), tz=timezone.utc).astimezone()
+        return _sane(datetime.fromtimestamp(float(value), tz=timezone.utc).astimezone())
     if not isinstance(value, str):
         return None
     s = value.strip()
     if not s or s.startswith("@"):
         return None
     try:
-        return datetime.fromtimestamp(float(s), tz=timezone.utc).astimezone()
+        return _sane(datetime.fromtimestamp(float(s), tz=timezone.utc).astimezone())
     except ValueError:
         pass
     try:
@@ -153,7 +154,17 @@ def parse_time(value: Any) -> datetime | None:
         return None
     if dt.tzinfo is None:
         dt = dt.astimezone()  # rtl_433's default is local wall-clock time
-    return dt
+    return _sane(dt)
+
+
+# The rtl_433 25.12 Windows build emits broken unix stamps (e.g. ".860014" for time:unix:usec,
+# "" for time:unix), which would parse as 1970. Reject implausible times so the caller falls
+# back to the receive time.
+_MIN_PLAUSIBLE = datetime(2020, 1, 1, tzinfo=timezone.utc)
+
+
+def _sane(dt: datetime) -> datetime | None:
+    return dt if dt >= _MIN_PLAUSIBLE else None
 
 
 def _norm_id(value: Any) -> str | None:

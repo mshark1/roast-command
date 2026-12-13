@@ -18,7 +18,7 @@ Details from the decoder source:
   {"time" : "@0.211640s", "model" : "Thermopro-TP12", "id" : 56, "temperature_1_C" : 43.400, "temperature_2_C" : 24.300, "mic" : "CRC"}
   {"time" : "@0.279980s", "model" : "Thermopro-TP11", "id" : 3508, "temperature_C" : 14.300, "mic" : "CRC"}
   ```
-  Live, `"time"` holds a wall-clock time. Roast Command runs rtl_433 with `-M time:unix:usec`.
+  Live, `"time"` holds a wall-clock time. Roast Command runs rtl_433 with `-M time:iso:usec` (the unix time variants are broken in the 25.12 Windows build).
 * **Units:** Both decoders output Celsius with 0.1 °C resolution: `(raw12bit - 200) / 10`. The
   representable range is **-20.0 to 389.5 °C**. Roast Command converts to °F. If you add
   `-C customary`, rtl_433 renames the keys to `temperature_1_F` and so on. The parser accepts
@@ -101,14 +101,14 @@ port.
 ## 4. The command Roast Command runs
 
 ```
-rtl_433 -f 433.92M -R 84 -R 97 -F json -M time:unix:usec
+rtl_433 -f 433.92M -R 84 -R 97 -F json -M time:iso:usec
 ```
 
 * `-R 84 -R 97` enables only the TP11 and TP12 decoders. This cuts out neighbors' weather
   stations and reduces false positives. Run `rtl_433 -R help` to confirm the numbers haven't
   moved in your version.
 * `-F json` prints one JSON object per line.
-* `-M time:unix:usec` stamps each line with an unambiguous epoch timestamp.
+* `-M time:iso:usec` stamps each line with local wall-clock time to the microsecond.
 
 To override the flags, pass `--rtl-args ...` as the **last** CLI option, or `args=` to
 `Rtl433Source`.
@@ -214,4 +214,4 @@ src.stop()
    display and enter oven temperatures manually.
 5. Unplug each probe and note the value rtl_433 prints. If it isn't -20.0 °C or 389.5 °C, update
    `KNOWN_SENTINELS_C` in `roastcmd/ingest/rtl433.py`. Also time the gap between packets
-   (`-M time:unix:usec`) and record it here.
+   (`-M time:iso:usec`) and record it here.
