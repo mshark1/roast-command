@@ -138,7 +138,7 @@ function renderSide(d) {
     else if (meat0 && v != null && lastOf(meat0.probe_id) != null && p.probe_id !== meat0.probe_id) { const o = v - lastOf(meat0.probe_id); extra = ` · ${o >= 0 ? '+' : ''}${o.toFixed(1)}° vs ${esc(meat0.label || meat0.probe_id)}`; }
     const ageTxt = age == null ? 'no data' : age < 120 ? age + 's ago' : Math.round(age / 60) + ' min ago';
     const out = p.stale && probeOutExpected(st, p);
-    return `<div class="pr${p.stale && !out ? ' isstale' : ''}${out ? ' dim' : ''}"><i class="sw" style="background:${col[p.probe_id]}"></i><span class="n">${esc(p.label || p.probe_id)}${out ? '<span class="stale" style="background:var(--ink3)">OUT</span>' : p.stale ? '<span class="stale">STALE</span>' : ''}</span><span class="t num">${f1(v)}°<small>${ageTxt} · ${esc(p.source || '')}</small></span><span class="w">${esc(p.probe_id)} · ${esc(p.role)}${extra}</span></div>`;
+    return `<div class="pr${p.stale && !out ? ' isstale' : ''}${out ? ' dim' : ''}"><i class="sw" style="background:${col[p.probe_id]}"></i><span class="n">${esc(p.label || p.probe_id)}${out ? '<span class="stale" style="background:var(--ink3)">OUT</span>' : p.stale ? '<span class="stale">STALE</span>' : ''}</span><span class="t num">${f1(v)}°</span><span class="w">${esc(p.probe_id)} · ${esc(p.role)}${extra} · ${ageTxt}${p.source && p.source !== 'radio' ? ' · ' + esc(p.source) : ''}</span></div>`;
   }).join('') || '<div class="pr"><span class="n" style="grid-column:1/-1;color:var(--ink3)">No probes reporting yet</span></div>';
   // notes + recent notices
   const notes = (P.notes || []).filter(n => noteLevel(n) !== 'alarm').map(n => [noteLevel(n), n]);
@@ -183,20 +183,21 @@ function renderLegend() {
   $('legend3d').innerHTML = `<i class="bar" style="background:${grad}"></i><span class="ticks">${ticks.map(t => `<span>${t}°F</span>`).join('')}</span>`;
 }
 function renderRoast(d, full) {
-  const { P, roast, plan, core } = d;
-  const prof = (P.profile || []).slice().sort((a, b) => a[0] - b[0]);
-  $('coreV').innerHTML = f1(core) + '<sup>°F</sup>';
+  const { P, roast, plan } = d;
+  let prof = (P.profile || []).slice().sort((a, b) => a[0] - b[0]), held = false;
+  // after the pull the engine stops publishing a profile: keep showing the last one (per cook,
+  // survives a reload) instead of letting the cut face drop to the 38 °F default
+  const pkey = 'roastProfile:' + (d.st.cook_id || '');
+  if (prof.length) { if (renderRoast.saved !== P.computed_at) { renderRoast.saved = P.computed_at; try { localStorage.setItem(pkey, JSON.stringify(prof)); } catch (e) { /* full */ } } }
+  else { try { prof = JSON.parse(localStorage.getItem(pkey) || '[]'); held = prof.length > 0; } catch (e) { prof = []; } }
   const pt = plan.pull_temp_f;
-  if (['rest', 'sear_preheat', 'sear', 'done'].includes(d.phase)) $('coreS').textContent = d.st.peak_temp_f != null ? 'peak ' + f1(d.st.peak_temp_f) + '°F since pull' : 'pulled at ' + f0(pt) + '°F';
-  else $('coreS').textContent = core != null && pt != null ? `of ${f0(pt)}°F pull · ${(pt - core).toFixed(1)}° to go` : `pull at ${f0(pt)}°F`;
-  const st0 = roast.start_temp_f ?? 38;
-  $('coreM').style.width = core != null && pt ? Math.max(0, Math.min(100, (core - st0) / (pt - st0) * 100)).toFixed(1) + '%' : '0%';
+  // compact depth figures (overlay, top-left of the 3D view): surface -> center strip + numbers
   if (prof.length) {
     const radius = (roast.girth_in || 20) / (2 * Math.PI);
-    $('grad').style.background = 'linear-gradient(90deg,' + prof.map(([dd, t]) => heat(t, colorStops) + ' ' + (dd * 100).toFixed(0) + '%').join(',') + ')';
     const gray = prof.filter(([, t]) => t >= 140).pop();
-    $('gradT').innerHTML = `<span>Surface ${f0(prof[0][1])}°</span><span>Gray band (&gt;140°) ${gray ? (gray[0] * radius).toFixed(1) : '0'} in</span><span>1 in deep ${f0(profileAt(prof, 1 / radius))}°</span><span>Center ${f1(prof[prof.length - 1][1])}°</span>`;
-  } else { $('grad').style.background = 'var(--panel2)'; $('gradT').innerHTML = '<span>No temperature profile yet</span>'; }
+    $('figs').innerHTML = `<i class="g" style="background:linear-gradient(90deg,${prof.map(([dd, t]) => heat(t, colorStops) + ' ' + (dd * 100).toFixed(0) + '%').join(',')})"></i>`
+      + (held ? '<span>LAST MODEL</span>' : '') + `<span>SURF <b>${f0(prof[0][1])}°</b></span><span>GRAY&gt;140° <b>${gray ? (gray[0] * radius).toFixed(1) : '0'} in</b></span><span>1 IN <b>${f0(profileAt(prof, 1 / radius))}°</b></span><span>CTR <b>${f1(prof[prof.length - 1][1])}°</b></span>`;
+  } else $('figs').innerHTML = '<span>NO TEMPERATURE PROFILE YET</span>';
   const key = (P.computed_at || '') + d.meat.map(p => d.lastOf(p.probe_id)).join(',') + (viewer ? 'v' : '');
   if (!viewer && key !== lastProfileKey) { lastProfileKey = key; renderRoast2D(d, prof); }
   if (viewer) {
@@ -209,17 +210,20 @@ function renderRoast(d, full) {
     } catch (e) { console.error('roast3d update failed', e); }
   }
 }
+// keep the roast clear of the figures overlay (top-left) and the legend/tag (bottom)
+const viewPad = () => ({ top: $('figs').offsetHeight + 4, bottom: Math.round($('tag3d').offsetHeight * .5) });
 async function load3D() {
   const host = document.createElement('div'); host.className = 'host3d';
   try {
     const m = await import('/roast3d/roast3d.js');
     $('view').appendChild(host);
-    viewer = await m.createRoastViewer(host, { glbUrl: '/assets/roast_retro.glb', crossSectionUrl: '/assets/roast_retro_cross_section.json', twine: 'line' });
+    viewer = await m.createRoastViewer(host, { glbUrl: '/assets/roast_retro.glb', crossSectionUrl: '/assets/roast_retro_cross_section.json', twine: 'none', autoInspect: 3, padding: viewPad() });
     $('roastSvg').style.display = 'none';
-    $('tag3d').textContent = '3D · LIVE THERMAL CUTAWAY';
+    $('tag3d').textContent = '3D THERMAL CUTAWAY · TAP TO INSPECT';
+    $('view').addEventListener('click', () => viewer && viewer.inspect && viewer.inspect());
     const cs = viewer.colorScale;
     if (cs && cs.stops && cs.stops.length > 1) colorStops = cs.stops.map(s => [s.f, s.color]);
-    new ResizeObserver(() => { try { viewer.resize(); } catch (e) { /* ignore */ } }).observe($('view'));
+    new ResizeObserver(() => { try { viewer.setPadding(viewPad()); viewer.resize(); } catch (e) { /* ignore */ } }).observe($('view'));
   } catch (e) {
     console.warn('3D viewer unavailable, using the 2D stand-in:', e && e.message);
     viewer = null; viewerFailed = true; host.remove();
@@ -334,9 +338,22 @@ function drawE() {
   for (let v = ta; v <= tb; v += sx) s += `<text x="${x(v)}" y="${H - bot + fs * 1.2}" text-anchor="middle" fill="${C('--ink3')}" font-size="${fs}">${hm(v)}</text>`;
   s += `<path d="${line(h.map(p => [p[0], p[2]]), x, y)}${line(h.map(p => [p[0], p[3]]).reverse(), x, y).replace('M', 'L')}Z" fill="${C('--p1')}" opacity=".22"/>`;
   s += `<path d="${line(h.map(p => [p[0], p[1]]), x, y)}" fill="none" stroke="${C('--p1')}" stroke-width="2"/>`;
-  if (latest != null && latest >= ya && latest <= yb) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(latest)}" y2="${y(latest)}" stroke="${C('--warn')}" stroke-width="1.5"/><text x="${W - Rt + 6}" y="${y(latest) + fs * 1.1}" fill="${C('--ink2')}" font-size="${fs * .9}">Latest</text><text x="${W - Rt + 6}" y="${y(latest) + fs * 2.1}" fill="${C('--ink2')}" font-size="${fs * .9}">${hm(latest)}</text>`;
   const e = h[h.length - 1];
-  s += `<circle cx="${x(e[0])}" cy="${y(e[1])}" r="5" fill="${C('--p1')}" stroke="${C('--panel')}" stroke-width="2"/><text x="${W - Rt + 6}" y="${y(e[1]) - fs * .5}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">${hm(e[1])}</text>`;
+  // right-margin labels: the current pull time (one line) and the latest pull (two lines) are
+  // stacked without overlapping, each kept as close as possible to its own line
+  const labs = [{ c: y(e[1]), h: fs * 1.25, svg: c => `<text x="${W - Rt + 6}" y="${c + fs * .36}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">${hm(e[1])}</text>` }];
+  if (latest != null && latest >= ya && latest <= yb) {
+    s += `<line x1="${L}" x2="${W - Rt}" y1="${y(latest)}" y2="${y(latest)}" stroke="${C('--warn')}" stroke-width="1.5"/>`;
+    labs.push({ c: y(latest), h: fs * 2.1, svg: c => `<text x="${W - Rt + 6}" y="${c - fs * .2}" fill="${C('--warn')}" font-size="${fs * .9}">Latest</text><text x="${W - Rt + 6}" y="${c + fs * .8}" fill="${C('--ink2')}" font-size="${fs * .9}">${hm(latest)}</text>` });
+  }
+  labs.sort((a, b) => a.c - b.c);
+  if (labs.length === 2) {
+    const need = (labs[0].h + labs[1].h) / 2 + fs * .2, gap = labs[1].c - labs[0].c;
+    if (gap < need) { const m = (labs[0].c + labs[1].c) / 2; labs[0].c = m - need / 2; labs[1].c = m + need / 2; }
+    const lo = top + labs[0].h / 2; if (labs[0].c < lo) { labs[1].c += lo - labs[0].c; labs[0].c = lo; }
+    const hi = H - bot - labs[1].h / 2; if (labs[1].c > hi) { labs[0].c -= labs[1].c - hi; labs[1].c = hi; }
+  }
+  s += `<circle cx="${x(e[0])}" cy="${y(e[1])}" r="5" fill="${C('--p1')}" stroke="${C('--panel')}" stroke-width="2"/>` + labs.map(l => l.svg(l.c)).join('');
   s += `<text x="${x(h[0][0]) + 4}" y="${y(h[0][3]) - 6}" fill="${C('--ink3')}" font-size="${fs * .85}">±${Math.round((h[0][3] - h[0][2]) / 2 / MIN)} min</text>`;
   svg.innerHTML = s;
   $('convS').textContent = '80% window now ±' + Math.round((e[3] - e[2]) / 2 / MIN) + ' min';
@@ -481,7 +498,7 @@ $('doorBtn').onclick = () => run('door', {}, 'Door logged');
 $('rdBtn').onclick = () => { const v = parseFloat($('rdTemp').value); if (isNaN(v)) return toast('Enter a temperature'); run('reading', { probe: $('rdProbe').value, temp_f: v }, 'Reading ' + v + '°F').then(() => { $('rdTemp').value = ''; }); };
 $('dinBtn').onclick = () => { const v = $('dinIn').value; if (!v) return toast('Pick a time'); run('dinner', { time: v }, 'Dinner ' + v, `Change the dinner target to ${v}?`); };
 $('ptBtn').onclick = () => { const v = parseFloat($('ptIn').value); if (isNaN(v)) return toast('Enter a pull temp'); run('pulltemp', { temp_f: v }, 'Pull temp ' + v + '°F', `Change the pull temperature to ${v}°F?`).then(() => { $('ptIn').value = ''; }); };
-$('undoBtn').onclick = () => run('undo', {}, 'Undo', 'Undo the last command?');
+$('undoBtn').onclick = () => run('undo', {}, 'Undo', 'Undo the most recent phase, oven, door or manual-reading entry?');
 $('ctlBtn').onclick = () => { $('drawer').classList.add('open'); };
 $('drawerX').onclick = () => { $('drawer').classList.remove('open'); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('drawer').classList.remove('open'); if (!$('modal').hidden) $('modalNo').click(); } });

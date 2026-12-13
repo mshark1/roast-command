@@ -8,14 +8,18 @@ import { createRoastViewer } from '/roast3d/roast3d.js';
 const v = await createRoastViewer(containerEl, {
   glbUrl: '/assets/roast_retro.glb',
   crossSectionUrl: '/assets/roast_retro_cross_section.json',
-  twine: 'line',        // 'line' (default) | 'tube' | 'none'
+  twine: 'none',        // 'none' (default) | 'line' | 'tube'
   autoRotate: true,
   quality: 'auto',      // 'auto' (steps down when fps < 40) | 'high' (always bloom + MSAA) | 'low' (no bloom)
   autoScan: true,       // play the scan sweep on the first profile and on phase changes
+  autoInspect: 0,       // minutes between automatic inspect moves (0 = off); also once per phase change
+  padding: null,        // {top,right,bottom,left} px the fit keeps clear for page overlays
 });
 v.update({ roast: { length_in, girth_in }, profile: [[depthFrac, tempF], ...], pullTempF, phase,
            probes: [{ probe_id, role, label, temp_f, stale }] });  // any field optional; cheap, call often
 v.scan(); v.setTwine('tube'); v.setAutoRotate(false); v.resize(); v.dispose();
+await v.inspect();     // orbit + dolly to the cut face, hold ~5 s, return (~13 s); resolves false under reduced motion
+v.setAutoInspect(3); v.setPadding({ top: 40 });
 v.colorScale   // { minF: 35, maxF: 160, bandF: 10, stops: [{ f, color: '#rrggbb' }], colorAt(f) -> '#rrggbb' }
 v.twineColor   // '#ff3cf0'
 v.stats        // { fps, tier, bloom }
@@ -49,12 +53,23 @@ stencil-capped cut face shows the false-color thermal ramp. The removed half is 
 ghost, pulled back 0.13 m x the length scale. The scene also has a green grid with fog, white corner
 brackets and UnrealBloom.
 
-**Twine** is drawn as magenta (`#ff3cf0`) line-art loops. The loop centerlines are extracted from
+**Twine** is off by default (the loops read as stripes at a distance; the meat keeps its pinch). With `line` it is drawn as magenta (`#ff3cf0`) line-art loops. The loop centerlines are extracted from
 `Roast_Twine`, and the meat's own pinch is kept. Magenta was chosen because it is not on the
 blue-to-red thermal ramp, it doesn't read as "hottest" the way warm white would, and it stands apart
 from the cyan wire, green grid and white needle and brackets.
 
-The **turntable** is a slow ±29° sway around a 3/4 view, so the cut face stays readable. Dragging
+**Framing**: the camera zooms to fit the solid half and the probe labels to the container at every
+turntable angle (refit on resize, roast size and padding changes); the ghost and brackets may crop.
+Probe labels keep a fixed on-screen size (8% of the view height, 30-52 px) and slide sideways to
+stay on screen. The wire overlays clip a hair past the cut so the mesh's own x = 0 edge ring draws
+as a clean section line (exact clipping left loose stubs at the ghost's cut end).
+
+**Inspect** (`v.inspect()`, or `autoInspect`): an eased orbit and dolly from the normal framing to a
+near face-on view of the cut (about 22° off its normal, from slightly above), a 5 s hold with a slow
+drift, then back. The ghost and brackets fade out on the way in. A drag cancels it; a tap does not
+count as interaction, so pages can bind click to `inspect()`. Skipped under reduced motion.
+
+The **turntable** is a slow ±17° sway around a 3/4 view, so the cut face never turns edge-on. Dragging
 pauses it, and it resumes 8 s after the drag ends. The **scan** sweep moves a glowing plane from the
 far end to the cut, and the ghost then slides back. The idle effects are a grid shimmer and a rare
 label flicker. Under `prefers-reduced-motion` there is no turntable, sweep, shimmer, flicker or
@@ -79,14 +94,18 @@ cd roast-command && python -m http.server 8765
 
 The demo URLs (`../../assets/...`) also work when the real server serves the page at `/roast3d/demo.html`.
 The demo accepts these query parameters: `t=0..1` (cook time), `phase=`, `twine=`, `quality=`,
-`still` (no turntable), `noscan`, `bare` (hides the panel), `stale2` and `hide=cap,...` (debug).
+`still` (no turntable), `noscan`, `inspect[=delayMs]` (start an inspect move), `bare` (hides the panel),
+`stale2` and `hide=cap,...` (debug).
 
 Screenshots are produced by `node tools/shoot.mjs <demo-url> <outDir> name=query ...`. The script drives
-headless Edge or Chrome over CDP and needs Node 22+ for the built-in WebSocket. Example:
+headless Edge or Chrome over CDP and needs Node 22+ for the built-in WebSocket. Env options: `W`/`H`
+(viewport), `WAIT` (ms), `CLIP=x,y,w,h` + `SCALE`, `JPEG=quality`, `EVAL=<js to print>`. It also works
+for the dashboard (`node tools/shoot.mjs http://127.0.0.1:8433/ out index=v=1` with `W=1920 H=1080`). Example:
 
 ```sh
 node tools/shoot.mjs http://127.0.0.1:8765/web/roast3d/demo.html screens "mid=still=1&noscan=1&t=0.4&quality=high"
 ```
 
 Don't use `msedge --screenshot --virtual-time-budget`: with bloom, its frames often come out blank.
-`screens/` holds early cook (t=0.08), mid cook (0.4), at pull (0.718) and sear (0.9).
+`screens/` holds early cook (t=0.08), mid cook (0.4), at pull (0.718) and sear (0.9), plus an inspect
+move mid-zoom (`inspect-zoom`) and its hold frame (`inspect-hold`), all at 1600x900.

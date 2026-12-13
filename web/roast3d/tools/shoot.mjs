@@ -1,5 +1,7 @@
 // Screenshot demo.html states with headless Edge/Chrome over CDP (real time, so WebGL frames land).
 // usage: node shoot.mjs <baseUrl> <outDir> [name=query ...]
+// env: W, H (viewport, default 1600x900), WAIT (ms), CLIP=x,y,w,h (crop), SCALE (clip zoom),
+//      JPEG=quality (writes .jpg instead of .png), EVAL=js expression to print after the shot
 //   node shoot.mjs http://127.0.0.1:8765/web/roast3d/demo.html ../screens early=t=0.08 mid=t=0.4
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, existsSync } from 'node:fs';
@@ -15,8 +17,9 @@ const browsers = [
 const exe = process.env.BROWSER || browsers.find(existsSync);
 const port = 9333 + Math.floor(Math.random() * 500);
 const prof = mkdtempSync(join(tmpdir(), 'r3dshot-'));
+const VW = +(process.env.W || 1600), VH = +(process.env.H || 900);
 const proc = spawn(exe, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`,
-  '--hide-scrollbars', '--window-size=1600,900', '--enable-unsafe-swiftshader', 'about:blank'], { stdio: 'ignore' });
+  '--hide-scrollbars', `--window-size=${VW},${VH}`, '--enable-unsafe-swiftshader', 'about:blank'], { stdio: 'ignore' });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 let wsUrl;
@@ -30,14 +33,17 @@ let id = 0; const pend = new Map();
 ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } else if (m.method === 'Runtime.consoleAPICalled' || m.method === 'Runtime.exceptionThrown') console.log('[page]', JSON.stringify(m.params).slice(0, 300)); });
 const cmd = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 await cmd('Runtime.enable');
-await cmd('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
+await cmd('Emulation.setDeviceMetricsOverride', { width: VW, height: VH, deviceScaleFactor: 1, mobile: false });
 for (const job of jobs) {
   const k = job.indexOf('='), name = job.slice(0, k), query = job.slice(k + 1);
   await cmd('Page.navigate', { url: `${base}?${query}` });
   await sleep(+(process.env.WAIT || 7000));
-  const r = await cmd('Page.captureScreenshot', { format: 'png' });
-  writeFileSync(join(outDir, `${name}.png`), Buffer.from(r.result.data, 'base64'));
-  const s = await cmd('Runtime.evaluate', { expression: 'JSON.stringify(window.viewer && window.viewer.stats)', returnByValue: true });
+  const shot = { format: process.env.JPEG ? 'jpeg' : 'png' };
+  if (shot.format === 'jpeg') shot.quality = +process.env.JPEG;
+  if (process.env.CLIP) { const [x, y, width, height] = process.env.CLIP.split(',').map(Number); shot.clip = { x, y, width, height, scale: +(process.env.SCALE || 1) }; }
+  const r = await cmd('Page.captureScreenshot', shot);
+  writeFileSync(join(outDir, `${name}.${shot.format === 'jpeg' ? 'jpg' : 'png'}`), Buffer.from(r.result.data, 'base64'));
+  const s = await cmd('Runtime.evaluate', { expression: process.env.EVAL || 'JSON.stringify(window.viewer && window.viewer.stats)', returnByValue: true, awaitPromise: true });
   console.log(name, s.result?.result?.value);
 }
 ws.close(); proc.kill();

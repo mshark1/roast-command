@@ -116,13 +116,14 @@ function cylinderBetween(a, b, r, mat) {
   return m;
 }
 
-function makeLabel() {
+function makeLabel(right = false) {   // right: the box hugs the canvas's right edge (anchor at right)
   const canvas = document.createElement('canvas');
   canvas.width = 640; canvas.height = 88;
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearFilter;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+  // sizeAttenuation off: the label keeps a fixed on-screen size (set per resize in fitLabels)
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, sizeAttenuation: false });
   const sprite = new THREE.Sprite(mat);
   sprite.center.set(0, 0);
   sprite.renderOrder = 20;
@@ -136,13 +137,14 @@ function makeLabel() {
     g.font = 'bold 46px "Consolas","Lucida Console","Cascadia Mono",monospace';
     g.textBaseline = 'middle';
     g.fillStyle = 'rgba(0,0,0,0.55)';
-    const w = Math.min(canvas.width, g.measureText(text).width + 74);
-    g.fillRect(0, 8, w, 72);
-    g.strokeStyle = dim ? '#3d6b66' : '#26ffe6'; g.lineWidth = 2; g.strokeRect(1, 9, w - 2, 70);
-    g.fillStyle = swatch; g.fillRect(14, 30, 28, 28);
+    const w = Math.min(canvas.width, g.measureText(text).width + 74), x0 = right ? canvas.width - w : 0;
+    sprite.userData.boxFrac = w / canvas.width;
+    g.fillRect(x0, 8, w, 72);
+    g.strokeStyle = dim ? '#3d6b66' : '#26ffe6'; g.lineWidth = 2; g.strokeRect(x0 + 1, 9, w - 2, 70);
+    g.fillStyle = swatch; g.fillRect(x0 + 14, 30, 28, 28);
     g.shadowColor = dim ? 'transparent' : '#26ffe6'; g.shadowBlur = 10;
     g.fillStyle = dim ? '#6f8f8b' : '#c8fff8';
-    g.fillText(text, 56, 46);
+    g.fillText(text, x0 + 56, 46);
     tex.needsUpdate = true;
   };
   return sprite;
@@ -152,7 +154,9 @@ function makeLabel() {
 export async function createRoastViewer(container, opts = {}) {
   const o = Object.assign({
     glbUrl: '/assets/roast_retro.glb', crossSectionUrl: '/assets/roast_retro_cross_section.json',
-    twine: 'line', autoRotate: true, quality: 'auto', autoScan: true,
+    twine: 'none', autoRotate: true, quality: 'auto', autoScan: true,
+    autoInspect: 0,          // minutes between automatic inspect moves (0 = off); also once per phase change
+    padding: null,           // {top,right,bottom,left} px kept clear of the roast for page overlays
   }, opts);
 
   const [gltf, xs] = await Promise.all([
@@ -200,7 +204,11 @@ export async function createRoastViewer(container, opts = {}) {
   if (!geo.meat || !geo.fat) throw new Error('roast glb: Roast_Meat / Roast_FatCap not found');
 
   // ---- clipping planes (world space, recomputed each frame from local)
-  const keptPlane = new THREE.Plane(), ghostPlane = new THREE.Plane();
+  // The mesh has an edge ring exactly at x = 0 plus a few edges that straddle it. Clipping the
+  // wire overlays exactly at the cut made that ring flicker in and out and left the straddling
+  // edges as loose stubs past the section line, so the wire planes keep a hair more than the fill.
+  const keptPlane = new THREE.Plane(), ghostPlane = new THREE.Plane(), wirePlane = new THREE.Plane();
+  const WIRE_EPS = 0.0008;
   let cutX = 0;                              // local x of the cut (reference units)
 
   // fill
@@ -208,7 +216,7 @@ export async function createRoastViewer(container, opts = {}) {
     meat: new THREE.MeshLambertMaterial({ flatShading: true, clippingPlanes: [keptPlane], polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
     fat: new THREE.MeshLambertMaterial({ flatShading: true, clippingPlanes: [keptPlane], polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
   };
-  const wireMat = new THREE.LineBasicMaterial({ color: WIRE.clone(), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, clippingPlanes: [keptPlane], toneMapped: false });
+  const wireMat = new THREE.LineBasicMaterial({ color: WIRE.clone(), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, clippingPlanes: [wirePlane], toneMapped: false });
   const ghostMat = new THREE.LineBasicMaterial({ color: WIRE.clone(), transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, clippingPlanes: [ghostPlane], toneMapped: false });
 
   // stencil cap (three.js webgl_clipping_stencil technique)
@@ -378,7 +386,7 @@ export async function createRoastViewer(container, opts = {}) {
     { tip: [xs.thermal_center.v, -xs.thermal_center.u], entry: [0.098, -xs.thermal_center.u + 0.035], anchor: 1 },
     { tip: [0.016, -0.022], entry: [0.092, -0.05], anchor: 0 },
   ];
-  const probeObjs = PROBE_SLOTS.map(() => {
+  const probeObjs = PROBE_SLOTS.map(slot => {
     const g = new THREE.Group();
     const xh = new THREE.Group();
     const xhMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthTest: false, toneMapped: false });
@@ -388,7 +396,7 @@ export async function createRoastViewer(container, opts = {}) {
     xh.add(new THREE.Mesh(ringG, xhMat), new THREE.Mesh(barG, xhMat), new THREE.Mesh(bar2G, xhMat));
     xh.children.forEach(c => (c.renderOrder = 15));
     disposables.push(xhMat, ringG, barG, bar2G);
-    const label = makeLabel();
+    const label = makeLabel(slot.anchor === 1);
     g.add(xh, label);
     probeRoot.add(g);
     return { g, xh, xhMat, label, needle: null, slot: null };
@@ -401,7 +409,8 @@ export async function createRoastViewer(container, opts = {}) {
     scanT: 1, scanning: false, heat: 0, heatTgt: 0, done: 0, doneTgt: 0,
     reduced: !!(reducedMQ && reducedMQ.matches),
   };
-  const BASE_YAW = -0.62;
+  // 3/4 view; the sway is kept to ±0.3 rad so the cut face never turns edge-on (>= ~30° to the view)
+  const BASE_YAW = -0.85, SWAY = 0.3;
 
   function layout() {
     keptRoot.scale.set(S.sx, S.sg, S.sg);
@@ -434,30 +443,136 @@ export async function createRoastViewer(container, opts = {}) {
       n.add(cylinderBetween(top, top.clone().addScaledVector(dir, 0.022), 0.0032, gripMat));
       p.g.add(n); p.needle = n;
       p.xh.position.copy(tip);
-      p.label.position.copy(top).addScaledVector(dir, 0.026);
-      p.label.center.set(s.anchor, 0);
-      const h = 0.016 * (0.6 + 0.4 * S.sg);
-      p.label.scale.set(h * 640 / 88, h, 1);
+      // label beside the grip's top end (probe 1 to the left, probe 2 to the right), not above it,
+      // so the label row costs less height when the view zooms to fit
+      p.label.position.copy(top).addScaledVector(dir, 0.02);
+      p.label.center.set(s.anchor, 0.5);
     });
     fit();
   }
 
   // ---- camera fit
+  // Zoom-to-fit: the solid half (the cut face is the hero) and the probe label anchors must fit the
+  // container at every turntable angle; the ghost and the brackets may crop at the edges.
+  // Solved per axis in camera space (exact for perspective): bisect the distance, centre the window.
   let W = 1, H = 1;
+  const ELEV = THREE.MathUtils.degToRad(27);
+  const camBack = new THREE.Vector3(0, Math.sin(ELEV), Math.cos(ELEV));
+  const camRight = new THREE.Vector3(1, 0, 0), camUp = new THREE.Vector3(0, Math.cos(ELEV), -Math.sin(ELEV));
+  const base = { target: new THREE.Vector3(), dir: camBack.clone(), dist: 1 };
+  const outline = P.outer.filter((_, i) => i % 3 === 0);
+  let labelPx = 30;
+  function fitLabels() {
+    // fixed on-screen size: about 8% of the view height, 30-52 px tall boxes
+    labelPx = THREE.MathUtils.clamp(H * 0.08, 30, 52);
+    const tv = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), h = labelPx * 2 * tv / H;
+    probeObjs.forEach(p => p.label.scale.set(h * 640 / 88, h, 1));
+  }
   function fit() {
-    const gap = GAP * S.sx, L = 0.196 * S.sx;
-    const hx = L / 2 + gap / 2 + 0.02, hz = 0.105 * S.sg, hy = 0.07 * S.sg;
-    const R = Math.hypot(hx, hz, hy * 0.6);
-    const vf = THREE.MathUtils.degToRad(camera.fov) / 2;
-    const hf = Math.atan(Math.tan(vf) * camera.aspect);
-    const d = R / Math.sin(Math.min(vf, hf)) * 0.86;
-    const elev = THREE.MathUtils.degToRad(27);
-    const ty = 0.0 * S.sg;
-    camera.position.set(0, ty + d * Math.sin(elev), d * Math.cos(elev));
-    camera.lookAt(0, ty - 0.012, 0);
-    camera.near = d * 0.05; camera.far = d * 6;
-    scene.fog.near = d * 0.9; scene.fog.far = d * 1.9;
+    const gap = GAP * S.sx, L = 0.196 * S.sx, pad = o.padding || {};
+    const pts = [];
+    for (const x of [-gap / 2 - L / 2, -gap / 2 - L / 4, -gap / 2])
+      for (const [u, v] of outline) pts.push([x, v * S.sg, -u * S.sg]);
+    PROBE_SLOTS.forEach(s => pts.push([-gap / 2, (s.entry[0] + 0.02) * S.sg, s.entry[1] * S.sg]));
+    const tH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect, tV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    // NDC window left for the roast after page overlays (o.padding, px) and the label row on top
+    const xl = -1 + 2 * ((pad.left || 0) + 6) / W, xh = 1 - 2 * ((pad.right || 0) + 6) / W;
+    const yl = -1 + 2 * ((pad.bottom || 0) + 6) / H, yh = 1 - 2 * ((pad.top || 0) + labelPx / 2 + 6) / H;
+    const P3 = [];
+    for (const yaw of [BASE_YAW - SWAY, BASE_YAW - SWAY / 2, BASE_YAW, BASE_YAW + SWAY / 2, BASE_YAW + SWAY]) {
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      for (const [x, y, z] of pts) {
+        const wx = x * c + z * s, wz = -x * s + z * c;
+        P3.push([wx, y * camUp.y + wz * camUp.z, y * camBack.y + wz * camBack.z]);
+      }
+    }
+    const solve = D => {   // feasible centre (cr, cu) at distance D, or null
+      let rLo = -Infinity, rHi = Infinity, uLo = -Infinity, uHi = Infinity;
+      for (const [r, u, b] of P3) {
+        const dep = D - b;
+        if (dep <= 0.01) return null;
+        rLo = Math.max(rLo, r - xh * tH * dep); rHi = Math.min(rHi, r - xl * tH * dep);
+        uLo = Math.max(uLo, u - yh * tV * dep); uHi = Math.min(uHi, u - yl * tV * dep);
+      }
+      return rLo <= rHi && uLo <= uHi ? [(rLo + rHi) / 2, (uLo + uHi) / 2] : null;
+    };
+    let lo = 0.05, hi = 8;
+    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (solve(m)) hi = m; else lo = m; }
+    const [cr, cu] = solve(hi) || [0, 0];
+    base.dist = hi; base.dir.copy(camBack);
+    base.target.copy(camRight).multiplyScalar(cr).addScaledVector(camUp, cu);
+    camera.near = hi * 0.03; camera.far = hi * 8;
     camera.updateProjectionMatrix();
+    fitLabels();
+  }
+
+  // labels have a fixed pixel size, so the fit can't know their width: slide a label along its
+  // own row (sprite.center.x) whenever its box would run off the left or right edge
+  const lblV = new THREE.Vector3();
+  function keepLabelsOnScreen() {
+    camera.updateMatrixWorld();
+    probeObjs.forEach((p, i) => {
+      if (!p.g.visible) return;
+      const a = PROBE_SLOTS[i].anchor, full = p.label.scale.x / p.label.scale.y * labelPx, box = (p.label.userData.boxFrac || 0.8) * full;
+      p.label.getWorldPosition(lblV).project(camera);
+      const x = (lblV.x + 1) / 2 * W, m = 4;
+      let c = a;
+      if (a === 0 && x + box > W - m) c = Math.min((x + box - (W - m)) / full, box / full);
+      if (a === 1 && x - box < m) c = 1 - Math.min((m - (x - box)) / full, box / full);
+      p.label.center.x = c;
+    });
+  }
+
+  // ---- inspect: orbit + dolly to the cut face, hold, return (v.inspect())
+  const INS = { IN: 4.2, HOLD: 5, OUT: 3.8 };
+  const insp = { on: false, ph: 'in', t: 0, e: 0, e0: 0, resolve: [], next: Infinity };
+  const insTarget = new THREE.Vector3(), insDir = new THREE.Vector3(), tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
+  function inspect() {
+    if (S.reduced) return Promise.resolve(false);
+    return new Promise(res => {
+      insp.resolve.push(res);
+      if (!insp.on) { insp.on = true; insp.ph = 'in'; insp.t = 0; insp.e = 0; }
+    });
+  }
+  function endInspect() {
+    insp.on = false; insp.e = 0;
+    insp.resolve.splice(0).forEach(r => r(true));
+    if (o.autoInspect > 0) insp.next = clock.elapsedTime + o.autoInspect * 60;
+  }
+  function cancelInspect() { if (insp.on && insp.ph !== 'out') { insp.ph = 'out'; insp.t = 0; insp.e0 = insp.e; } }
+  function stepInspect(dt) {
+    if (!insp.on) return;
+    insp.t += dt;
+    if (insp.ph === 'in') { insp.e = easeInOut(Math.min(1, insp.t / INS.IN)); if (insp.t >= INS.IN) { insp.ph = 'hold'; insp.t = 0; } }
+    else if (insp.ph === 'hold') { insp.e = 1; if (insp.t >= INS.HOLD) { insp.ph = 'out'; insp.t = 0; insp.e0 = 1; } }
+    else { insp.e = insp.e0 * (1 - easeInOut(Math.min(1, insp.t / INS.OUT))); if (insp.t >= INS.OUT) endInspect(); }
+  }
+  function placeCamera() {
+    const e = insp.e;
+    if (e <= 0) {
+      camera.position.copy(base.target).addScaledVector(base.dir, base.dist);
+      camera.lookAt(base.target);
+    } else {
+      // cut-face pose in world space: centre of the face, viewed ~22° off its normal and from a
+      // little above, at the distance where the face fills ~85% of the view
+      const face = keptRoot.localToWorld(tmpV.set(cutX, 0.004, 0));
+      insTarget.copy(face);
+      const n = new THREE.Vector3(1, 0, 0).applyQuaternion(stage.getWorldQuaternion(tmpQ)).setY(0).normalize();
+      const swing = -0.38 + (insp.ph === 'hold' ? 0.12 * insp.t / INS.HOLD : insp.ph === 'out' ? 0.12 : 0);
+      insDir.copy(n).applyAxisAngle(new THREE.Vector3(0, 1, 0), swing);
+      insDir.y = 0.32; insDir.normalize();
+      const tV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), tH = tV * camera.aspect;
+      const fw = 0.215 * S.sg, fh = 0.14 * S.sg;
+      const dI = Math.max(fw / 2 / tH, fh / 2 / tV) / 0.85 + 0.02;
+      // orbit: slerp the view direction, dolly: geometric blend of the distance
+      const q = new THREE.Quaternion().setFromUnitVectors(base.dir, insDir);
+      const dir = base.dir.clone().applyQuaternion(new THREE.Quaternion().slerp(q, e));
+      const tgt = base.target.clone().lerp(insTarget, e);
+      const dist = base.dist * Math.pow(dI / base.dist, e);
+      camera.position.copy(tgt).addScaledVector(dir, dist);
+      camera.lookAt(tgt);
+    }
+    scene.fog.near = base.dist * 0.9; scene.fog.far = base.dist * 2.1;
   }
 
   // ---- quality / composer
@@ -493,9 +608,15 @@ export async function createRoastViewer(container, opts = {}) {
 
   // ---- interaction
   let drag = null;
-  const onDown = e => { drag = { x: e.clientX, yaw: S.dragYaw }; canvas.style.cursor = 'grabbing'; S.userUntil = Infinity; canvas.setPointerCapture?.(e.pointerId); };
-  const onMove = e => { if (drag) S.dragYaw = drag.yaw + (e.clientX - drag.x) / Math.max(200, W) * 3; };
-  const onUp = () => { if (!drag) return; drag = null; canvas.style.cursor = 'grab'; S.userUntil = clock.elapsedTime + 8; };
+  // a tap (< 6 px of travel) is not an interaction, so a page can bind click -> inspect();
+  // a real drag pauses the turntable and backs out of an inspect move
+  const onDown = e => { drag = { x: e.clientX, yaw: S.dragYaw, moved: false, until: S.userUntil }; canvas.style.cursor = 'grabbing'; canvas.setPointerCapture?.(e.pointerId); };
+  const onMove = e => {
+    if (!drag) return;
+    if (!drag.moved && Math.abs(e.clientX - drag.x) > 6) { drag.moved = true; S.userUntil = Infinity; cancelInspect(); }
+    if (drag.moved) S.dragYaw = drag.yaw + (e.clientX - drag.x) / Math.max(200, W) * 3;
+  };
+  const onUp = () => { if (!drag) return; S.userUntil = drag.moved ? clock.elapsedTime + 8 : drag.until; drag = null; canvas.style.cursor = 'grab'; };
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
@@ -545,6 +666,7 @@ export async function createRoastViewer(container, opts = {}) {
       S.doneTgt = st.phase === 'done' ? 1 : 0;
       capU.uDim.value = st.phase === 'setup' ? 0.6 : 1;
       if (!first && o.autoScan) scan();
+      if (!first && o.autoInspect > 0) insp.next = Math.min(insp.next, clock.elapsedTime + 3.5);
     }
     if (changed && !S.hadData) { S.hadData = true; if (o.autoScan) scan(); }
   }
@@ -584,11 +706,14 @@ export async function createRoastViewer(container, opts = {}) {
     S.done += (S.doneTgt - S.done) * pk;
 
     // turntable sway (keeps the cut face toward the viewer); pauses on interaction, stops when done
-    if (!S.reduced && S.auto && t > S.userUntil) {
+    // inspect move: automatic cadence (after any scan, not while the user is dragging)
+    if (o.autoInspect > 0 && !insp.on && !S.scanning && t >= insp.next && t > S.userUntil) inspect();
+    stepInspect(dt);
+    if (!S.reduced && S.auto && t > S.userUntil && !insp.on) {
       S.dragYaw *= Math.exp(-dt / 1.5);
       S.yaw += dt * (2 * Math.PI / 48) * (1 - S.done) * (S.phase === 'rest' ? 0.6 : 1);
     }
-    const sway = S.reduced ? 0 : 0.5 * Math.sin(S.yaw) * (1 - 0.7 * S.done);
+    const sway = S.reduced ? 0 : SWAY * Math.sin(S.yaw) * (1 - 0.7 * S.done);
     stage.rotation.y = BASE_YAW + sway + S.dragYaw;
 
     // scan sweep: plane runs from the far end to the cut (stage 1), then the ghost slides back
@@ -630,6 +755,10 @@ export async function createRoastViewer(container, opts = {}) {
     fillMat.fat.emissive.copy(fatC).multiplyScalar(0.2 + 0.3 * S.heat);
     wireMat.color.copy(WIRE).lerp(WIRE_HOT, 0.75 * S.heat).lerp(WIRE_DONE, 0.6 * S.done).multiplyScalar(1.0 + 0.5 * S.heat);
     ghostMat.color.copy(WIRE).lerp(WIRE_DONE, 0.5 * S.done);
+    // inspect: the ghost and brackets would sit between the camera and the face, so fade them
+    const ik = 1 - Math.min(1, insp.e * 1.6);
+    ghostMat.opacity = 0.3 * ik; bracketMat.opacity = 0.9 * ik; twineTubeGhost.opacity = 0.55 * ik;
+    ghostRoot.visible = ik > 0.01; brackets.visible = ik > 0.01;
 
     // idle: grid shimmer, label flicker (both off with reduced motion)
     if (!S.reduced) {
@@ -642,8 +771,11 @@ export async function createRoastViewer(container, opts = {}) {
     // clipping planes in world space
     scene.updateMatrixWorld();
     keptPlane.set(new THREE.Vector3(-1, 0, 0), cutX).applyMatrix4(keptRoot.matrixWorld);
-    ghostPlane.set(new THREE.Vector3(1, 0, 0), -cutX).applyMatrix4(ghostRoot.matrixWorld);
+    wirePlane.set(new THREE.Vector3(-1, 0, 0), cutX + WIRE_EPS).applyMatrix4(keptRoot.matrixWorld);
+    ghostPlane.set(new THREE.Vector3(1, 0, 0), -cutX + WIRE_EPS).applyMatrix4(ghostRoot.matrixWorld);
 
+    placeCamera();
+    keepLabelsOnScreen();
     if (composer) composer.render(dt); else renderer.render(scene, camera);
 
     // adaptive quality
@@ -655,6 +787,7 @@ export async function createRoastViewer(container, opts = {}) {
       }
     }
   }
+  if (o.autoInspect > 0) insp.next = 20;   // first one shortly after load, then every autoInspect min
   layout();
   update({ profile: [[0, 38], [1, 38]] }); S.hadData = false;
   frame();
@@ -665,6 +798,9 @@ export async function createRoastViewer(container, opts = {}) {
     setTwine,
     resize,
     setAutoRotate(on) { S.auto = !!on; },
+    inspect,
+    setAutoInspect(min) { o.autoInspect = +min || 0; insp.next = o.autoInspect > 0 ? clock.elapsedTime + o.autoInspect * 60 : Infinity; },
+    setPadding(p) { o.padding = p || null; fit(); },
     get _internals() { return { scene, camera, renderer, cap, keptRoot, ghostRoot, probeRoot }; },
     get stats() { return { fps: Math.round(fps), tier, bloom: !!composer }; },
     colorScale: {

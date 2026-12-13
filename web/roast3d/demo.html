@@ -41,6 +41,7 @@
   <fieldset><legend>Twine</legend><div id="twines"></div></fieldset>
   <fieldset><legend>View</legend>
     <button id="scan">SCAN</button>
+    <button id="insp">INSPECT</button>
     <button id="rot" class="on">AUTO-ROTATE</button>
     <div class="row" style="margin-top:6px"><label>length <input id="len" type="number" value="7.5" step="0.5" style="width:4em"></label>
       <label>girth <input id="gir" type="number" value="21" step="0.5" style="width:4em"></label></div>
@@ -75,7 +76,8 @@ const view = $('view');
 const v = await createRoastViewer(view, {
   glbUrl: '../../assets/roast_retro.glb',
   crossSectionUrl: '../../assets/roast_retro_cross_section.json',
-  twine: q.get('twine') || 'line',
+  twine: q.get('twine') || 'none',
+  padding: { top: 30, bottom: 44 },   // HUD line, colour legend
   autoRotate: !q.has('still'),
   quality: q.get('quality') || 'auto',
   autoScan: !q.has('noscan'),
@@ -116,7 +118,7 @@ for (const p of ['', 'setup', 'low_roast', 'rest', 'sear_preheat', 'sear', 'done
   b.onclick = () => { phaseOverride = p || null; push(); };
   $('phases').append(b);
 }
-let twine = q.get('twine') || 'line';
+let twine = q.get('twine') || 'none';
 for (const s of ['line', 'tube', 'none']) {
   const b = document.createElement('button'); b.textContent = s;
   b.onclick = () => { twine = s; v.setTwine(s); document.querySelectorAll('#twines button').forEach(x => x.classList.toggle('on', x === b)); };
@@ -124,6 +126,8 @@ for (const s of ['line', 'tube', 'none']) {
   $('twines').append(b);
 }
 $('scan').onclick = () => v.scan();
+$('insp').onclick = () => { $('insp').classList.add('on'); v.inspect().then(() => $('insp').classList.remove('on')); };
+if (q.has('inspect')) setTimeout(() => v.inspect(), +q.get('inspect') || 0);
 let rot = !q.has('still'); $('rot').classList.toggle('on', rot);
 $('rot').onclick = () => { rot = !rot; v.setAutoRotate(rot); $('rot').classList.toggle('on', rot); };
 setInterval(() => { const s = v.stats; $('stats').textContent = `${s.fps} fps · quality tier ${s.tier} · bloom ${s.bloom ? 'on' : 'off'} · twine ${v.twineColor}`; }, 1000);
