@@ -9,7 +9,8 @@ Inside a cook, type `help` for commands. Quick reference:
     m 87        meat probe 1 reads 87 F           m2 84    meat probe 2
     o 205       oven (ambient probe) reads 205 F
     ... @14:35  backdate any entry to 14:35       ... @-10  10 minutes ago
-    in [200]    roast goes into the oven [at set point]
+    in [250]    roast goes into the oven [at set point]. Cold start (Alton Brown):
+                type `in` when you TURN THE OVEN ON with the roast already inside
     sp 225      you changed the oven set point    door     you opened the oven door
     pull | preheat | sear | done                 phase changes
     dinner 18:30 | pulltemp 120                  change the plan
@@ -234,13 +235,14 @@ class Session:
         tgt = planner.target_pull_time(plan)
         print(f"   Pull {plan.pull_temp_f:.0f} F; rest {plan.rest_min:.0f} + preheat {plan.sear_preheat_min:.0f} "
               f"+ sear {plan.sear_min:.0f} min; buffer {plan.buffer_min:.0f} min. Target pull: {fmt_t(tgt)}")
-        print("   Uncalibrated (prior) cook time from a preheated oven:")
+        start_txt = "cold oven, from switch-on" if plan.cold_start else "preheated oven"
+        print(f"   Uncalibrated (prior) cook time ({start_txt}):")
         for sp in range(int(plan.oven_min_f), int(plan.oven_max_f) + 1, 10):
             q = planner.prior_cook_minutes(roast, plan, float(sp))
             line = f"     {sp} F: {fmt_hm(q[1])} (80%: {fmt_hm(q[0])}-{fmt_hm(q[2])})"
             if tgt:
                 put = tgt - timedelta(minutes=q[1] + 0.5 * (q[2] - q[1]))
-                line += f"   put in by {fmt_t(put)}"
+                line += f"   {'roast in + oven on' if plan.cold_start else 'put in'} by {fmt_t(put)}"
             print(line)
 
     def handle(self, line: str) -> bool:
@@ -280,7 +282,11 @@ class Session:
                 self.add_event(phase, t, sp)
                 print(f"  ok: {phase.value} at {fmt_t(t)}" + (f", oven {sp:.0f} F" if sp else ""))
                 if phase == Phase.REST:
-                    print("  Tent loosely with foil. Keep a probe in to watch carryover.")
+                    if self.eng.plan.cold_start:
+                        print("  Rest UNCOVERED in a warm spot, probe left in to watch carryover. "
+                              "Then crank the oven to max, pull the probe, sear ~10 min.")
+                    else:
+                        print("  Tent loosely with foil. Keep a probe in to watch carryover.")
             elif cmd in ("sp", "setpoint", "oven"):
                 sp = float(args[0])
                 ph = self.eng.phase_at(t)
@@ -344,6 +350,16 @@ class Session:
         print(f"Bye. Resume with:  python -m roastcmd.cli resume {self.cid}")
 
 
+def method_plan(**kw) -> CookPlan:
+    """CookPlan with the CLI's defaults for Alton Brown's current method (cold start at 250 F,
+    planner may move 200-300 F, sear at 550 F for ~10 min). models.CookPlan defaults are
+    left unchanged for other callers."""
+    base = dict(pull_temp_f=118.0, low_oven_f=250.0, oven_min_f=200.0, oven_max_f=300.0,
+                sear_oven_f=550.0, sear_min=10.0, cold_start=True)
+    base.update(kw)
+    return CookPlan(**base)
+
+
 def create_interactive(store: CookStore) -> Session:
     now = now_local()
     print("\nNew cook. Press Enter to accept [defaults].")
@@ -354,7 +370,8 @@ def create_interactive(store: CookStore) -> Session:
     bone_in = ask("Bone-in? (y/n)", default="y").lower().startswith("y")
     start = ask("Core temp when it goes in (F)", default=38.0, cast=float)
     pull = ask("Pull temp (F)", default=118.0, cast=float)
-    oven = ask("Low-oven set point (F)", default=200.0, cast=float)
+    cold = ask("Cold oven start (Alton Brown method)? (y/n)", default="y").lower().startswith("y")
+    oven = ask("Low-oven set point (F)", default=250.0, cast=float)
     dinner_raw = ask("Dinner time (e.g. 18:30; blank = none)", optional=True)
     dinner = None
     if dinner_raw:
@@ -363,7 +380,7 @@ def create_interactive(store: CookStore) -> Session:
             print(f"    note: {dinner:%H:%M} is earlier than now; using tomorrow")
             dinner += timedelta(days=1)
     conv = ask("Convection fan on? (y/n)", default="n").lower().startswith("y")
-    plan = CookPlan(pull_temp_f=pull, dinner_time=dinner, low_oven_f=oven, convection=conv)
+    plan = method_plan(pull_temp_f=pull, dinner_time=dinner, low_oven_f=oven, convection=conv, cold_start=cold)
     if not ask(f"Rest {plan.rest_min:.0f} min, sear preheat {plan.sear_preheat_min:.0f} min, sear "
                f"{plan.sear_min:.0f} min, buffer {plan.buffer_min:.0f} min. OK? (y/n)", default="y").lower().startswith("y"):
         plan.rest_min = ask("Rest (min)", default=plan.rest_min, cast=float)
@@ -414,7 +431,11 @@ def main(argv: list[str] | None = None) -> int:
     except (EOFError, KeyboardInterrupt):
         print("\ncancelled")
         return 1
-    print("\nWhen the roast goes in, type:  in      (or 'in 225' for another set point, 'in @13:05' to backdate)")
+    if s.eng.plan.cold_start:
+        print("\nRoast (probe in) goes into the COLD oven, bottom third. When you TURN THE OVEN ON, type:  in"
+              "\n(or 'in @13:05' to backdate)")
+    else:
+        print("\nWhen the roast goes in, type:  in      (or 'in 225' for another set point, 'in @13:05' to backdate)")
     s.loop()
     return 0
 

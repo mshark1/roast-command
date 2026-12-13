@@ -79,6 +79,7 @@ class CookPlan:
     sear_min: float = 8.0
     buffer_min: float = 20.0           # aim to finish the low roast this much early
     convection: bool = False
+    cold_start: bool = False           # roast goes into a cold oven, then it is switched on
 
 
 @dataclass

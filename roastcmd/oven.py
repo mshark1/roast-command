@@ -23,15 +23,20 @@ HEAT_RATE_F_PER_MIN = 12.0       # typical electric/gas oven climbing at low tem
 COOL_TAU_MIN = 60.0              # passive cooling toward room with door closed
 DOOR_DIP_FRAC = 0.30             # fraction of (oven - room) lost when door is opened ~30 s
 MAX_OFFSET_F = 60.0
+# Cold start (roast in a cold oven, then switched on): air climbs ~15 F/min (70 -> 250 F in
+# ~12 min) but the walls, which supply about half the heat by radiation, lag behind.
+COLD_HEAT_RATE_F_PER_MIN = 15.0
+WALL_TAU_MIN = 30.0
+WALL_SHARE = 0.45
 
 
 @dataclass
 class OvenSchedule:
-    t_in: datetime                                        # roast went in (oven assumed preheated)
+    t_in: datetime                                        # roast in (preheated) / oven switched on (cold start)
     setpoints: list[tuple[datetime, float]] = field(default_factory=list)  # sorted (t, sp_f)
     doors: list[datetime] = field(default_factory=list)
     ambient: list[tuple[datetime, float]] = field(default_factory=list)    # sorted (t, f)
-    preheated: bool = True
+    preheated: bool = True                                # False = cold-oven start
 
     def setpoint_at(self, t: datetime) -> float:
         sp = self.setpoints[0][1] if self.setpoints else 200.0
@@ -47,16 +52,25 @@ class OvenSchedule:
         return OvenSchedule(self.t_in, pts, list(self.doors), list(self.ambient), self.preheated)
 
 
-def nominal_air(s: OvenSchedule, steps: int, dt_s: float = 60.0) -> np.ndarray:
-    """Setpoint-driven air temperature for each step starting at s.t_in (deg F)."""
+def nominal_air(s: OvenSchedule, steps: int, dt_s: float = 60.0, walls: bool = False,
+                heat_rate: float | None = None) -> np.ndarray:
+    """Setpoint-driven air temperature for each step starting at s.t_in (deg F).
+
+    walls=True returns the effective driving temperature (air blended with lagging wall
+    temperature), which only differs from air for a cold start.
+    """
+    cold = not s.preheated
+    rate = heat_rate or (COLD_HEAT_RATE_F_PER_MIN if cold else HEAT_RATE_F_PER_MIN)
     out = np.empty(steps)
     sp_times = np.array([(t - s.t_in).total_seconds() for t, _ in s.setpoints]) if s.setpoints else np.array([0.0])
     sp_vals = np.array([v for _, v in s.setpoints]) if s.setpoints else np.array([200.0])
     door_steps = {int(round((d - s.t_in).total_seconds() / dt_s)) for d in s.doors}
     sp0 = sp_vals[0]
     T = sp0 if s.preheated else ROOM_F
-    # loading dip at t_in
-    T = T - DOOR_DIP_FRAC * (T - ROOM_F)
+    if s.preheated:  # loading dip at t_in
+        T = T - DOOR_DIP_FRAC * (T - ROOM_F)
+    W = T
+    wall_a = 1 - np.exp(-dt_s / 60.0 / WALL_TAU_MIN)
     dt_min = dt_s / 60.0
     j = 0
     for i in range(steps):
@@ -67,10 +81,14 @@ def nominal_air(s: OvenSchedule, steps: int, dt_s: float = 60.0) -> np.ndarray:
         if i in door_steps and i > 0:
             T = T - DOOR_DIP_FRAC * (T - ROOM_F)
         if T < sp:
-            T = min(sp, T + HEAT_RATE_F_PER_MIN * dt_min)
+            T = min(sp, T + rate * dt_min)
         elif T > sp:
             T = max(sp, T - (T - ROOM_F) * (1 - np.exp(-dt_min / COOL_TAU_MIN)))
-        out[i] = T
+        if cold and walls:
+            W = W + (T - W) * wall_a
+            out[i] = (1 - WALL_SHARE) * T + WALL_SHARE * W
+        else:
+            out[i] = T
     return out
 
 
@@ -85,11 +103,28 @@ def ambient_offset(s: OvenSchedule, nominal: np.ndarray, dt_s: float = 60.0, rec
             continue
         i = min(i, len(nominal) - 1)
         d = f - nominal[i]
+        if (t - s.t_in).total_seconds() < 30 * 60 and not s.preheated:
+            continue           # still ramping from cold: handled by cold_ramp_rate
         if d > -30.0:          # big negative = door open / probe touching something cold
             diffs.append(d)
     if not diffs:
         return None
     return float(np.clip(np.median(diffs), -MAX_OFFSET_F, MAX_OFFSET_F))
+
+
+def cold_ramp_rate(s: OvenSchedule, dt_s: float = 60.0) -> float | None:
+    """Heating rate implied by ambient readings taken during a cold-start ramp, if any."""
+    if s.preheated or not s.ambient or not s.setpoints:
+        return None
+    sp = s.setpoints[0][1]
+    rates = []
+    for t, f in s.ambient:
+        m = (t - s.t_in).total_seconds() / 60.0
+        if 2.0 <= m <= 40.0 and f < sp - 10:
+            rates.append((f - ROOM_F) / m)
+    if not rates:
+        return None
+    return float(np.clip(np.median(rates), 3.0, 25.0))
 
 
 def air_series(s: OvenSchedule, steps: int, dt_s: float = 60.0, now: datetime | None = None) -> tuple[np.ndarray, float]:
@@ -98,9 +133,10 @@ def air_series(s: OvenSchedule, steps: int, dt_s: float = 60.0, now: datetime | 
     Past: dense ambient readings (radio) are used directly; sparse ones (manual) only set
     the calibration offset. Future: nominal + offset.
     """
-    nom = nominal_air(s, steps, dt_s)
-    off = ambient_offset(s, nom, dt_s) or 0.0
-    air = nom + off
+    rate = cold_ramp_rate(s, dt_s)
+    nom_air = nominal_air(s, steps, dt_s, heat_rate=rate)
+    off = ambient_offset(s, nom_air, dt_s) or 0.0
+    air = nominal_air(s, steps, dt_s, walls=True, heat_rate=rate) + off
     if len(s.ambient) >= 10:
         ts = np.array([(t - s.t_in).total_seconds() for t, _ in s.ambient])
         vs = np.array([v for _, v in s.ambient])

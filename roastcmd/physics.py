@@ -44,6 +44,7 @@ IN = 0.0254
 H_CONVENTIONAL = 14.0
 H_CONVECTION = 30.0
 H_REST_TENTED = 7.0
+H_REST_UNCOVERED = 10.0   # bare roast on the counter: more convection + radiation
 
 # Calibrated prior shape factor on the effective radius (bone shielding etc.).
 BONE_SHAPE_FACTOR = 1.12

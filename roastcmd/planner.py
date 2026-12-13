@@ -18,7 +18,7 @@ from typing import Callable
 import numpy as np
 
 from .models import CookPlan, Recommendation, Roast, Status
-from .physics import (H_REST_TENTED, c2f, default_params, f2c, first_crossing, gray_band_in,
+from .physics import (H_REST_TENTED, H_REST_UNCOVERED, c2f, default_params, f2c, first_crossing, gray_band_in,
                       simulate, temp_at)
 from .fit import PRIOR_SD_LOG_H, PRIOR_SD_LOG_R, structural_sd_min
 from .physics import with_fit
@@ -155,12 +155,17 @@ def _diff_text(diff: float) -> str:
 
 def prior_cook_minutes(roast: Roast, plan: CookPlan, oven_f: float, start_f: float | None = None,
                        k: int = 60, seed: int = 3) -> tuple[float, float, float] | None:
-    """(p10, p50, p90) minutes from roast-in (preheated oven) to pull, from the prior."""
+    """(p10, p50, p90) minutes from roast-in to pull, from the prior.
+
+    Preheated oven by default; plan.cold_start = roast in a cold oven that is then turned on
+    (time counted from switching the oven on).
+    """
     base = default_params(roast, plan.convection)
     start = start_f if start_f is not None else (roast.start_temp_f if roast.start_temp_f is not None else 38.0)
     steps = 16 * 60
-    sched = OvenSchedule(t_in=datetime(2000, 1, 1), setpoints=[(datetime(2000, 1, 1), oven_f)])
-    air = f2c(nominal_air(sched, steps))
+    sched = OvenSchedule(t_in=datetime(2000, 1, 1), setpoints=[(datetime(2000, 1, 1), oven_f)],
+                         preheated=not plan.cold_start)
+    air = f2c(nominal_air(sched, steps, walls=True))
     rng = np.random.default_rng(seed)
     times = []
     grid = np.arange(steps + 1) * 60.0
@@ -213,15 +218,21 @@ def oven_for_start(roast: Roast, plan: CookPlan, start: datetime) -> dict | None
             "feasible": abs(plan_min - avail) <= 20.0}
 
 
+def oven_start_text(plan: CookPlan) -> str:
+    return "cold oven, then turn it on" if plan.cold_start else "preheated"
+
+
 def carryover_f(params, field_at_pull_c: np.ndarray, rho: float, rest_min: float,
-                room_f: float = 70.0) -> tuple[float, float, float]:
+                room_f: float = 70.0, uncovered: bool = False) -> tuple[float, float, float]:
     """Carryover during a tented rest at radial position rho.
 
     Returns (rise at end of rest F, peak rise F, minutes to peak). The wet surface keeps
     evaporating during the rest, which is included as a steady surface loss.
     """
     from dataclasses import replace
-    p = replace(with_fit(params, 1.0, H_REST_TENTED / params.h), evap_frac=0.5, t_wb_c=18.0, evap_wm2=0.0)
+    h_rest = H_REST_UNCOVERED if uncovered else H_REST_TENTED
+    p = replace(with_fit(params, 1.0, h_rest / params.h), evap_frac=0.7 if uncovered else 0.5,
+                t_wb_c=18.0, evap_wm2=0.0)
     steps = int(max(rest_min, 1) + 45)
     fld = simulate(p, field_at_pull_c, np.full(steps, f2c(room_f)), evap=True)
     s = c2f(temp_at(fld, rho))

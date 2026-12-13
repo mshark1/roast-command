@@ -233,3 +233,42 @@ def test_synthetic_generator_runs():
     assert c.truth_pull is not None
     assert c.readings and c.readings[0].role == ProbeRole.MEAT
     assert 90 < c.info["truth_min"] < 600
+
+
+# ---------------------------------------------------------------- cold start (Alton Brown method)
+
+def test_cold_start_ramp_and_walls():
+    from roastcmd.oven import cold_ramp_rate
+    s = OvenSchedule(T0, [(T0, 250.0)], preheated=False)
+    air = nominal_air(s, 60)
+    assert air[0] < 100 and air[8] < 250 and 10 <= int(np.argmax(air >= 250)) <= 15
+    eff = nominal_air(s, 60, walls=True)
+    assert eff[15] < air[15] - 20 and eff[59] < 250  # walls lag the air
+    # a slow-ramp ambient reading during warm-up overrides the default ramp
+    s.ambient = [(T0 + timedelta(minutes=10), 150.0)]
+    assert cold_ramp_rate(s) == pytest.approx(8.0)
+
+
+def test_cold_start_prior_longer_than_preheated():
+    hot = planner.prior_cook_minutes(ROAST, CookPlan(), 250.0)
+    cold = planner.prior_cook_minutes(ROAST, CookPlan(cold_start=True), 250.0)
+    assert cold[1] > hot[1] + 5
+    assert 2.5 * 60 < cold[1] < 5 * 60
+
+
+def test_cold_start_engine_messages():
+    plan = CookPlan(cold_start=True, low_oven_f=250, dinner_time=T0 + timedelta(hours=9))
+    eng = CookEngine(ROAST, plan)
+    p = eng.predict(T0)
+    assert "preheated" not in p.recommendation.action
+    assert "cold oven" in p.recommendation.action
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=250))
+    assert eng.schedule(T0).preheated is False
+
+
+def test_cli_method_plan_defaults():
+    from roastcmd.cli import method_plan
+    p = method_plan()
+    assert (p.cold_start, p.low_oven_f, p.oven_min_f, p.oven_max_f, p.sear_oven_f, p.sear_min, p.pull_temp_f) == \
+        (True, 250.0, 200.0, 300.0, 550.0, 10.0, 118.0)
+    assert CookPlan().cold_start is False and CookPlan().low_oven_f == 200.0  # contract defaults unchanged

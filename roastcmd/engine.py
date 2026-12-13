@@ -111,7 +111,8 @@ class CookEngine:
         sps = [(t_in, float(sp0))] + sps
         doors = [e.t for e in self.events if _note_kind(e) == "door" and e.t > t_in]
         amb = [(r.t, r.temp_f) for r in self.readings if r.role == ProbeRole.AMBIENT and r.t >= t_in]
-        return OvenSchedule(t_in=t_in, setpoints=sps, doors=doors, ambient=amb)
+        return OvenSchedule(t_in=t_in, setpoints=sps, doors=doors, ambient=amb,
+                            preheated=not self.plan.cold_start)
 
     def meat_probe_ids(self) -> list[str]:
         ids: list[str] = []
@@ -135,7 +136,8 @@ class CookEngine:
         meat = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t <= now]
         start_f = meat[-1].temp_f if meat else roast.start_temp_f
         q = planner.prior_cook_minutes(roast, plan, plan.low_oven_f, start_f)
-        notes = [f"Not in the oven yet. Uncalibrated estimate at {plan.low_oven_f:.0f} F: "
+        notes = [f"Not in the oven yet. Uncalibrated estimate at {plan.low_oven_f:.0f} F "
+                 f"({planner.oven_start_text(plan)}): "
                  f"{_hm(q[1])} (80% range {_hm(q[0])}-{_hm(q[2])}) from start temp "
                  f"{(start_f if start_f is not None else 38):.0f} F."]
         pull = now + timedelta(minutes=q[1])
@@ -150,7 +152,9 @@ class CookEngine:
                 mvt = (tgt - pull).total_seconds() / 60.0
                 lead = (put - now).total_seconds() / 60.0
                 if lead >= 0:
-                    action = f"Put the roast in at {put:%H:%M} at {plan.low_oven_f:.0f} F (preheated)"
+                    action = (f"Put the roast in the cold oven and turn it on to {plan.low_oven_f:.0f} F at {put:%H:%M}"
+                              if plan.cold_start else
+                              f"Put the roast in at {put:%H:%M} at {plan.low_oven_f:.0f} F (preheated)")
                     reason = (f"Plans on the slow side of the estimate ({_hm(pi['cook_min_p50'])} median, "
                               f"{_hm(pi['cook_min_p90'])} slow case) to pull by {tgt:%H:%M}.")
                     rec = planner.Recommendation(plan.low_oven_f, action, reason)
@@ -159,7 +163,8 @@ class CookEngine:
                     if o:
                         ok = "" if o["feasible"] else " (cannot fully make up the time; expect a late dinner or short rest)"
                         rec = planner.Recommendation(
-                            o["oven_f"], f"Running late: put it in NOW at {o['oven_f']:.0f} F{ok}",
+                            o["oven_f"], f"Running late: put it in NOW at {o['oven_f']:.0f} F"
+                            f"{' (turn the oven on now)' if plan.cold_start else ''}{ok}",
                             f"At {plan.low_oven_f:.0f} F you'd need to have started at {put:%H:%M}.",
                             "Hotter oven = thicker gray (overcooked) band under the crust." if o["oven_f"] > plan.low_oven_f else "")
         return Prediction(
@@ -338,8 +343,11 @@ class CookEngine:
 
         # carryover from the MAP state at pull
         i_pull = int(min(len(map_fld) - 1, round(fc.now_step + map_min * 60 / DT)))
-        co, co_peak, co_t = planner.carryover_f(map_p, map_fld[i_pull], fc.rho_pull, plan.rest_min)
-        notes.append(f"Expected carryover: +{co:.0f} F by the end of a {plan.rest_min:.0f} min rest "
+        uncovered = plan.cold_start  # Alton Brown method rests uncovered; TODO: explicit plan field
+        co, co_peak, co_t = planner.carryover_f(map_p, map_fld[i_pull], fc.rho_pull, plan.rest_min,
+                                                uncovered=uncovered)
+        notes.append(f"Expected carryover: +{co:.0f} F by the end of a {plan.rest_min:.0f} min "
+                     f"{'uncovered ' if uncovered else ''}rest "
                      f"(peak +{co_peak:.0f} F ~{co_t:.0f} min after pull).")
 
         # probe sanity
@@ -421,6 +429,9 @@ class CookEngine:
         if phase == Phase.REST:
             ready = pull + timedelta(minutes=post_pull(plan))
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
+            if plan.cold_start:
+                notes.append("Rest uncovered in a warm spot, probe left in: the peak it reaches is the final "
+                             "internal temp. Remove the probe before the sear.")
             notes.append(f"Resting: {max(0, rest_left):.0f} min left; then preheat to {plan.sear_oven_f:.0f} F "
                          f"(~{plan.sear_preheat_min:.0f} min) and sear ~{plan.sear_min:.0f} min.")
         elif phase == Phase.SEAR_PREHEAT:
