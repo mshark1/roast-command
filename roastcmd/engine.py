@@ -10,6 +10,10 @@ Event conventions (all expressible with models.PhaseEvent):
 * A set-point change without a phase change: PhaseEvent(t, <current phase>, oven_setpoint_f=X,
   note="setpoint").
 * A door opening: PhaseEvent(t, <current phase>, note="door").
+
+Pull time / core_forecast refer to the temperature at the fitted position of the coolest
+meat probe (what the cook will actually see hit the pull temp); with one well-placed probe
+this is the roast center. profile is the fitted radial profile right now.
 """
 from __future__ import annotations
 
