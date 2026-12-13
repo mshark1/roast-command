@@ -58,7 +58,7 @@ class PhaseEvent:
 @dataclass
 class Roast:
     weight_lb: float
-    length_in: float           # along the spine (rib count x ~3.5-4 in for bone-in)
+    length_in: float           # along the spine (roughly 2-2.5 in per rib for bone-in; measure it)
     girth_in: float            # string/tape circumference around the thickest cross-section
     bone_in: bool = True
     ribs: int | None = None
