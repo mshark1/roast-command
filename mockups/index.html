@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roast Command mock-ups</title>
+<meta name="claude:search" content="An index of UI mock-ups for a live prime rib cooking dashboard: three visual directions for the main command-center screen (modern mission control, green-phosphor CRT console, analog reactor control panel), a pre-cook setup planner and a phone status view. Each card links to a static HTML mock-up.">
+<style>
+:root{color-scheme:dark;--bg:#0b0e12;--panel:#12161b;--line:#252c35;--ink:#eef2f6;--ink2:#a3afbd;--ink3:#6f7c8b;--p1:#338ced;
+  --font:"Bahnschrift","DIN Alternate","Barlow","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--font);overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,52px);line-height:1.05;margin:0 0 10px}
+.lead{color:var(--ink2);max-width:66ch;margin:0;font-size:17px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:16px;margin-top:28px}
+a.card{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;color:inherit;text-decoration:none}
+a.card:hover,a.card:focus-visible{border-color:var(--p1);outline:none}
+.thumb{aspect-ratio:16/9;display:block;width:100%}
+.card div{padding:14px 16px 16px}
+.card b{font-size:20px;display:block}
+.card span{color:var(--ink2);font-size:15px}
+.card code{color:var(--ink3);font-size:13px}
+.note{color:var(--ink3);font-size:14px;margin-top:24px}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <h1>Roast Command mock-ups</h1>
+  <p class="lead">Static mock-ups for the Christmas prime rib dashboard. Three looks for the main TV screen to choose from, plus the setup planner and a phone view. All share one sample cook: 4-bone, 9.6 lb, in at 1:40 PM, 12 minutes behind a 7:00 PM dinner at 4:12 PM.</p>
+  <div class="grid" id="grid"></div>
+  <p class="note">Sample data throughout. The countdowns tick in real time from the sample "now".</p>
+</div></section>
+<script>
+{
+const items = [
+  ['command-center.html', 'Mission control', 'Main screen, direction A: modern flight-director console. Dark graphite, color-coded probes, cutaway heat map.', 'mc'],
+  ['command-center-crt.html', 'Phosphor console', 'Main screen, direction B: Cold War green CRT with isotherm wireframe, THERMCON ladder and teletype.', 'crt'],
+  ['command-center-reactor.html', 'Reactor panel', 'Main screen, direction C: 1970s plant control board with dials, seven-segment countdown, annunciators and strip chart.', 'rx'],
+  ['setup.html', 'Setup planner', 'Pre-cook: measure the roast, pick pull temp and dinner time, get the put-in time and schedule.', 'set'],
+  ['mobile.html', 'Phone view', 'Couch check: countdown, status, recommendation, probes, forecast and remaining steps.', 'mob']
+];
+const thumb = k => ({
+  mc: `<rect width="160" height="90" fill="#0b0e12"/><rect x="4" y="10" width="54" height="40" rx="2" fill="#12161b"/><text x="8" y="34" font-size="15" font-weight="700" fill="#eef2f6" font-family="sans-serif">2:06:57</text><rect x="8" y="40" width="46" height="5" rx="2" fill="#2c4560"/><rect x="62" y="10" width="46" height="40" rx="2" fill="#12161b"/><ellipse cx="82" cy="32" rx="13" ry="10" fill="#c42a3a"/><ellipse cx="82" cy="32" rx="6" ry="5" fill="#8c1c30"/><rect x="112" y="10" width="44" height="76" rx="2" fill="#12161b"/><rect x="115" y="13" width="38" height="18" rx="2" fill="#2a1f0a" stroke="#ffb020"/><rect x="4" y="54" width="104" height="32" rx="2" fill="#12161b"/><path d="M8,82 Q40,70 60,64 T100,60" stroke="#338ced" stroke-width="1.5" fill="none"/><path d="M8,80 Q40,68 60,62" stroke="#00a888" stroke-width="1.5" fill="none"/>`,
+  crt: `<rect width="160" height="90" fill="#020a04"/><text x="6" y="34" font-size="17" font-weight="700" fill="#46ff86" font-family="monospace">2:06:57</text><rect x="104" y="8" width="52" height="22" fill="#ffb000"/><ellipse cx="80" cy="56" rx="14" ry="11" fill="none" stroke="#46ff86"/><ellipse cx="80" cy="56" rx="8" ry="6" fill="none" stroke="#2bc463"/><ellipse cx="80" cy="56" rx="3" ry="2.5" fill="none" stroke="#2bc463"/><path d="M6,84 L40,70 L60,64" stroke="#46ff86" fill="none"/><path d="M60,64 L96,60" stroke="#46ff86" stroke-dasharray="2 3" fill="none"/><rect x="104" y="40" width="52" height="8" fill="#46ff86"/>`,
+  rx: `<rect width="160" height="90" fill="#c9cfc6"/><rect x="4" y="6" width="60" height="26" fill="#0e0303" stroke="#262a27" stroke-width="2"/><text x="8" y="25" font-size="13" fill="#ff3b2f" font-family="monospace">2:06:57</text><g fill="#f6f3e6" stroke="#262a27" stroke-width="3"><circle cx="16" cy="60" r="12"/><circle cx="44" cy="60" r="12"/></g><path d="M16,60 l4,-8 M44,60 l6,-6" stroke="#d0201a" stroke-width="2"/><g><rect x="70" y="6" width="20" height="9" fill="#ffb000"/><rect x="92" y="6" width="20" height="9" fill="#ffb000"/><rect x="114" y="6" width="20" height="9" fill="#58d26a"/><rect x="136" y="6" width="20" height="9" fill="#e7e4d6"/></g><rect x="70" y="40" width="86" height="46" fill="#f6f3e6" stroke="#262a27" stroke-width="2"/><path d="M74,80 L110,66" stroke="#2266cc" stroke-width="1.5"/><path d="M74,50 q4,-3 8,0 t8,0 t8,0 t8,0 t8,0" stroke="#c9521a" fill="none"/>`,
+  set: `<rect width="160" height="90" fill="#0b0e12"/><g fill="#171c22" stroke="#252c35"><rect x="6" y="10" width="34" height="12" rx="2"/><rect x="44" y="10" width="34" height="12" rx="2"/><rect x="6" y="28" width="34" height="12" rx="2"/><rect x="44" y="28" width="34" height="12" rx="2"/><rect x="6" y="46" width="72" height="26" rx="2"/></g><ellipse cx="42" cy="59" rx="14" ry="9" fill="#c42a3a" stroke="#ffd36a" stroke-dasharray="3 2"/><rect x="84" y="10" width="72" height="34" rx="3" fill="#14202d" stroke="#2c4560"/><text x="88" y="34" font-size="15" font-weight="700" fill="#eef2f6" font-family="sans-serif">1:40 PM</text><g fill="#338ced"><circle cx="90" cy="54" r="2.5"/><circle cx="90" cy="64" r="2.5"/><circle cx="90" cy="74" r="2.5"/></g>`,
+  mob: `<rect width="160" height="90" fill="#05070a"/><rect x="56" y="4" width="48" height="84" rx="6" fill="#0b0e12" stroke="#252c35"/><text x="60" y="23" font-size="10.5" font-weight="700" fill="#eef2f6" font-family="sans-serif">2:06:57</text><rect x="60" y="32" width="40" height="9" rx="2" fill="#2a1f0a" stroke="#6b4a0e"/><rect x="60" y="45" width="40" height="16" rx="2" fill="#1e1708" stroke="#ffb020"/><g fill="#12161b"><rect x="60" y="65" width="12" height="10" rx="2"/><rect x="74" y="65" width="12" height="10" rx="2"/><rect x="88" y="65" width="12" height="10" rx="2"/></g>`
+})[k];
+document.getElementById('grid').innerHTML = items.map(([f, t, d, k]) => `<a class="card" href="${f}"><svg class="thumb" viewBox="0 0 160 90" aria-hidden="true">${thumb(k)}</svg><div><b>${t}</b><span>${d}</span><br><code>${f}</code></div></a>`).join('');
+}
+</script>
+</body>
+</html>

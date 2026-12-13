@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roast Command reactor panel</title>
+<meta name="claude:search" content="A mock-up of a live prime rib cooking dashboard styled as a 1970s reactor control board: painted steel panel, red seven-segment countdown to pulling the roast, analog dial gauges for core and oven temperature, a lit annunciator window grid, a strip-chart recorder with a forecast cone, a mimic diagram of the oven with a heat-colored roast cutaway, mode lamps for each cook phase and an alarm typewriter tape.">
+<style>
+:root{color-scheme:light;
+  --panel:#c9cfc6;--panel2:#bcc3b9;--edge:#9aa296;--bezel:#262a27;--plate:#1d201e;--plate-ink:#f2f2ea;
+  --ink:#151816;--ink2:#3c423d;--paper:#f6f3e6;--pgrid:#d9d3bb;--pgrid2:#c4bc9c;
+  --p1:#2266cc;--p2:#008f7a;--oven:#c9521a;--alarm:#e8251a;--amber:#ffb000;--lit-g:#58d26a;
+  --u:min(1vw,1.78vh);
+  --font:"Bahnschrift","DIN Alternate","Barlow","Segoe UI",system-ui,sans-serif;
+  --mono:"Cascadia Mono","Consolas","Lucida Console",ui-monospace,monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--panel);color:var(--ink);font:max(13px,calc(var(--u)*.95))/1.3 var(--font);overflow-x:clip;
+  background-image:linear-gradient(180deg,#d3d8d0 0%,#c9cfc6 40%,#bfc5bb 100%)}
+.app{height:100%;display:grid;gap:calc(var(--u)*.8);padding:calc(var(--u)*.8);
+  grid-template-columns:1.05fr 1fr 1.05fr;grid-template-rows:auto minmax(0,1.15fr) minmax(0,1fr) auto;
+  grid-template-areas:"top top top" "count mimic ann" "gauges strip strip" "modes modes typer"}
+.mod{background:var(--panel2);border:1px solid var(--edge);border-radius:4px;box-shadow:inset 0 1px 0 #e3e7df,0 2px 0 #9ea69a;padding:calc(var(--u)*.7);display:flex;flex-direction:column;gap:calc(var(--u)*.5);position:relative;overflow:hidden}
+.mod::before,.mod::after{content:"";position:absolute;top:6px;width:7px;height:7px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#eee,#777);box-shadow:0 0 0 1px #7a8176}
+.mod::before{left:6px}.mod::after{right:6px}
+.plate{align-self:flex-start;background:var(--plate);color:var(--plate-ink);font-weight:600;letter-spacing:.06em;padding:.2em .7em;border-radius:2px;font-size:max(12px,calc(var(--u)*.8));margin-left:10px}
+.top{grid-area:top;display:flex;align-items:center;gap:calc(var(--u)*1.6);background:var(--plate);color:var(--plate-ink);padding:calc(var(--u)*.5) calc(var(--u)*1.2);border-radius:3px}
+.top b{font-size:max(17px,calc(var(--u)*1.5));letter-spacing:.08em}
+.top .sp{flex:1}
+.top .k{color:#a9b0a6;font-size:max(12px,calc(var(--u)*.8))}
+.led{font-family:var(--mono);color:#ff5040;background:#120404;padding:.15em .5em;border-radius:2px;font-size:max(16px,calc(var(--u)*1.35));font-variant-numeric:tabular-nums}
+
+.count{grid-area:count}
+.seg7{background:#0e0303;border:6px solid var(--bezel);border-radius:4px;padding:calc(var(--u)*.6);box-shadow:inset 0 0 18px #000}
+.seg7 svg{display:block;width:100%;height:auto;max-height:22vh}
+.cap{display:flex;justify-content:space-between;color:var(--ink2);font-size:max(12px,calc(var(--u)*.85))}
+.cap b{color:var(--ink);font-size:1.3em}
+.edge{background:var(--paper);border:5px solid var(--bezel);border-radius:3px;position:relative;height:max(56px,calc(var(--u)*4.4))}
+.edge svg{position:absolute;inset:0;width:100%;height:100%}
+.sched{display:flex;align-items:center;gap:.8em;background:#2a2206;border:4px solid var(--bezel);border-radius:3px;padding:.35em .7em;color:var(--amber)}
+.sched b{font-size:max(22px,calc(var(--u)*2.2));line-height:1}
+.sched span{color:#e8d7a6;font-size:max(13px,calc(var(--u)*.9))}
+
+.mimic{grid-area:mimic}
+.mimic .view{flex:1;position:relative;min-height:170px}
+.mimic svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font-family:var(--font)}
+
+.ann{grid-area:ann}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:var(--bezel);padding:4px;border-radius:3px}
+.w{background:#e7e4d6;color:#8b897c;text-align:center;font-weight:700;font-size:max(11px,calc(var(--u)*.74));line-height:1.1;padding:.4em .2em;min-height:2.8em;display:flex;align-items:center;justify-content:center;letter-spacing:.03em;text-transform:uppercase}
+.w.a{background:var(--amber);color:#2a1a00;box-shadow:inset 0 0 12px #fff6}
+.w.g{background:var(--lit-g);color:#0b2a10;box-shadow:inset 0 0 12px #fff6}
+.act{background:#fff8e1;border:3px solid var(--bezel);border-radius:3px;padding:calc(var(--u)*.6) calc(var(--u)*.8);flex:1;display:flex;flex-direction:column;gap:.3em}
+.act .t{font-size:max(22px,calc(var(--u)*2.1));font-weight:700;line-height:1.05}
+.act p{margin:0;color:var(--ink2);font-size:max(13px,calc(var(--u)*.9))}
+.btns{display:flex;gap:.8em;margin-top:auto;flex-wrap:wrap}
+button{font:inherit;font-weight:700;min-height:48px;padding:0 1.2em;border-radius:50px;border:4px solid var(--bezel);background:radial-gradient(circle at 40% 35%,#fff3c4,#ffb000 60%,#c98400);color:#2a1a00;cursor:pointer;letter-spacing:.05em}
+button.g{background:radial-gradient(circle at 40% 35%,#fafafa,#cfd3cc 60%,#9aa296)}
+button:focus-visible{outline:3px solid var(--p1);outline-offset:2px}
+
+.gauges{grid-area:gauges;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:calc(var(--u)*.6)}
+.gauge{display:flex;flex-direction:column;align-items:center;gap:.3em}
+.gauge svg{width:100%;height:auto;max-height:26vh}
+.gauge .d{font-family:var(--mono);background:#0e0303;color:#ff5040;padding:.1em .5em;border-radius:2px;font-size:max(20px,calc(var(--u)*1.9));font-variant-numeric:tabular-nums}
+
+.strip{grid-area:strip}
+.paper{flex:1;position:relative;background:var(--paper);border:6px solid var(--bezel);border-radius:3px;min-height:180px}
+.paper svg{position:absolute;inset:0;width:100%;height:100%}
+.leg{display:flex;gap:1.3em;flex-wrap:wrap;font-size:max(12px,calc(var(--u)*.82));color:var(--ink2);margin-left:10px}
+.leg i{display:inline-block;width:1.6em;height:3px;vertical-align:middle;margin-right:.35em;border-radius:2px}
+.tip{position:absolute;pointer-events:none;background:#fff;border:1px solid var(--bezel);padding:.3em .5em;display:none;white-space:nowrap;z-index:2;font-size:max(12px,calc(var(--u)*.8))}
+
+.modes{grid-area:modes;flex-direction:row;align-items:center;gap:calc(var(--u)*.8)}
+.lamps{flex:1;display:flex;gap:calc(var(--u)*.6)}
+.lamp{flex:1;display:flex;flex-direction:column;align-items:center;gap:.3em;text-align:center}
+.lamp i{width:max(26px,calc(var(--u)*2.2));height:max(26px,calc(var(--u)*2.2));border-radius:50%;border:4px solid var(--bezel);background:radial-gradient(circle at 40% 35%,#8a8f88,#4a4e4a)}
+.lamp.done i{background:radial-gradient(circle at 40% 35%,#d9ffe0,#58d26a 55%,#2a7a36)}
+.lamp.now i{background:radial-gradient(circle at 40% 35%,#fff,#ffcf4a 50%,#d98a00);box-shadow:0 0 14px #ffb000}
+.lamp b{font-size:max(12px,calc(var(--u)*.85));letter-spacing:.04em;text-transform:uppercase}
+.lamp span{font-family:var(--mono);font-size:max(12px,calc(var(--u)*.78));color:var(--ink2)}
+.typer{grid-area:typer;padding:0;background:#efeadb;border-color:#8f8a75}
+.typer::before,.typer::after{display:none}
+.tape{font:max(12px,calc(var(--u)*.78))/1.45 var(--mono);color:#3b3a35;padding:.4em .8em;background:repeating-linear-gradient(180deg,#efeadb 0 1.45em,#e5dfcb 1.45em 2.9em)}
+.tape div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tape .r{color:#b2180f}
+@media (max-width:900px){
+  :root{--u:1.6vw}
+  html,body{height:auto}
+  .app{height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"top" "count" "ann" "mimic" "gauges" "strip" "modes" "typer"}
+  .mimic .view{min-height:260px}.paper{min-height:280px}
+  .top{flex-wrap:wrap}
+  .modes{flex-direction:column;align-items:stretch}.lamps{flex-wrap:wrap}.lamp{flex:1 1 30%}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <b>ROAST COMMAND</b><span class="k">UNIT 1 · STANDING RIB · REVERSE SEAR LOOP</span>
+    <span class="sp"></span>
+    <span class="k">ELAPSED</span><span class="led" id="met">2:32:00</span>
+    <span class="k">STATION TIME</span><span class="led" id="wall">16:12:00</span>
+  </header>
+
+  <section class="mod count" aria-label="Pull countdown">
+    <span class="plate">TIME TO PULL · H:MM:SS</span>
+    <div class="seg7"><svg id="seg" role="img" aria-label="Countdown"></svg></div>
+    <div class="cap"><span>Pull ETA <b id="pullAt">6:19 PM</b> at <b id="pullT">118°F</b></span><span>80% window <b id="win"></b></span></div>
+    <div class="edge"><svg id="edge"></svg></div>
+    <div class="sched" id="sched"></div>
+  </section>
+
+  <section class="mod mimic" aria-label="Oven mimic diagram">
+    <span class="plate">MIMIC · OVEN 1 · CORE CROSS-SECTION</span>
+    <div class="view"><svg id="mim" viewBox="0 0 600 380" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Oven diagram with roast cutaway colored by temperature"></svg></div>
+  </section>
+
+  <section class="mod ann" aria-label="Annunciator and operator action">
+    <span class="plate">ANNUNCIATOR</span>
+    <div class="grid" id="grid"></div>
+    <div class="act" id="act"></div>
+  </section>
+
+  <section class="mod gauges" aria-label="Temperature gauges" id="gauges"></section>
+
+  <section class="mod strip" aria-label="Strip chart recorder">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:1em;flex-wrap:wrap"><span class="plate">RECORDER TR-1 · °F</span>
+    <span class="leg"><span><i style="background:var(--p1)"></i>Meat 1 (core)</span><span><i style="background:var(--p2)"></i>Meat 2</span><span><i style="background:repeating-linear-gradient(90deg,#555 0 5px,transparent 5px 8px)"></i>Forecast + 80% cone</span><span><i style="background:var(--oven)"></i>Oven air</span></span></div>
+    <div class="paper" id="paper"><svg id="tsvg"></svg><div class="tip" id="tip"></div></div>
+  </section>
+
+  <section class="mod modes" aria-label="Phase sequence">
+    <span class="plate">MODE</span>
+    <div class="lamps" id="lamps"></div>
+  </section>
+
+  <section class="mod typer" aria-label="Alarm typer"><div class="tape" id="tape"></div></section>
+</div>
+
+<script id="mock-data" type="application/json">{"_comment":"Mock data. 'prediction' is exactly Prediction.to_dict(); every other key is context the UI needs that the contract does not push yet (see mockups/README.md).","now":"2026-12-25T16:12:00-08:00","prediction":{"computed_at":"2026-12-25T16:12:00-08:00","status":"behind","pull_time":"2026-12-25T18:19:00-08:00","pull_time_lo":"2026-12-25T18:07:00-08:00","pull_time_hi":"2026-12-25T18:33:00-08:00","dinner_ready_time":"2026-12-25T19:12:00-08:00","minutes_vs_target":-12.0,"recommendation":{"oven_setpoint_f":225.0,"action":"Raise oven to 225 F now","reason":"Projected 12 min behind the 7:00 PM dinner target. At 225 F the pull moves to about 6:05 PM.","gray_band_note":"Costs about 1-2 mm of extra gray band under the crust."},"core_forecast":[["2026-12-25T16:12:00-08:00",92.5],["2026-12-25T16:17:00-08:00",93.8],["2026-12-25T16:22:00-08:00",95.2],["2026-12-25T16:27:00-08:00",96.5],["2026-12-25T16:32:00-08:00",97.7],["2026-12-25T16:37:00-08:00",99.0],["2026-12-25T16:42:00-08:00",100.2],["2026-12-25T16:47:00-08:00",101.3],["2026-12-25T16:52:00-08:00",102.5],["2026-12-25T16:57:00-08:00",103.6],["2026-12-25T17:02:00-08:00",104.7],["2026-12-25T17:07:00-08:00",105.8],["2026-12-25T17:12:00-08:00",106.8],["2026-12-25T17:17:00-08:00",107.8],["2026-12-25T17:22:00-08:00",108.8],["2026-12-25T17:27:00-08:00",109.8],["2026-12-25T17:32:00-08:00",110.7],["2026-12-25T17:37:00-08:00",111.6],["2026-12-25T17:42:00-08:00",112.5],["2026-12-25T17:47:00-08:00",113.3],["2026-12-25T17:52:00-08:00",114.1],["2026-12-25T17:57:00-08:00",114.9],["2026-12-25T18:02:00-08:00",115.6],["2026-12-25T18:07:00-08:00",116.4],["2026-12-25T18:12:00-08:00",117.1],["2026-12-25T18:17:00-08:00",117.7],["2026-12-25T18:19:00-08:00",118.0]],"profile":[[0.0,168.0],[0.05,160.0],[0.1,152.4],[0.15,145.4],[0.2,138.8],[0.25,132.7],[0.3,127.1],[0.35,121.9],[0.4,117.2],[0.45,112.9],[0.5,109.1],[0.55,105.7],[0.6,102.7],[0.65,100.2],[0.7,98.0],[0.75,96.3],[0.8,94.9],[0.85,93.9],[0.9,93.2],[0.95,92.8],[1.0,92.7]],"fitted_params":{"h_eff_w_m2k":9.8,"alpha_m2_s":1.32e-07,"oven_bias_f":3.1,"rmse_f":0.42,"n_readings":231},"notes":["Meat probe 2 reads 6 F hotter than probe 1: likely off-center. Using probe 1 as the core.","Oven air cycling +/-6 F around 203 F: normal thermostat swing."]},"roast":{"weight_lb":9.6,"length_in":14.0,"girth_in":23.0,"bone_in":true,"ribs":4,"start_temp_f":38.0,"cut":"prime_rib"},"plan":{"pull_temp_f":118.0,"dinner_time":"2026-12-25T19:00:00-08:00","low_oven_f":200.0,"oven_min_f":170.0,"oven_max_f":250.0,"rest_min":30.0,"sear_oven_f":500.0,"sear_preheat_min":15.0,"sear_min":8.0,"buffer_min":20.0,"convection":false},"events":[{"t":"2026-12-25T12:55:00-08:00","phase":"setup","oven_setpoint_f":null,"note":"Measured: 9.6 lb, 14 in, 23 in girth, 4 ribs"},{"t":"2026-12-25T13:40:00-08:00","phase":"low_roast","oven_setpoint_f":200.0,"note":"In the oven"}],"readings":[{"t":"2026-12-25T13:40:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":38.0,"source":"rtl_433"},{"t":"2026-12-25T13:40:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":38.0,"source":"rtl_433"},{"t":"2026-12-25T13:40:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":171.9,"source":"rtl_433"},{"t":"2026-12-25T13:42:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":38.8,"source":"rtl_433"},{"t":"2026-12-25T13:42:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":39.0,"source":"rtl_433"},{"t":"2026-12-25T13:42:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":184.1,"source":"rtl_433"},{"t":"2026-12-25T13:44:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":39.7,"source":"rtl_433"},{"t":"2026-12-25T13:44:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":39.8,"source":"rtl_433"},{"t":"2026-12-25T13:44:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":192.2,"source":"rtl_433"},{"t":"2026-12-25T13:46:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":40.9,"source":"rtl_433"},{"t":"2026-12-25T13:46:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":41.2,"source":"rtl_433"},{"t":"2026-12-25T13:46:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":194.4,"source":"rtl_433"},{"t":"2026-12-25T13:48:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":41.3,"source":"rtl_433"},{"t":"2026-12-25T13:48:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":41.9,"source":"rtl_433"},{"t":"2026-12-25T13:48:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":191.8,"source":"rtl_433"},{"t":"2026-12-25T13:50:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":42.3,"source":"rtl_433"},{"t":"2026-12-25T13:50:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":42.7,"source":"rtl_433"},{"t":"2026-12-25T13:50:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":191.1,"source":"rtl_433"},{"t":"2026-12-25T13:52:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":43.4,"source":"rtl_433"},{"t":"2026-12-25T13:52:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":44.0,"source":"rtl_433"},{"t":"2026-12-25T13:52:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":193.4,"source":"rtl_433"},{"t":"2026-12-25T13:54:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":44.1,"source":"rtl_433"},{"t":"2026-12-25T13:54:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":44.8,"source":"rtl_433"},{"t":"2026-12-25T13:54:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":200.6,"source":"rtl_433"},{"t":"2026-12-25T13:56:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":45.0,"source":"rtl_433"},{"t":"2026-12-25T13:56:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":45.8,"source":"rtl_433"},{"t":"2026-12-25T13:56:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":205.5,"source":"rtl_433"},{"t":"2026-12-25T13:58:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":45.6,"source":"rtl_433"},{"t":"2026-12-25T13:58:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":46.6,"source":"rtl_433"},{"t":"2026-12-25T13:58:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":206.5,"source":"rtl_433"},{"t":"2026-12-25T14:00:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":46.9,"source":"rtl_433"},{"t":"2026-12-25T14:00:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":47.7,"source":"rtl_433"},{"t":"2026-12-25T14:00:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":205.1,"source":"rtl_433"},{"t":"2026-12-25T14:02:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":47.5,"source":"rtl_433"},{"t":"2026-12-25T14:02:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":48.8,"source":"rtl_433"},{"t":"2026-12-25T14:02:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":199.5,"source":"rtl_433"},{"t":"2026-12-25T14:04:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":48.1,"source":"rtl_433"},{"t":"2026-12-25T14:04:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":49.2,"source":"rtl_433"},{"t":"2026-12-25T14:04:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":196.6,"source":"rtl_433"},{"t":"2026-12-25T14:06:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":49.4,"source":"rtl_433"},{"t":"2026-12-25T14:06:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":50.6,"source":"rtl_433"},{"t":"2026-12-25T14:06:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":197.4,"source":"rtl_433"},{"t":"2026-12-25T14:08:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":50.0,"source":"rtl_433"},{"t":"2026-12-25T14:08:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":51.5,"source":"rtl_433"},{"t":"2026-12-25T14:08:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":202.9,"source":"rtl_433"},{"t":"2026-12-25T14:10:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":50.8,"source":"rtl_433"},{"t":"2026-12-25T14:10:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":52.3,"source":"rtl_433"},{"t":"2026-12-25T14:10:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":208.1,"source":"rtl_433"},{"t":"2026-12-25T14:12:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":51.5,"source":"rtl_433"},{"t":"2026-12-25T14:12:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":53.2,"source":"rtl_433"},{"t":"2026-12-25T14:12:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":207.7,"source":"rtl_433"},{"t":"2026-12-25T14:14:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":52.5,"source":"rtl_433"},{"t":"2026-12-25T14:14:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":54.0,"source":"rtl_433"},{"t":"2026-12-25T14:14:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":205.8,"source":"rtl_433"},{"t":"2026-12-25T14:16:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":53.5,"source":"rtl_433"},{"t":"2026-12-25T14:16:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":55.3,"source":"rtl_433"},{"t":"2026-12-25T14:16:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":200.6,"source":"rtl_433"},{"t":"2026-12-25T14:18:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":53.8,"source":"rtl_433"},{"t":"2026-12-25T14:18:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":55.7,"source":"rtl_433"},{"t":"2026-12-25T14:18:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":197.0,"source":"rtl_433"},{"t":"2026-12-25T14:20:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":55.0,"source":"rtl_433"},{"t":"2026-12-25T14:20:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":56.7,"source":"rtl_433"},{"t":"2026-12-25T14:20:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":198.1,"source":"rtl_433"},{"t":"2026-12-25T14:22:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":55.8,"source":"rtl_433"},{"t":"2026-12-25T14:22:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":57.9,"source":"rtl_433"},{"t":"2026-12-25T14:22:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":202.7,"source":"rtl_433"},{"t":"2026-12-25T14:24:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":56.4,"source":"rtl_433"},{"t":"2026-12-25T14:24:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":58.5,"source":"rtl_433"},{"t":"2026-12-25T14:24:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":208.6,"source":"rtl_433"},{"t":"2026-12-25T14:26:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":57.2,"source":"rtl_433"},{"t":"2026-12-25T14:26:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":59.5,"source":"rtl_433"},{"t":"2026-12-25T14:26:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":208.2,"source":"rtl_433"},{"t":"2026-12-25T14:28:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":57.9,"source":"rtl_433"},{"t":"2026-12-25T14:28:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":60.2,"source":"rtl_433"},{"t":"2026-12-25T14:28:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":205.3,"source":"rtl_433"},{"t":"2026-12-25T14:30:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":59.1,"source":"rtl_433"},{"t":"2026-12-25T14:30:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":61.4,"source":"rtl_433"},{"t":"2026-12-25T14:30:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":201.0,"source":"rtl_433"},{"t":"2026-12-25T14:32:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":59.4,"source":"rtl_433"},{"t":"2026-12-25T14:32:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":62.1,"source":"rtl_433"},{"t":"2026-12-25T14:32:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":196.9,"source":"rtl_433"},{"t":"2026-12-25T14:34:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":60.3,"source":"rtl_433"},{"t":"2026-12-25T14:34:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":62.7,"source":"rtl_433"},{"t":"2026-12-25T14:34:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":198.3,"source":"rtl_433"},{"t":"2026-12-25T14:36:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":61.3,"source":"rtl_433"},{"t":"2026-12-25T14:36:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":64.0,"source":"rtl_433"},{"t":"2026-12-25T14:36:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":202.5,"source":"rtl_433"},{"t":"2026-12-25T14:38:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":61.8,"source":"rtl_433"},{"t":"2026-12-25T14:38:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":64.6,"source":"rtl_433"},{"t":"2026-12-25T14:38:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":208.4,"source":"rtl_433"},{"t":"2026-12-25T14:40:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":62.6,"source":"rtl_433"},{"t":"2026-12-25T14:40:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":65.5,"source":"rtl_433"},{"t":"2026-12-25T14:40:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":208.9,"source":"rtl_433"},{"t":"2026-12-25T14:42:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":63.2,"source":"rtl_433"},{"t":"2026-12-25T14:42:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":66.2,"source":"rtl_433"},{"t":"2026-12-25T14:42:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":204.8,"source":"rtl_433"},{"t":"2026-12-25T14:44:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":64.3,"source":"rtl_433"},{"t":"2026-12-25T14:44:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":67.2,"source":"rtl_433"},{"t":"2026-12-25T14:44:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":201.1,"source":"rtl_433"},{"t":"2026-12-25T14:46:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":64.9,"source":"rtl_433"},{"t":"2026-12-25T14:46:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":68.1,"source":"rtl_433"},{"t":"2026-12-25T14:46:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":197.1,"source":"rtl_433"},{"t":"2026-12-25T14:48:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":65.4,"source":"rtl_433"},{"t":"2026-12-25T14:48:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":68.5,"source":"rtl_433"},{"t":"2026-12-25T14:48:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":198.3,"source":"rtl_433"},{"t":"2026-12-25T14:50:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":66.6,"source":"rtl_433"},{"t":"2026-12-25T14:50:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":69.7,"source":"rtl_433"},{"t":"2026-12-25T14:50:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":202.6,"source":"rtl_433"},{"t":"2026-12-25T14:52:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":67.1,"source":"rtl_433"},{"t":"2026-12-25T14:52:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":70.5,"source":"rtl_433"},{"t":"2026-12-25T14:52:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":207.9,"source":"rtl_433"},{"t":"2026-12-25T14:54:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":67.8,"source":"rtl_433"},{"t":"2026-12-25T14:54:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":71.2,"source":"rtl_433"},{"t":"2026-12-25T14:54:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":209.5,"source":"rtl_433"},{"t":"2026-12-25T14:56:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":68.4,"source":"rtl_433"},{"t":"2026-12-25T14:56:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":72.0,"source":"rtl_433"},{"t":"2026-12-25T14:56:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":204.6,"source":"rtl_433"},{"t":"2026-12-25T14:58:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":69.3,"source":"rtl_433"},{"t":"2026-12-25T14:58:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":72.7,"source":"rtl_433"},{"t":"2026-12-25T14:58:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":200.8,"source":"rtl_433"},{"t":"2026-12-25T15:00:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":70.1,"source":"rtl_433"},{"t":"2026-12-25T15:00:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":73.9,"source":"rtl_433"},{"t":"2026-12-25T15:00:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":197.5,"source":"rtl_433"},{"t":"2026-12-25T15:02:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":70.3,"source":"rtl_433"},{"t":"2026-12-25T15:02:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":74.2,"source":"rtl_433"},{"t":"2026-12-25T15:02:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":198.1,"source":"rtl_433"},{"t":"2026-12-25T15:04:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":71.5,"source":"rtl_433"},{"t":"2026-12-25T15:04:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":75.1,"source":"rtl_433"},{"t":"2026-12-25T15:04:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":202.9,"source":"rtl_433"},{"t":"2026-12-25T15:06:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":72.1,"source":"rtl_433"},{"t":"2026-12-25T15:06:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":76.2,"source":"rtl_433"},{"t":"2026-12-25T15:06:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":207.4,"source":"rtl_433"},{"t":"2026-12-25T15:08:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":72.7,"source":"rtl_433"},{"t":"2026-12-25T15:08:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":76.6,"source":"rtl_433"},{"t":"2026-12-25T15:08:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":209.7,"source":"rtl_433"},{"t":"2026-12-25T15:10:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":73.4,"source":"rtl_433"},{"t":"2026-12-25T15:10:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":77.5,"source":"rtl_433"},{"t":"2026-12-25T15:10:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":205.0,"source":"rtl_433"},{"t":"2026-12-25T15:12:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":74.0,"source":"rtl_433"},{"t":"2026-12-25T15:12:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":78.1,"source":"rtl_433"},{"t":"2026-12-25T15:12:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":200.1,"source":"rtl_433"},{"t":"2026-12-25T15:14:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":75.0,"source":"rtl_433"},{"t":"2026-12-25T15:14:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":79.2,"source":"rtl_433"},{"t":"2026-12-25T15:14:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":197.9,"source":"rtl_433"},{"t":"2026-12-25T15:16:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":75.3,"source":"rtl_433"},{"t":"2026-12-25T15:16:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":79.8,"source":"rtl_433"},{"t":"2026-12-25T15:16:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":198.0,"source":"rtl_433"},{"t":"2026-12-25T15:18:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":76.0,"source":"rtl_433"},{"t":"2026-12-25T15:18:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":80.3,"source":"rtl_433"},{"t":"2026-12-25T15:18:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":203.0,"source":"rtl_433"},{"t":"2026-12-25T15:20:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":77.0,"source":"rtl_433"},{"t":"2026-12-25T15:20:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":81.5,"source":"rtl_433"},{"t":"2026-12-25T15:20:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":207.3,"source":"rtl_433"},{"t":"2026-12-25T15:22:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":77.4,"source":"rtl_433"},{"t":"2026-12-25T15:22:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":82.0,"source":"rtl_433"},{"t":"2026-12-25T15:22:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":209.5,"source":"rtl_433"},{"t":"2026-12-25T15:24:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":78.1,"source":"rtl_433"},{"t":"2026-12-25T15:24:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":82.7,"source":"rtl_433"},{"t":"2026-12-25T15:24:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":205.6,"source":"rtl_433"},{"t":"2026-12-25T15:26:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":78.6,"source":"rtl_433"},{"t":"2026-12-25T15:26:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":83.4,"source":"rtl_433"},{"t":"2026-12-25T15:26:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":199.6,"source":"rtl_433"},{"t":"2026-12-25T15:28:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":79.6,"source":"rtl_433"},{"t":"2026-12-25T15:28:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":84.2,"source":"rtl_433"},{"t":"2026-12-25T15:28:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":197.9,"source":"rtl_433"},{"t":"2026-12-25T15:30:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":80.1,"source":"rtl_433"},{"t":"2026-12-25T15:30:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":85.1,"source":"rtl_433"},{"t":"2026-12-25T15:30:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":198.2,"source":"rtl_433"},{"t":"2026-12-25T15:32:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":80.4,"source":"rtl_433"},{"t":"2026-12-25T15:32:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":85.3,"source":"rtl_433"},{"t":"2026-12-25T15:32:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":202.9,"source":"rtl_433"},{"t":"2026-12-25T15:34:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":81.5,"source":"rtl_433"},{"t":"2026-12-25T15:34:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":86.4,"source":"rtl_433"},{"t":"2026-12-25T15:34:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":207.4,"source":"rtl_433"},{"t":"2026-12-25T15:36:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":81.9,"source":"rtl_433"},{"t":"2026-12-25T15:36:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":87.1,"source":"rtl_433"},{"t":"2026-12-25T15:36:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":209.0,"source":"rtl_433"},{"t":"2026-12-25T15:38:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":82.5,"source":"rtl_433"},{"t":"2026-12-25T15:38:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":87.6,"source":"rtl_433"},{"t":"2026-12-25T15:38:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":206.2,"source":"rtl_433"},{"t":"2026-12-25T15:40:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":83.1,"source":"rtl_433"},{"t":"2026-12-25T15:40:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":88.4,"source":"rtl_433"},{"t":"2026-12-25T15:40:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":199.4,"source":"rtl_433"},{"t":"2026-12-25T15:42:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":83.9,"source":"rtl_433"},{"t":"2026-12-25T15:42:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":89.0,"source":"rtl_433"},{"t":"2026-12-25T15:42:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":197.5,"source":"rtl_433"},{"t":"2026-12-25T15:44:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":84.6,"source":"rtl_433"},{"t":"2026-12-25T15:44:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":90.0,"source":"rtl_433"},{"t":"2026-12-25T15:44:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":198.7,"source":"rtl_433"},{"t":"2026-12-25T15:46:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":84.7,"source":"rtl_433"},{"t":"2026-12-25T15:46:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":90.2,"source":"rtl_433"},{"t":"2026-12-25T15:46:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":202.7,"source":"rtl_433"},{"t":"2026-12-25T15:48:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":85.7,"source":"rtl_433"},{"t":"2026-12-25T15:48:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":91.0,"source":"rtl_433"},{"t":"2026-12-25T15:48:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":207.6,"source":"rtl_433"},{"t":"2026-12-25T15:50:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":86.3,"source":"rtl_433"},{"t":"2026-12-25T15:50:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":92.0,"source":"rtl_433"},{"t":"2026-12-25T15:50:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":208.6,"source":"rtl_433"},{"t":"2026-12-25T15:52:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":86.7,"source":"rtl_433"},{"t":"2026-12-25T15:52:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":92.3,"source":"rtl_433"},{"t":"2026-12-25T15:52:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":206.4,"source":"rtl_433"},{"t":"2026-12-25T15:54:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":87.4,"source":"rtl_433"},{"t":"2026-12-25T15:54:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":93.1,"source":"rtl_433"},{"t":"2026-12-25T15:54:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":199.8,"source":"rtl_433"},{"t":"2026-12-25T15:56:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":87.9,"source":"rtl_433"},{"t":"2026-12-25T15:56:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":93.6,"source":"rtl_433"},{"t":"2026-12-25T15:56:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":196.9,"source":"rtl_433"},{"t":"2026-12-25T15:58:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":88.8,"source":"rtl_433"},{"t":"2026-12-25T15:58:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":94.6,"source":"rtl_433"},{"t":"2026-12-25T15:58:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":199.1,"source":"rtl_433"},{"t":"2026-12-25T16:00:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":89.0,"source":"rtl_433"},{"t":"2026-12-25T16:00:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":95.0,"source":"rtl_433"},{"t":"2026-12-25T16:00:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":202.6,"source":"rtl_433"},{"t":"2026-12-25T16:02:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":89.6,"source":"rtl_433"},{"t":"2026-12-25T16:02:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":95.4,"source":"rtl_433"},{"t":"2026-12-25T16:02:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":207.7,"source":"rtl_433"},{"t":"2026-12-25T16:04:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":90.5,"source":"rtl_433"},{"t":"2026-12-25T16:04:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":96.5,"source":"rtl_433"},{"t":"2026-12-25T16:04:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":208.5,"source":"rtl_433"},{"t":"2026-12-25T16:06:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":90.7,"source":"rtl_433"},{"t":"2026-12-25T16:06:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":96.9,"source":"rtl_433"},{"t":"2026-12-25T16:06:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":206.2,"source":"rtl_433"},{"t":"2026-12-25T16:08:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":91.4,"source":"rtl_433"},{"t":"2026-12-25T16:08:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":97.5,"source":"rtl_433"},{"t":"2026-12-25T16:08:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":200.4,"source":"rtl_433"},{"t":"2026-12-25T16:10:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":91.9,"source":"rtl_433"},{"t":"2026-12-25T16:10:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":98.1,"source":"rtl_433"},{"t":"2026-12-25T16:10:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":196.3,"source":"rtl_433"},{"t":"2026-12-25T16:12:00-08:00","probe_id":"tp08s-1","role":"meat","temp_f":92.7,"source":"rtl_433"},{"t":"2026-12-25T16:12:00-08:00","probe_id":"tp08s-2","role":"meat","temp_f":98.8,"source":"rtl_433"},{"t":"2026-12-25T16:12:00-08:00","probe_id":"tp07s-1","role":"ambient","temp_f":199.1,"source":"rtl_433"}],"prediction_history":[{"computed_at":"2026-12-25T14:10:00-08:00","pull_time":"2026-12-25T17:56:00-08:00","pull_time_lo":"2026-12-25T17:10:00-08:00","pull_time_hi":"2026-12-25T18:50:00-08:00"},{"computed_at":"2026-12-25T14:20:00-08:00","pull_time":"2026-12-25T17:59:37.277160-08:00","pull_time_lo":"2026-12-25T17:18:13.368597-08:00","pull_time_hi":"2026-12-25T18:48:13.169821-08:00"},{"computed_at":"2026-12-25T14:30:00-08:00","pull_time":"2026-12-25T17:57:33.050592-08:00","pull_time_lo":"2026-12-25T17:19:33.753704-08:00","pull_time_hi":"2026-12-25T18:42:08.746939-08:00"},{"computed_at":"2026-12-25T14:40:00-08:00","pull_time":"2026-12-25T17:57:37.108315-08:00","pull_time_lo":"2026-12-25T17:22:41.998529-08:00","pull_time_hi":"2026-12-25T18:38:36.585020-08:00"},{"computed_at":"2026-12-25T14:50:00-08:00","pull_time":"2026-12-25T18:02:23.588898-08:00","pull_time_lo":"2026-12-25T17:30:20.541628-08:00","pull_time_hi":"2026-12-25T18:40:01.079171-08:00"},{"computed_at":"2026-12-25T15:00:00-08:00","pull_time":"2026-12-25T18:04:37.608005-08:00","pull_time_lo":"2026-12-25T17:35:18.135299-08:00","pull_time_hi":"2026-12-25T18:39:03.075964-08:00"},{"computed_at":"2026-12-25T15:10:00-08:00","pull_time":"2026-12-25T18:04:04.518209-08:00","pull_time_lo":"2026-12-25T17:37:22.159310-08:00","pull_time_hi":"2026-12-25T18:35:25.548221-08:00"},{"computed_at":"2026-12-25T15:20:00-08:00","pull_time":"2026-12-25T18:06:22.828698-08:00","pull_time_lo":"2026-12-25T17:42:12.406694-08:00","pull_time_hi":"2026-12-25T18:34:45.498007-08:00"},{"computed_at":"2026-12-25T15:30:00-08:00","pull_time":"2026-12-25T18:10:10.551843-08:00","pull_time_lo":"2026-12-25T17:48:27.771184-08:00","pull_time_hi":"2026-12-25T18:35:39.903051-08:00"},{"computed_at":"2026-12-25T15:40:00-08:00","pull_time":"2026-12-25T18:11:47.968518-08:00","pull_time_lo":"2026-12-25T17:52:29.173545-08:00","pull_time_hi":"2026-12-25T18:34:28.293052-08:00"},{"computed_at":"2026-12-25T15:50:00-08:00","pull_time":"2026-12-25T18:13:14.435928-08:00","pull_time_lo":"2026-12-25T17:56:16.455128-08:00","pull_time_hi":"2026-12-25T18:33:09.456868-08:00"},{"computed_at":"2026-12-25T16:00:00-08:00","pull_time":"2026-12-25T18:16:03.568853-08:00","pull_time_lo":"2026-12-25T18:01:23.608835-08:00","pull_time_hi":"2026-12-25T18:33:16.565396-08:00"},{"computed_at":"2026-12-25T16:10:00-08:00","pull_time":"2026-12-25T18:19:00-08:00","pull_time_lo":"2026-12-25T18:07:00-08:00","pull_time_hi":"2026-12-25T18:33:00-08:00"}],"probes":[{"probe_id":"tp08s-1","role":"meat","label":"Meat 1","where":"center, from the end","last_seen":"2026-12-25T16:11:51-08:00","rssi_db":-61,"battery_ok":true},{"probe_id":"tp08s-2","role":"meat","label":"Meat 2","where":"center, from the top","last_seen":"2026-12-25T16:11:51-08:00","rssi_db":-61,"battery_ok":true},{"probe_id":"tp07s-1","role":"ambient","label":"Oven air","where":"clipped at roast height","last_seen":"2026-12-25T16:11:46-08:00","rssi_db":-74,"battery_ok":true}],"planner":{"put_in_time":"2026-12-25T13:40:00-08:00","low_oven_f":200.0,"low_roast_min_p10":220,"low_roast_min_p50":247,"low_roast_min_p90":280,"planned_pull_time":"2026-12-25T17:47:00-08:00","latest_pull_time":"2026-12-25T18:07:00-08:00","schedule":[{"phase":"low_roast","start":"2026-12-25T13:40:00-08:00"},{"phase":"rest","start":"2026-12-25T17:47:00-08:00"},{"phase":"sear_preheat","start":"2026-12-25T18:17:00-08:00"},{"phase":"sear","start":"2026-12-25T18:32:00-08:00"},{"phase":"done","start":"2026-12-25T18:40:00-08:00"}]}}</script>
+<script>
+{
+const M = JSON.parse(document.getElementById('mock-data').textContent);
+const P = M.prediction, plan = M.plan;
+const T = s => new Date(s).getTime(), MIN = 60000;
+const NOW0 = T(M.now), t0 = Date.now(), nowMs = () => NOW0 + (Date.now() - t0);
+const p2 = n => String(n).padStart(2, '0');
+const hm = ms => { const d = new Date(ms); return (d.getHours() % 12 || 12) + ':' + p2(d.getMinutes()); };
+const ampm = ms => hm(ms) + (new Date(ms).getHours() < 12 ? ' AM' : ' PM');
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const R = M.readings, series = id => R.filter(r => r.probe_id === id).map(r => [T(r.t), r.temp_f]);
+const s1 = series('tp08s-1'), s2 = series('tp08s-2'), so = series('tp07s-1'), last = s => s[s.length - 1][1];
+const pull = T(P.pull_time), lo = T(P.pull_time_lo), hi = T(P.pull_time_hi), dinner = T(plan.dinner_time), ready = T(P.dinner_ready_time);
+const latest = dinner - (plan.rest_min + plan.sear_preheat_min + plan.sear_min) * MIN;
+const inAt = T(M.events.find(e => e.phase === 'low_roast').t);
+const core = Math.min(last(s1), last(s2));
+const css = getComputedStyle(document.documentElement), C = n => css.getPropertyValue(n).trim();
+const line = (pts, x, y) => pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join('');
+
+// ---- seven-segment countdown ----
+const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' };
+const t7 = 13, Hs = (y, a, b) => [[a, y], [a + t7 / 2, y - t7 / 2], [b - t7 / 2, y - t7 / 2], [b, y], [b - t7 / 2, y + t7 / 2], [a + t7 / 2, y + t7 / 2]], Vs = (x, a, b) => [[x, a], [x + t7 / 2, a + t7 / 2], [x + t7 / 2, b - t7 / 2], [x, b], [x - t7 / 2, b - t7 / 2], [x - t7 / 2, a + t7 / 2]];
+const segPoly = { a: Hs(7, 9, 51), g: Hs(50, 9, 51), d: Hs(93, 9, 51), f: Vs(7, 9, 48), b: Vs(53, 9, 48), e: Vs(7, 52, 91), c: Vs(53, 52, 91) };
+function seg7(str) {
+  let x = 0, s = '';
+  for (const ch of str) {
+    if (ch === ':') { s += `<circle cx="${x + 10}" cy="32" r="5" fill="#ff3b2f"/><circle cx="${x + 10}" cy="68" r="5" fill="#ff3b2f"/>`; x += 22; continue; }
+    const on = SEG[ch] || '';
+    for (const k in segPoly) s += `<polygon points="${segPoly[k].map(([a, b]) => (a + x - b * .08).toFixed(1) + ',' + b).join(' ')}" fill="${on.includes(k) ? '#ff3b2f' : '#220605'}"/>`;
+    x += 66;
+  }
+  $('seg').setAttribute('viewBox', `-6 0 ${x + 4} 100`);
+  $('seg').innerHTML = `<g style="filter:drop-shadow(0 0 4px #ff3b2f88)">${s}</g>`;
+}
+const hms = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 3600) + ':' + p2(Math.floor(s / 60) % 60) + ':' + p2(s % 60); };
+
+$('pullAt').textContent = ampm(pull); $('pullT').textContent = plan.pull_temp_f + '°F'; $('win').textContent = hm(lo) + '–' + hm(hi);
+{
+  const m = Math.round(Math.abs(P.minutes_vs_target));
+  $('sched').innerHTML = `<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z" fill="#ffb000"/><path d="M12 10v5M12 17.5v.5" stroke="#2a1a00" stroke-width="2.4" stroke-linecap="round"/></svg><div><b>${{ behind: 'BEHIND', ahead: 'AHEAD', on_track: 'ON TRACK', insufficient_data: 'LEARNING' }[P.status]} ${m} MIN</b><br><span>Dinner ready ${ampm(ready)} · target ${ampm(dinner)}</span></div>`;
+}
+// edgewise meter: pull window
+function drawEdge() {
+  const svg = $('edge'), W = svg.clientWidth, H = svg.clientHeight; if (!W) return;
+  const a = lo - 25 * MIN, b = hi + 25 * MIN, x = v => 14 + (v - a) / (b - a) * (W - 28), fs = Math.max(12, H / 3.6);
+  let s = `<rect x="${x(lo)}" y="${H * .18}" width="${x(hi) - x(lo)}" height="${H * .3}" fill="${C('--p1')}" opacity=".25"/>`;
+  for (let v = Math.ceil(a / (5 * MIN)) * 5 * MIN; v <= b; v += 5 * MIN) { const maj = new Date(v).getMinutes() % 15 === 0; s += `<line x1="${x(v)}" x2="${x(v)}" y1="${H * .18}" y2="${H * (maj ? .55 : .4)}" stroke="#222" stroke-width="${maj ? 2 : 1}"/>`; if (maj) s += `<text x="${x(v)}" y="${H * .9}" text-anchor="middle" font-size="${fs}" fill="#222">${hm(v)}</text>`; }
+  s += `<line x1="${x(latest)}" x2="${x(latest)}" y1="2" y2="${H * .62}" stroke="${C('--alarm')}" stroke-width="3"/><text x="${x(latest) - 4}" y="${fs}" text-anchor="end" font-size="${fs * .9}" fill="${C('--alarm')}" font-weight="700">LATEST</text>`;
+  s += `<path d="M${x(pull)},${H * .62} l-7,-${H * .5} h14z" fill="#111"/>`;
+  svg.innerHTML = s;
+}
+
+// ---- annunciator + operator action ----
+{
+  const offset = last(s2) - last(s1);
+  const W = [['Behind schedule', P.status === 'behind' && 'a'], ['Oven raise advised', P.recommendation && 'a'], ['Probe 2 deviation', Math.abs(offset) > 4 && 'a'], ['Core at pull', core >= plan.pull_temp_f && 'a'],
+    ['RF link ok', 'g'], ['Oven at set point', Math.abs(last(so) - plan.low_oven_f) < 10 && 'g'], ['Model converged', P.status !== 'insufficient_data' && 'g'], ['Pull window open', NOW0 >= lo && 'a'],
+    ['Probe signal lost', false], ['Ahead of schedule', P.status === 'ahead' && 'g'], ['Rest timer', false], ['Sear ready', false]];
+  $('grid').innerHTML = W.map(([n, c]) => `<div class="w ${c || ''}">${n}</div>`).join('');
+  const r = P.recommendation;
+  $('act').innerHTML = r ? `<span class="plate" style="margin:0;background:#b2180f">OPERATOR ACTION</span><div class="t">${esc(r.action)}</div><p>${esc(r.reason)}</p><p><b>Gray band:</b> ${esc(r.gray_band_note)}</p><div class="btns"><button id="ack">ACKNOWLEDGE</button><button class="g" id="sil">SILENCE</button></div>` : '<div class="t">No action</div>';
+}
+
+// ---- mimic: oven schematic with cutaway ----
+const STOPS = [[85,'#5c1428'],[100,'#8c1c30'],[115,'#bf2637'],[125,'#d6505a'],[133,'#e3807f'],[141,'#c9a198'],[150,'#a99189'],[160,'#937e74'],[175,'#7d6255']];
+const hex = h => [1,3,5].map(i => parseInt(h.slice(i, i + 2), 16));
+const heat = t => { if (t <= STOPS[0][0]) return STOPS[0][1]; for (let i = 1; i < STOPS.length; i++) if (t <= STOPS[i][0]) { const [a, ca] = STOPS[i - 1], [b, cb] = STOPS[i], f = (t - a) / (b - a), x = hex(ca), y = hex(cb); return 'rgb(' + x.map((v, k) => Math.round(v + (y[k] - v) * f)).join(',') + ')'; } return STOPS[STOPS.length - 1][1]; };
+{
+  const prof = P.profile.slice().sort((a, b) => a[0] - b[0]);
+  const at = d => { for (let i = 1; i < prof.length; i++) if (d <= prof[i][0]) { const [a, ta] = prof[i - 1], [b, tb] = prof[i]; return ta + (tb - ta) * (d - a) / (b - a); } return prof[prof.length - 1][1]; };
+  const FACE = 'M150,262 C134,214 150,160 205,145 C252,132 315,140 336,178 C356,210 352,256 328,278 C290,298 188,298 150,262 Z', cx = 244, cy = 222;
+  let s = `<rect x="70" y="40" width="380" height="290" rx="10" fill="#e7e9e3" stroke="#262a27" stroke-width="5"/>
+  <rect x="88" y="58" width="344" height="254" rx="4" fill="#3a2c24"/>
+  <g stroke="#e8251a" stroke-width="4" fill="none" opacity=".85"><path d="M100,300 q10,-8 20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0"/></g>
+  <line x1="100" y1="290" x2="420" y2="290" stroke="#9aa296" stroke-width="4"/>
+  <text x="260" y="32" text-anchor="middle" font-size="18" font-weight="700" fill="#151816">OVEN 1 · SET ${plan.low_oven_f}°F · AIR ${last(so).toFixed(0)}°F</text>`;
+  for (let k = 0; k <= 44; k++) { const d = k / 44, sc = Math.max(.015, 1 - d); s += `<path d="${FACE}" fill="${heat(at(d))}" transform="translate(${cx},${cy}) scale(${sc.toFixed(3)}) translate(${-cx},${-cy})"/>`; }
+  s += `<path d="${FACE}" fill="none" stroke="#5a2f17" stroke-width="5"/><ellipse cx="312" cy="258" rx="20" ry="12" fill="#efe4cc" stroke="#8a7656"/>`;
+  // probe lines to transmitter boxes (P&ID style)
+  const q1 = [cx, cy], q2 = [cx + 40, cy - 34], q3 = [400, 110];
+  s += `<g fill="none" stroke-width="3"><path d="M${q1[0]},${q1[1]} L${q1[0] - 40},120 L${q1[0] - 40},80 L20,80" stroke="${C('--p1')}"/><path d="M${q2[0]},${q2[1]} L${q2[0] + 30},100 L${q2[0] + 30},72 L470,72 L470,150 L490,150" stroke="${C('--p2')}"/><path d="M${q3[0]},${q3[1]} L470,${q3[1] + 120} L490,230" stroke="${C('--oven')}"/></g>`;
+  s += `<circle cx="${q1[0]}" cy="${q1[1]}" r="7" fill="${C('--p1')}" stroke="#fff" stroke-width="2"/><circle cx="${q2[0]}" cy="${q2[1]}" r="7" fill="${C('--p2')}" stroke="#fff" stroke-width="2"/><circle cx="${q3[0]}" cy="${q3[1]}" r="7" fill="${C('--oven')}" stroke="#fff" stroke-width="2"/>`;
+  const box = (x, y, tag, v) => `<rect x="${x}" y="${y}" width="104" height="54" rx="3" fill="#1d201e"/><text x="${x + 8}" y="${y + 19}" font-size="15" fill="#c9cfc6" font-weight="600">${tag}</text><text x="${x + 96}" y="${y + 46}" text-anchor="end" font-size="24" fill="#ff5040" font-family="Consolas,monospace">${v}</text>`;
+  s += box(-30, 86, 'TE-1 MEAT', last(s1).toFixed(1)) + box(490, 124, 'TE-2 MEAT', last(s2).toFixed(1)) + box(490, 204, 'TE-3 AIR', last(so).toFixed(0));
+  const gray = prof.filter(([, t]) => t >= 140).pop(), rad = M.roast.girth_in / (2 * Math.PI);
+  s += `<text x="260" y="356" text-anchor="middle" font-size="16" fill="#151816">Surface ${prof[0][1].toFixed(0)}° · gray band ${(gray ? gray[0] * rad : 0).toFixed(1)} in · center ${prof[prof.length - 1][1].toFixed(1)}°</text>
+  <text x="260" y="376" text-anchor="middle" font-size="13" fill="#3c423d">3D view (three.js, roast.glb) replaces this cutaway</text>`;
+  $('mim').setAttribute('viewBox', '-34 0 632 382');
+  $('mim').innerHTML = s;
+}
+
+// ---- analog gauges ----
+function gauge({ label, min, max, val, unit, step, zones = [], marks = [] }) {
+  const a0 = -225, a1 = 45, ang = v => (a0 + (Math.max(min, Math.min(max, v)) - min) / (max - min) * (a1 - a0)) * Math.PI / 180;
+  const P_ = (v, r) => [100 + r * Math.cos(ang(v)), 100 + r * Math.sin(ang(v))];
+  const arc = (v0, v1, r) => { const [x0, y0] = P_(v0, r), [x1, y1] = P_(v1, r); return `M${x0},${y0} A${r},${r} 0 ${ang(v1) - ang(v0) > Math.PI ? 1 : 0} 1 ${x1},${y1}`; };
+  let s = `<circle cx="100" cy="100" r="96" fill="#262a27"/><circle cx="100" cy="100" r="88" fill="#f6f3e6"/>`;
+  zones.forEach(([v0, v1, c]) => s += `<path d="${arc(v0, v1, 74)}" stroke="${c}" stroke-width="10" fill="none"/>`);
+  for (let v = min; v <= max + 1e-9; v += step / 2) { const maj = Math.abs((v - min) / step - Math.round((v - min) / step)) < 1e-6, [x0, y0] = P_(v, 80), [x1, y1] = P_(v, maj ? 66 : 72); s += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#151816" stroke-width="${maj ? 2.5 : 1.2}"/>`; if (maj) { const [tx, ty] = P_(v, 53); s += `<text x="${tx}" y="${ty + 5}" text-anchor="middle" font-size="14" font-weight="600" fill="#151816">${v}</text>`; } }
+  marks.forEach(([v, c, t]) => { const [x0, y0] = P_(v, 88), [x1, y1] = P_(v, 62); s += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${c}" stroke-width="4"/>`; });
+  s += `<text x="100" y="164" text-anchor="middle" font-size="14" font-weight="700" fill="#151816">${label}</text><text x="100" y="180" text-anchor="middle" font-size="12" fill="#3c423d">${unit}</text>`;
+  const [nx, ny] = P_(val, 78);
+  s += `<line x1="100" y1="100" x2="${nx}" y2="${ny}" stroke="#d0201a" stroke-width="4" stroke-linecap="round"/><circle cx="100" cy="100" r="9" fill="#262a27"/>`;
+  return `<div class="gauge"><svg viewBox="0 0 200 200" role="img" aria-label="${label} ${val.toFixed(1)} ${unit}">${s}</svg><span class="d">${val.toFixed(1)}°</span></div>`;
+}
+$('gauges').innerHTML = `<span class="plate" style="grid-column:1/-1">TEMPERATURE INDICATORS</span>` +
+  gauge({ label: 'CORE TE-1', unit: '°F · pull mark ' + plan.pull_temp_f, min: 30, max: 150, step: 20, val: last(s1), zones: [[110, plan.pull_temp_f, '#ffb000'], [plan.pull_temp_f, 150, '#e8251a']], marks: [[plan.pull_temp_f, '#e8251a']] }) +
+  gauge({ label: 'MEAT TE-2', unit: '°F', min: 30, max: 150, step: 20, val: last(s2), zones: [[110, plan.pull_temp_f, '#ffb000'], [plan.pull_temp_f, 150, '#e8251a']] }) +
+  gauge({ label: 'OVEN AIR TE-3', unit: '°F · set ' + plan.low_oven_f, min: 100, max: 300, step: 50, val: last(so), zones: [[plan.oven_min_f, plan.oven_max_f, '#58d26a']], marks: [[plan.low_oven_f, '#151816'], [P.recommendation ? P.recommendation.oven_setpoint_f : plan.low_oven_f, '#ffb000']] });
+
+// ---- strip chart ----
+function drawT() {
+  const svg = $('tsvg'), W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
+  const fs = Math.max(13, Math.min(W / 60, H / 15));
+  const L = fs * 2.8, Rt = fs * 6, top = 6, bot = fs * 1.6;
+  const ta = inAt - 15 * MIN, tb = dinner + 25 * MIN, x = v => L + (v - ta) / (tb - ta) * (W - L - Rt);
+  const y = v => top + (250 - v) / (250 - 30) * (H - top - bot);
+  let s = '';
+  for (let v = 40; v <= 250; v += 10) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(v)}" y2="${y(v)}" stroke="${v % 50 ? C('--pgrid') : C('--pgrid2')}"/>${v % 50 === 0 ? `<text x="${L - 5}" y="${y(v) + fs * .35}" text-anchor="end" font-size="${fs}" fill="#3c423d">${v}</text>` : ''}`;
+  for (let v = Math.ceil(ta / (15 * MIN)) * 15 * MIN; v <= tb; v += 15 * MIN) { const maj = new Date(v).getMinutes() === 0; s += `<line x1="${x(v)}" x2="${x(v)}" y1="${top}" y2="${H - bot}" stroke="${maj ? C('--pgrid2') : C('--pgrid')}"/>${maj ? `<text x="${x(v)}" y="${H - bot + fs * 1.15}" text-anchor="middle" font-size="${fs}" fill="#3c423d">${hm(v)}</text>` : ''}`; }
+  // future paper is shaded (not yet recorded)
+  s += `<rect x="${x(NOW0)}" y="${top}" width="${W - Rt - x(NOW0)}" height="${H - top - bot}" fill="#000" opacity=".04"/>`;
+  s += `<line x1="${L}" x2="${W - Rt}" y1="${y(plan.pull_temp_f)}" y2="${y(plan.pull_temp_f)}" stroke="${C('--alarm')}" stroke-width="2"/><text x="${L + 6}" y="${y(plan.pull_temp_f) - 6}" font-size="${fs}" fill="#151816" font-weight="700">Pull ${plan.pull_temp_f}°F</text>`;
+  const fc = P.core_forecast.map(([t, v]) => [T(t), v]), n0 = fc[0][0], sc = k => fc.map(([t, v]) => [n0 + (t - n0) * k, v]);
+  s += `<path d="${line(sc((lo - n0) / (pull - n0)).concat(sc((hi - n0) / (pull - n0)).reverse()), x, y)}Z" fill="#555" opacity=".14"/><path d="${line(fc, x, y)}" fill="none" stroke="#444" stroke-width="2" stroke-dasharray="6 5"/>`;
+  s += `<line x1="${x(inAt)}" x2="${x(pull)}" y1="${y(plan.low_oven_f)}" y2="${y(plan.low_oven_f)}" stroke="#444" stroke-dasharray="2 4"/>`;
+  s += `<path d="${line(so, x, y)}" fill="none" stroke="${C('--oven')}" stroke-width="2"/><path d="${line(s2, x, y)}" fill="none" stroke="${C('--p2')}" stroke-width="2"/><path d="${line(s1, x, y)}" fill="none" stroke="${C('--p1')}" stroke-width="2.5"/>`;
+  // pen carriage at now
+  s += `<line x1="${x(NOW0)}" x2="${x(NOW0)}" y1="${top}" y2="${H - bot}" stroke="#151816" stroke-width="1.5"/>`;
+  [[s1, C('--p1')], [s2, C('--p2')], [so, C('--oven')]].forEach(([ser, c]) => s += `<path d="M${x(NOW0)},${y(last(ser))} l10,-6 v12z" fill="${c}" stroke="#151816" stroke-width="1"/>`);
+  s += `<line x1="${x(dinner)}" x2="${x(dinner)}" y1="${top}" y2="${H - bot}" stroke="${C('--alarm')}" stroke-width="2" stroke-dasharray="8 4"/><text x="${x(dinner) - 6}" y="${y(60)}" text-anchor="end" font-size="${fs}" font-weight="700" fill="#151816">Dinner ${hm(dinner)}</text>`;
+  const lx = W - Rt + fs * .5;
+  s += `<circle cx="${x(pull)}" cy="${y(plan.pull_temp_f)}" r="6" fill="#151816" stroke="${C('--paper')}" stroke-width="2"/><text x="${lx}" y="${y(plan.pull_temp_f) + fs * .35}" font-size="${fs}" font-weight="700" fill="#151816">Pull ${hm(pull)}</text>`;
+  s += `<text x="${lx}" y="${y(last(so)) + fs * .35}" font-size="${fs}" fill="#151816">Oven ${last(so).toFixed(0)}°</text>`;
+  s += `<text x="${x(NOW0) + 14}" y="${y(last(s1)) + fs * 1.2}" font-size="${fs}" fill="#151816">Meat 1 ${last(s1).toFixed(1)}</text><text x="${x(NOW0) + 14}" y="${y(last(s2)) - fs * .5}" font-size="${fs}" fill="#151816">Meat 2 ${last(s2).toFixed(1)}</text>`;
+  s += `<line id="xh" y1="${top}" y2="${H - bot}" stroke="#151816" visibility="hidden"/>`;
+  svg.innerHTML = s;
+  const tip = $('tip');
+  svg.onpointermove = e => {
+    const r = svg.getBoundingClientRect(), px = e.clientX - r.left, tv = ta + (px - L) / (W - L - Rt) * (tb - ta);
+    if (px < L || px > W - Rt) { $('xh').setAttribute('visibility', 'hidden'); tip.style.display = 'none'; return; }
+    const near = ser => ser.reduce((b, p) => Math.abs(p[0] - tv) < Math.abs(b[0] - tv) ? p : b);
+    $('xh').setAttribute('x1', px); $('xh').setAttribute('x2', px); $('xh').setAttribute('visibility', 'visible');
+    tip.innerHTML = tv <= NOW0 ? `<b>${ampm(near(s1)[0])}</b> · Meat 1 ${near(s1)[1].toFixed(1)}° · Meat 2 ${near(s2)[1].toFixed(1)}° · Oven ${near(so)[1].toFixed(0)}°` : tv <= pull ? `<b>${ampm(near(fc)[0])}</b> forecast core ${near(fc)[1].toFixed(1)}°` : `<b>${ampm(tv)}</b> after pull`;
+    tip.style.display = 'block'; tip.style.left = Math.min(px + 12, W - tip.offsetWidth) + 'px'; tip.style.top = (e.clientY - r.top + 12) + 'px';
+  };
+  svg.onpointerleave = () => { $('xh').setAttribute('visibility', 'hidden'); tip.style.display = 'none'; };
+}
+
+// ---- mode lamps ----
+{
+  const st = [['Setup', T(M.events[0].t), 'done'], ['Low roast', inAt, 'now'], ['Rest', pull], ['Sear preheat', pull + plan.rest_min * MIN], ['Sear', pull + (plan.rest_min + plan.sear_preheat_min) * MIN], ['Served', ready]];
+  $('lamps').innerHTML = st.map(([n, t, c]) => `<div class="lamp ${c || ''}"><i></i><b>${n}</b><span>${c ? '' : '~'}${hm(t)}</span></div>`).join('');
+}
+// ---- alarm typer ----
+{
+  const L = [[-589, 'ALM', 'TE-2 DEVIATION +6.1 F  OFF-CENTER', 1], [-120, 'INF', 'PULL WINDOW NARROWED +/-13 MIN'], [0, 'ALM', 'SCHEDULE BEHIND 12 MIN  ADVISE 225 F', 1], [4, 'INF', `TE-1 ${last(s1)} F  CRC OK`], [7, 'INF', `MODEL FIT RMSE ${P.fitted_params.rmse_f} F`]];
+  $('tape').innerHTML = L.map(([o, k, m, r]) => `<div class="${r ? 'r' : ''}">${new Date(NOW0 + o * 1000).toTimeString().slice(0, 8)} ${k} ${esc(m)}</div>`).join('');
+}
+function tick() {
+  const n = nowMs(), d = new Date(n);
+  seg7(hms((pull - n) / 1000));
+  $('met').textContent = hms((n - inAt) / 1000);
+  $('wall').textContent = p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+}
+tick(); setInterval(tick, 1000);
+document.addEventListener('click', e => { if (e.target.id === 'ack' || e.target.id === 'sil') e.target.textContent = e.target.id === 'ack' ? 'ACKNOWLEDGED' : 'SILENCED'; });
+const ro = new ResizeObserver(() => { drawT(); drawEdge(); });
+ro.observe($('paper')); ro.observe($('edge'));
+}
+</script>
+</body>
+</html>
