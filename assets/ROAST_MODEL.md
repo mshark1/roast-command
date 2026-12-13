@@ -25,7 +25,7 @@ made with a material used only for the preview. It is **not** in the glb.
 |---|---|---|---|
 | `Roast` | - | - | Root node with identity transform at the origin. **Scale this node.** |
 | `Roast_Meat` | `Roast_Meat_Raw` red (0.45, 0.022, 0.025), roughness 0.55 | 10,400 | Lean rib-eye block. A closed, watertight 2-manifold with outward normals and even quad density (about 5-6 mm edges). The ends are flat cut faces with a 10 mm rounded edge. |
-| `Roast_FatCap` | `Roast_Fat` cream (0.89, 0.77, 0.51), roughness 0.45 | 8,424 | Closed crescent shell over the top and the +Y (outer) side. It is up to about 17 mm thick and tapers to about 1.5 mm at its edges. Its inner surface sits 0.8 mm inside the meat to avoid gaps. |
+| `Roast_FatCap` | `Roast_Fat` cream (0.89, 0.77, 0.51), roughness 0.45 | 8,424 | Closed crescent shell over the top and the +Y (outer) side. It is up to about 16 mm thick and tapers to about 1.5 mm at its edges. Its inner surface sits 0.8 mm inside the meat to avoid gaps. |
 | `Roast_Crust` | `Roast_Crust_Browned` brown (0.15, 0.036, 0.010), roughness 0.7 | 15,680 | Thin closed tube (about 3.3 mm thick: 0.8 mm outside the meat/fat surface and 2.5 mm inside it) that wraps the outer surface. It is open at the flat ends, so the ends show meat and fat. Each end is closed by an annulus, so the mesh is still watertight. **Show it for the seared or browned look. Hide it, or fade it in, for the raw look.** |
 | `Roast_Bones` | `Roast_Bone` (0.81, 0.71, 0.54), roughness 0.5 | 3,936 | 3 rib bones, each closed. They sit under the meat (the roast stands on them) and stick out about 35 mm past the fat cap on the +Y side (frenched tips). |
 
