@@ -1,0 +1,92 @@
+# roast3d: retro 3D roast viewer
+
+This is an ES module with no build step. It uses three.js r187, vendored in `../vendor/three/` (see `../vendor/README.md`).
+It needs no import map, because every import is relative.
+
+```js
+import { createRoastViewer } from '/roast3d/roast3d.js';
+const v = await createRoastViewer(containerEl, {
+  glbUrl: '/assets/roast_retro.glb',
+  crossSectionUrl: '/assets/roast_retro_cross_section.json',
+  twine: 'line',        // 'line' (default) | 'tube' | 'none'
+  autoRotate: true,
+  quality: 'auto',      // 'auto' (steps down when fps < 40) | 'high' (always bloom + MSAA) | 'low' (no bloom)
+  autoScan: true,       // play the scan sweep on the first profile and on phase changes
+});
+v.update({ roast: { length_in, girth_in }, profile: [[depthFrac, tempF], ...], pullTempF, phase,
+           probes: [{ probe_id, role, label, temp_f, stale }] });  // any field optional; cheap, call often
+v.scan(); v.setTwine('tube'); v.setAutoRotate(false); v.resize(); v.dispose();
+v.colorScale   // { minF: 35, maxF: 160, bandF: 10, stops: [{ f, color: '#rrggbb' }], colorAt(f) -> '#rrggbb' }
+v.twineColor   // '#ff3cf0'
+v.stats        // { fps, tier, bloom }
+```
+
+The container must have a size, because the canvas fills it at 100% x 100%. A ResizeObserver tracks
+the container, so `resize()` is only needed in unusual cases. The viewer renders a black background.
+
+## Data mapping
+
+* `profile` uses the `prediction.profile` convention (0 = surface, 1 = thermal center). It is resampled to 64
+  points and tweened over about 0.5 s. The cut face colors each fragment from its depth below the
+  outer polygon at x = 0, using a 160x104 signed-distance texture built from the cross-section JSON
+  at load. Bands are 10 °F wide and have contour lines. The pull temperature is drawn as a white
+  isotherm. Fat, which lies outside the `meat` polygon, is shown desaturated. The exterior is tinted by
+  the surface temperature, at depth 0.
+* `probes`: the first two entries with `role: 'meat'` (or no role) get needles. Probe 1 goes to the
+  thermal center and is labeled `PROBE 1 CORE 95°F`. Probe 2 goes to an off-center spot. The label
+  text comes from `label`, or from `probe N` when there is none. The swatch is the probe temperature
+  on the color scale. A stale probe, or one with a null temperature, is drawn gray and labeled `STALE`.
+* `roast`: the root node is scaled by `length/7.5 in` and `girth/21 in`, clamped to 0.5-2.5 and 0.7-1.4
+  (ROAST_MODEL.md, retro variant). The camera refits to the new size.
+* `phase`: `sear` and `sear_preheat` heat the exterior and the wireframe, `rest` slows the turntable,
+  `done` stops the turntable and turns the wire green, and `setup` dims the cut face. Each phase
+  change replays the scan.
+
+## Look and motion
+
+The look follows `assets/preview_retro.png`. The meat is faceted Lambert with a cyan edge overlay. The
+stencil-capped cut face shows the false-color thermal ramp. The removed half is drawn as a wire-only
+ghost, pulled back 0.13 m x the length scale. The scene also has a green grid with fog, white corner
+brackets and UnrealBloom.
+
+**Twine** is drawn as magenta (`#ff3cf0`) line-art loops. The loop centerlines are extracted from
+`Roast_Twine`, and the meat's own pinch is kept. Magenta was chosen because it is not on the
+blue-to-red thermal ramp, it doesn't read as "hottest" the way warm white would, and it stands apart
+from the cyan wire, green grid and white needle and brackets.
+
+The **turntable** is a slow ±29° sway around a 3/4 view, so the cut face stays readable. Dragging
+pauses it, and it resumes 8 s after the drag ends. The **scan** sweep moves a glowing plane from the
+far end to the cut, and the ghost then slides back. The idle effects are a grid shimmer and a rare
+label flicker. Under `prefers-reduced-motion` there is no turntable, sweep, shimmer, flicker or
+tweening.
+
+## Performance
+
+The meshes total about 10k triangles. Tier 0 uses bloom, a HalfFloat target with 4x MSAA and a
+stencil buffer, and a device pixel ratio of up to 2. With `quality: 'auto'`, the viewer measures fps
+every 2 s. Below 40 fps it drops one tier: tier 1 turns off MSAA and lowers the pixel ratio to about
+1.25, tier 2 turns off bloom, and tier 3 renders at 0.75x resolution. Rendering pauses while the
+container is off-screen or the tab is hidden. The demo ran at 60 fps on the dev machine at tier 0.
+
+## Local testing (without the Python server)
+
+Serve the **repo root**, so that `../../assets/` resolves:
+
+```sh
+cd roast-command && python -m http.server 8765
+# open http://127.0.0.1:8765/web/roast3d/demo.html
+```
+
+The demo URLs (`../../assets/...`) also work when the real server serves the page at `/roast3d/demo.html`.
+The demo accepts these query parameters: `t=0..1` (cook time), `phase=`, `twine=`, `quality=`,
+`still` (no turntable), `noscan`, `bare` (hides the panel), `stale2` and `hide=cap,...` (debug).
+
+Screenshots are produced by `node tools/shoot.mjs <demo-url> <outDir> name=query ...`. The script drives
+headless Edge or Chrome over CDP and needs Node 22+ for the built-in WebSocket. Example:
+
+```sh
+node tools/shoot.mjs http://127.0.0.1:8765/web/roast3d/demo.html screens "mid=still=1&noscan=1&t=0.4&quality=high"
+```
+
+Don't use `msedge --screenshot --virtual-time-budget`: with bloom, its frames often come out blank.
+`screens/` holds early cook (t=0.08), mid cook (0.4), at pull (0.718) and sear (0.9).

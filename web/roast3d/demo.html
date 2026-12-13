@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roast Command · 3D viewer demo</title>
+<style>
+  :root{--bg:#000;--ink:#c8fff8;--dim:#4f8f88;--line:#16403c;--mono:"Consolas","Lucida Console","Cascadia Mono",monospace}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.35 var(--mono)}
+  body{display:grid;grid-template-columns:minmax(0,1fr) 300px;height:100vh}
+  body.bare{grid-template-columns:minmax(0,1fr)}
+  body.bare #panel{display:none}
+  #view{position:relative;min-height:300px}
+  #hud{position:absolute;left:14px;top:10px;pointer-events:none;color:#26ffe6;text-shadow:0 0 6px #26ffe6aa;font-size:15px;letter-spacing:.06em}
+  #legend{position:absolute;right:14px;bottom:12px;width:280px;pointer-events:none}
+  #legend .bar{height:12px;border:1px solid #26ffe6aa}
+  #legend .ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--dim);margin-top:3px}
+  #panel{border-left:1px solid var(--line);padding:14px;overflow:auto;background:#020707}
+  h1{font-size:15px;margin:0 0 12px;color:#26ffe6;letter-spacing:.08em}
+  fieldset{border:1px solid var(--line);margin:0 0 12px;padding:8px 10px}
+  legend{color:var(--dim);padding:0 4px}
+  button{font:inherit;background:#041514;color:var(--ink);border:1px solid #1e5a54;padding:5px 8px;margin:2px;cursor:pointer;min-height:32px}
+  button.on{background:#0b3d39;border-color:#26ffe6}
+  input[type=range]{width:100%}
+  .row{display:flex;justify-content:space-between;gap:8px}
+  #stats{color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<div id="view">
+  <div id="hud"></div>
+  <div id="legend"><div class="bar" id="lbar"></div><div class="ticks" id="lticks"></div></div>
+</div>
+<div id="panel">
+  <h1>ROAST3D // DEMO</h1>
+  <fieldset><legend>Cook time</legend>
+    <input id="t" type="range" min="0" max="1000" value="400">
+    <div class="row"><span id="tl"></span><span id="pl"></span></div>
+  </fieldset>
+  <fieldset><legend>Phase (override)</legend><div id="phases"></div></fieldset>
+  <fieldset><legend>Twine</legend><div id="twines"></div></fieldset>
+  <fieldset><legend>View</legend>
+    <button id="scan">SCAN</button>
+    <button id="rot" class="on">AUTO-ROTATE</button>
+    <div class="row" style="margin-top:6px"><label>length <input id="len" type="number" value="7.5" step="0.5" style="width:4em"></label>
+      <label>girth <input id="gir" type="number" value="21" step="0.5" style="width:4em"></label></div>
+  </fieldset>
+  <div id="stats"></div>
+</div>
+<script type="module">
+import { createRoastViewer } from './roast3d.js';
+
+const q = new URLSearchParams(location.search);
+if (q.has('bare')) document.body.classList.add('bare');
+const $ = id => document.getElementById(id);
+const PULL = 118;
+
+// Plausible reverse-sear cook (low oven, rest, sear) as a function of t in [0, 1].
+function cook(t) {
+  let phase, core, surf, n;
+  if (t < 0.72) { const s = t / 0.72; phase = 'low_roast';
+    core = 38 + (PULL - 38) * Math.pow(s, 1.25); surf = 38 + 132 * (1 - Math.exp(-s * 5)); n = 5 - 3.4 * s; }
+  else if (t < 0.84) { const r = (t - 0.72) / 0.12; phase = 'rest';
+    core = PULL + 6 * r; surf = 170 - 45 * r; n = 1.6 - 0.4 * r; }
+  else if (t < 0.97) { const r = (t - 0.84) / 0.13; phase = 'sear';
+    core = 124 + 2 * r; surf = 125 + 300 * (1 - Math.exp(-r * 4)); n = 8; }
+  else { phase = 'done'; core = 127; surf = 150; n = 2; }
+  const profile = [];
+  for (let i = 0; i <= 20; i++) { const f = i / 20; profile.push([f, +(core + (surf - core) * Math.pow(1 - f, n)).toFixed(1)]); }
+  const at = f => core + (surf - core) * Math.pow(1 - f, n);
+  return { phase, core, surf, profile, probe2: at(0.55) };
+}
+
+const view = $('view');
+const v = await createRoastViewer(view, {
+  glbUrl: '../../assets/roast_retro.glb',
+  crossSectionUrl: '../../assets/roast_retro_cross_section.json',
+  twine: q.get('twine') || 'line',
+  autoRotate: !q.has('still'),
+  quality: q.get('quality') || 'auto',
+  autoScan: !q.has('noscan'),
+});
+window.viewer = v;
+if (q.has('hide')) { const I = v._internals; for (const k of q.get('hide').split(',')) { const o = I[k]; if (o) o.visible = false; else I.scene.traverse(n => { if (n.type === k) n.visible = false; }); } }
+
+// legend from v.colorScale
+const cs = v.colorScale;
+$('lbar').style.background = `linear-gradient(90deg,${cs.stops.map(s => `${s.color} ${((s.f - cs.minF) / (cs.maxF - cs.minF) * 100).toFixed(1)}%`).join(',')})`;
+$('lticks').innerHTML = cs.stops.filter((_, i) => i % 2 === 0 || i === cs.stops.length - 1).map(s => `<span>${s.f}°F</span>`).join('');
+
+let phaseOverride = q.get('phase') || null;
+function push() {
+  const t = $('t').value / 1000, c = cook(t);
+  const phase = phaseOverride || c.phase;
+  v.update({
+    roast: { length_in: +$('len').value, girth_in: +$('gir').value },
+    profile: c.profile, pullTempF: PULL, phase,
+    probes: [
+      { probe_id: 'tp08s-1', role: 'meat', label: 'probe 1', temp_f: +c.core.toFixed(1), stale: false },
+      { probe_id: 'tp08s-2', role: 'meat', label: 'probe 2', temp_f: +c.probe2.toFixed(1), stale: q.has('stale2') },
+      { probe_id: 'tp07s-1', role: 'ambient', label: 'oven', temp_f: 200, stale: false },
+    ],
+  });
+  const mins = Math.round(t * 330);
+  $('tl').textContent = `T+${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`;
+  $('pl').textContent = phase.toUpperCase();
+  $('hud').textContent = `PHASE ${phase.toUpperCase()}   CORE ${Math.round(c.core)}°F   SURFACE ${Math.round(c.surf)}°F   PULL ${PULL}°F`;
+  document.querySelectorAll('#phases button').forEach(b => b.classList.toggle('on', (b.dataset.p || null) === phaseOverride));
+}
+if (q.has('t')) $('t').value = Math.round(+q.get('t') * 1000);
+$('t').addEventListener('input', push);
+$('len').addEventListener('change', push); $('gir').addEventListener('change', push);
+
+for (const p of ['', 'setup', 'low_roast', 'rest', 'sear_preheat', 'sear', 'done']) {
+  const b = document.createElement('button'); b.textContent = p || 'auto'; b.dataset.p = p;
+  b.onclick = () => { phaseOverride = p || null; push(); };
+  $('phases').append(b);
+}
+let twine = q.get('twine') || 'line';
+for (const s of ['line', 'tube', 'none']) {
+  const b = document.createElement('button'); b.textContent = s;
+  b.onclick = () => { twine = s; v.setTwine(s); document.querySelectorAll('#twines button').forEach(x => x.classList.toggle('on', x === b)); };
+  b.classList.toggle('on', s === twine);
+  $('twines').append(b);
+}
+$('scan').onclick = () => v.scan();
+let rot = !q.has('still'); $('rot').classList.toggle('on', rot);
+$('rot').onclick = () => { rot = !rot; v.setAutoRotate(rot); $('rot').classList.toggle('on', rot); };
+setInterval(() => { const s = v.stats; $('stats').textContent = `${s.fps} fps · quality tier ${s.tier} · bloom ${s.bloom ? 'on' : 'off'} · twine ${v.twineColor}`; }, 1000);
+push();
+</script>
+</body>
+</html>
