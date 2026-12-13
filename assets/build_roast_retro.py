@@ -25,7 +25,7 @@ TARGET_GIRTH = 21 * 0.0254
 A, B_TOP, B_BOT = 0.088, 0.060, 0.046
 N_FULL, N_TIP, N_BOTE = 2.7, 2.2, 3.4
 TAPER_TOP, TAPER_BOT = 0.20, 0.10
-CONCAVE, CONCAVE_W, CONCAVE_Y = 0.0045, 0.030, -0.005
+CONCAVE, CONCAVE_W, CONCAVE_Y = 0.011, 0.048, -0.005
 FAT_T = 0.013
 FAT_START, FAT_END = math.radians(-35), math.radians(165)
 FAT_INSET = 0.0008
@@ -33,15 +33,15 @@ FAT_INSET = 0.0008
 # twine
 N_TWINE = 6
 TWINE_X = [-L / 2 + (i + 0.5) * L / N_TWINE for i in range(N_TWINE)]   # = +-2H, +-6H, +-10H
-TW_R, TW_SIDES, TW_EMBED = 0.0013, 6, 0.4    # tube radius, sides, fraction of radius sunk in
-PINCH, BULGE, PINCH_SIG = 0.0025, 0.0010, 0.006
+TW_R, TW_SIDES, TW_EMBED = 0.0028, 8, 0.25    # tube radius, sides, fraction of radius sunk in
+PINCH, BULGE, PINCH_SIG = 0.0040, 0.0010, 0.007
 
 # mid-cook thermal state used for the baked vertex colors / preview
 T_CORE_F, T_SURF_F, N_BANDS = 95.0, 140.0, 8
 RAMP = [(0.00, (0.02, 0.02, 0.45)), (0.18, (0.00, 0.25, 1.00)), (0.38, (0.00, 0.95, 1.00)),
         (0.56, (0.10, 1.00, 0.25)), (0.76, (1.00, 0.95, 0.00)), (0.90, (1.00, 0.45, 0.00)),
         (1.00, (1.00, 0.05, 0.05))]
-TWINE_RGB = (1.0, 0.55, 0.15)
+TWINE_RGB = (1.0, 0.42, 0.03)
 WIRE_RGB = (0.15, 1.0, 0.9)
 GHOST_DX = 0.13       # preview: removed half is pulled back along -X and drawn as wire only
 
@@ -511,7 +511,7 @@ def build_preview():
     capw = finish(bm, "Prev_CutCapGrid", FILL, pcoll, meat_color)
     bm = bmesh.new(); build_fat(bm, half_hi)
     out["fat"] = finish(bm, "Prev_FatHalf", FILL, pcoll, meat_color)
-    tw_mat = emission_mat("Retro_Twine", TWINE_RGB, 2.0)
+    tw_mat = emission_mat("Retro_Twine", (1.0, 0.32, 0.0), 1.8)
     bm = bmesh.new(); build_twine(bm, [x for x in TWINE_X if x > 0])
     finish(bm, "Prev_Twine", tw_mat, pcoll, twine_color)
     # removed half, pulled back and drawn as wire only
@@ -529,8 +529,6 @@ def build_preview():
     for g in (gm, gf):
         wire_of(g, g.name + "_Wire", WIRE_RGB, 2.0, 0.0004)
         g.hide_render = g.hide_viewport = True
-    wire_of(gt, "Prev_GhostTwine_Wire", TWINE_RGB, 1.5, 0.0003)
-    gt.hide_render = gt.hide_viewport = True
 
     z_floor = min(q[1] for q in OUTER0 + MEAT0)
     # glowing grid floor
@@ -546,7 +544,7 @@ def build_preview():
 
     # bounding-box corner brackets
     xs = [-L / 2 - GHOST_DX, L / 2]
-    ys = [min(q[0] for q in OUTER0), max(q[0] for q in OUTER0)]
+    ys = [min(q[0] for q in OUTER0) - TW_R, max(q[0] for q in OUTER0) + TW_R]
     zs = [z_floor, max(q[1] for q in OUTER0)]
     cu = bpy.data.curves.new("Prev_Brackets", "CURVE")
     cu.dimensions = "3D"

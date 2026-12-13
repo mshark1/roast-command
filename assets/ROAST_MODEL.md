@@ -161,7 +161,7 @@ fat cap over the top and the tapering side, 6 loops of butcher's twine. `roast.g
 
 | File | What |
 |---|---|
-| `roast_retro.glb` | Root `Roast` + `Roast_Meat`, `Roast_FatCap`, `Roast_Twine`. **9,188 triangles**, flat normals, vertex colors (`COLOR_0`), one material `Retro_Thermal` (white base color x vertex color). |
+| `roast_retro.glb` | Root `Roast` + `Roast_Meat`, `Roast_FatCap`, `Roast_Twine`. **10,448 triangles**, flat normals, vertex colors (`COLOR_0`), one material `Retro_Thermal` (white base color x vertex color). |
 | `roast_retro_cross_section.json` | `outer` (meat + fat) and `meat` polygons at x = 0 (48 points each, same `(u, v)` convention as `roast_cross_section.json`; they include the teardrop and the concave bottom), thermal center, max depth, pan level, twine x positions, and the color ramp. |
 | `roast_retro.blend` | Copy of the Blender file. Scene `RoastCommand`: export objects in collection `RoastCommand` (hidden), style-test rig in `RoastCommand_Preview`. |
 | `preview_retro.png` | 1600x900 EEVEE style test: half roast cut at x = 0, removed half pulled back as wire-only ghost, probe entering the kept half to the core crosshair. |
@@ -173,10 +173,10 @@ the length only (about 2.5 in per rib).
 | Node | Tris | Notes |
 |---|---|---|
 | `Roast_Meat` | 3,036 | 48-point teardrop profile (~11 mm edges) x 27 stations (7.9 mm). Ends are rounded (15.8 mm radius, 3 steps) with a few mm of irregularity; end faces are 15 x 9 Coons quad grids. |
-| `Roast_FatCap` | 2,696 | Crescent shell over the top and +Y (tapering) side, up to ~13 mm thick. |
-| `Roast_Twine` | 3,456 | 6 closed loops, 6-sided tubes of 1.3 mm radius, at x = +-0.0158, +-0.0475, +-0.0792. They ride on the surface, sunk in by 40% of their radius. |
+| `Roast_FatCap` | 2,804 | Crescent shell over the top and +Y (tapering) side, up to ~13 mm thick. |
+| `Roast_Twine` | 4,608 | 6 closed loops, 8-sided tubes of 2.8 mm radius, at x = +-0.0158, +-0.0475, +-0.0792. They stand proud of the surface, sunk in by only 25% of their radius. |
 
-The meat and fat surface is pinched in 2.5 mm under each loop and bulges 1 mm between loops,
+The meat and fat surface is pinched in 4 mm under each loop and bulges 1 mm between loops,
 which gives the scalloping. All three meshes are closed, all-quad 2-manifolds (0 non-manifold
 edges). There is no crust and no bone object.
 
@@ -189,18 +189,18 @@ loops). In the scaling snippet above use `measuredLength_m / 0.19` and
 | three.js | min | max |
 |---|---|---|
 | body x | -0.098 | 0.098 (the irregular ends stick out up to 3 mm past +-0.095) |
-| body y (up) | -0.063 | 0.063. **Pan level y = -0.063** |
-| body z (+Y blender = -z: the fat / tapering side) | -0.098 | 0.098 |
-| thermal center (y, z) | 0.0000 | 0.0358 (on the fuller side) |
+| body y (up) | -0.061 | 0.061. **Pan level y = -0.061** |
+| body z (+Y blender = -z: the fat / tapering side) | -0.099 | 0.099 (twine adds up to ~1.5 mm) |
+| thermal center (y, z) | 0.0030 | 0.0361 (on the fuller side); max depth 0.0578 m |
 
 End view: the fuller side is Blender -Y (three.js +z). The section tapers toward Blender +Y
 (three.js -z), where the fat cap wraps around. The bottom is slightly concave near the middle,
-about 4.5 mm deep, where the ribs were.
+about 11 mm deep and spanning most of the bottom width, where the rib rack sat. The roast rests on the two edges of that hollow.
 
 **Vertex colors** are one flat color per face (corner domain), for a fixed mid-cook state:
 95 F core, 140 F surface, 8 bands. Meat and fat are colored by 3D depth below the surface,
 `min(distance to the outer polygon, distance to the nearest end)`. Every exported face is on
-the surface, so the outside is red/orange. The twine is amber (1.0, 0.55, 0.15 sRGB).
+the surface, so the outside is red/orange. The twine is orange-amber (1.0, 0.42, 0.03 sRGB).
 For a live cook, ignore `COLOR_0` on meat and fat and color from your temperature model. The
 cut face is where the bands show, and it comes from the stencil cap.
 
@@ -216,9 +216,10 @@ cut face is where the bands show, and it comes from the stencil cap.
 - Wireframe on meat and fat: `new LineSegments(new WireframeGeometry(mesh.geometry), new LineBasicMaterial({ color: 0x26ffe6, transparent: true, blending: AdditiveBlending, depthWrite: false }))`,
   added as a child of each mesh. Use `EdgesGeometry(geom, 1)` instead to drop quad diagonals.
   Add `polygonOffset` (factor 1, units 1) on the fill so the lines win the depth test.
-- Twine: `MeshBasicMaterial({ color: 0xff8c26 })` (amber, self-lit, no wireframe), so it glows
-  differently from the cyan lines. Do not clip it, or clip it with the same plane and no cap.
-- Floor: `GridHelper(1.2, 48, 0x1aff59, 0x1aff59)` at three.js y = -0.063 (x roast scale),
+- Twine: `MeshBasicMaterial({ color: 0xff6a08 })` (orange-amber, self-lit, no wireframe), pushed
+  above the bloom threshold (e.g. `color.multiplyScalar(1.8)` with `toneMapped: false`) so it
+  glows on both halves and reads as string, not as a thermal band. Do not clip it, or clip it with the same plane and no cap.
+- Floor: `GridHelper(1.2, 48, 0x1aff59, 0x1aff59)` at three.js y = -0.061 (x roast scale),
   additive, opacity ~0.5. Fog (`scene.fog = new Fog(0x000000, 0.5, 1.6)`) fades its far edge.
 - Cutaway: a `Plane(new Vector3(-1, 0, 0), 0)` in `clippingPlanes` on meat and fat, capped
   with the stencil technique (`webgl_clipping_stencil`). The cap is a quad on the plane whose
