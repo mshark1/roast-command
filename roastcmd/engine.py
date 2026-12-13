@@ -33,6 +33,8 @@ DT = 60.0
 HORIZON_MIN = 14 * 60
 ENSEMBLE = 40
 DISAGREE_F = 5.0
+NOWCAST_W = 0.5
+NOWCAST_GAP_F = 25.0
 
 
 def _note_kind(e: PhaseEvent) -> str:
@@ -292,6 +294,9 @@ class CookEngine:
                 p10 = p50 = p90 = 0.0
                 notes.append(f"PULL NOW: coolest meat probe reads {coolest.temp_f:.0f} F "
                              f"(target {plan.pull_temp_f:.0f} F).")
+        if not pull_now and latest and NOWCAST_W > 0:
+            shift = self._nowcast_shift(meat_now, min(latest.values(), key=lambda r: r.temp_f), now, float(p50))
+            p10, p50, p90 = (max(0.0, float(x) + shift) for x in (p10, p50, p90))
         if never.mean() > 0.5 and not pull_now:
             notes.append("At the current oven setting the model never reaches pull temp. Check the oven.")
 
@@ -369,6 +374,27 @@ class CookEngine:
                           minutes_vs_target=None if mvt is None else round(mvt, 1),
                           recommendation=rec, core_forecast=core, profile=profile,
                           fitted_params=fp, notes=notes)
+
+    def _nowcast_shift(self, meat_now: list[Reading], coolest: Reading, now: datetime, p50: float) -> float:
+        """Near the end, blend in a local linear extrapolation of the coolest probe.
+
+        The physics fit tends to run slightly late in the last stretch, a straight-line
+        extrapolation slightly early (heating decelerates); a partial blend cancels most of
+        both. Weight ramps from 0 at NOWCAST_GAP_F below pull to NOWCAST_W at pull.
+        """
+        pull_f = self.plan.pull_temp_f
+        rs = [r for r in meat_now if r.probe_id == coolest.probe_id and r.t >= now - timedelta(minutes=50)]
+        if len(rs) < 3 or (rs[-1].t - rs[0].t).total_seconds() < 20 * 60:
+            return 0.0
+        x = np.array([(r.t - now).total_seconds() / 60 for r in rs])
+        y = np.array([r.temp_f for r in rs])
+        slope, icpt = np.polyfit(x, y, 1)
+        if slope <= 0.05:
+            return 0.0
+        t_lin = max(0.0, (pull_f - icpt) / slope)
+        gap = pull_f - coolest.temp_f
+        w = NOWCAST_W * float(np.clip(1 - gap / NOWCAST_GAP_F, 0.0, 1.0))
+        return w * (t_lin - p50)
 
     def _probe_notes(self, latest: dict[str, Reading], fit: FitResult) -> list[str]:
         notes = []
