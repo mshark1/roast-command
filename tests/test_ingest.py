@@ -377,3 +377,100 @@ def test_replay_cli(capsys):
     assert rc == 0
     lines = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
     assert len(lines) == 8 and lines[0]["probe_id"] == "tp08s-1"
+
+
+# ---------------------------------------------------------------- battery-change auto-relink
+import json as _json
+from datetime import datetime as _dt, timedelta as _td
+
+from roastcmd.ingest.rtl433 import AutoRelinker, ProbeMap as _PM, Rtl433Source as _Src
+
+
+def _relink_map():
+    return _PM.from_dict({"version": 1, "probes": [
+        {"model": "Thermopro-TP12", "id": 53, "probe": 1, "probe_id": "tp08s-1", "role": "meat"},
+        {"model": "Thermopro-TP12", "id": 53, "probe": 2, "probe_id": "tp08s-2", "role": "meat"},
+        {"model": "Thermopro-TP11", "id": 1912, "probe": 1, "probe_id": "tp07s-1", "role": "ambient"},
+    ]})
+
+
+def _tp12(t, dev_id, t1, t2):
+    return _json.dumps({"time": t.strftime("%Y-%m-%dT%H:%M:%S.000000"), "model": "Thermopro-TP12",
+                        "id": dev_id, "temperature_1_C": t1, "temperature_2_C": t2, "mic": "CRC"})
+
+
+def _tp11(t, dev_id, c):
+    return _json.dumps({"time": t.strftime("%Y-%m-%dT%H:%M:%S.000000"), "model": "Thermopro-TP11",
+                        "id": dev_id, "temperature_C": c, "mic": "CRC"})
+
+
+def _run(lines, pm, tmp_path=None, **kw):
+    import io
+    events = []
+    rl = AutoRelinker(pm, save_path=(tmp_path / "probes.json") if tmp_path else None,
+                      on_relink=lambda m, o, n: events.append((m, o, n)), **kw)
+    src = _Src(pm, input_stream=io.StringIO("\n".join(lines) + "\n"), relinker=rl)
+    return list(src), events
+
+
+T0 = _dt(2026, 12, 13, 14, 0, 0)
+
+
+def test_relink_after_battery_change_mid_cook(tmp_path):
+    pm = _relink_map()
+    lines = [_tp12(T0 + _td(seconds=12 * i), 53, 40.0, 41.0) for i in range(5)]
+    # batteries swapped: silent 3 min, then a new id with continuous temperatures
+    lines += [_tp12(T0 + _td(minutes=4, seconds=12 * i), 118, 40.5, 41.5) for i in range(4)]
+    readings, events = _run(lines, pm, tmp_path)
+    assert events == [("Thermopro-TP12", "53", "118")]
+    assert sum(r.probe_id == "tp08s-1" for r in readings) >= 5 + 3
+    saved = _json.loads((tmp_path / "probes.json").read_text())
+    assert {p["id"] for p in saved["probes"] if p["model"] == "Thermopro-TP12"} == {118}
+    assert {p["id"] for p in saved["probes"] if p["model"] == "Thermopro-TP11"} == {1912}
+
+
+def test_no_relink_while_ours_is_still_transmitting():
+    pm = _relink_map()
+    lines = []
+    for i in range(20):  # ours and a neighbor's, interleaved for 4 minutes
+        lines.append(_tp12(T0 + _td(seconds=12 * i), 53, 40.0, 41.0))
+        lines.append(_tp12(T0 + _td(seconds=12 * i + 3), 200, 90.0, 95.0))
+    readings, events = _run(lines, pm)
+    assert events == []
+    assert all(r.temp_f < 110 for r in readings)
+
+
+def test_no_relink_when_temperature_would_jump():
+    pm = _relink_map()
+    lines = [_tp12(T0 + _td(seconds=12 * i), 53, 45.0, 45.0) for i in range(5)]
+    # ours dies; a neighbor's smoker probe at 100 C shows up
+    lines += [_tp12(T0 + _td(minutes=4, seconds=12 * i), 77, 100.0, 120.0) for i in range(5)]
+    readings, events = _run(lines, pm)
+    assert events == []
+
+
+def test_no_relink_when_two_unknown_transmitters():
+    pm = _relink_map()
+    lines = []
+    for i in range(15):  # stale map at startup, two unknown TP12s on the air
+        lines.append(_tp12(T0 + _td(seconds=12 * i), 118, 21.0, 21.0))
+        lines.append(_tp12(T0 + _td(seconds=12 * i + 4), 119, 22.0, 22.0))
+    readings, events = _run(lines, pm)
+    assert events == [] and readings == []
+
+
+def test_relink_at_startup_with_stale_map_needs_silence_and_two_packets():
+    pm = _relink_map()
+    lines = [_tp11(T0 + _td(seconds=15 * i), 700, 21.0) for i in range(12)]  # 0..165 s
+    readings, events = _run(lines, pm)
+    assert events == [("Thermopro-TP11", "1912", "700")]
+    first = min(r.t for r in readings)
+    assert first >= T0.astimezone() + _td(seconds=120)
+
+
+def test_one_burst_counts_as_one_transmission():
+    pm = _relink_map()
+    t = T0 + _td(minutes=5)
+    lines = [_tp11(T0, 1912, 21.0)] + [_tp11(t, 701, 21.0)] * 3  # one burst, 3 events
+    readings, events = _run(lines, pm)
+    assert events == []

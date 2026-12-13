@@ -4,6 +4,7 @@
     python -m roastcmd.cli new
     python -m roastcmd.cli resume [cook_id]   # default: most recent cook
     python -m roastcmd.cli list
+    add --radio to new/resume to read the ThermoPro probes live (see docs/RADIO_SETUP.md)
 
 Inside a cook, type `help` for commands. Quick reference:
     m 87        meat probe 1 reads 87 F           m2 84    meat probe 2
@@ -15,12 +16,15 @@ Inside a cook, type `help` for commands. Quick reference:
     pull | preheat | sear | done                 phase changes
     dinner 18:30 | pulltemp 120                  change the plan
     <Enter>     reprint the prediction           undo | hist | plan | help | q
+    radio       live probe readings (with --radio; probe readings then arrive on their own)
 """
 from __future__ import annotations
 
 import argparse
 import re
 import sys
+import threading
+import time
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -36,6 +40,7 @@ PROBES = {
     "m2": ("manual-meat-2", ProbeRole.MEAT),
     "o": ("manual-ambient-1", ProbeRole.AMBIENT), "a": ("manual-ambient-1", ProbeRole.AMBIENT),
 }
+DEFAULT_RTL433_EXE = r"C:\rtl_433\rtl_433.exe" if Path(r"C:\rtl_433\rtl_433.exe").exists() else "rtl_433"
 PHASE_CMDS = {"in": Phase.LOW_ROAST, "pull": Phase.REST, "rest": Phase.REST,
               "preheat": Phase.SEAR_PREHEAT, "sear": Phase.SEAR, "done": Phase.DONE}
 
@@ -172,6 +177,102 @@ class Session:
     def __init__(self, store: CookStore, cid: str, eng: CookEngine):
         self.store, self.cid, self.eng = store, cid, eng
         self.undo_stack: list[tuple[str, object]] = []
+        # The radio thread and the prompt both touch the engine and the store.
+        self.lock = threading.RLock()
+        self.radio = None  # Rtl433Source when --radio
+        self.radio_started: datetime | None = None
+        self.radio_last: dict[str, tuple[datetime, float]] = {}
+        self.radio_expected: dict[str, str] = {}  # probe_id -> role, from the probe map
+        self.radio_dropped: set[str] = set()
+        self._stop = threading.Event()
+
+    # ------------------------------------------------------------------ radio
+    def notify(self, text: str) -> None:
+        """Print from a background thread without losing the prompt."""
+        print(f"\n  [radio] {text}\nroast> ", end="", flush=True)
+
+    def add_radio_reading(self, r: Reading) -> None:
+        with self.lock:
+            self.eng.add_reading(r)
+            self.store.append_reading(self.cid, r)
+            self.radio_last[r.probe_id] = (r.t, r.temp_f)
+            if r.probe_id in self.radio_dropped:
+                self.radio_dropped.discard(r.probe_id)
+                self.notify(f"{r.probe_id} is back: {r.temp_f:.1f} F")
+
+    def start_radio(self, exe: str, probes_path: str, refresh_min: float, gain: float | None = None) -> bool:
+        from .ingest.rtl433 import DEFAULT_ARGS, AutoRelinker, ProbeMap, Rtl433Source
+        try:
+            pm = ProbeMap.load(probes_path)
+        except (OSError, ValueError, KeyError) as e:
+            print(f"  ! radio: can't load probe map {probes_path}: {e}\n"
+                  "    run: python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe")
+            return False
+        if not len(pm):
+            print(f"  ! radio: {probes_path} has no probes; run discover first")
+            return False
+        self.radio_expected = {a.probe_id: a.role.value for a in pm.assignments}
+
+        def relinked(model: str, old: str, new: str) -> None:
+            self.notify(f"{model} changed id {old} -> {new} (new batteries?). Following it; "
+                        f"probe map updated.")
+
+        relinker = AutoRelinker(pm, save_path=probes_path, on_relink=relinked,
+                                on_warning=lambda t: self.notify(t))
+        args = list(DEFAULT_ARGS)
+        if gain is not None:
+            args[args.index("-g") + 1] = f"{gain:g}"
+        self.radio = Rtl433Source(pm, exe=exe, args=args, relinker=relinker,
+                                  raw_log_path=self.store.path(self.cid) / "rtl433_raw.jsonl",
+                                  on_unmapped=None)
+        self.radio_started = now_local()
+        self.radio.start(self.add_radio_reading)
+        threading.Thread(target=self._radio_watch, args=(refresh_min,), daemon=True,
+                         name="radio-watch").start()
+        print(f"  radio on: {', '.join(f'{p} ({r})' for p, r in self.radio_expected.items())}. "
+              f"Status reprints every {refresh_min:g} min; type 'radio' for live probe readings.")
+        return True
+
+    def _radio_watch(self, refresh_min: float) -> None:
+        last_print = time.monotonic()
+        while not self._stop.wait(20):
+            now = now_local()
+            thread = getattr(self.radio, "_thread", None)
+            if thread is not None and not thread.is_alive():
+                self.notify("radio stopped (rtl_433 missing or crashed?). Manual entry still works.")
+                return
+            for pid in self.radio_expected:
+                last = self.radio_last.get(pid)
+                since = last[0] if last else self.radio_started
+                if since and (now - since) > timedelta(minutes=3) and pid not in self.radio_dropped:
+                    self.radio_dropped.add(pid)
+                    self.notify(f"nothing from {pid} for {(now - since).seconds // 60} min "
+                                "(out of range, probe unplugged, or batteries?). "
+                                "New batteries are picked up automatically.")
+            if refresh_min > 0 and time.monotonic() - last_print >= refresh_min * 60:
+                last_print = time.monotonic()
+                if self.eng.phase_at(now) not in (Phase.SETUP, Phase.DONE):
+                    with self.lock:
+                        print()
+                        self.predict_and_show(now)
+                    print("roast> ", end="", flush=True)
+
+    def show_radio(self) -> None:
+        if self.radio is None:
+            print("  radio is off (start with --radio)")
+            return
+        now = now_local()
+        for pid, role in self.radio_expected.items():
+            last = self.radio_last.get(pid)
+            if last:
+                print(f"   {pid:10s} {role:8s} {last[1]:6.1f} F   {int((now - last[0]).total_seconds())} s ago")
+            else:
+                print(f"   {pid:10s} {role:8s}   (nothing yet)")
+
+    def stop_radio(self) -> None:
+        self._stop.set()
+        if self.radio is not None:
+            self.radio.stop(timeout=2)
 
     def current_phase(self, t: datetime) -> Phase:
         return self.eng.phase_at(t)
@@ -317,6 +418,9 @@ class Session:
             elif cmd in ("hist", "history"):
                 self.show_history()
                 return True
+            elif cmd == "radio":
+                self.show_radio()
+                return True
             elif cmd == "plan":
                 self.show_plan(now)
                 return True
@@ -343,11 +447,14 @@ class Session:
                 print()
                 break
             try:
-                if not self.handle(line):
-                    break
+                with self.lock:
+                    if not self.handle(line):
+                        break
             except Exception as e:  # never lose the session to a bug mid-cook
                 print(f"  ! error: {type(e).__name__}: {e} (entry was saved if it said ok)")
-        print(f"Bye. Resume with:  python -m roastcmd.cli resume {self.cid}")
+        self.stop_radio()
+        radio = " --radio" if self.radio is not None else ""
+        print(f"Bye. Resume with:  python -m roastcmd.cli resume {self.cid}{radio}")
 
 
 def method_plan(**kw) -> CookPlan:
@@ -402,7 +509,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("cmd", nargs="?", default="", choices=["", "new", "resume", "list"])
     ap.add_argument("cook_id", nargs="?")
     ap.add_argument("--data", help="cooks directory (default: data/cooks)")
+    ap.add_argument("--radio", action="store_true",
+                    help="read the ThermoPro probes live via rtl_433 (see docs/RADIO_SETUP.md)")
+    ap.add_argument("--exe", default=DEFAULT_RTL433_EXE, help="path to rtl_433.exe")
+    ap.add_argument("--probes", default="data/probes.json", help="probe map from `discover`")
+    ap.add_argument("--gain", type=float, help="radio tuner gain (default 30; try 49.6 if readings drop out)")
+    ap.add_argument("--refresh", type=float, default=5.0,
+                    help="with --radio, reprint the prediction every N minutes (0 = never)")
     a = ap.parse_args(argv)
+
+    def run(s: Session) -> None:
+        if a.radio and not s.start_radio(a.exe, a.probes, a.refresh, a.gain):
+            print("  continuing with manual entry only")
+        s.loop()
     store = CookStore(a.data)
     try:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
@@ -424,7 +543,7 @@ def main(argv: list[str] | None = None) -> int:
         except FileNotFoundError as e:
             print(e)
             return 1
-        Session(store, cid, eng).loop()
+        run(Session(store, cid, eng))
         return 0
     try:
         s = create_interactive(store)
@@ -436,7 +555,10 @@ def main(argv: list[str] | None = None) -> int:
               "\n(or 'in @13:05' to backdate)")
     else:
         print("\nWhen the roast goes in, type:  in      (or 'in 225' for another set point, 'in @13:05' to backdate)")
-    s.loop()
+    if a.radio:
+        print("Radio: put the meat probes in the roast first; meat readings before 'in' count as the "
+              "starting temperature.")
+    run(s)
     return 0
 
 

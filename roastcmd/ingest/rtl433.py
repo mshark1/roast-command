@@ -11,8 +11,9 @@ How the radio side works (see docs/RADIO_SETUP.md for details and sources):
 * Both encode temperature as ``(raw - 200) / 10`` degC with a 12-bit raw value, so the
   representable range is -20.0 .. 389.5 degC. An unplugged probe is expected to hit one end
   of that range (exact value unverified), so values outside a plausible window are dropped.
-* The id is random and changes whenever the transmitter batteries are replaced. Re-run
-  ``discover`` after a battery swap.
+* The id is random and changes whenever the transmitter batteries are replaced.
+  ``AutoRelinker`` follows a transmitter to its new id automatically when that is
+  unambiguous; otherwise re-run ``discover``.
 
 Layers in this module:
 
@@ -38,7 +39,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TextIO
@@ -66,6 +67,10 @@ DEFAULT_ARGS: tuple[str, ...] = (
     "-R", "97",
     "-F", "json",
     "-M", "time:iso:usec",
+    # Fixed tuner gain: auto gain let only ~1 TP-07S packet/min through vs 4-5/min at gain 30
+    # (measured 2026-12-13, NESDR Smart v5 a few feet from the transmitters). Try 49.6 if the
+    # closed oven weakens the signal too much.
+    "-g", "30",
 )
 
 # Plausibility window. The raw encoding spans -20.0..389.5 C; raw 0 (-20.0 C) and raw 0xFFF
@@ -407,6 +412,142 @@ def parse_line(
 
 
 # --------------------------------------------------------------------------------------
+# Battery-change auto-detection
+# --------------------------------------------------------------------------------------
+
+class AutoRelinker:
+    """Follows a transmitter to its new random id after a battery change.
+
+    ThermoPro transmitters pick a new random id whenever their batteries are replaced. When a
+    ThermoPro of a model we have mapped shows up under an unknown id, it is adopted as ours if:
+
+    * the mapped id for that model has been silent for ``silence_s`` (or never heard since
+      we started listening);
+    * the newcomer has sent at least ``confirm_packets`` separate transmissions within
+      ``confirm_window_s`` (a single burst can produce several rtl_433 events);
+    * it is the only unknown transmitter of that model currently on the air (otherwise it
+      might be a neighbor's: we warn and wait instead of guessing);
+    * if we heard the old id recently (``recent_s``), each probe's temperature is close to
+      where that probe left off (``continuity_f``): swapping batteries mid-cook doesn't
+      change the roast's temperature.
+
+    On adoption every assignment for the old id is rewritten to the new id, the probe map is
+    saved (when ``save_path`` is set), and ``on_relink(model, old_id, new_id)`` is called.
+    Only one transmitter per model is supported (true for the TP-08S + TP-07S setup).
+    """
+
+    def __init__(
+        self,
+        probe_map: ProbeMap,
+        *,
+        silence_s: float = 120.0,
+        confirm_packets: int = 2,
+        confirm_window_s: float = 180.0,
+        min_packet_gap_s: float = 5.0,
+        recent_s: float = 1800.0,
+        continuity_f: dict[ProbeRole, float] | None = None,
+        save_path: str | Path | None = None,
+        on_relink: Callable[[str, str, str], None] | None = None,
+        on_warning: Callable[[str], None] | None = None,
+    ):
+        self.probe_map = probe_map
+        self.silence_s = silence_s
+        self.confirm_packets = confirm_packets
+        self.confirm_window_s = confirm_window_s
+        self.min_packet_gap_s = min_packet_gap_s
+        self.recent_s = recent_s
+        self.continuity_f = continuity_f or {ProbeRole.MEAT: 20.0, ProbeRole.AMBIENT: 80.0}
+        self.save_path = None if save_path is None else Path(save_path)
+        self.on_relink = on_relink
+        self.on_warning = on_warning
+        self.started: datetime | None = None
+        self.last_heard: dict[tuple[str, str], datetime] = {}
+        self.candidates: dict[tuple[str, str], list[datetime]] = {}
+        self.last_temp: dict[str, tuple[datetime, float]] = {}
+        self._warned: set[tuple[Any, ...]] = set()
+
+    def _warn_once(self, key: tuple[Any, ...], text: str) -> None:
+        if key in self._warned:
+            return
+        self._warned.add(key)
+        log.warning(text)
+        if self.on_warning is not None:
+            self.on_warning(text)
+
+    def heard_mapped(self, msg: DeviceMessage, t: datetime, readings: Iterable[Reading]) -> None:
+        if self.started is None:
+            self.started = t
+        self.last_heard[(msg.model, msg.id)] = t
+        for r in readings:
+            self.last_temp[r.probe_id] = (t, r.temp_f)
+
+    def _mapped_ids(self, model: str) -> set[str]:
+        return {a.id for a in self.probe_map.assignments if a.model == model and a.id is not None}
+
+    def consider(self, msg: DeviceMessage, t: datetime) -> bool:
+        """Called for an unmapped message. Returns True if it was adopted (map updated)."""
+        if self.started is None:
+            self.started = t
+        if not msg.is_thermopro:
+            return False
+        ids = self._mapped_ids(msg.model)
+        if len(ids) != 1:
+            return False  # model not ours, or several transmitters of one model: no guessing
+        old = next(iter(ids))
+        # Count separate transmissions from the newcomer.
+        key = (msg.model, msg.id)
+        times = [x for x in self.candidates.get(key, []) if (t - x).total_seconds() <= self.confirm_window_s]
+        if not times or (t - times[-1]).total_seconds() >= self.min_packet_gap_s:
+            times.append(t)
+        self.candidates[key] = times
+        last_old = self.last_heard.get((msg.model, old), self.started)
+        if (t - last_old).total_seconds() < self.silence_s:
+            return False  # ours is still on the air: the newcomer is a neighbor
+        if len(times) < self.confirm_packets:
+            return False
+        active = [k for k, v in self.candidates.items()
+                  if k[0] == msg.model and k != (msg.model, old) and v
+                  and (t - v[-1]).total_seconds() <= self.confirm_window_s]
+        if len(active) != 1:
+            self._warn_once(("ambiguous", msg.model, tuple(sorted(a[1] for a in active))),
+                            f"{msg.model}: several unknown transmitters on the air "
+                            f"(ids {', '.join(sorted(a[1] for a in active))}); not guessing which is "
+                            "yours. Re-run discover (hot-water test).")
+            return False
+        for probe, temp_c in msg.temps_c.items():
+            if temp_c is None:
+                continue
+            a = next((x for x in self.probe_map.assignments
+                      if x.model == msg.model and x.id == old and x.probe == probe), None)
+            if a is None or a.probe_id not in self.last_temp:
+                continue
+            lt, lf = self.last_temp[a.probe_id]
+            if (t - lt).total_seconds() <= self.recent_s and abs(c_to_f(temp_c) - lf) > self.continuity_f[a.role]:
+                self._warn_once(("jump", msg.model, msg.id),
+                                f"{msg.model} id={msg.id} could be yours after a battery change, but "
+                                f"{a.probe_id} would jump {lf:.0f} -> {c_to_f(temp_c):.0f} F; not adopting it. "
+                                "Re-run discover if it is yours.")
+                return False
+        self.probe_map.assignments = [
+            replace(x, id=msg.id) if (x.model == msg.model and x.id == old) else x
+            for x in self.probe_map.assignments
+        ]
+        self.last_heard[key] = t
+        for k in [k for k in self.candidates if k[0] == msg.model]:
+            del self.candidates[k]
+        if self.save_path is not None:
+            try:
+                self.probe_map.save(self.save_path)
+            except OSError as e:
+                log.warning("couldn't save probe map %s: %s", self.save_path, e)
+        log.warning("%s: new id %s replaces %s (battery change?); probe map updated",
+                    msg.model, msg.id, old)
+        if self.on_relink is not None:
+            self.on_relink(msg.model, old, msg.id)
+        return True
+
+
+# --------------------------------------------------------------------------------------
 # Source
 # --------------------------------------------------------------------------------------
 
@@ -448,8 +589,12 @@ class Rtl433Source:
         on_unmapped: Callable[[DeviceMessage], None] | None = None,
         min_valid_c: float = DEFAULT_MIN_VALID_C,
         max_valid_c: float = DEFAULT_MAX_VALID_C,
+        relinker: AutoRelinker | None = None,
     ):
         self.probe_map = probe_map
+        self.relinker = relinker
+        if relinker is not None:
+            relinker.probe_map = probe_map
         self.exe = exe
         self.args = list(args) + list(extra_args)
         self.input_path = None if input_path is None else str(input_path)
@@ -592,11 +737,15 @@ class Rtl433Source:
     def __iter__(self) -> Iterator[Reading]:
         for msg, t in self.iter_messages():
             if not self.probe_map.knows_device(msg):
-                self._note_unmapped(msg)
-                continue
+                if self.relinker is None or not self.relinker.consider(msg, t):
+                    self._note_unmapped(msg)
+                    continue
             if self.deduper.is_duplicate(msg, t):
                 continue
-            yield from message_to_readings(msg, self.probe_map, t)
+            readings = message_to_readings(msg, self.probe_map, t)
+            if self.relinker is not None:
+                self.relinker.heard_mapped(msg, t, readings)
+            yield from readings
 
     def _note_unmapped(self, msg: DeviceMessage) -> None:
         if not msg.is_thermopro:
@@ -819,8 +968,11 @@ def _discover(ns: argparse.Namespace) -> int:
 
 def _make_source(ns: argparse.Namespace, pm: ProbeMap) -> Rtl433Source:
     args = tuple(ns.rtl_args) if ns.rtl_args else DEFAULT_ARGS
+    relinker = None
+    if not getattr(ns, "no_relink", False):
+        relinker = AutoRelinker(pm, save_path=None if ns.input else getattr(ns, "map", None))
     return Rtl433Source(pm, exe=ns.exe, args=args, input_path=ns.input,
-                        raw_log_path=getattr(ns, "raw_log", None))
+                        raw_log_path=getattr(ns, "raw_log", None), relinker=relinker)
 
 
 def _listen(ns: argparse.Namespace) -> int:
@@ -872,6 +1024,8 @@ def main(argv: list[str] | None = None) -> int:
         sp = sub.add_parser(name, help=helptext)
         sp.add_argument("--map", default=str(DEFAULT_PROBE_MAP_PATH))
         sp.add_argument("--raw-log", help="append raw rtl_433 JSON lines to this file")
+        sp.add_argument("--no-relink", action="store_true",
+                        help="don't auto-follow a transmitter to its new id after a battery change")
         common(sp)
         if name == "replay":
             sp.set_defaults(_need_input=True)

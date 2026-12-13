@@ -101,7 +101,7 @@ port.
 ## 4. The command Roast Command runs
 
 ```
-rtl_433 -f 433.92M -R 84 -R 97 -F json -M time:iso:usec
+rtl_433 -f 433.92M -R 84 -R 97 -F json -M time:iso:usec -g 30
 ```
 
 * `-R 84 -R 97` enables only the TP11 and TP12 decoders. This cuts out neighbors' weather
@@ -109,6 +109,9 @@ rtl_433 -f 433.92M -R 84 -R 97 -F json -M time:iso:usec
   moved in your version.
 * `-F json` prints one JSON object per line.
 * `-M time:iso:usec` stamps each line with local wall-clock time to the microsecond.
+* `-g 30` fixes the tuner gain. With auto gain, the TP-07S got through only about once a
+  minute; at gain 30 it was 4-5 times a minute (tested 2026-12-13). If the closed oven drops
+  readings, try `--gain 49.6` on the cook tool.
 
 To override the flags, pass `--rtl-args ...` as the **last** CLI option, or `args=` to
 `Rtl433Source`.
@@ -215,3 +218,29 @@ src.stop()
 5. Unplug each probe and note the value rtl_433 prints. If it isn't -20.0 °C or 389.5 °C, update
    `KNOWN_SENTINELS_C` in `roastcmd/ingest/rtl433.py`. Also time the gap between packets
    (`-M time:iso:usec`) and record it here.
+
+## 9. Live radio in the cook tool (tested 2026-12-13)
+
+Hardware verified: Nooelec NESDR Smart v5 with Zadig's WinUSB driver and rtl_433 25.12 in
+`C:\rtl_433\`. The TP-08S decodes as `Thermopro-TP12` and the TP-07S as `Thermopro-TP11`.
+Both transmit about every 12 s, and the TP-07S signal is the weaker of the two.
+
+```powershell
+python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --radio
+```
+
+* Probe readings arrive on their own. Phase commands (`in`, `pull`, `preheat`, `sear`, `done`,
+  `sp`, `door`) are still typed. `radio` shows each probe's last reading and its age.
+* The prediction reprints every 5 min (`--refresh N` changes this). If a probe is silent for
+  3 min, you get a warning.
+* Put the meat probes in the roast before starting: meat readings before `in` count as the
+  starting temperature.
+* The raw radio data is saved to `data/cooks/<id>/rtl433_raw.jsonl`.
+* **Battery changes are picked up automatically.** A ThermoPro under a new id is adopted, and
+  `data/probes.json` rewritten, when all of these hold:
+  * the old id has been silent for 2 min (or was never heard since startup);
+  * the new one has sent at least 2 separate transmissions;
+  * it is the only unknown transmitter of that model on the air;
+  * if the old id was heard recently, its temperatures carry on where the old ones left off.
+
+  Otherwise the tool warns and you re-run `discover` (hot-water test).
