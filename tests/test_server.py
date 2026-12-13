@@ -1,0 +1,140 @@
+"""Web server: State shape per docs/VIEW_STATE.md, control key, pushes, demo mode, plan preview."""
+import time
+from datetime import datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from roastcmd.server.app import Hub, create_app
+from roastcmd.server.demo import demo_driver
+from roastcmd.store import CookStore
+
+KEY = "k3y"
+TOP = {"now": str, "speed": (int, float), "mode": str, "can_control": bool, "cook_id": (str, type(None)),
+       "phase": str, "oven_setpoint_f": (int, float, type(None)), "roast": (dict, type(None)),
+       "plan": (dict, type(None)), "events": list, "readings": list, "prediction": (dict, type(None)),
+       "prediction_history": list, "probes": list, "schedule": list, "radio": dict,
+       "peak_temp_f": (int, float, type(None))}
+PHASES = {"setup", "low_roast", "rest", "sear_preheat", "sear", "done"}
+
+
+def check_state(st, readings=True):
+    keys = set(TOP) if readings else set(TOP) - {"readings"}
+    assert set(st) == keys
+    for k in keys:
+        assert isinstance(st[k], TOP[k]), (k, st[k])
+    datetime.fromisoformat(st["now"])
+    assert st["mode"] in ("live", "demo", "replay") and st["phase"] in PHASES
+    assert set(st["radio"]) == {"enabled", "running", "gain", "last_packet"}
+    for p in st["probes"]:
+        assert set(p) == {"probe_id", "role", "label", "source", "last_seen", "last_temp_f", "stale"}
+        assert p["role"] in ("meat", "ambient") and isinstance(p["stale"], bool)
+    for s in st["schedule"]:
+        assert set(s) == {"phase", "start", "estimated"} and s["phase"] in PHASES
+        datetime.fromisoformat(s["start"])
+    for e in st["events"]:
+        assert set(e) == {"t", "phase", "oven_setpoint_f", "note"}
+    for r in st.get("readings", []):
+        assert set(r) == {"t", "probe_id", "role", "temp_f", "source"}
+    for h in st["prediction_history"]:
+        assert set(h) == {"computed_at", "pull_time", "pull_time_lo", "pull_time_hi", "dinner_ready_time"}
+    p = st["prediction"]
+    if p is not None:
+        for k in ("computed_at", "status", "pull_time", "pull_time_lo", "pull_time_hi", "dinner_ready_time",
+                  "minutes_vs_target", "recommendation", "core_forecast", "profile", "notes"):
+            assert k in p
+        assert p["status"] in ("insufficient_data", "ahead", "on_track", "behind")
+
+
+COOK = {"roast": {"weight_lb": 9, "length_in": 9, "girth_in": 19, "ribs": 4, "start_temp_f": 38},
+        "plan": {"dinner_time": "2030-01-01T18:30:00-08:00"}, "label": "t"}
+
+
+def wait_for(ws, pred, n=200):
+    for _ in range(n):
+        m = ws.receive_json()
+        if pred(m):
+            return m
+    raise AssertionError("message not seen")
+
+
+@pytest.fixture
+def live(tmp_path):
+    hub = Hub(CookStore(tmp_path), mode="live", key=KEY)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        yield c, hub
+
+
+def test_empty_state_and_key(live):
+    c, _ = live
+    st = c.get("/api/state").json()
+    check_state(st)
+    assert st["cook_id"] is None and st["can_control"] is False
+    assert c.get("/api/state", headers={"X-Roast-Key": KEY}).json()["can_control"] is True
+    r = c.post("/api/command", json={"cmd": "door", "args": {}})
+    assert r.status_code == 403 and r.json()["ok"] is False
+    assert c.post("/api/cook", json=COOK, headers={"X-Roast-Key": "wrong"}).status_code == 403
+
+
+def test_cook_command_pushes_state(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    assert c.post("/api/cook", json=COOK, headers=h).json()["ok"]
+    with c.websocket_connect(f"/ws?key={KEY}") as ws:
+        snap = ws.receive_json()
+        assert snap["type"] == "snapshot"
+        check_state(snap["state"])
+        assert snap["state"]["can_control"] is True and snap["state"]["cook_id"]
+        r = c.post("/api/command", json={"cmd": "reading", "args": {"probe": "m", "temp_f": 39}, "t": None},
+                   headers=h).json()
+        assert r["ok"], r
+        r = c.post("/api/command", json={"cmd": "in", "args": {}}, headers=h).json()
+        assert r["ok"] and "low_roast" in r["message"]
+        m = wait_for(ws, lambda m: m["type"] == "state" and m["state"]["phase"] == "low_roast"
+                     and m["state"]["prediction"] is not None)
+        check_state(m["state"], readings=False)
+        assert m["state"]["oven_setpoint_f"] == 250
+        assert any(p["probe_id"] == "manual-meat-1" for p in m["state"]["probes"])
+        bad = c.post("/api/command", json={"cmd": "bogus", "args": {}}, headers=h).json()
+        assert bad["ok"] is False
+        wait_for(ws, lambda m: m["type"] == "notice" and m["level"] == "warn")
+    assert c.post("/api/command", json={"cmd": "undo"}, headers=h).json()["ok"]
+    assert c.get("/api/state").json()["phase"] == "setup"
+
+
+def test_plan_preview(live):
+    c, _ = live
+    q = dict(weight_lb=9, length_in=9, girth_in=19, ribs=4, start_temp_f=38, low_oven_f=250,
+             cold_start="true", dinner_time="2030-01-01T18:30:00-08:00")
+    out = c.get("/api/plan_preview", params=q).json()
+    pm = out["prior_minutes"]
+    assert 90 < pm["p10"] < pm["p50"] < pm["p90"] < 600
+    put = datetime.fromisoformat(out["put_in_by"])
+    assert put < datetime.fromisoformat(q["dinner_time"])
+    ovens = [r["oven_f"] for r in out["table"]]
+    assert ovens[0] == 200 and ovens[-1] == 300
+    p50s = [r["p50"] for r in out["table"]]
+    assert p50s == sorted(p50s, reverse=True)  # hotter oven, shorter cook
+    assert c.get("/api/plan_preview", params={"weight_lb": 9}).status_code == 400
+
+
+def test_demo_advances_and_predicts(tmp_path):
+    store = CookStore(tmp_path)
+    hub = Hub(store, mode="demo", key=KEY)
+    hub.driver = demo_driver(hub, store, seed=3, speed=600)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        with c.websocket_connect("/ws") as ws:
+            snap = ws.receive_json()
+            assert snap["state"]["mode"] == "demo" and snap["state"]["speed"] == 600
+            assert snap["state"]["can_control"] is False
+            wait_for(ws, lambda m: m["type"] == "readings" and m["readings"])
+            m = wait_for(ws, lambda m: m["type"] == "state" and m["state"]["phase"] == "low_roast"
+                         and m["state"]["prediction"] and m["state"]["prediction"]["pull_time"], n=2000)
+            check_state(m["state"], readings=False)
+        t0 = datetime.fromisoformat(c.get("/api/state").json()["now"])
+        time.sleep(0.5)
+        st = c.get("/api/state").json()
+        check_state(st)
+        assert (datetime.fromisoformat(st["now"]) - t0).total_seconds() > 200  # virtual clock runs fast
+        assert {p["probe_id"] for p in st["probes"]} == {"tp08s-1", "tp08s-2", "tp07s-1"}
+        assert st["schedule"] and st["schedule"][0]["phase"] == "low_roast"
