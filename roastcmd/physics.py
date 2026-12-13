@@ -46,7 +46,7 @@ H_CONVECTION = 30.0
 H_REST_TENTED = 7.0
 
 # Calibrated prior shape factor on the effective radius (bone shielding etc.).
-BONE_SHAPE_FACTOR = 1.03
+BONE_SHAPE_FACTOR = 1.12
 
 
 def f2c(f):
@@ -102,7 +102,7 @@ class ThermalParams:
     # Evaporative cooling of the (partly) wet surface, linearised: q_evap = beta*(Ts - T_wb)
     # with beta = evap_frac * h. Equivalent to a larger coefficient (h + beta) toward a
     # lower effective air temperature, so it stays linear and the fit absorbs errors in it.
-    evap_frac: float = 0.6
+    evap_frac: float = 0.0   # 0.6 tested: biased late vs the 2D drying-surface generator
     t_wb_c: float = 40.0                   # wet-bulb-ish surface sink temperature in a dry oven
     # optional extra constant-ish flux that decays as the surface dries (off by default)
     evap_wm2: float = 0.0

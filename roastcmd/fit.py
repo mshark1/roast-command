@@ -32,6 +32,7 @@ NFIX = 4
 RHO_MAX = 0.75
 OBS_SD_C = 1.5 * 5 / 9          # 1.5 F: manual-entry noise + model misfit
 OUTLIER_SIGMA = 10.0             # ~8 F off the fitted curve
+FORGET_TAU_S: float | None = None  # exponential forgetting (s); tested 60-120 min: no gain
 BIN_S = 300.0                   # readings averaged into 5-minute bins per probe
 
 
@@ -123,9 +124,18 @@ class Fitter:
         nsteps = min(len(air_c), int(np.ceil(last / self.dt)) + 1)
         air = air_c[:nsteps]
 
+        def obs_sd():
+            # exponential forgetting: older points count less, so the forecast follows the
+            # recent heating rate when the model form is imperfect
+            if not FORGET_TAU_S:
+                return [np.full(len(t), OBS_SD_C) for t in obs.t_s]
+            return [OBS_SD_C * np.sqrt(1.0 + ((last - t) / FORGET_TAU_S) ** 2) for t in obs.t_s]
+
+        sds = obs_sd()
+
         def resid(th):
             m = self.model_at(th, air, obs)
-            r_data = np.concatenate([(y - mm) / OBS_SD_C for y, mm in zip(obs.temp_c, m)]) if P else np.zeros(0)
+            r_data = np.concatenate([(y - mm) / s_ for y, mm, s_ in zip(obs.temp_c, m, sds)]) if P else np.zeros(0)
             return np.concatenate((r_data, (th - mu) / sd))
 
         x0 = mu.copy() if warm is None or len(warm) != len(mu) else np.clip(warm, lo + 1e-9, hi - 1e-9)
@@ -146,6 +156,7 @@ class Fitter:
             km = np.split(keep, splits)
             obs = Obs(obs.probe_ids, [t[k] for t, k in zip(obs.t_s, km)], [y[k] for y, k in zip(obs.temp_c, km)])
             P = len(obs.probe_ids)
+            sds = obs_sd()
             sol = least_squares(resid, sol.x, bounds=(lo, hi), loss="soft_l1", f_scale=2.5,
                                 x_scale=sd, diff_step=1e-3, max_nfev=60)
             n = obs.n
