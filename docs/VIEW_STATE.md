@@ -1,0 +1,114 @@
+# View-state contract: Python server ↔ browser
+
+The server owns the cook. That means the engine, the cook store, the radio and the clock.
+Browsers only render what the server sends and post commands back. This document is the
+interface between `roastcmd/server/` (server agent) and `web/` (dashboard and 3D agents). Change
+it only deliberately, and update the example fixture (`web/fixtures/state.json`) with it.
+
+Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones can connect.
+
+## Pages (static files from `web/`)
+
+| Path | Page |
+|---|---|
+| `/` | Command center. This is mock-up A (`mockups/command-center.html`), wired to live data. |
+| `/setup.html` | New-cook setup and planner (mock-up `setup.html`). |
+| `/phone.html` | Phone status view (mock-up `mobile.html`). |
+| `/roast3d/demo.html` | Standalone 3D viewer demo (3D agent). |
+| `/assets/*` | The repository's `assets/` folder (glb and cross-section JSON). |
+
+Every page also works with `?fixture=1`, which loads `web/fixtures/state.json` instead of
+connecting, and with `?fixture=1&play=1`, which steps through `web/fixtures/cook_timeline.json`
+when that file exists.
+
+## Control vs. view
+
+At startup the server makes a random control key and prints two URLs: a view URL and
+`.../?key=<key>`, the control URL. Clients with the key may send commands and get
+`can_control: true`; everyone else is read-only. Pages keep the key in `sessionStorage` and
+send it as the `X-Roast-Key` header.
+
+## Transport
+
+* `GET /api/state` returns a full `State` snapshot.
+* `WS /ws` (append `?key=` to get control) sends:
+  * on connect: `{"type": "snapshot", "state": State}`, including the full reading history;
+  * `{"type": "readings", "readings": [Reading, ...]}`, batched, at most once a second;
+  * `{"type": "state", "state": State}`, the same as a snapshot but with
+    `readings` omitted. It is sent whenever the prediction, events, plan, phase or probe health
+    change, and at least every 60 s;
+  * `{"type": "notice", "id": str, "level": "info"|"warn"|"alarm", "text": str, "t": iso}`
+    for radio relinks, dropouts, a stopped radio, command errors and similar.
+* Clients keep the reading history themselves: the snapshot, then appended `readings`
+  batches. On reconnect they replace it with the new snapshot. Countdowns tick locally from
+  `now` plus the local time elapsed × `speed`.
+
+## State
+
+All datetimes are ISO-8601 with offset. Temperatures are °F. Any field may be `null` when it is
+not known yet, and pages must render `null` gracefully, as "--" or with the panel dimmed.
+
+```jsonc
+{
+  "now": "2026-12-24T16:12:00-08:00",   // server clock (virtual clock in demo mode)
+  "speed": 1,                            // demo/replay time multiplier; 1 = live
+  "mode": "live",                        // "live" | "demo" | "replay"
+  "can_control": true,
+  "cook_id": "2026-12-24_1340_xmas",     // null = no active cook: pages show the setup prompt
+  "phase": "low_roast",                  // setup|low_roast|rest|sear_preheat|sear|done
+  "oven_setpoint_f": 250,
+  "roast": { /* models.Roast as a dict */ },
+  "plan":  { /* models.CookPlan as a dict; dinner_time ISO or null */ },
+  "events": [ { "t": "...", "phase": "low_roast", "oven_setpoint_f": 250, "note": "" } ],
+  "readings": [ { "t": "...", "probe_id": "tp08s-1", "role": "meat", "temp_f": 92.7, "source": "rtl_433" } ],
+  "prediction": { /* models.Prediction.to_dict(), or null before the first prediction */ },
+  "prediction_history": [            // at most 1 point per 5 min, oldest first
+    { "computed_at": "...", "pull_time": "...", "pull_time_lo": "...", "pull_time_hi": "...",
+      "dinner_ready_time": "..." }
+  ],
+  "probes": [
+    { "probe_id": "tp08s-1", "role": "meat", "label": "probe 1", "source": "rtl_433",
+      "last_seen": "...", "last_temp_f": 92.7, "stale": false }   // stale = silent > 3 min
+  ],
+  "schedule": [                      // planned phase starts; from the engine/plan
+    { "phase": "rest", "start": "...", "estimated": true }
+  ],
+  "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "..." },
+  "peak_temp_f": null                // predicted carryover peak, when the engine provides it
+}
+```
+
+Notes for page builders:
+* `prediction.profile` is `[[depth_fraction, temp_f], ...]` with 0 = surface and
+  1 = thermal center. The 3D cutaway colors from it.
+* `prediction.core_forecast` is `[[iso, temp_f], ...]`. There is no per-point
+  uncertainty yet, so draw the cone from `pull_time_lo` and `pull_time_hi` only, and
+  label it as the pull-time range.
+* `prediction.notes` are plain strings. A note starting with "PULL NOW" is an alarm, and
+  ones that mention "off-center", "hot" or "cold" are warnings.
+* `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`.
+
+## Commands (need the control key)
+
+`POST /api/command` takes `{"cmd": ..., "args": {...}, "t": iso | null}`, where `t` defaults to now
+and lets a command be backdated. The response is `{"ok": bool, "message": str}`, followed by a
+pushed `state` update.
+
+| cmd | args | Same as CLI |
+|---|---|---|
+| `in` | `{"setpoint_f"?: n}` | `in [250]` (cold start: when the oven is switched on) |
+| `pull` / `preheat` / `sear` / `done` | `{"setpoint_f"?: n}` | phase changes |
+| `setpoint` | `{"setpoint_f": n}` | `sp 225` |
+| `door` | `{}` | `door` |
+| `reading` | `{"probe": "m"\|"m2"\|"o", "temp_f": n}` | manual reading |
+| `dinner` | `{"time": "18:30"}` | `dinner 18:30` |
+| `pulltemp` | `{"temp_f": n}` | `pulltemp 120` |
+| `undo` | `{}` | `undo` |
+
+Other endpoints:
+* `POST /api/cook` starts a new cook from `{roast: {...}, plan: {...}, label?}`, using the CLI
+  defaults from `cli.method_plan()` for anything left out.
+* `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook; the default is the most recent.
+* `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&ribs=&start_temp_f=&low_oven_f=&cold_start=&dinner_time=`
+  returns the setup screen's numbers:
+  `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}]}`.

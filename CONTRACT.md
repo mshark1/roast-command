@@ -19,6 +19,9 @@ via `rtl_433` + an RTL-SDR dongle (not yet owned); until then, manual entry.
 | `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
 | `assets/` | blender agent | Roast 3D model (`roast.glb`, `roast.blend`, `ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
+| `roastcmd/session.py`, `roastcmd/server/` | server agent | Shared cook session (CLI + server), local web server, demo mode |
+| `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone pages |
+| `web/roast3d/`, `web/vendor/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `tests/` | each agent, `tests/test_<area>.py` | pytest |
 
 ## Key interfaces
@@ -30,3 +33,5 @@ via `rtl_433` + an RTL-SDR dongle (not yet owned); until then, manual entry.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`. Every cook gets logged so it can be replayed in the backtester.
 - Future server (not yet built) will push `Prediction.to_dict()` to browsers over WebSocket.
+
+- Server <-> browser: see `docs/VIEW_STATE.md`.
