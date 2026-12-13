@@ -37,7 +37,10 @@ function renderHeader(d) {
   const label = cookLabel(st.cook_id);
   $('mission').textContent = [label || 'Cook', roast.ribs ? roast.ribs + '-bone prime rib' : 'prime rib', roast.weight_lb ? roast.weight_lb + ' lb' : null].filter(Boolean).join(' · ');
   const sp = st.oven_setpoint_f;
-  $('phaseChip').textContent = (PHASE_NAME[st.phase] || '--') + (sp != null ? ' · oven ' + f0(sp) + '°F' : st.phase === 'rest' ? ' · oven off' : '');
+  $('phaseChip').textContent = (PHASE_NAME[st.phase] || '--') + (sp != null ? ' · set ' + f0(sp) + '°' : st.phase === 'rest' ? ' · oven off' : '');
+  // actual oven air from the ambient probe (it has no place in the 3D view); dimmed when stale
+  const amb = d.amb[0], ov = amb ? d.lastOf(amb.probe_id) : null;
+  $('ovenChip').innerHTML = ov != null ? ` · <span class="${amb.stale ? 'dim' : ''}" title="${esc(amb.label || amb.probe_id)}${amb.stale ? ' (stale)' : ''}">oven ${f0(ov)}°${amb.stale ? ' ?' : ''}</span>` : '';
   $('date').textContent = new Date(d.now).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + (plan.dinner_time ? '' : '');
 }
 function renderAnn() {
@@ -108,15 +111,16 @@ const ICON = {
   alarm: '<svg viewBox="0 0 24 24"><path d="M12 3 2 21h20L12 3z" fill="#ff4d4d"/><path d="M12 10v5M12 17.5v.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>',
 };
 function recentNotices() { return V.notices.filter(n => Date.now() - n.rx < 15 * 60000); }
-function renderSide(d) {
-  const { P, st, probes, col, lastOf, coreP, now } = d;
-  // alarm: PULL NOW notes + alarm notices
+// countdown card, below the band: alarms, the recommendation (or the status when there is none)
+// and warn/alarm notes as one-line annunciators; info notes only go to the log ticker
+function renderAdvice(d) {
+  const { P, st } = d;
   const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(esc).concat(recentNotices().filter(n => n.level === 'alarm').map(n => esc(n.text)));
   $('alarm').innerHTML = alarms.length ? `<div class="alarmcard">${alarms.map(a => `<b>${a}</b>`).join('')}</div>` : '';
-  // recommendation
   const r = P.recommendation;
   const recKey = r ? r.action + '|' + r.oven_setpoint_f : '';
-  if (r && recKey !== dismissedRec) {
+  const showRec = !!r && recKey !== dismissedRec;
+  if (showRec) {
     const keep = /^keep\b/i.test(r.action) || (st.oven_setpoint_f != null && r.oven_setpoint_f === st.oven_setpoint_f && st.phase !== 'setup');
     let btn = '';
     if (st.can_control) {
@@ -125,30 +129,12 @@ function renderSide(d) {
       btn += `<button data-act="dismiss">Dismiss</button>`;
     }
     const rec = $('rec'); rec.hidden = false; rec.className = 'rec' + (keep ? ' info' : '');
-    rec.innerHTML = `<div class="k"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M12 3 2 21h20L12 3z" fill="${keep ? '#9cc7f5' : '#ffb020'}"/><path d="M12 10v5M12 17.5v.5" stroke="#1b1300" stroke-width="2.4" stroke-linecap="round"/></svg>Recommendation</div><div class="a">${esc(r.action)}</div><p>${esc(r.reason)}</p>${r.gray_band_note ? `<p class="gb">Trade-off: ${esc(r.gray_band_note)}</p>` : ''}${btn ? `<div class="btns">${btn}</div>` : ''}`;
+    rec.innerHTML = `<div class="a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z" fill="${keep ? '#9cc7f5' : '#ffb020'}"/><path d="M12 10v5M12 17.5v.5" stroke="#1b1300" stroke-width="2.4" stroke-linecap="round"/></svg>${esc(r.action)}</div><p title="${esc(r.reason)}">${esc(r.reason)}</p>${r.gray_band_note ? `<p class="gb" title="${esc(r.gray_band_note)}">Trade-off: ${esc(r.gray_band_note)}</p>` : ''}${btn ? `<div class="btns">${btn}</div>` : ''}`;
   } else { $('rec').hidden = true; $('rec').innerHTML = ''; }
-  // probes
-  const meat0 = d.meat[0];
-  $('probes').innerHTML = probes.map(p => {
-    const v = lastOf(p.probe_id);
-    const age = p.last_seen ? Math.max(0, Math.round((now - T(p.last_seen)) / 1000)) : null;
-    let extra = '';
-    if (p.role === 'ambient') extra = st.oven_setpoint_f != null ? ' · set ' + f0(st.oven_setpoint_f) + '°' : '';
-    else if (coreP && p.probe_id === coreP.probe_id) extra = ' · coldest = core';
-    else if (meat0 && v != null && lastOf(meat0.probe_id) != null && p.probe_id !== meat0.probe_id) { const o = v - lastOf(meat0.probe_id); extra = ` · ${o >= 0 ? '+' : ''}${o.toFixed(1)}° vs ${esc(meat0.label || meat0.probe_id)}`; }
-    const ageTxt = age == null ? 'no data' : age < 120 ? age + 's ago' : Math.round(age / 60) + ' min ago';
-    const out = p.stale && probeOutExpected(st, p);
-    return `<div class="pr${p.stale && !out ? ' isstale' : ''}${out ? ' dim' : ''}"><i class="sw" style="background:${col[p.probe_id]}"></i><span class="n">${esc(p.label || p.probe_id)}${out ? '<span class="stale" style="background:var(--ink3)">OUT</span>' : p.stale ? '<span class="stale">STALE</span>' : ''}</span><span class="t num">${f1(v)}°</span><span class="w">${esc(p.probe_id)} · ${esc(p.role)}${extra} · ${ageTxt}${p.source && p.source !== 'radio' ? ' · ' + esc(p.source) : ''}</span></div>`;
-  }).join('') || '<div class="pr"><span class="n" style="grid-column:1/-1;color:var(--ink3)">No probes reporting yet</span></div>';
-  // notes + recent notices
-  const notes = (P.notes || []).filter(n => noteLevel(n) !== 'alarm').map(n => [noteLevel(n), n]);
-  notes.sort((a, b) => (a[0] === 'warn' ? 0 : 1) - (b[0] === 'warn' ? 0 : 1));
-  const nts = recentNotices().filter(n => n.level !== 'alarm').slice(-2).map(n => [n.level === 'warn' ? 'warn' : 'info', n.text]);
-  $('notes').innerHTML = notes.concat(nts).slice(0, 4).map(([lv, n]) => `<div class="note ${lv}">${ICON[lv]}<span>${esc(n)}</span></div>`).join('');
-  // fit
-  const f = P.fitted_params || {};
-  const sg = v => v == null ? '--' : (v > 0 ? '+' : '') + Number(v).toFixed(1) + '°F';
-  $('fit').innerHTML = `<div>Fit χ²<b>${f.chi2_red ?? '--'}</b></div><div>Oven offset<b>${sg(f.oven_offset_f)}</b></div><div>Data points<b>${f.n_points ?? (Object.values(V.series).reduce((a, s) => a + s.length, 0) || '--')}</b></div>`;
+  $('status').hidden = showRec;
+  const lines = (P.notes || []).filter(n => noteLevel(n) === 'warn').map(n => ['warn', n])
+    .concat(recentNotices().filter(n => n.level === 'warn').slice(-2).map(n => ['warn', n.text]));
+  $('notes').innerHTML = lines.slice(0, 3).map(([lv, n]) => `<div class="note ${lv}" title="${esc(n)}">${ICON[lv]}<span>${esc(n)}</span></div>`).join('');
 }
 
 // ------------------------------------------------------------------ roast: 3D viewer or 2D stand-in
@@ -202,7 +188,7 @@ function renderRoast(d, full) {
   if (!viewer && key !== lastProfileKey) { lastProfileKey = key; renderRoast2D(d, prof); }
   if (viewer) {
     try {
-      const probes = d.probes.map(p => ({ ...p, temp_f: d.lastOf(p.probe_id) }));
+      const probes = d.probes.map(p => ({ ...p, temp_f: d.lastOf(p.probe_id), color: d.col[p.probe_id] }));
       if (full) viewer.update({ roast: { length_in: roast.length_in, girth_in: roast.girth_in }, profile: prof, pullTempF: pt, phase: d.phase, probes });
       else viewer.update({ probes });
       // a sensor sweep when a fresh prediction lands (at most every 2 min of wall time)
@@ -297,7 +283,7 @@ function drawT() {
   if (meatS[0] && meatS[0].length && !(d.phase === 'low_roast' && pull != null)) { const e = meatS[0][meatS[0].length - 1]; s += `<text x="${lx}" y="${y(e[1]) + fs * .35}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Core ${f0(e[1])}°</text>`; }
   s += `<g id="xh" visibility="hidden"><line id="xhl" y1="${top}" y2="${H - bot}" stroke="${C('--ink2')}"/></g>`;
   svg.innerHTML = s;
-  $('tlegend').innerHTML = meat.map(p => `<span><i style="background:${col[p.probe_id]}"></i>${esc(p.label || p.probe_id)}${d.coreP && p.probe_id === d.coreP.probe_id ? ' (core)' : ''}</span>`).join('') + `<span><i style="background:repeating-linear-gradient(90deg,var(--ink) 0 5px,transparent 5px 8px)"></i>Forecast + pull-time range</span><span><i style="background:var(--oven)"></i>Oven air</span>`;
+  $('tlegend').innerHTML = meat.map(p => `<span><i style="background:${col[p.probe_id]}"></i>${esc(p.label || p.probe_id)}${d.coreP && p.probe_id === d.coreP.probe_id ? ' (core)' : ''}</span>`).join('') + `<span><i style="background:repeating-linear-gradient(90deg,var(--ink) 0 5px,transparent 5px 8px)"></i>Forecast + range</span><span><i style="background:var(--oven)"></i>Oven air</span>`;
   const tip = $('tip');
   const near = (ser, tv) => ser.length ? ser.reduce((b, p) => Math.abs(p[0] - tv) < Math.abs(b[0] - tv) ? p : b) : null;
   svg.onpointermove = e => {
@@ -324,7 +310,7 @@ function drawE() {
   const h = (d.st.prediction_history || []).filter(p => p.pull_time && p.pull_time_lo && p.pull_time_hi).map(p => [T(p.computed_at), T(p.pull_time), T(p.pull_time_lo), T(p.pull_time_hi)]);
   if (d.phase === 'low_roast' && P.pull_time && P.pull_time_lo && P.pull_time_hi && (!h.length || T(P.computed_at) > h[h.length - 1][0])) h.push([T(P.computed_at), d.pull, d.lo, d.hi]);
   const fs = Math.max(14, Math.min(W / 24, H / 14));
-  if (h.length < 2) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="${C('--ink3')}" font-size="${fs}">Collecting forecasts…</text>`; $('convS').textContent = '80% window, narrowing'; return; }
+  if (h.length < 2) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="${C('--ink3')}" font-size="${fs}">Collecting forecasts…</text>`; $('convS').textContent = '80% window'; return; }
   const L = fs * 3.4, Rt = fs * 4.6, top = fs * .6, bot = fs * 1.7;
   const ta = h[0][0], tb = h[h.length - 1][0];
   const ya = Math.min(...h.map(p => p[2])) - 5 * MIN, yb = Math.max(...h.map(p => p[3]), latest ?? 0) + 5 * MIN;
@@ -356,7 +342,7 @@ function drawE() {
   s += `<circle cx="${x(e[0])}" cy="${y(e[1])}" r="5" fill="${C('--p1')}" stroke="${C('--panel')}" stroke-width="2"/>` + labs.map(l => l.svg(l.c)).join('');
   s += `<text x="${x(h[0][0]) + 4}" y="${y(h[0][3]) - 6}" fill="${C('--ink3')}" font-size="${fs * .85}">±${Math.round((h[0][3] - h[0][2]) / 2 / MIN)} min</text>`;
   svg.innerHTML = s;
-  $('convS').textContent = '80% window now ±' + Math.round((e[3] - e[2]) / 2 / MIN) + ' min';
+  $('convS').textContent = '80% ±' + Math.round((e[3] - e[2]) / 2 / MIN) + ' min';
 }
 
 // ------------------------------------------------------------------ phase timeline
@@ -432,7 +418,7 @@ function render(full) {
   const d = derive();
   renderHeader(d);
   renderHero(d);
-  renderSide(d);
+  renderAdvice(d);
   renderRoast(d, full);
   renderTimeline(d);
   if (full || !render.logAt || Date.now() - render.logAt > 15000) { render.logAt = Date.now(); renderLog(d); }

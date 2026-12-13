@@ -463,15 +463,22 @@ export async function createRoastViewer(container, opts = {}) {
   const outline = P.outer.filter((_, i) => i % 3 === 0);
   let labelPx = 30;
   function fitLabels() {
-    // fixed on-screen size: about 8% of the view height, 30-52 px tall boxes
-    labelPx = THREE.MathUtils.clamp(H * 0.08, 30, 52);
+    // fixed on-screen size: about 8.5% of the view height, 32-54 px tall boxes
+    labelPx = THREE.MathUtils.clamp(H * 0.085, 32, 54);
     const tv = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), h = labelPx * 2 * tv / H;
     probeObjs.forEach(p => p.label.scale.set(h * 640 / 88, h, 1));
   }
   function fit() {
+    // wide containers have room to spare: take in the ghost's near half too if that costs <= 6% zoom
+    fitLabels();
+    const D0 = fitTo(false), D1 = fitTo(true);
+    if (D1 > D0 * 1.06) fitTo(false);
+    camera.updateProjectionMatrix();
+  }
+  function fitTo(ghost) {
     const gap = GAP * S.sx, L = 0.196 * S.sx, pad = o.padding || {};
     const pts = [];
-    for (const x of [-gap / 2 - L / 2, -gap / 2 - L / 4, -gap / 2])
+    for (const x of [-gap / 2 - L / 2, -gap / 2 - L / 4, -gap / 2, ...(ghost ? [gap / 2, gap / 2 + L / 4] : [])])
       for (const [u, v] of outline) pts.push([x, v * S.sg, -u * S.sg]);
     PROBE_SLOTS.forEach(s => pts.push([-gap / 2, (s.entry[0] + 0.02) * S.sg, s.entry[1] * S.sg]));
     const tH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect, tV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
@@ -502,8 +509,7 @@ export async function createRoastViewer(container, opts = {}) {
     base.dist = hi; base.dir.copy(camBack);
     base.target.copy(camRight).multiplyScalar(cr).addScaledVector(camUp, cu);
     camera.near = hi * 0.03; camera.far = hi * 8;
-    camera.updateProjectionMatrix();
-    fitLabels();
+    return hi;
   }
 
   // labels have a fixed pixel size, so the fit can't know their width: slide a label along its
@@ -633,12 +639,13 @@ export async function createRoastViewer(container, opts = {}) {
       const d = meat[i];
       p.g.visible = !!d;
       if (!d) return;
-      const name = (d.label || `probe ${i + 1}`).toUpperCase();
+      // temperature only; the swatch identifies the probe (d.color, e.g. the page's chart colour,
+      // else the temperature on the colour scale). A stale probe is dimmed and marked.
       const t = d.temp_f;
       const has = t != null && isFinite(t);
       const stale = !!d.stale || !has;
-      const txt = stale ? `${name} ${has ? Math.round(t) + '°F ' : ''}STALE` : `${name} ${i === 0 ? 'CORE ' : ''}${Math.round(t)}°F`;
-      const sw = stale ? '#555555' : rampHex(t);
+      const txt = has ? `${Math.round(t)}°F${stale ? ' STALE' : ''}` : '--°F';
+      const sw = d.color || (has ? rampHex(t) : '#555555');
       p.label.userData.set(txt, sw, stale);
       p.xhMat.color.set(stale ? 0x666666 : 0xffffff).multiplyScalar(stale ? 1 : 0.8);   // temp color lives in the label swatch
       p.stale = stale;

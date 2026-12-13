@@ -14,7 +14,7 @@
     <div class="mission" id="mission">--</div>
     <div class="ann" id="ann" aria-label="System annunciators"></div>
     <div class="sp"></div>
-    <span class="chip phase"><i></i><span id="phaseChip">--</span></span>
+    <span class="chip phase"><i></i><span id="phaseChip">--</span><span id="ovenChip"></span></span>
     <div class="clk"><b class="num" id="met">T+ -:--:--</b><span>since in the oven</span></div>
     <div class="clk"><b class="num" id="wall">--</b><span id="date">--</span></div>
     <button class="tbtn" id="fsBtn" title="Full screen">FULL</button>
@@ -32,7 +32,10 @@
       <div class="bandbar" id="bandbar"></div>
       <div class="bandlab" id="bandlab"></div>
     </div>
+    <div id="alarm"></div>
+    <div class="rec" id="rec" hidden></div>
     <div class="status" id="status"></div>
+    <div class="notes" id="notes"></div>
   </section>
 
   <section class="p roast" aria-label="Roast cutaway">
@@ -44,21 +47,13 @@
     </div>
   </section>
 
-  <aside class="p side" aria-label="Recommendation and probes">
-    <div id="alarm"></div>
-    <div class="rec" id="rec" hidden></div>
-    <div class="probes" id="probes"></div>
-    <div class="notes" id="notes"></div>
-    <div class="fit" id="fit"></div>
-  </aside>
-
   <div class="lower">
   <section class="p chart" aria-label="Temperature chart">
     <h2>Temperatures <span class="legend" id="tlegend"></span></h2>
     <div class="plot" id="tplot"><svg id="tsvg"></svg><div class="tip" id="tip"></div></div>
   </section>
   <section class="p side2" aria-label="Pull time forecast history">
-    <h2>Pull time forecast <small id="convS">80% window, narrowing</small></h2>
+    <h2 style="white-space:nowrap">Pull time forecast <small id="convS">80% window</small></h2>
     <div class="plot" id="eplot"><svg id="esvg"></svg></div>
   </section>
   </div>

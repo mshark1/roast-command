@@ -16,7 +16,7 @@ const v = await createRoastViewer(containerEl, {
   padding: null,        // {top,right,bottom,left} px the fit keeps clear for page overlays
 });
 v.update({ roast: { length_in, girth_in }, profile: [[depthFrac, tempF], ...], pullTempF, phase,
-           probes: [{ probe_id, role, label, temp_f, stale }] });  // any field optional; cheap, call often
+           probes: [{ probe_id, role, label, temp_f, stale, color? }] });  // any field optional; cheap, call often
 v.scan(); v.setTwine('tube'); v.setAutoRotate(false); v.resize(); v.dispose();
 await v.inspect();     // orbit + dolly to the cut face, hold ~5 s, return (~13 s); resolves false under reduced motion
 v.setAutoInspect(3); v.setPadding({ top: 40 });
@@ -37,9 +37,9 @@ the container, so `resize()` is only needed in unusual cases. The viewer renders
   isotherm. Fat, which lies outside the `meat` polygon, is shown desaturated. The exterior is tinted by
   the surface temperature, at depth 0.
 * `probes`: the first two entries with `role: 'meat'` (or no role) get needles. Probe 1 goes to the
-  thermal center and is labeled `PROBE 1 CORE 95°F`. Probe 2 goes to an off-center spot. The label
-  text comes from `label`, or from `probe N` when there is none. The swatch is the probe temperature
-  on the color scale. A stale probe, or one with a null temperature, is drawn gray and labeled `STALE`.
+  thermal center, probe 2 to an off-center spot. Labels show only the temperature (`95°F`); the swatch
+  is `color` when given (the dashboard passes its chart colors), else the temperature on the color
+  scale. A stale probe is dimmed and marked `STALE`; one with no temperature shows `--°F`.
 * `roast`: the root node is scaled by `length/7.5 in` and `girth/21 in`, clamped to 0.5-2.5 and 0.7-1.4
   (ROAST_MODEL.md, retro variant). The camera refits to the new size.
 * `phase`: `sear` and `sear_preheat` heat the exterior and the wireframe, `rest` slows the turntable,
@@ -60,7 +60,7 @@ from the cyan wire, green grid and white needle and brackets.
 
 **Framing**: the camera zooms to fit the solid half and the probe labels to the container at every
 turntable angle (refit on resize, roast size and padding changes); the ghost and brackets may crop.
-Probe labels keep a fixed on-screen size (8% of the view height, 30-52 px) and slide sideways to
+Probe labels keep a fixed on-screen size (8.5% of the view height, 32-54 px) and slide sideways to
 stay on screen. The wire overlays clip a hair past the cut so the mesh's own x = 0 edge ring draws
 as a clean section line (exact clipping left loose stubs at the ghost's cut end).
 
