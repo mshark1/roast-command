@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "probes": [
+    {"model": "Thermopro-TP12", "id": 56, "channel": null, "probe": 1, "probe_id": "tp08s-1", "role": "meat", "label": "center"},
+    {"model": "Thermopro-TP12", "id": 56, "channel": null, "probe": 2, "probe_id": "tp08s-2", "role": "meat", "label": "off-center"},
+    {"model": "Thermopro-TP11", "id": 3508, "channel": null, "probe": 1, "probe_id": "tp07s-1", "role": "ambient", "label": "oven air"}
+  ]
+}

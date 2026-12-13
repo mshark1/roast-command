@@ -1,0 +1,217 @@
+# Radio setup: ThermoPro TP-08S / TP-07S -> rtl_433 -> Roast Command (Windows 11)
+
+This guide covers buying an RTL-SDR dongle, installing the driver, running `rtl_433`, and
+mapping each physical probe to a Roast Command `probe_id`. None of this has been tested on
+real hardware yet. Steps marked **VERIFY** are the ones to check when the dongle arrives.
+
+## 0. What the research says
+
+| Your device | rtl_433 decoder | `model` in JSON | Fields | Confidence |
+|---|---|---|---|---|
+| TP-08S (2 probes) | `-R 97` "ThermoPro TP08/TP12/TP20 thermometer" ([thermopro_tp12.c]) | `Thermopro-TP12` | `id`, `temperature_1_C` (probe 1, "Food"), `temperature_2_C` (probe 2, "Barbecue"), `mic` | **High** for the TP-08 (support was added for it in [PR #750]). **Medium** for the TP-08S. It's the same family, but no one has reported testing the "S" variant. |
+| TP-07S (1 probe) | `-R 84` "Thermopro TP11 Thermometer" ([thermopro_tp11.c]) | `Thermopro-TP11` | `id`, `temperature_C`, `mic` | **Medium-low.** In PR #750, a user said "my TP07 has been decoding reliably with the existing TP-11 code". A [mailing-list thread] reports a TP07**B** at **915 MHz** decoding as `Thermopro-TP11`. That only worked with `-Y classic` (or from a recording). No report covers the TP-07S. |
+
+Details from the decoder source:
+
+* **Example lines** (from the rtl_433 test corpus, [rtl_433_tests]/tests/thermopro-tp12 and thermopro-tp11):
+  ```
+  {"time" : "@0.211640s", "model" : "Thermopro-TP12", "id" : 56, "temperature_1_C" : 43.400, "temperature_2_C" : 24.300, "mic" : "CRC"}
+  {"time" : "@0.279980s", "model" : "Thermopro-TP11", "id" : 3508, "temperature_C" : 14.300, "mic" : "CRC"}
+  ```
+  Live, `"time"` holds a wall-clock time. Roast Command runs rtl_433 with `-M time:unix:usec`.
+* **Units:** Both decoders output Celsius with 0.1 °C resolution: `(raw12bit - 200) / 10`. The
+  representable range is **-20.0 to 389.5 °C**. Roast Command converts to °F. If you add
+  `-C customary`, rtl_433 renames the keys to `temperature_1_F` and so on. The parser accepts
+  either form.
+* **Unplugged probe:** The decoders have no flag for this. The raw value should land at one end
+  of the range: raw 0 = -20.0 °C, or raw 0xFFF = 389.5 °C. The parser drops anything outside
+  -19.5 to 330 °C, including those two exact values. **VERIFY:** unplug a probe and note what
+  rtl_433 prints.
+* **Device id:** The TP-12/TP-08 id is 8 bits (0-255), and the TP-11 id is 12 bits (0-4095). The
+  source comment says: *"the device ID changes randomly each time you replace the battery ...
+  When you replace the receiver batteries or long-press its power button, it pairs with the
+  first device ID it hears."* **Re-run `discover` after every transmitter battery change.** A
+  neighbor's TP-08/TP-12/TP-20 shows up with the same `model` and a different `id`.
+* **Repeats and interval:** Each transmission is a burst of repeated rows: 3 on the TP08, 16-17
+  on the TP12, and 4 on the TP11. rtl_433 usually reports one event per burst. It can report
+  more, so Roast Command drops identical packets from the same device within 4 s. No source
+  gives the transmit interval. Expect roughly every 5-15 s (**VERIFY**). The engine doesn't rely
+  on it.
+* **Band:** rtl_433 listens on 433.92 MHz by default. Your units are 433 MHz models, but the TP07B
+  in that thread was a 915 MHz US variant. **VERIFY:** check the FCC ID or label on the
+  transmitter. If you hear nothing at 433.92M, try `-f 915M`.
+
+[thermopro_tp12.c]: https://github.com/merbanan/rtl_433/blob/master/src/devices/thermopro_tp12.c
+[thermopro_tp11.c]: https://github.com/merbanan/rtl_433/blob/master/src/devices/thermopro_tp11.c
+[PR #750]: https://github.com/merbanan/rtl_433/pull/750
+[mailing-list thread]: https://groups.google.com/g/rtl_433/c/PmxGj7p1Vms
+[rtl_433_tests]: https://github.com/merbanan/rtl_433_tests
+
+## 1. Buy a dongle
+
+You need any RTL2832U-based USB SDR. At a few feet from the transmitters, range doesn't matter.
+
+* **RTL-SDR Blog V4** (about $40 with the dipole antenna kit). It's good hardware. On Windows,
+  `rtl_433.exe` may need the RTL-SDR Blog build of `rtlsdr.dll` beside it (see step 3).
+* **RTL-SDR Blog V3** or **Nooelec NESDR Smart v5** (R820T2 tuner). These work with the
+  `rtlsdr.dll` that ships inside the rtl_433 Windows zip, so there's no driver juggling. Pick
+  one of these if you want the fewest moving parts.
+
+**Antenna:** The stock telescopic or dipole antenna is plenty at kitchen range. An upgrade won't
+help. For 433 MHz, extend each dipole element to about 16-17 cm (a quarter wavelength). Use a
+short USB extension cable so the dongle isn't right next to the PC; USB noise is the usual
+problem. Very close range can also overload the receiver (rtl_433 [issue #1941]). If decoding
+is flaky with the transmitter right beside the antenna, move it a few feet away.
+
+[issue #1941]: https://github.com/merbanan/rtl_433/issues/1941
+
+## 2. Install the WinUSB driver with Zadig
+
+1. Plug in the dongle. Windows may install a "DVB-T" TV-tuner driver. That driver is wrong for
+   this use.
+2. Download Zadig from https://zadig.akeo.ie and run it.
+3. Choose **Options -> List All Devices**.
+4. In the drop-down, pick **Bulk-In, Interface (Interface 0)**. On some dongles it's "RTL2838UHIDIR"
+   or "RTL2832U". Check that the USB ID reads `0BDA 2838`. Don't pick your mouse, keyboard, or
+   any other device.
+5. Set the target driver to **WinUSB** and click **Replace Driver** (or **Install Driver**).
+6. Unplug and replug the dongle.
+
+If you later move the dongle to a different USB port, Windows may need Zadig run again for that
+port.
+
+## 3. Get rtl_433 for Windows
+
+1. Download `rtl_433-win-x64-<version>.zip` from
+   https://github.com/merbanan/rtl_433/releases (version 25.12 at the time of writing). It
+   includes `rtl_433.exe` and `rtlsdr.dll`. You can also use
+   `winget install BenjaminLarsson.Rtl_433.MSVC`.
+2. Unzip it to `C:\rtl_433\`.
+3. **RTL-SDR Blog V4 only:** If step 4 finds the dongle but then stalls or decodes nothing,
+   download the Windows release of the RTL-SDR Blog drivers from
+   https://github.com/rtlsdrblog/rtl-sdr-blog/releases. Copy its x64 `rtlsdr.dll` (and the
+   `libusb-1.0.dll` next to it) into `C:\rtl_433\`, overwriting the existing files.
+4. Smoke test in PowerShell:
+   ```powershell
+   C:\rtl_433\rtl_433.exe -R 84 -R 97 -F json
+   ```
+   You should see `Found Rafael Micro R820T/R828D tuner`, then JSON lines within a minute of
+   switching the TP-08S and TP-07S transmitters on. Press Ctrl+C to stop.
+
+## 4. The command Roast Command runs
+
+```
+rtl_433 -f 433.92M -R 84 -R 97 -F json -M time:unix:usec
+```
+
+* `-R 84 -R 97` enables only the TP11 and TP12 decoders. This cuts out neighbors' weather
+  stations and reduces false positives. Run `rtl_433 -R help` to confirm the numbers haven't
+  moved in your version.
+* `-F json` prints one JSON object per line.
+* `-M time:unix:usec` stamps each line with an unambiguous epoch timestamp.
+
+To override the flags, pass `--rtl-args ...` as the **last** CLI option, or `args=` to
+`Rtl433Source`.
+
+## 5. Discover your probes and write `data/probes.json`
+
+1. Plug all three probes in and switch both transmitters on. The TP-08S has 2 probes and the
+   TP-07S has 1.
+2. From the project root, run:
+   ```powershell
+   python -m roastcmd.ingest.rtl433 discover --exe C:\rtl_433\rtl_433.exe --seconds 120
+   ```
+   Every 10 s it prints a table like this:
+   ```
+   model             id     probe  temp      packets  last heard
+   Thermopro-TP11    3508   1        68.9 F  9           4s ago
+   Thermopro-TP12    56     1        69.4 F  11          2s ago
+   Thermopro-TP12    56     2        69.8 F  11          2s ago
+   ```
+3. **Hot-water test:** dip one probe at a time in a mug of hot water (or hold it in your hand)
+   and watch which row climbs. That's how you tell probe 1 from probe 2 and your transmitters
+   from a neighbor's. On the TP-08S, probe 1 is the jack the manual calls "Food"/"Meat" and
+   probe 2 is "BBQ"/"Oven" (**VERIFY**).
+4. When the listening time ends (or you press Ctrl+C), it asks for each probe:
+   * a `probe_id`. The defaults are `tp08s-1`, `tp08s-2`, and `tp07s-1`.
+   * a role: `meat` or `ambient`. The defaults match the intended setup: the TP-08S probes are
+     meat, and the TP-07S probe is oven ambient.
+   * an optional label, such as "center, thickest end".
+
+   Type `skip` for a neighbor's device.
+5. It writes `data/probes.json`:
+   ```json
+   {"version": 1, "probes": [
+     {"model": "Thermopro-TP12", "id": 56, "channel": null, "probe": 1,
+      "probe_id": "tp08s-1", "role": "meat", "label": "center"}, ...]}
+   ```
+   You can edit this file by hand. `"id": null` matches any id for that model. That's handy
+   after battery swaps, but only safe if no neighbor has the same model.
+
+Flags:
+
+| Flag | Effect |
+|---|---|
+| `--auto` | No prompts; maps everything heard with the defaults. |
+| `--merge` | Keeps unrelated entries already in the file. |
+| `--all` | Also shows non-ThermoPro devices. |
+| `--input file.jsonl` | Works from a recording instead of a live radio. |
+
+**After changing transmitter batteries, run discover again.** The id changes. Until you do,
+`listen` logs a warning: "heard unmapped Thermopro-TP12 id=...".
+
+## 6. Watch live readings
+
+```powershell
+python -m roastcmd.ingest.rtl433 listen --exe C:\rtl_433\rtl_433.exe --raw-log data\cooks\<cook_id>\rtl433_raw.jsonl
+```
+
+This prints one `Reading` per line as JSON. `--raw-log` keeps the untouched rtl_433 output so the
+cook can be replayed:
+
+```powershell
+python -m roastcmd.ingest.rtl433 replay --input data\cooks\<cook_id>\rtl433_raw.jsonl
+```
+
+From code:
+
+```python
+from roastcmd.ingest.rtl433 import ProbeMap, Rtl433Source
+src = Rtl433Source(ProbeMap.load("data/probes.json"), exe=r"C:\rtl_433\rtl_433.exe",
+                   raw_log_path=f"data/cooks/{cook_id}/rtl433_raw.jsonl")
+src.start(engine.add_reading)   # background thread; restarts rtl_433 if it dies
+...
+src.stop()
+```
+
+## 7. Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `rtl_433 executable not found` | Pass `--exe C:\rtl_433\rtl_433.exe`. |
+| `No supported devices found` / `usb_claim_interface error -3` | Redo Zadig (step 2) for this USB port. Close SDR#, SDR++, or anything else using the dongle. |
+| Tuner found, then nothing at all (V4) | Use the RTL-SDR Blog `rtlsdr.dll` (step 3.3). |
+| No ThermoPro lines | Is the transmitter on? Check that the receiver shows temps. Try running without `-R` (all decoders); this is a known workaround in issue #1941. Try `-Y classic`. Try `-f 915M` in case your unit is a 915 MHz variant. |
+| Lots of missed packets with the transmitter right beside the dongle | Move it 1-3 m away. Use a USB extension cable. Collapse the antenna. |
+| Temperature jumps to "unplugged" | The probe jack is loose, or a cable got pinched in the oven door. The parser drops these values. |
+| Readings stop after a battery change | The id changed. Re-run `discover`. |
+| TP-07S never decodes | See section 8. |
+
+## 8. Verifying TP-07S (and anything else uncertain) once the dongle arrives
+
+1. Run the TP-07S alone, with the TP-08S off:
+   `rtl_433 -F json` (all decoders). Does a `Thermopro-TP11` line appear, and does its
+   temperature match the receiver display?
+2. If nothing decodes, record raw signals:
+   `rtl_433 -S unknown` saves a `g001_433.92M_250k.cu8` file for each signal it couldn't decode.
+   Replay one with `rtl_433 -r g001_433.92M_250k.cu8`, or analyze it with
+   `rtl_433 -A -r g001_...cu8`. You can also upload it to https://triq.org/pdv/. Try
+   `-Y classic` and `-f 915M` as well.
+3. To record a whole session: `rtl_433 -w tp07s.cu8 -T 120`, then replay with `-r tp07s.cu8`.
+4. If the TP11 decoder doesn't match, a TP-07S sample with known temperatures (`-S all`, plus a
+   note of the displayed temperature) is what the rtl_433 maintainers need to add support. In
+   the meantime, a flex decoder could cover it. The fallback is to use the TP-07S receiver
+   display and enter oven temperatures manually.
+5. Unplug each probe and note the value rtl_433 prints. If it isn't -20.0 °C or 389.5 °C, update
+   `KNOWN_SENTINELS_C` in `roastcmd/ingest/rtl433.py`. Also time the gap between packets
+   (`-M time:unix:usec`) and record it here.

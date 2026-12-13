@@ -1,0 +1,379 @@
+"""Tests for roastcmd.ingest.rtl433.
+
+Fixture lines use the exact field names emitted by rtl_433's thermopro_tp12.c
+("Thermopro-TP12", id, temperature_1_C, temperature_2_C, mic) and thermopro_tp11.c
+("Thermopro-TP11", id, temperature_C, mic). Id 56 / 3508 come from the rtl_433_tests samples.
+"""
+from __future__ import annotations
+
+import io
+import json
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from roastcmd.ingest import rtl433
+from roastcmd.ingest.rtl433 import (
+    Deduper,
+    DiscoveryTable,
+    ProbeAssignment,
+    ProbeMap,
+    Rtl433NotFound,
+    Rtl433Source,
+    build_probe_map,
+    c_to_f,
+    parse_line,
+    parse_message,
+    parse_time,
+)
+from roastcmd.models import ProbeRole, Reading
+
+FIX = Path(__file__).parent / "fixtures"
+SESSION = FIX / "rtl433_session.jsonl"
+
+TP12_LINE = ('{"time" : "2026-12-24 14:00:01", "model" : "Thermopro-TP12", "id" : 56, '
+             '"temperature_1_C" : 43.400, "temperature_2_C" : 24.300, "mic" : "CRC"}')
+TP11_LINE = ('{"time" : "2026-12-24 14:00:03", "model" : "Thermopro-TP11", "id" : 3508, '
+             '"temperature_C" : 14.300, "mic" : "CRC"}')
+
+
+@pytest.fixture
+def pm() -> ProbeMap:
+    return ProbeMap.load(FIX / "probes.json")
+
+
+# ---------------------------------------------------------------- parsing
+
+
+def test_tp12_two_probes_to_fahrenheit(pm):
+    rs = parse_line(TP12_LINE, pm)
+    assert [r.probe_id for r in rs] == ["tp08s-1", "tp08s-2"]
+    assert rs[0].temp_f == pytest.approx(110.12)
+    assert rs[1].temp_f == pytest.approx(75.74)
+    assert all(r.role is ProbeRole.MEAT and r.source == "rtl_433" for r in rs)
+    assert all(isinstance(r, Reading) for r in rs)
+
+
+def test_tp11_single_probe_ambient(pm):
+    (r,) = parse_line(TP11_LINE, pm)
+    assert r.probe_id == "tp07s-1"
+    assert r.role is ProbeRole.AMBIENT
+    assert r.temp_f == pytest.approx(57.74)
+
+
+def test_timestamp_from_packet_is_aware(pm):
+    (r, _) = parse_line(TP12_LINE, pm)
+    assert r.t.tzinfo is not None
+    assert r.t.replace(tzinfo=None) == datetime(2026, 12, 24, 14, 0, 1)
+
+
+def test_relative_time_falls_back_to_received_at(pm):
+    line = ('{"time" : "@0.211640s", "model" : "Thermopro-TP12", "id" : 56, '
+            '"temperature_1_C" : 43.400, "temperature_2_C" : 24.300, "mic" : "CRC"}')
+    recv = datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc)
+    rs = parse_line(line, pm, received_at=recv)
+    assert rs and all(r.t == recv for r in rs)
+
+
+@pytest.mark.parametrize("value, expected_utc", [
+    (1798120801.5, datetime(2026, 12, 24, 14, 0, 1, 500000, tzinfo=timezone.utc)),
+    ("1798120801.500000", datetime(2026, 12, 24, 14, 0, 1, 500000, tzinfo=timezone.utc)),
+    ("2026-12-24T14:00:01+0000", datetime(2026, 12, 24, 14, 0, 1, tzinfo=timezone.utc)),
+    ("2026-12-24 08:00:01.000123-0600",
+     datetime(2026, 12, 24, 14, 0, 1, 123, tzinfo=timezone.utc)),
+])
+def test_parse_time_formats(value, expected_utc):
+    assert parse_time(value) == expected_utc
+
+
+@pytest.mark.parametrize("value", [None, "@0.27s", "", "garbage", True])
+def test_parse_time_none(value):
+    assert parse_time(value) is None
+
+
+@pytest.mark.parametrize("sentinel", [-20.0, 389.5, -40.0, 500.0])
+def test_unplugged_probe_dropped(pm, sentinel):
+    line = json.dumps({"time": "2026-12-24 14:00:01", "model": "Thermopro-TP12", "id": 56,
+                       "temperature_1_C": 50.0, "temperature_2_C": sentinel, "mic": "CRC"})
+    rs = parse_line(line, pm)
+    assert [r.probe_id for r in rs] == ["tp08s-1"]
+    msg = parse_message(line)
+    assert msg is not None and msg.temps_c == {1: 50.0, 2: None}
+
+
+def test_customary_units_accepted(pm):
+    # rtl_433 -C customary renames keys to *_F
+    line = json.dumps({"model": "Thermopro-TP12", "id": 56,
+                       "temperature_1_F": 110.12, "temperature_2_F": 75.74, "mic": "CRC"})
+    rs = parse_line(line, pm, received_at=datetime.now(timezone.utc))
+    assert [round(r.temp_f, 1) for r in rs] == [110.1, 75.7]
+
+
+@pytest.mark.parametrize("line", [
+    "",
+    "\n",
+    "rtl_433 version 25.12 branch master",
+    "{not json",
+    '{"time" : "2026-12-24 14:00:30", "enabled" : 2, "frames" : {"count" : 1}}',
+    '{"model" : "Acurite-Tower", "id" : 2345, "channel" : "A", "temperature_C" : 3.4}',
+    '{"model" : "LaCrosse-TX141THBv2", "id" : 91, "channel" : 0, "temperature_C" : 2.1}',
+    '{"model" : "Schrader", "id" : "ABC123", "pressure_kPa" : 220}',
+    # same model as the user's TP-08S but someone else's (different id)
+    '{"model" : "Thermopro-TP12", "id" : 201, "temperature_1_C" : 61.2, "temperature_2_C" : 110.0}',
+    "[1, 2, 3]",
+])
+def test_ignored_lines(pm, line):
+    assert parse_line(line, pm) == []
+
+
+def test_unmapped_probe_index_ignored():
+    pm = ProbeMap([ProbeAssignment("Thermopro-TP12", "56", 2, "only-two", ProbeRole.AMBIENT)])
+    rs = parse_line(TP12_LINE, pm)
+    assert [r.probe_id for r in rs] == ["only-two"]
+
+
+def test_wildcard_id_and_exact_precedence():
+    pm = ProbeMap([
+        ProbeAssignment("Thermopro-TP11", None, 1, "any-tp11", ProbeRole.AMBIENT),
+        ProbeAssignment("Thermopro-TP11", "3508", 1, "exact-tp11", ProbeRole.MEAT),
+    ])
+    (r,) = parse_line(TP11_LINE, pm)
+    assert r.probe_id == "exact-tp11"
+    other = TP11_LINE.replace("3508", "77")
+    (r,) = parse_line(other, pm)
+    assert r.probe_id == "any-tp11"
+
+
+def test_channel_matching():
+    pm = ProbeMap([ProbeAssignment("Acurite-Tower", "2345", 1, "patio", ProbeRole.AMBIENT,
+                                   channel="A")])
+    line_a = '{"model":"Acurite-Tower","id":2345,"channel":"A","temperature_C":3.4}'
+    line_b = '{"model":"Acurite-Tower","id":2345,"channel":"B","temperature_C":3.4}'
+    assert len(parse_line(line_a, pm)) == 1
+    assert parse_line(line_b, pm) == []
+
+
+def test_c_to_f():
+    assert c_to_f(0) == 32
+    assert c_to_f(100) == 212
+    assert c_to_f(47.8) == pytest.approx(118.04)
+
+
+# ---------------------------------------------------------------- dedupe
+
+
+def test_dedupe_within_window(pm):
+    d = Deduper(window_s=4)
+    assert len(parse_line(TP12_LINE, pm, deduper=d)) == 2
+    assert parse_line(TP12_LINE, pm, deduper=d) == []
+
+
+def test_dedupe_changed_value_not_dropped(pm):
+    d = Deduper(window_s=4)
+    parse_line(TP12_LINE, pm, deduper=d)
+    changed = TP12_LINE.replace("43.400", "43.500")
+    assert len(parse_line(changed, pm, deduper=d)) == 2
+
+
+def test_dedupe_after_window_kept(pm):
+    d = Deduper(window_s=4)
+    t0 = datetime(2026, 12, 24, 14, 0, tzinfo=timezone.utc)
+    line = TP12_LINE.replace('"time" : "2026-12-24 14:00:01", ', "")
+    assert parse_line(line, pm, deduper=d, received_at=t0)
+    assert parse_line(line, pm, deduper=d, received_at=t0 + timedelta(seconds=2)) == []
+    # identical temp 12 s later is a genuine new reading (temps plateau)
+    assert parse_line(line, pm, deduper=d, received_at=t0 + timedelta(seconds=14))
+
+
+def test_dedupe_is_per_device(pm):
+    d = Deduper(window_s=4)
+    assert parse_line(TP12_LINE, pm, deduper=d)
+    assert parse_line(TP11_LINE, pm, deduper=d)
+
+
+# ---------------------------------------------------------------- probe map I/O
+
+
+def test_probe_map_roundtrip(tmp_path, pm):
+    out = tmp_path / "sub" / "probes.json"
+    pm.save(out)
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["probes"][0]["id"] == 56  # stored as int, like rtl_433 emits it
+    again = ProbeMap.load(out)
+    assert again.assignments == pm.assignments
+
+
+def test_probe_map_merge(pm):
+    newer = ProbeMap([ProbeAssignment("Thermopro-TP12", "99", 1, "tp08s-1", ProbeRole.MEAT)])
+    merged = pm.merged_with(newer)
+    ids = {a.probe_id: a.id for a in merged.assignments}
+    assert ids == {"tp08s-1": "99", "tp08s-2": "56", "tp07s-1": "3508"}
+
+
+# ---------------------------------------------------------------- source (replay)
+
+
+def test_replay_session_file(pm):
+    rs = list(Rtl433Source(pm, input_path=SESSION))
+    got = [(r.t.strftime("%H:%M:%S"), r.probe_id, round(r.temp_f, 2)) for r in rs]
+    assert got == [
+        ("14:00:01", "tp08s-1", 39.74),
+        ("14:00:01", "tp08s-2", 199.94),
+        ("14:00:03", "tp07s-1", 201.92),
+        ("14:00:13", "tp08s-1", 39.92),
+        ("14:00:13", "tp08s-2", 199.94),
+        ("14:00:15", "tp07s-1", 201.92),   # same value but 12 s later: kept
+        ("14:00:25", "tp08s-1", 40.1),     # probe 2 unplugged (-20.0 C)
+        ("14:00:37", "tp08s-1", 40.28),    # probe 2 open (389.5 C)
+    ]
+
+
+def test_replay_stream_and_callback(pm):
+    stream = io.StringIO(SESSION.read_text(encoding="utf-8"))
+    src = Rtl433Source(pm, input_stream=stream)
+    got: list[Reading] = []
+    src.run(got.append)
+    assert len(got) == 8
+
+
+def test_callback_exception_does_not_stop_loop(pm):
+    src = Rtl433Source(pm, input_path=SESSION)
+    calls = []
+
+    def bad(r):
+        calls.append(r)
+        raise ValueError("boom")
+
+    src.run(bad)
+    assert len(calls) == 8
+
+
+def test_unmapped_thermopro_reported(pm):
+    seen = []
+    list(Rtl433Source(pm, input_path=SESSION, on_unmapped=seen.append))
+    assert {(m.model, m.id) for m in seen} == {("Thermopro-TP12", "201")}
+
+
+def test_raw_log_written(tmp_path, pm):
+    raw = tmp_path / "cook" / "rtl433_raw.jsonl"
+    list(Rtl433Source(pm, input_path=SESSION, raw_log_path=raw))
+    lines = raw.read_text(encoding="utf-8").splitlines()
+    assert all(line.lstrip().startswith("{") for line in lines)
+    assert len(lines) == 12  # every JSON line, including neighbors and stats
+
+
+# ---------------------------------------------------------------- source (subprocess)
+
+
+def _fake(exit_code: int = 0) -> dict:
+    return dict(exe=sys.executable,
+                args=[str(FIX / "fake_rtl433.py"), str(SESSION), str(exit_code)])
+
+
+def test_subprocess_source(pm):
+    src = Rtl433Source(pm, max_restarts=0, **_fake())
+    rs = list(src)
+    # Live mode stamps with receive time; the fake dumps the whole file in one instant, so the
+    # TP11's identical 14:00:15 repeat lands inside the dedupe window and is dropped (8 -> 7).
+    assert len(rs) == 7
+    assert all(r.t.tzinfo is not None for r in rs)
+
+
+def test_subprocess_restarts_after_exit(pm):
+    src = Rtl433Source(pm, max_restarts=2, restart_delay_s=0, **_fake(exit_code=3))
+    msgs = list(src.iter_messages())
+    assert src.restarts == 2
+    per_run = sum(1 for line in SESSION.read_text().splitlines() if '"model"' in line)
+    assert len(msgs) == 3 * per_run
+
+
+def test_subprocess_missing_exe(pm):
+    src = Rtl433Source(pm, exe="definitely-not-rtl_433-xyz")
+    with pytest.raises(Rtl433NotFound):
+        list(src)
+
+
+def test_start_stop_background(pm):
+    src = Rtl433Source(pm, max_restarts=None, restart_delay_s=0.05, **_fake())
+    got: list[Reading] = []
+    th = src.start(got.append)
+    deadline = datetime.now() + timedelta(seconds=20)
+    while len(got) < 7 and datetime.now() < deadline:
+        th.join(0.05)
+    src.stop(timeout=10)
+    assert not th.is_alive()
+    assert len(got) >= 7
+
+
+# ---------------------------------------------------------------- discover
+
+
+def _table() -> DiscoveryTable:
+    table = DiscoveryTable()
+    for msg, t in Rtl433Source(ProbeMap(), input_path=SESSION).iter_messages():
+        table.add(msg, t)
+    return table
+
+
+def test_discovery_table_only_thermopro():
+    table = _table()
+    assert set(table.devices) == {("Thermopro-TP12", "56", None),
+                                  ("Thermopro-TP12", "201", None),
+                                  ("Thermopro-TP11", "3508", None)}
+    text = table.render()
+    assert "unplugged" in text  # id 56 probe 2's latest packet is the 389.5 C sentinel
+    assert "Thermopro-TP11" in text and "3508" in text
+
+
+def test_build_probe_map_auto():
+    table = DiscoveryTable()
+    src = Rtl433Source(ProbeMap(), input_stream=io.StringIO(TP12_LINE + "\n" + TP11_LINE + "\n"))
+    for msg, t in src.iter_messages():
+        table.add(msg, t)
+    pm = build_probe_map(table, interactive=False)
+    got = {(a.model, a.id, a.probe): (a.probe_id, a.role) for a in pm.assignments}
+    assert got == {
+        ("Thermopro-TP11", "3508", 1): ("tp07s-1", ProbeRole.AMBIENT),
+        ("Thermopro-TP12", "56", 1): ("tp08s-1", ProbeRole.MEAT),
+        ("Thermopro-TP12", "56", 2): ("tp08s-2", ProbeRole.MEAT),
+    }
+
+
+def test_build_probe_map_interactive():
+    table = DiscoveryTable()
+    src = Rtl433Source(ProbeMap(), input_stream=io.StringIO(TP12_LINE + "\n" + TP11_LINE + "\n"))
+    for msg, t in src.iter_messages():
+        table.add(msg, t)
+    # devices are visited sorted by (model, id): TP11 3508, then TP12 56 probe 1, probe 2
+    answers = iter([
+        "", "", "oven air",            # TP11: accept defaults
+        "skip",                        # TP12 probe 1: skip
+        "deep", "meat", "center",      # TP12 probe 2
+    ])
+    pm = build_probe_map(table, interactive=True, ask=lambda _: next(answers), say=lambda _: None)
+    got = [(a.probe_id, a.role, a.probe, a.label) for a in pm.assignments]
+    assert got == [("tp07s-1", ProbeRole.AMBIENT, 1, "oven air"),
+                   ("deep", ProbeRole.MEAT, 2, "center")]
+
+
+def test_discover_cli_replay_auto(tmp_path, capsys):
+    out = tmp_path / "probes.json"
+    rc = rtl433.main(["discover", "--input", str(SESSION), "--auto", "--seconds", "5",
+                      "--print-every", "100", "--out", str(out)])
+    assert rc == 0
+    pm = ProbeMap.load(out)
+    # the neighbor's TP-08 (id 201) is heard too; auto mode maps everything it hears, so the
+    # user must confirm in the printed table. Our own devices are present:
+    keys = {(a.model, a.id, a.probe) for a in pm.assignments}
+    assert {("Thermopro-TP12", "56", 1), ("Thermopro-TP12", "56", 2),
+            ("Thermopro-TP11", "3508", 1)} <= keys
+    assert "Wrote" in capsys.readouterr().out
+
+
+def test_replay_cli(capsys):
+    rc = rtl433.main(["replay", "--input", str(SESSION), "--map", str(FIX / "probes.json")])
+    assert rc == 0
+    lines = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
+    assert len(lines) == 8 and lines[0]["probe_id"] == "tp08s-1"
