@@ -227,7 +227,10 @@ function drawT() {
   const svg = $('tsvg'), W = svg.clientWidth, H = svg.clientHeight;
   if (!W || !H) return;
   const fs = Math.max(14, Math.min(W / 55, H / 16));
-  const L = fs * 3.2, Rt = fs * 6.4, top = 4, ovenH = H * 0.2, gap = fs * 1.4, bot = fs * 1.8;
+  // oven air gets a short strip on top (2 ticks); the meat plot gets the rest. Labels sit in the
+  // plot (direct labeling), so the right margin only needs room for the end dots.
+  const L = fs * 3.2, Rt = fs * 1.2, top = 4, ovenH = Math.max(fs * 3.4, H * 0.17), gap = fs * .9, bot = fs * 1.8;
+  const tw = (str, k = 1) => str.length * fs * k * .56;   // approx text width
   const allT = Object.values(V.series).flatMap(s => s.length ? [s[0][0]] : []);
   const start = inAt ?? (allT.length ? Math.min(...allT) : now);
   const t0 = start - 15 * MIN;
@@ -235,16 +238,17 @@ function drawT() {
   const x = v => L + (v - t0) / (t1 - t0) * (W - L - Rt);
   const meatS = meat.map(p => V.series[p.probe_id] || []), ovenS = amb.map(p => V.series[p.probe_id] || []);
   const mMax = Math.max(130, ...meatS.flatMap(s => s.map(p => p[1] + 5)));
-  const yTop = Math.ceil(mMax / 10) * 10, yBot = 30;
+  const yTop = Math.ceil((mMax + 18) / 10) * 10, yBot = 30;   // headroom above the pull line for two label rows
   const oVals = ovenS.flatMap(s => s.map(p => p[1])).concat([d.st.oven_setpoint_f ?? 250]);
-  const oLo = Math.max(0, Math.min(150, Math.floor(Math.min(...oVals) / 50) * 50)), oHi = Math.max(300, Math.ceil((Math.max(...oVals) + 10) / 50) * 50);
-  const yo = v => top + (oHi - v) / (oHi - oLo) * ovenH;
+  // strip floor near the cooking range (the cold-oven ramp is clipped at the bottom edge)
+  const oLo = Math.min(150, Math.floor(((d.st.oven_setpoint_f ?? 250) - 100) / 50) * 50), oHi = Math.max(300, Math.ceil((Math.max(...oVals) + 10) / 50) * 50);
+  const yo = v => top + (oHi - Math.max(oLo, v)) / (oHi - oLo) * ovenH;
   const mTop = top + ovenH + gap, mH = H - mTop - bot;
   const y = v => mTop + (yTop - v) / (yTop - yBot) * mH;
   const cut = (s) => s.filter(p => p[0] >= t0 && p[0] <= t1);
   let s = '';
   for (let v = 40; v < yTop; v += 20) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(v)}" y2="${y(v)}" stroke="${C('--grid')}"/><text x="${L - 6}" y="${y(v) + fs * .35}" text-anchor="end" fill="${C('--ink3')}" font-size="${fs}">${v}°</text>`;
-  for (const v of [oLo, (oLo + oHi) / 2, oHi]) s += `<line x1="${L}" x2="${W - Rt}" y1="${yo(v)}" y2="${yo(v)}" stroke="${C('--grid')}"/><text x="${L - 6}" y="${yo(v) + fs * .35}" text-anchor="end" fill="${C('--ink3')}" font-size="${fs * .85}">${Math.round(v)}°</text>`;
+  for (const v of [oLo, oHi]) s += `<line x1="${L}" x2="${W - Rt}" y1="${yo(v)}" y2="${yo(v)}" stroke="${C('--grid')}"/><text x="${L - 6}" y="${yo(v) + fs * .35}" text-anchor="end" fill="${C('--ink3')}" font-size="${fs * .85}">${Math.round(v)}°</text>`;
   const hh = new Date(t0); hh.setMinutes(0, 0, 0);
   const step = x(7200000) - x(0) < fs * 7 ? 7200000 : 3600000;
   for (let v = hh.getTime() + 3600000; v <= t1; v += step) s += `<line x1="${x(v)}" x2="${x(v)}" y1="${top}" y2="${H - bot}" stroke="${C('--grid')}"/><text x="${x(v)}" y="${H - bot + fs * 1.2}" text-anchor="middle" fill="${C('--ink3')}" font-size="${fs}">${hm(v)}</text>`;
@@ -253,7 +257,8 @@ function drawT() {
   const ph = [['Rest', pt.t.rest, rEnd], ['Preheat', pre0, pt.t.sear], ['Sear', pt.t.sear, pt.t.done]].filter(p => p[1] != null && p[2] != null && p[2] > p[1]);
   ph.forEach(([, a, b], i) => { s += `<rect x="${x(a)}" y="${mTop}" width="${Math.max(0, x(b) - x(a) - 1)}" height="${mH}" fill="#ffffff" opacity="${.025 + i * .02}"/>`; });
   const pT = plan.pull_temp_f;
-  if (pT != null) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(pT)}" y2="${y(pT)}" stroke="#c42a3a" stroke-width="2"/><text x="${L + 6}" y="${y(pT) - 6}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Pull ${f0(pT)}°F</text>`;
+  // pull-temp label under the line at the left edge (early times: the curves are still low there)
+  if (pT != null) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(pT)}" y2="${y(pT)}" stroke="#c42a3a" stroke-width="2"/><text x="${L + 6}" y="${y(pT) + fs * 1.25}" fill="${C('--ink')}" font-size="${fs}" font-weight="600" class="lb">Pull ${f0(pT)}°F</text>`;
   // forecast + pull-time range cone (median curve time-scaled to pull_time_lo / hi)
   const fc = (P.core_forecast || []).map(([t, v]) => [T(t), v]);
   if (d.phase === 'low_roast' && fc.length > 1 && pull != null && lo != null && hi != null && pull > fc[0][0]) {
@@ -262,28 +267,47 @@ function drawT() {
     s += `<path d="${line(cone, x, y)}Z" fill="${C('--ink')}" opacity=".14"/>`;
     s += `<path d="${line(fc, x, y)}" fill="none" stroke="${C('--ink')}" stroke-width="2" stroke-dasharray="6 5"/>`;
     s += `<rect x="${x(lo)}" y="${y(pT) - 5}" width="${Math.max(2, x(hi) - x(lo))}" height="10" rx="3" fill="#c42a3a" opacity=".45"/>`;
-    s += `<text x="${x(pull)}" y="${y(pT) + fs * 1.5}" text-anchor="middle" fill="${C('--ink2')}" font-size="${fs * .9}">pull range ${hm(lo)}–${hm(hi)}</text>`;
   }
   // oven: set-point steps + air trace
   const sps = (d.st.events || []).filter(e => e.oven_setpoint_f != null || ['rest', 'done'].includes(e.phase)).map(e => [T(e.t), e.oven_setpoint_f]);
-  s += `<text x="${L + 6}" y="${top + fs}" fill="${C('--ink2')}" font-size="${fs * .9}">Oven air · set ${d.st.oven_setpoint_f != null ? f0(d.st.oven_setpoint_f) + '°F' : 'off'}</text>`;
   sps.forEach(([t, sp], i) => { if (sp == null) return; const e = i + 1 < sps.length ? sps[i + 1][0] : (d.phase === 'low_roast' ? Math.max(now, pull ?? now) : now); s += `<line x1="${x(t)}" x2="${x(Math.min(e, t1))}" y1="${yo(Math.min(oHi, sp))}" y2="${yo(Math.min(oHi, sp))}" stroke="${C('--ink3')}" stroke-dasharray="2 4"/>`; });
   ovenS.forEach(sr => { s += `<path d="${line(cut(sr), x, yo)}" fill="none" stroke="${C('--oven')}" stroke-width="2" stroke-linejoin="round"/>`; });
   meatS.map((sr, i) => [sr, i]).reverse().forEach(([sr, i]) => { s += `<path d="${line(cut(sr), x, y)}" fill="none" stroke="${col[meat[i].probe_id]}" stroke-width="${i ? 2 : 2.5}" stroke-linejoin="round"/>`; });
   // now + dinner markers
-  s += `<line x1="${x(now)}" x2="${x(now)}" y1="${top}" y2="${H - bot}" stroke="${C('--ink')}" stroke-width="1.5"/><text x="${x(now) + 6}" y="${mTop + fs}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Now ${hm(now)}</text>`;
-  if (dinner != null) s += `<line x1="${x(dinner)}" x2="${x(dinner)}" y1="${top}" y2="${H - bot}" stroke="${C('--warn')}" stroke-width="2"/><text x="${x(dinner) - 6}" y="${x(dinner) - x(now) < fs * 9 ? H - bot - 6 : mTop + fs}" text-anchor="end" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Dinner ${hm(dinner)}</text>`;
+  // markers; their labels go in two rows above the pull line, each placed left of its marker
+  // (right if there is no room), taking the first row where it doesn't overlap another label
+  s += `<line x1="${x(now)}" x2="${x(now)}" y1="${top}" y2="${H - bot}" stroke="${C('--ink')}" stroke-width="1.5"/>`;
+  if (dinner != null) s += `<line x1="${x(dinner)}" x2="${x(dinner)}" y1="${top}" y2="${H - bot}" stroke="${C('--warn')}" stroke-width="2"/>`;
+  const band = [[`Now ${hm(now)}`, x(now), C('--ink')]];
+  if (d.phase === 'low_roast' && pull != null && pT != null) band.push([`Pull ${hm(pull)}` + (lo != null && hi != null ? ` (${hm(lo)}–${hm(hi)})` : ''), x(pull), C('--ink')]);
+  if (dinner != null) band.push([`Dinner ${hm(dinner)}`, x(dinner), C('--warn')]);
+  const rows = [[], []];
+  for (const [txt, mx, c] of band) {
+    const w = tw(txt);
+    const opts = [[mx - 6 - w, 'end', mx - 6], [mx + 6, 'start', mx + 6]].filter(o => o[0] >= L + 2 && o[0] + w <= W - 2);
+    let placed = false;
+    for (let r = 0; r < 2 && !placed; r++) for (const [x0, anc, tx] of opts) {
+      if (rows[r].some(([a, b]) => x0 < b + 10 && x0 + w > a - 10)) continue;
+      rows[r].push([x0, x0 + w]); placed = true;
+      s += `<text class="lb" x="${tx}" y="${mTop + fs * (r ? 2.15 : 1)}" text-anchor="${anc}" fill="${c}" font-size="${fs}" font-weight="600">${esc(txt)}</text>`;
+      break;
+    }
+  }
   ph.forEach(([n, a, b]) => { if (x(b) - x(a) > fs * 3) s += `<text x="${(x(a) + x(b)) / 2}" y="${y(45)}" text-anchor="middle" fill="${C('--ink3')}" font-size="${fs * .85}">${n}</text>`; });
   // end dots + direct labels
-  const lx = W - Rt + fs * .6;
   meatS.forEach((sr, i) => { const e = sr[sr.length - 1]; if (e) s += `<circle cx="${x(e[0])}" cy="${y(e[1])}" r="5" fill="${col[meat[i].probe_id]}" stroke="${C('--panel')}" stroke-width="2"/>`; });
-  if (d.phase === 'low_roast' && pull != null && pT != null) { s += `<circle cx="${x(pull)}" cy="${y(pT)}" r="6" fill="${C('--ink')}" stroke="${C('--panel')}" stroke-width="2"/><text x="${lx}" y="${y(pT) + fs * .35}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Pull ${hm(pull)}</text>`; }
+  // forecast pull: dot on the pull line (its label is in the band above)
+  if (d.phase === 'low_roast' && pull != null && pT != null) {
+    s += `<circle cx="${x(pull)}" cy="${y(pT)}" r="6" fill="${C('--ink')}" stroke="${C('--panel')}" stroke-width="2"/>`;
+  }
   const ov = ovenS[0] && ovenS[0][ovenS[0].length - 1];
-  if (ov) s += `<text x="${lx}" y="${yo(ov[1]) + fs * .35}" fill="${C('--ink2')}" font-size="${fs}">Oven ${f0(ov[1])}°</text>`;
-  if (meatS[0] && meatS[0].length && !(d.phase === 'low_roast' && pull != null)) { const e = meatS[0][meatS[0].length - 1]; s += `<text x="${lx}" y="${y(e[1]) + fs * .35}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Core ${f0(e[1])}°</text>`; }
+  if (ov && x(ov[0]) + 8 + tw('000°', .85) < W) s += `<text x="${x(ov[0]) + 8}" y="${yo(ov[1]) + fs * .35}" fill="${C('--oven')}" font-size="${fs * .85}" font-weight="600">${f0(ov[1])}°</text>`;
+  // after the pull: the core's current value at the end of its line
+  if (meatS[0] && meatS[0].length && !(d.phase === 'low_roast' && pull != null)) { const e = meatS[0][meatS[0].length - 1]; s += `<text x="${x(e[0]) + 10}" y="${y(e[1]) - 8}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Core ${f0(e[1])}°</text>`; }
   s += `<g id="xh" visibility="hidden"><line id="xhl" y1="${top}" y2="${H - bot}" stroke="${C('--ink2')}"/></g>`;
   svg.innerHTML = s;
-  $('tlegend').innerHTML = meat.map(p => `<span><i style="background:${col[p.probe_id]}"></i>${esc(p.label || p.probe_id)}${d.coreP && p.probe_id === d.coreP.probe_id ? ' (core)' : ''}</span>`).join('') + `<span><i style="background:repeating-linear-gradient(90deg,var(--ink) 0 5px,transparent 5px 8px)"></i>Forecast + range</span><span><i style="background:var(--oven)"></i>Oven air</span>`;
+  const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  $('tlegend').innerHTML = meat.map(p => `<span><i style="background:${col[p.probe_id]}"></i>${d.coreP && p.probe_id === d.coreP.probe_id ? 'Core' : esc(cap(p.label || p.probe_id))}</span>`).join('') + `<span><i style="background:repeating-linear-gradient(90deg,var(--ink) 0 5px,transparent 5px 8px)"></i>Forecast</span><span><i style="background:var(--oven)"></i>Oven</span>`;
   const tip = $('tip');
   const near = (ser, tv) => ser.length ? ser.reduce((b, p) => Math.abs(p[0] - tv) < Math.abs(b[0] - tv) ? p : b) : null;
   svg.onpointermove = e => {

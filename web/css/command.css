@@ -77,12 +77,13 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 
 /* charts */
 
-.legend{display:flex;gap:1em;flex-wrap:wrap;justify-content:flex-end;color:var(--ink2);font-weight:400}
+.legend{display:flex;gap:.9em;flex-wrap:nowrap;white-space:nowrap;justify-content:flex-end;font-size:.92em;color:var(--ink2);font-weight:400}
 .legend span{display:inline-flex;align-items:center;gap:.4em}
 .legend i{display:inline-block;width:1.4em;height:3px;border-radius:2px}
 .plot{flex:1;position:relative;min-height:150px}
 .plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 svg text{font-family:var(--font)}
+svg text.lb{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
 .tip{position:absolute;pointer-events:none;background:#0b0e12f0;border:1px solid var(--line);border-radius:4px;padding:.4em .6em;font-size:max(12px,calc(var(--u)*.8));display:none;white-space:nowrap;z-index:2}
 
 /* timeline */
