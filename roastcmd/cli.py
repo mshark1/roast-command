@@ -33,20 +33,12 @@ from . import planner
 from .engine import CookEngine
 from .models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status
 from .physics import roast_geometry
+from .session import PROBES, CookSession, RadioError, fmt_t, now_local
 from .store import CookStore
 
-PROBES = {
-    "m": ("manual-meat-1", ProbeRole.MEAT), "m1": ("manual-meat-1", ProbeRole.MEAT),
-    "m2": ("manual-meat-2", ProbeRole.MEAT),
-    "o": ("manual-ambient-1", ProbeRole.AMBIENT), "a": ("manual-ambient-1", ProbeRole.AMBIENT),
-}
 DEFAULT_RTL433_EXE = r"C:\rtl_433\rtl_433.exe" if Path(r"C:\rtl_433\rtl_433.exe").exists() else "rtl_433"
 PHASE_CMDS = {"in": Phase.LOW_ROAST, "pull": Phase.REST, "rest": Phase.REST,
               "preheat": Phase.SEAR_PREHEAT, "sear": Phase.SEAR, "done": Phase.DONE}
-
-
-def now_local() -> datetime:
-    return datetime.now().astimezone()
 
 
 # ------------------------------------------------------------------ parsing helpers
@@ -103,10 +95,6 @@ def ask(prompt: str, default=None, cast=str, optional: bool = False):
             return cast(raw)
         except (ValueError, TypeError) as e:
             print(f"    didn't understand that: {e}")
-
-
-def fmt_t(t: datetime | None) -> str:
-    return "--:--" if t is None else t.strftime("%H:%M")
 
 
 def fmt_hm(minutes: float) -> str:
@@ -174,83 +162,52 @@ HELP = __doc__.split("Quick reference:")[1]
 # ------------------------------------------------------------------ session
 
 class Session:
+    """Terminal UI over a shared CookSession (roastcmd.session)."""
+
     def __init__(self, store: CookStore, cid: str, eng: CookEngine):
-        self.store, self.cid, self.eng = store, cid, eng
-        self.undo_stack: list[tuple[str, object]] = []
-        # The radio thread and the prompt both touch the engine and the store.
-        self.lock = threading.RLock()
-        self.radio = None  # Rtl433Source when --radio
-        self.radio_started: datetime | None = None
-        self.radio_last: dict[str, tuple[datetime, float]] = {}
-        self.radio_expected: dict[str, str] = {}  # probe_id -> role, from the probe map
-        self.radio_dropped: set[str] = set()
+        self.core = CookSession(store, cid, eng)
+        self.core.add_listener(self._on_event)
         self._stop = threading.Event()
+
+    store = property(lambda self: self.core.store)
+    cid = property(lambda self: self.core.cid)
+    eng = property(lambda self: self.core.eng)
+    lock = property(lambda self: self.core.lock)
+    radio = property(lambda self: self.core.radio)
+    undo_stack = property(lambda self: self.core.undo_stack)
 
     # ------------------------------------------------------------------ radio
     def notify(self, text: str) -> None:
         """Print from a background thread without losing the prompt."""
         print(f"\n  [radio] {text}\nroast> ", end="", flush=True)
 
+    def _on_event(self, ev: dict) -> None:
+        if ev["type"] == "notice":
+            self.notify(ev["text"])
+
     def add_radio_reading(self, r: Reading) -> None:
-        with self.lock:
-            self.eng.add_reading(r)
-            self.store.append_reading(self.cid, r)
-            self.radio_last[r.probe_id] = (r.t, r.temp_f)
-            if r.probe_id in self.radio_dropped:
-                self.radio_dropped.discard(r.probe_id)
-                self.notify(f"{r.probe_id} is back: {r.temp_f:.1f} F")
+        self.core.ingest_reading(r)
 
     def start_radio(self, exe: str, probes_path: str, refresh_min: float, gain: float | None = None) -> bool:
-        from .ingest.rtl433 import DEFAULT_ARGS, AutoRelinker, ProbeMap, Rtl433Source
         try:
-            pm = ProbeMap.load(probes_path)
-        except (OSError, ValueError, KeyError) as e:
-            print(f"  ! radio: can't load probe map {probes_path}: {e}\n"
-                  "    run: python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe")
+            probes = self.core.start_radio(exe, probes_path, gain)
+        except RadioError as e:
+            print(f"  ! radio: {e}")
             return False
-        if not len(pm):
-            print(f"  ! radio: {probes_path} has no probes; run discover first")
-            return False
-        self.radio_expected = {a.probe_id: a.role.value for a in pm.assignments}
-
-        def relinked(model: str, old: str, new: str) -> None:
-            self.notify(f"{model} changed id {old} -> {new} (new batteries?). Following it; "
-                        f"probe map updated.")
-
-        relinker = AutoRelinker(pm, save_path=probes_path, on_relink=relinked,
-                                on_warning=lambda t: self.notify(t))
-        args = list(DEFAULT_ARGS)
-        if gain is not None:
-            args[args.index("-g") + 1] = f"{gain:g}"
-        self.radio = Rtl433Source(pm, exe=exe, args=args, relinker=relinker,
-                                  raw_log_path=self.store.path(self.cid) / "rtl433_raw.jsonl",
-                                  on_unmapped=None)
-        self.radio_started = now_local()
-        self.radio.start(self.add_radio_reading)
-        threading.Thread(target=self._radio_watch, args=(refresh_min,), daemon=True,
-                         name="radio-watch").start()
-        print(f"  radio on: {', '.join(f'{p} ({r})' for p, r in self.radio_expected.items())}. "
+        threading.Thread(target=self._refresh, args=(refresh_min,), daemon=True,
+                         name="radio-refresh").start()
+        print(f"  radio on: {', '.join(f'{p} ({r})' for p, r in probes)}. "
               f"Status reprints every {refresh_min:g} min; type 'radio' for live probe readings.")
         return True
 
-    def _radio_watch(self, refresh_min: float) -> None:
+    def _refresh(self, refresh_min: float) -> None:
         last_print = time.monotonic()
         while not self._stop.wait(20):
-            now = now_local()
-            thread = getattr(self.radio, "_thread", None)
-            if thread is not None and not thread.is_alive():
-                self.notify("radio stopped (rtl_433 missing or crashed?). Manual entry still works.")
+            if not self.core.radio_running:
                 return
-            for pid in self.radio_expected:
-                last = self.radio_last.get(pid)
-                since = last[0] if last else self.radio_started
-                if since and (now - since) > timedelta(minutes=3) and pid not in self.radio_dropped:
-                    self.radio_dropped.add(pid)
-                    self.notify(f"nothing from {pid} for {(now - since).seconds // 60} min "
-                                "(out of range, probe unplugged, or batteries?). "
-                                "New batteries are picked up automatically.")
             if refresh_min > 0 and time.monotonic() - last_print >= refresh_min * 60:
                 last_print = time.monotonic()
+                now = now_local()
                 if self.eng.phase_at(now) not in (Phase.SETUP, Phase.DONE):
                     with self.lock:
                         print()
@@ -262,63 +219,32 @@ class Session:
             print("  radio is off (start with --radio)")
             return
         now = now_local()
-        for pid, role in self.radio_expected.items():
-            last = self.radio_last.get(pid)
+        for pid, role in self.core.radio_expected.items():
+            last = self.core.probe_last.get(pid)
             if last:
-                print(f"   {pid:10s} {role:8s} {last[1]:6.1f} F   {int((now - last[0]).total_seconds())} s ago")
+                print(f"   {pid:10s} {role:8s} {last.temp_f:6.1f} F   {int((now - last.t).total_seconds())} s ago")
             else:
                 print(f"   {pid:10s} {role:8s}   (nothing yet)")
 
     def stop_radio(self) -> None:
         self._stop.set()
-        if self.radio is not None:
-            self.radio.stop(timeout=2)
+        self.core.stop_radio()
 
     def current_phase(self, t: datetime) -> Phase:
         return self.eng.phase_at(t)
 
     def add_reading(self, key: str, val: float, t: datetime) -> str:
-        pid, role = PROBES[key]
-        if not (-20 <= val <= 700):
-            raise ValueError(f"{val} F looks wrong")
-        r = Reading(t=t, probe_id=pid, role=role, temp_f=val, source="manual")
-        self.eng.add_reading(r)
-        self.store.append_reading(self.cid, r)
-        self.undo_stack.append(("reading", r))
-        msg = ""
-        prev = [x for x in self.eng.readings if x.probe_id == pid and x is not r and x.t <= t]
-        if prev and abs(val - prev[-1].temp_f) > 25 and (t - prev[-1].t) <= timedelta(minutes=40):
-            msg = f"(that's a {val - prev[-1].temp_f:+.0f} F jump from {prev[-1].temp_f:.0f} F: typo? type 'undo' to remove it)"
-        if role == ProbeRole.MEAT and self.eng.phase_at(t) == Phase.SETUP:
-            msg = "(roast not marked in the oven yet: this counts as the start temp. Type 'in' when it goes in.)"
-        return msg
+        return self.core.add_reading(key, val, t)
 
     def add_event(self, phase: Phase, t: datetime, sp: float | None = None, note: str = "") -> None:
-        e = PhaseEvent(t=t, phase=phase, oven_setpoint_f=sp, note=note)
-        self.eng.add_event(e)
-        self.store.append_event(self.cid, e)
-        self.undo_stack.append(("event", e))
+        self.core.add_event(phase, t, sp, note)
 
     def undo(self) -> str:
-        if not self.undo_stack:
-            return "nothing to undo (this session)"
-        kind, obj = self.undo_stack.pop()
-        if kind == "reading":
-            self.eng.readings.remove(obj)
-            self.store.rewrite_readings(self.cid, self.eng.readings)
-            return f"removed reading {obj.probe_id} {obj.temp_f:.0f} F @ {fmt_t(obj.t)}"
-        self.eng.events.remove(obj)
-        self.store.rewrite_events(self.cid, self.eng.events)
-        self.eng._warm = None
-        return f"removed event {obj.phase.value} {obj.note} @ {fmt_t(obj.t)}"
+        return self.core.undo()
 
     def predict_and_show(self, now: datetime | None = None) -> Prediction:
         now = now or now_local()
-        p = self.eng.predict(now)
-        try:
-            self.store.append_prediction(self.cid, p)
-        except OSError as e:
-            print(f"  (couldn't log prediction: {e})")
+        p = self.core.predict(now)
         print(format_prediction(p, self.eng, now))
         return p
 
@@ -374,45 +300,19 @@ class Session:
                 if msg:
                     print("  " + msg)
             elif cmd in PHASE_CMDS:
-                phase = PHASE_CMDS[cmd]
                 sp = float(args[0]) if args else None
-                if phase == Phase.LOW_ROAST and sp is None:
-                    sp = self.eng.plan.low_oven_f
-                if phase == Phase.SEAR_PREHEAT and sp is None:
-                    sp = self.eng.plan.sear_oven_f
-                self.add_event(phase, t, sp)
-                print(f"  ok: {phase.value} at {fmt_t(t)}" + (f", oven {sp:.0f} F" if sp else ""))
-                if phase == Phase.REST:
-                    if self.eng.plan.cold_start:
-                        print("  Rest UNCOVERED in a warm spot, probe left in to watch carryover. "
-                              "Then crank the oven to max, pull the probe, sear ~10 min.")
-                    else:
-                        print("  Tent loosely with foil. Keep a probe in to watch carryover.")
+                for ln in self.core.phase_change(PHASE_CMDS[cmd], t, sp):
+                    print("  " + ln)
             elif cmd in ("sp", "setpoint", "oven"):
-                sp = float(args[0])
-                ph = self.eng.phase_at(t)
-                if ph == Phase.SETUP:
-                    self.eng.plan.low_oven_f = sp
-                    self.store.save_plan(self.cid, self.eng.plan)
-                    print(f"  planned low-oven set point now {sp:.0f} F")
-                else:
-                    self.add_event(ph, t, sp, note="setpoint")
-                    print(f"  ok: oven set to {sp:.0f} F at {fmt_t(t)}")
+                print("  " + self.core.set_setpoint(float(args[0]), t))
             elif cmd == "door":
-                self.add_event(self.eng.phase_at(t), t, None, note="door")
-                print(f"  ok: door opened at {fmt_t(t)}")
+                print("  " + self.core.door(t))
             elif cmd == "dinner":
-                dt = parse_clock(" ".join(args), now)
-                self.eng.plan.dinner_time = dt
-                self.store.save_plan(self.cid, self.eng.plan)
-                print(f"  dinner target {dt:%a %H:%M}")
+                print("  " + self.core.set_dinner(parse_clock(" ".join(args), now)))
             elif cmd in ("pulltemp", "pt"):
-                self.eng.plan.pull_temp_f = float(args[0])
-                self.store.save_plan(self.cid, self.eng.plan)
-                print(f"  pull temp {self.eng.plan.pull_temp_f:.0f} F")
+                print("  " + self.core.set_pull_temp(float(args[0])))
             elif cmd == "restmin" and args:
-                self.eng.plan.rest_min = float(args[0])
-                self.store.save_plan(self.cid, self.eng.plan)
+                self.core.set_rest_min(float(args[0]))
             elif cmd == "undo":
                 print("  " + self.undo())
             elif cmd in ("hist", "history"):

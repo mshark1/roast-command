@@ -1,0 +1,357 @@
+"""UI-agnostic cook session: engine + cook store + undo + radio + probe health.
+
+Shared by the CLI (`roastcmd.cli.Session`) and the web server (`roastcmd.server`). No printing:
+everything a UI needs to show is returned as text or sent to listeners as events:
+
+    {"type": "readings", "readings": [Reading, ...]}
+    {"type": "state", "reason": str}            # events / plan / prediction / probe health changed
+    {"type": "notice", "id": str, "level": "info"|"warn"|"alarm", "text": str, "t": datetime}
+
+Listeners are called from whatever thread caused the change (radio thread, demo driver, caller);
+they must be quick and thread-safe. All session state is guarded by one RLock (`session.lock`).
+"""
+from __future__ import annotations
+
+import itertools
+import threading
+import time
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from typing import Any
+
+from .engine import CookEngine
+from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
+from .store import CookStore
+
+PROBES = {
+    "m": ("manual-meat-1", ProbeRole.MEAT), "m1": ("manual-meat-1", ProbeRole.MEAT),
+    "m2": ("manual-meat-2", ProbeRole.MEAT),
+    "o": ("manual-ambient-1", ProbeRole.AMBIENT), "a": ("manual-ambient-1", ProbeRole.AMBIENT),
+}
+STALE_AFTER = timedelta(minutes=3)
+HISTORY_EVERY = timedelta(minutes=5)
+
+Listener = Callable[[dict[str, Any]], None]
+
+
+def now_local() -> datetime:
+    return datetime.now().astimezone()
+
+
+def fmt_t(t: datetime | None) -> str:
+    return "--:--" if t is None else t.strftime("%H:%M")
+
+
+class RealClock:
+    speed = 1.0
+
+    def now(self) -> datetime:
+        return now_local()
+
+
+class VirtualClock:
+    """Virtual time running `speed` times faster than real time from `start`."""
+
+    def __init__(self, start: datetime, speed: float = 60.0):
+        self.start, self.speed = start, float(speed)
+        self._m0 = time.monotonic()
+
+    def now(self) -> datetime:
+        return self.start + timedelta(seconds=(time.monotonic() - self._m0) * self.speed)
+
+    def sleep_virtual(self, seconds: float) -> float:
+        """Real seconds that correspond to `seconds` of virtual time."""
+        return seconds / self.speed
+
+
+class RadioError(RuntimeError):
+    pass
+
+
+class CookSession:
+    def __init__(self, store: CookStore, cid: str, eng: CookEngine, clock=None):
+        self.store, self.cid, self.eng = store, cid, eng
+        self.clock = clock or RealClock()
+        self.lock = threading.RLock()
+        self.listeners: list[Listener] = []
+        self.undo_stack: list[tuple[str, object]] = []
+        self._ids = itertools.count(1)
+        # probe health, from every reading (radio, manual, sim)
+        self.probe_last: dict[str, Reading] = {}
+        # radio
+        self.radio = None  # Rtl433Source
+        self.radio_started: datetime | None = None
+        self.radio_gain: float | None = None
+        self.radio_running = False
+        self.radio_last_packet: datetime | None = None
+        self.radio_expected: dict[str, str] = {}  # probe_id -> role, from the probe map
+        self.radio_labels: dict[str, str] = {}
+        self.radio_dropped: set[str] = set()
+        self._stop = threading.Event()
+        # predictions
+        self.prediction: Prediction | None = None
+        self.prediction_history: list[dict[str, Any]] = []
+        for r in eng.readings:
+            self.probe_last[r.probe_id] = r
+
+    # ------------------------------------------------------------------ events
+    def now(self) -> datetime:
+        return self.clock.now()
+
+    def add_listener(self, fn: Listener) -> None:
+        self.listeners.append(fn)
+
+    def emit(self, ev: dict[str, Any]) -> None:
+        for fn in list(self.listeners):
+            try:
+                fn(ev)
+            except Exception:  # a broken UI must not break the cook
+                pass
+
+    def notice(self, text: str, level: str = "info") -> None:
+        self.emit({"type": "notice", "id": f"n{next(self._ids)}", "level": level, "text": text,
+                   "t": self.now()})
+
+    def changed(self, reason: str) -> None:
+        self.emit({"type": "state", "reason": reason})
+
+    # ------------------------------------------------------------------ readings
+    def ingest_reading(self, r: Reading) -> None:
+        """A reading from the radio or a simulated source (not undoable)."""
+        with self.lock:
+            self.eng.add_reading(r)
+            self.store.append_reading(self.cid, r)
+            self.probe_last[r.probe_id] = r
+            if r.source == "rtl_433":
+                self.radio_last_packet = r.t
+            back = r.probe_id in self.radio_dropped
+            self.radio_dropped.discard(r.probe_id)
+        self.emit({"type": "readings", "readings": [r]})
+        if back:
+            self.notice(f"{r.probe_id} is back: {r.temp_f:.1f} F")
+            self.changed("probe")
+
+    add_radio_reading = ingest_reading
+
+    def add_reading(self, key: str, val: float, t: datetime) -> str:
+        """Manual reading (`m`, `m2`, `o`). Returns a warning text or ''."""
+        pid, role = PROBES[key]
+        if not (-20 <= val <= 700):
+            raise ValueError(f"{val} F looks wrong")
+        r = Reading(t=t, probe_id=pid, role=role, temp_f=val, source="manual")
+        with self.lock:
+            self.eng.add_reading(r)
+            self.store.append_reading(self.cid, r)
+            self.undo_stack.append(("reading", r))
+            last = self.probe_last.get(pid)
+            if last is None or last.t <= t:
+                self.probe_last[pid] = r
+            msg = ""
+            prev = [x for x in self.eng.readings if x.probe_id == pid and x is not r and x.t <= t]
+            if prev and abs(val - prev[-1].temp_f) > 25 and (t - prev[-1].t) <= timedelta(minutes=40):
+                msg = (f"(that's a {val - prev[-1].temp_f:+.0f} F jump from {prev[-1].temp_f:.0f} F: "
+                       "typo? type 'undo' to remove it)")
+            if role == ProbeRole.MEAT and self.eng.phase_at(t) == Phase.SETUP:
+                msg = "(roast not marked in the oven yet: this counts as the start temp. Type 'in' when it goes in.)"
+        self.emit({"type": "readings", "readings": [r]})
+        return msg
+
+    # ------------------------------------------------------------------ events / plan
+    def add_event(self, phase: Phase, t: datetime, sp: float | None = None, note: str = "") -> PhaseEvent:
+        e = PhaseEvent(t=t, phase=phase, oven_setpoint_f=sp, note=note)
+        with self.lock:
+            self.eng.add_event(e)
+            self.store.append_event(self.cid, e)
+            self.undo_stack.append(("event", e))
+        self.changed("event")
+        return e
+
+    def phase_change(self, phase: Phase, t: datetime, sp: float | None = None) -> list[str]:
+        with self.lock:
+            if phase == Phase.LOW_ROAST and sp is None:
+                sp = self.eng.plan.low_oven_f
+            if phase == Phase.SEAR_PREHEAT and sp is None:
+                sp = self.eng.plan.sear_oven_f
+            self.add_event(phase, t, sp)
+            out = [f"ok: {phase.value} at {fmt_t(t)}" + (f", oven {sp:.0f} F" if sp else "")]
+            if phase == Phase.REST:
+                if self.eng.plan.cold_start:
+                    out.append("Rest UNCOVERED in a warm spot, probe left in to watch carryover. "
+                               "Then crank the oven to max, pull the probe, sear ~10 min.")
+                else:
+                    out.append("Tent loosely with foil. Keep a probe in to watch carryover.")
+            return out
+
+    def set_setpoint(self, sp: float, t: datetime) -> str:
+        with self.lock:
+            ph = self.eng.phase_at(t)
+            if ph == Phase.SETUP:
+                self.eng.plan.low_oven_f = sp
+                self.store.save_plan(self.cid, self.eng.plan)
+                self.changed("plan")
+                return f"planned low-oven set point now {sp:.0f} F"
+            self.add_event(ph, t, sp, note="setpoint")
+            return f"ok: oven set to {sp:.0f} F at {fmt_t(t)}"
+
+    def door(self, t: datetime) -> str:
+        with self.lock:
+            self.add_event(self.eng.phase_at(t), t, None, note="door")
+        return f"ok: door opened at {fmt_t(t)}"
+
+    def _save_plan(self) -> None:
+        self.store.save_plan(self.cid, self.eng.plan)
+        self.changed("plan")
+
+    def set_dinner(self, dt: datetime) -> str:
+        with self.lock:
+            self.eng.plan.dinner_time = dt
+            self._save_plan()
+        return f"dinner target {dt:%a %H:%M}"
+
+    def set_pull_temp(self, f: float) -> str:
+        with self.lock:
+            self.eng.plan.pull_temp_f = float(f)
+            self._save_plan()
+        return f"pull temp {float(f):.0f} F"
+
+    def set_rest_min(self, m: float) -> None:
+        with self.lock:
+            self.eng.plan.rest_min = float(m)
+            self._save_plan()
+
+    def undo(self) -> str:
+        with self.lock:
+            if not self.undo_stack:
+                return "nothing to undo (this session)"
+            kind, obj = self.undo_stack.pop()
+            if kind == "reading":
+                self.eng.readings.remove(obj)
+                self.store.rewrite_readings(self.cid, self.eng.readings)
+                if self.probe_last.get(obj.probe_id) is obj:
+                    prev = [r for r in self.eng.readings if r.probe_id == obj.probe_id]
+                    if prev:
+                        self.probe_last[obj.probe_id] = prev[-1]
+                    else:
+                        del self.probe_last[obj.probe_id]
+                msg = f"removed reading {obj.probe_id} {obj.temp_f:.0f} F @ {fmt_t(obj.t)}"
+            else:
+                self.eng.events.remove(obj)
+                self.store.rewrite_events(self.cid, self.eng.events)
+                self.eng._warm = None
+                msg = f"removed event {obj.phase.value} {obj.note} @ {fmt_t(obj.t)}"
+        self.changed("undo")
+        return msg
+
+    # ------------------------------------------------------------------ prediction
+    def predict(self, now: datetime | None = None, log: bool = True) -> Prediction:
+        """Run the engine, log the prediction, keep the 5-min history, notify listeners."""
+        with self.lock:
+            now = now or self.now()
+            p = self.eng.predict(now)
+            self.prediction = p
+            if log:
+                try:
+                    self.store.append_prediction(self.cid, p)
+                except OSError:
+                    pass
+            last = self.prediction_history[-1]["computed_at"] if self.prediction_history else None
+            if p.pull_time is not None and (last is None or now - last >= HISTORY_EVERY):
+                self.prediction_history.append({
+                    "computed_at": now, "pull_time": p.pull_time, "pull_time_lo": p.pull_time_lo,
+                    "pull_time_hi": p.pull_time_hi, "dinner_ready_time": p.dinner_ready_time})
+        self.changed("prediction")
+        return p
+
+    # ------------------------------------------------------------------ probe health
+    def probes(self, now: datetime | None = None) -> list[dict[str, Any]]:
+        with self.lock:
+            now = now or self.now()
+            ids = list(self.radio_expected) + [p for p in self.probe_last if p not in self.radio_expected]
+            out, n_role = [], {"meat": 0, "ambient": 0}
+            for pid in ids:
+                last = self.probe_last.get(pid)
+                role = self.radio_expected.get(pid) or (last.role.value if last else "meat")
+                n_role[role] = n_role.get(role, 0) + 1
+                label = self.radio_labels.get(pid) or (
+                    f"probe {n_role[role]}" if role == "meat" else "oven air")
+                if pid.startswith("manual-"):
+                    label += " (manual)"
+                since = last.t if last else (self.radio_started if pid in self.radio_expected else None)
+                stale = bool(since is not None and now - since > STALE_AFTER) or (
+                    last is None and pid in self.radio_expected and self.radio_started is None)
+                out.append({"probe_id": pid, "role": role, "label": label,
+                            "source": last.source if last else ("rtl_433" if pid in self.radio_expected else None),
+                            "last_seen": last.t if last else None,
+                            "last_temp_f": last.temp_f if last else None, "stale": stale})
+            return out
+
+    # ------------------------------------------------------------------ radio
+    def start_radio(self, exe: str, probes_path: str, gain: float | None = None,
+                    watch_every_s: float = 20.0) -> list[tuple[str, str]]:
+        """Start rtl_433. Returns [(probe_id, role)]; raises RadioError with a user-facing text."""
+        from .ingest.rtl433 import DEFAULT_ARGS, AutoRelinker, ProbeMap, Rtl433Source
+        try:
+            pm = ProbeMap.load(probes_path)
+        except (OSError, ValueError, KeyError) as e:
+            raise RadioError(f"can't load probe map {probes_path}: {e}\n"
+                             "    run: python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe") from e
+        if not len(pm):
+            raise RadioError(f"{probes_path} has no probes; run discover first")
+        with self.lock:
+            self.radio_expected = {a.probe_id: a.role.value for a in pm.assignments}
+            self.radio_labels = {a.probe_id: a.label for a in pm.assignments if a.label}
+
+        def relinked(model: str, old: str, new: str) -> None:
+            self.notice(f"{model} changed id {old} -> {new} (new batteries?). Following it; "
+                        f"probe map updated.")
+
+        relinker = AutoRelinker(pm, save_path=probes_path, on_relink=relinked,
+                                on_warning=lambda t: self.notice(t, "warn"))
+        args = list(DEFAULT_ARGS)
+        if gain is not None:
+            args[args.index("-g") + 1] = f"{gain:g}"
+        self.radio_gain = gain if gain is not None else float(args[args.index("-g") + 1])
+        self.radio = Rtl433Source(pm, exe=exe, args=args, relinker=relinker,
+                                  raw_log_path=self.store.path(self.cid) / "rtl433_raw.jsonl",
+                                  on_unmapped=None)
+        self.radio_started = self.now()
+        self._stop.clear()
+        self.radio.start(self.ingest_reading)
+        self.radio_running = True
+        threading.Thread(target=self._radio_watch, args=(watch_every_s,), daemon=True,
+                         name="radio-watch").start()
+        self.changed("radio")
+        return list(self.radio_expected.items())
+
+    def _radio_watch(self, every_s: float) -> None:
+        while not self._stop.wait(every_s):
+            if not self.check_radio():
+                return
+
+    def check_radio(self) -> bool:
+        """Dropout / crash check. Returns False once the radio has stopped."""
+        now = self.now()
+        thread = getattr(self.radio, "_thread", None)
+        if thread is not None and not thread.is_alive():
+            self.radio_running = False
+            self.notice("radio stopped (rtl_433 missing or crashed?). Manual entry still works.", "alarm")
+            self.changed("radio")
+            return False
+        for pid in self.radio_expected:
+            last = self.probe_last.get(pid)
+            since = last.t if last else self.radio_started
+            if since and (now - since) > STALE_AFTER and pid not in self.radio_dropped:
+                self.radio_dropped.add(pid)
+                self.notice(f"nothing from {pid} for {int((now - since).total_seconds()) // 60} min "
+                            "(out of range, probe unplugged, or batteries?). "
+                            "New batteries are picked up automatically.", "warn")
+                self.changed("probe")
+        return True
+
+    def stop_radio(self) -> None:
+        self._stop.set()
+        if self.radio is not None:
+            self.radio.stop(timeout=2)
+        self.radio_running = False
+
+    stop = stop_radio
