@@ -1,0 +1,71 @@
+# Roast Command web server
+
+`python -m roastcmd.server` runs the cook (engine, cook store, radio, clock) and serves the
+command center to every screen on the LAN. Interface: `docs/VIEW_STATE.md`.
+Install once: `pip install -r requirements.txt` (FastAPI + uvicorn).
+
+## Running it
+
+| What | Command |
+|---|---|
+| Live cook with the ThermoPro probes | `python -m roastcmd.server --radio` (add `--gain 49.6` if the TP-07S drops out) |
+| Resume the latest cook (or a given one) | `python -m roastcmd.server --radio --resume [COOK_ID]` |
+| Demo: synthetic 4-rib, cold-start 250 F cook at 60x | `python -m roastcmd.server --demo [--speed 60] [--seed 7] [--loop]` |
+| Replay a recorded cook | `python -m roastcmd.server --replay COOK_ID [--speed 60]` |
+
+Other options: `--host` (default `0.0.0.0`, all interfaces), `--port` (8433), `--exe` (rtl_433
+path), `--probes` (`data/probes.json`), `--data` (cooks directory; replay reads from it, demo
+writes to a temp dir unless given).
+
+Live mode without `--resume` starts with no cook (`cook_id: null`); start one from the setup
+page (`POST /api/cook`). The radio starts with the cook, and readings go to
+`data/cooks/<id>/` exactly as with the CLI. If rtl_433 fails, the server keeps running: you get
+a notice, `radio.running` turns false, and manual readings still work.
+
+Demo mode drives `sim.make_cook` through the same session on a virtual clock. Readings arrive as
+if from the radio (`tp08s-1`, `tp08s-2`, `tp07s-1`, source `sim`), and the phase events fire on
+their own: `in` 3 min after start, `pull` when the simulated probe hits 118 F, `preheat` 2 min
+later, `sear` when both the rest and the preheat are over, then `done`. After that the demo
+holds, or with `--loop` it starts a new cook. Replay does the same with
+`data/cooks/<id>/readings.jsonl` and `events.jsonl` (and `rtl433_raw.jsonl` when the readings file
+has no radio readings), into a temp copy.
+
+## URLs and the control key
+
+At startup the server prints:
+
+```
+  view:    http://192.168.1.23:8433/
+  control: http://192.168.1.23:8433/?key=Xy12...
+```
+
+Open the control URL on the device you will command from (the laptop or your phone). Anyone
+with the view URL sees everything but cannot change the cook. The key is new each run; pass
+`--key` to fix it. Pages: `/` command center, `/setup.html`, `/phone.html`, `/assets/...`.
+
+## Phones on the LAN, and Windows Firewall
+
+Phones must be on the same Wi-Fi as the PC (not a guest network, which usually isolates
+clients). The first time Python binds `0.0.0.0`, Windows Firewall asks whether to allow it:
+tick **Private networks** and allow. If you dismissed the prompt, either allow
+`python.exe` under *Windows Security > Firewall > Allow an app*, or run once as admin:
+
+```
+netsh advfirewall firewall add rule name="Roast Command" dir=in action=allow protocol=TCP localport=8433 profile=private
+```
+
+Make sure the home Wi-Fi is set to a *Private* network in Windows. To test locally only, use
+`--host 127.0.0.1`, which needs no firewall rule.
+
+## Behavior notes
+
+* Predictions: live, at most every 30 s or right after a command. Demo and replay, every
+  virtual minute. `prediction_history` keeps one point per 5 (virtual) minutes.
+* Readings go out in batches, at most once a second. `state` goes out on every change and at
+  least every 60 s.
+* `schedule` is derived: rest starts at the (predicted) pull. The oven heats to sear
+  temperature during the rest, so the sear starts at max(pull + rest, pull + sear preheat), and
+  done is the sear start + sear minutes. Phases that have already happened carry their actual
+  time and `estimated: false`.
+* `peak_temp_f` stays null until the engine provides `fitted_params.peak_temp_f`.
+* Example of real demo output mid-cook: `docs/examples/state_demo.json`.
