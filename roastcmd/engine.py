@@ -1,0 +1,427 @@
+"""CookEngine: readings + events in, Prediction out.
+
+    eng = CookEngine(roast, plan)
+    eng.add_event(PhaseEvent(t, Phase.LOW_ROAST, oven_setpoint_f=200))
+    eng.add_reading(Reading(t, "manual-meat-1", ProbeRole.MEAT, 41.0, "manual"))
+    pred = eng.predict(now)
+
+Event conventions (all expressible with models.PhaseEvent):
+* A phase change is a PhaseEvent with that phase.
+* A set-point change without a phase change: PhaseEvent(t, <current phase>, oven_setpoint_f=X,
+  note="setpoint").
+* A door opening: PhaseEvent(t, <current phase>, note="door").
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+import numpy as np
+
+from . import planner
+from .fit import NFIX, PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C, Fitter, FitResult, Obs, bin_readings, structural_sd_min, t0_prior
+from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
+from .oven import OvenSchedule, air_series
+from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in,
+                      roast_geometry, simulate, temp_at)
+
+DT = 60.0
+HORIZON_MIN = 14 * 60
+ENSEMBLE = 40
+DISAGREE_F = 5.0
+
+
+def _note_kind(e: PhaseEvent) -> str:
+    return (e.note or "").strip().lower().split(" ")[0] if e.note else ""
+
+
+@dataclass
+class _Forecast:
+    """Everything derived from one fit, reused by the planner."""
+    fit: FitResult
+    air_c: np.ndarray
+    sched: OvenSchedule
+    now_step: float
+    rho_pull: float
+
+
+class CookEngine:
+    def __init__(self, roast: Roast, plan: CookPlan):
+        self.roast = roast
+        self.plan = plan
+        self.readings: list[Reading] = []
+        self.events: list[PhaseEvent] = []
+        self.base = default_params(roast, plan.convection)
+        self.geom = roast_geometry(roast)
+        self.fitter = Fitter(self.base, DT)
+        self._warm: np.ndarray | None = None
+        self._warm_key: tuple | None = None
+        self._last_rec_sp: float | None = None
+        self._last_rec_from_sp: float | None = None
+
+    # ------------------------------------------------------------------ inputs
+    def add_reading(self, r: Reading) -> None:
+        if r.t.tzinfo is None:
+            raise ValueError("Reading.t must be timezone-aware")
+        self.readings.append(r)
+        if len(self.readings) > 1 and self.readings[-2].t > r.t:
+            self.readings.sort(key=lambda x: x.t)
+
+    def add_event(self, e: PhaseEvent) -> None:
+        if e.t.tzinfo is None:
+            raise ValueError("PhaseEvent.t must be timezone-aware")
+        self.events.append(e)
+        self.events.sort(key=lambda x: x.t)
+
+    # ------------------------------------------------------------------ state
+    def phase_at(self, t: datetime) -> Phase:
+        ph = Phase.SETUP
+        for e in self.events:
+            if e.t <= t and _note_kind(e) not in ("door", "setpoint"):
+                ph = e.phase
+        return ph
+
+    def phase_start(self, phase: Phase) -> datetime | None:
+        for e in self.events:
+            if e.phase == phase and _note_kind(e) not in ("door", "setpoint"):
+                return e.t
+        return None
+
+    @property
+    def t_in(self) -> datetime | None:
+        return self.phase_start(Phase.LOW_ROAST)
+
+    def schedule(self, t_in: datetime) -> OvenSchedule:
+        sps: list[tuple[datetime, float]] = []
+        first = None
+        for e in self.events:
+            if e.phase == Phase.LOW_ROAST and e.oven_setpoint_f is not None:
+                if e.t <= t_in:
+                    first = e.oven_setpoint_f
+                else:
+                    sps.append((e.t, float(e.oven_setpoint_f)))
+            # leaving the low roast ends the schedule we model
+        sp0 = first if first is not None else self.plan.low_oven_f
+        sps = [(t_in, float(sp0))] + sps
+        doors = [e.t for e in self.events if _note_kind(e) == "door" and e.t > t_in]
+        amb = [(r.t, r.temp_f) for r in self.readings if r.role == ProbeRole.AMBIENT and r.t >= t_in]
+        return OvenSchedule(t_in=t_in, setpoints=sps, doors=doors, ambient=amb)
+
+    def meat_probe_ids(self) -> list[str]:
+        ids: list[str] = []
+        for r in self.readings:
+            if r.role == ProbeRole.MEAT and r.probe_id not in ids:
+                ids.append(r.probe_id)
+        return ids
+
+    # ------------------------------------------------------------------ predict
+    def predict(self, now: datetime) -> Prediction:
+        phase = self.phase_at(now)
+        if phase == Phase.SETUP:
+            return self._predict_setup(now)
+        if phase == Phase.LOW_ROAST:
+            return self._predict_low(now)
+        return self._predict_post(now, phase)
+
+    # --- phase: setup (roast not in yet) ---------------------------------------
+    def _predict_setup(self, now: datetime) -> Prediction:
+        plan, roast = self.plan, self.roast
+        meat = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t <= now]
+        start_f = meat[-1].temp_f if meat else roast.start_temp_f
+        q = planner.prior_cook_minutes(roast, plan, plan.low_oven_f, start_f)
+        notes = [f"Not in the oven yet. Uncalibrated estimate at {plan.low_oven_f:.0f} F: "
+                 f"{_hm(q[1])} (80% range {_hm(q[0])}-{_hm(q[2])}) from start temp "
+                 f"{(start_f if start_f is not None else 38):.0f} F."]
+        pull = now + timedelta(minutes=q[1])
+        rec = None
+        tgt = planner.target_pull_time(plan)
+        mvt = None
+        status = Status.INSUFFICIENT_DATA
+        if tgt is not None:
+            pi = planner.put_in_time(roast, plan, plan.low_oven_f)
+            if pi:
+                put = pi["put_in_at"]
+                mvt = (tgt - pull).total_seconds() / 60.0
+                lead = (put - now).total_seconds() / 60.0
+                if lead >= 0:
+                    action = f"Put the roast in at {put:%H:%M} at {plan.low_oven_f:.0f} F (preheated)"
+                    reason = (f"Plans on the slow side of the estimate ({_hm(pi['cook_min_p50'])} median, "
+                              f"{_hm(pi['cook_min_p90'])} slow case) to pull by {tgt:%H:%M}.")
+                    rec = planner.Recommendation(plan.low_oven_f, action, reason)
+                else:
+                    o = planner.oven_for_start(roast, plan, now)
+                    if o:
+                        ok = "" if o["feasible"] else " (cannot fully make up the time; expect a late dinner or short rest)"
+                        rec = planner.Recommendation(
+                            o["oven_f"], f"Running late: put it in NOW at {o['oven_f']:.0f} F{ok}",
+                            f"At {plan.low_oven_f:.0f} F you'd need to have started at {put:%H:%M}.",
+                            "Hotter oven = thicker gray (overcooked) band under the crust." if o["oven_f"] > plan.low_oven_f else "")
+        return Prediction(
+            computed_at=now, status=status, pull_time=pull,
+            pull_time_lo=now + timedelta(minutes=q[0]), pull_time_hi=now + timedelta(minutes=q[2]),
+            dinner_ready_time=planner.dinner_ready_from_pull(plan, pull),
+            minutes_vs_target=mvt, recommendation=rec, core_forecast=[],
+            profile=[(d, float(start_f if start_f is not None else 38.0)) for d in np.linspace(0, 1, 11).round(2).tolist()],
+            fitted_params={"phase": Phase.SETUP.value, "geometry": self.geom.describe()}, notes=notes)
+
+    # --- phase: low roast ------------------------------------------------------
+    def _build(self, now: datetime) -> _Forecast:
+        t_in = self.t_in
+        assert t_in is not None
+        sched = self.schedule(t_in)
+        now_step = max(0.0, (now - t_in).total_seconds() / DT)
+        steps = int(np.ceil(now_step)) + HORIZON_MIN
+        air_f, off = air_series(sched, steps, DT)
+        self._oven_offset = off
+        air_c = f2c(air_f)
+        ids = self.meat_probe_ids()
+        meat = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t <= now]
+        # start temp prior: a meat reading taken around the time it went in
+        first = None
+        for r in meat:
+            dtm = (r.t - t_in).total_seconds() / 60.0
+            if -45 <= dtm <= 8:
+                first = r.temp_f
+                if dtm >= -5:
+                    break
+        t0m, t0s = t0_prior(self.roast.start_temp_f, first)
+        ts, ys, used = [], [], []
+        for pid in ids:
+            rs = [r for r in meat if r.probe_id == pid and r.t >= t_in]
+            if not rs:
+                continue
+            t = np.array([(r.t - t_in).total_seconds() for r in rs])
+            y = f2c(np.array([r.temp_f for r in rs]))
+            t, y = bin_readings(t, y)
+            ts.append(t)
+            ys.append(y)
+            used.append(pid)
+        obs = Obs(used, ts, ys)
+        key = tuple(used)
+        warm = self._warm if self._warm_key == key else None
+        oven_sd = PRIOR_SD_OVEN_AMB_C if sched.ambient else PRIOR_SD_OVEN_C
+        fit = self.fitter.fit(obs, air_c, t0m, t0s, warm=warm, oven_sd_c=oven_sd)
+        self._warm, self._warm_key = fit.theta.copy(), key
+        rho = fit.rho()
+        rho_pull = float(rho.min()) if len(rho) else 0.0
+        return _Forecast(fit, air_c, sched, now_step, rho_pull)
+
+    def _simulate(self, fc: _Forecast, theta: np.ndarray, air_c: np.ndarray | None = None):
+        p = fc.fit.params(self.base, theta)
+        air = fc.air_c if air_c is None else air_c
+        return p, simulate(p, theta[2], air + theta[3], DT)
+
+    def _crossing_min(self, fld: np.ndarray, rho: float, now_step: float) -> float | None:
+        """Minutes after now when temp at rho first reaches pull temp (searching from now)."""
+        s = temp_at(fld, rho)
+        i0 = int(np.floor(now_step))
+        grid = np.arange(len(s), dtype=float)
+        tc = first_crossing(grid[i0:], s[i0:], f2c(self.plan.pull_temp_f))
+        if tc is None:
+            return None
+        return max(0.0, (tc - now_step) * DT / 60.0)
+
+    def _outcome_fn(self, fc: _Forecast, now: datetime, median_shift_min: float):
+        cache: dict[float, planner.SetpointOutcome] = {}
+
+        def outcome(sp: float) -> planner.SetpointOutcome:
+            sp = float(sp)
+            if sp in cache:
+                return cache[sp]
+            sched = fc.sched.with_future_setpoint(now, sp)
+            air_f, _ = air_series(sched, len(fc.air_c), DT)
+            p, fld = self._simulate(fc, fc.fit.theta, f2c(air_f))
+            m = self._crossing_min(fld, fc.rho_pull, fc.now_step)
+            if m is None:
+                o = planner.SetpointOutcome(sp, None, 0.0)
+            else:
+                m2 = max(0.0, m + median_shift_min)
+                end = int(min(len(fld) - 1, np.ceil(fc.now_step + m * 60 / DT)))
+                peak = fld[: end + 1].max(axis=0)
+                o = planner.SetpointOutcome(sp, now + timedelta(minutes=m2), gray_band_in(peak, p.radius_m, planner.GRAY_BAND_THRESHOLD_F))
+            cache[sp] = o
+            return o
+        return outcome
+
+    def _predict_low(self, now: datetime) -> Prediction:
+        plan = self.plan
+        fc = self._build(now)
+        fit = fc.fit
+        notes: list[str] = []
+        t_in = self.t_in
+        elapsed_min = (now - t_in).total_seconds() / 60.0
+        pull_c = f2c(plan.pull_temp_f)
+
+        # ensemble
+        thetas = fit.samples(ENSEMBLE)
+        cross = []
+        map_fld = map_p = None
+        for i, th in enumerate(thetas):
+            p, fld = self._simulate(fc, th)
+            rho_i = float(np.clip(th[NFIX:], 0, 0.75).min()) if len(th) > NFIX else 0.0
+            m = self._crossing_min(fld, rho_i, fc.now_step)
+            cross.append(np.nan if m is None else m)
+            if i == 0:
+                map_fld, map_p = fld, p
+        cross = np.array(cross)
+        horizon = HORIZON_MIN
+        never = np.isnan(cross)
+        cross = np.where(never, horizon, cross)
+        map_min = cross[0]
+        med0 = float(np.median(cross))
+        rng = np.random.default_rng(11)
+        jitter = rng.standard_normal((len(cross), 5)) * structural_sd_min(med0)
+        allc = np.maximum(0.0, (cross[:, None] + jitter).ravel())
+        p10, p50, p90 = np.percentile(allc, [10, 50, 90])
+        median_shift = p50 - map_min
+
+        # observed: already at pull temp?
+        meat_now = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t <= now and r.t >= t_in]
+        latest: dict[str, Reading] = {}
+        for r in meat_now:
+            latest[r.probe_id] = r
+        pull_now = False
+        if latest:
+            coolest = min(latest.values(), key=lambda r: r.temp_f)
+            if coolest.temp_f >= plan.pull_temp_f:
+                pull_now = True
+                p10 = p50 = p90 = 0.0
+                notes.append(f"PULL NOW: coolest meat probe reads {coolest.temp_f:.0f} F "
+                             f"(target {plan.pull_temp_f:.0f} F).")
+        if never.mean() > 0.5 and not pull_now:
+            notes.append("At the current oven setting the model never reaches pull temp. Check the oven.")
+
+        pull = now + timedelta(minutes=float(p50))
+        lo = now + timedelta(minutes=float(p10))
+        hi = now + timedelta(minutes=float(p90))
+        n_bins = fit.n_points
+        enough = n_bins >= 2 and elapsed_min >= 20 and len(meat_now) >= 2
+        tgt = planner.target_pull_time(plan)
+        mvt = (tgt - pull).total_seconds() / 60.0 if tgt else None
+        status = planner.classify(mvt, float(p50), enough)
+
+        # recommendation
+        current_sp = fc.sched.setpoint_at(now)
+        if self._last_rec_from_sp is not None and current_sp != self._last_rec_from_sp:
+            self._last_rec_sp = None  # user changed the oven: start fresh
+        outcome = self._outcome_fn(fc, now, median_shift)
+        rec = None if pull_now else planner.recommend(plan, now, current_sp, pull, float(p50), outcome,
+                                                      self._last_rec_sp, enough)
+        if rec is not None and rec.oven_setpoint_f != current_sp:
+            self._last_rec_sp, self._last_rec_from_sp = rec.oven_setpoint_f, current_sp
+        elif rec is not None:
+            self._last_rec_sp = None
+        if rec is not None and not rec.gray_band_note:
+            o = outcome(current_sp)
+            rec.gray_band_note = f"Est. gray band (>{planner.GRAY_BAND_THRESHOLD_F:.0f} F) at {current_sp:.0f} F: ~{o.gray_band_in:.2f} in."
+
+        # forecast curve & profile (MAP)
+        i_now = int(min(len(map_fld) - 1, round(fc.now_step)))
+        s_pull = temp_at(map_fld, fc.rho_pull)
+        end_step = int(min(len(map_fld) - 1, np.ceil(fc.now_step + (map_min + 20) * 60 / DT)))
+        core = []
+        for i in range(i_now, end_step + 1, 5):
+            core.append((t_in + timedelta(seconds=i * DT), round(float(c2f(float(s_pull[i]))), 1)))
+        profile = depth_profile(map_fld[i_now])
+
+        # carryover from the MAP state at pull
+        i_pull = int(min(len(map_fld) - 1, round(fc.now_step + map_min * 60 / DT)))
+        co, co_peak, co_t = planner.carryover_f(map_p, map_fld[i_pull], fc.rho_pull, plan.rest_min)
+        notes.append(f"Expected carryover: +{co:.0f} F by the end of a {plan.rest_min:.0f} min rest "
+                     f"(peak +{co_peak:.0f} F ~{co_t:.0f} min after pull).")
+
+        # probe sanity
+        notes.extend(self._probe_notes(latest, fit))
+        if not enough:
+            notes.append("Early: estimate is mostly from the roast's measurements; it firms up after "
+                         "a few readings and ~30-60 min of cooking.")
+        if fit.chi2_red > 6 and fit.n_points >= 4:
+            notes.append("Readings fit the model poorly (probe moved? oven changed without telling me?).")
+        if self.base.h and np.exp(fit.theta[1]) > 2.2:
+            notes.append("Heating much faster than expected: oven may run hot or probe is near the surface.")
+        off = getattr(self, "_oven_offset", 0.0)
+        if abs(off) >= 15:
+            notes.append(f"Ambient probe says the oven runs {abs(off):.0f} F {'hot' if off > 0 else 'cool'} vs the dial.")
+
+        fp = {
+            "phase": Phase.LOW_ROAST.value,
+            "elapsed_min": round(elapsed_min, 1),
+            "radius_mult": round(float(np.exp(fit.theta[0])), 3),
+            "effective_radius_in": round(map_p.radius_m / IN, 2),
+            "h_w_m2k": round(map_p.h, 1),
+            "start_temp_f": round(float(c2f(float(fit.theta[2]))), 1),
+            "probe_depth_frac": {pid: round(float(1 - r), 2) for pid, r in zip(fit.probe_ids, fit.rho())},
+            "pull_probe_rho": round(fc.rho_pull, 2),
+            "n_points": fit.n_points,
+            "chi2_red": round(fit.chi2_red, 2),
+            "oven_offset_f": round(off + float(fit.theta[3]) * 9 / 5, 1),
+            "oven_setpoint_f": current_sp,
+            "carryover_f": round(co, 1),
+            "target_pull_time": tgt.isoformat() if tgt else None,
+            "geometry": self.geom.describe(),
+        }
+        return Prediction(computed_at=now, status=status, pull_time=pull, pull_time_lo=lo, pull_time_hi=hi,
+                          dinner_ready_time=planner.dinner_ready_from_pull(plan, pull),
+                          minutes_vs_target=None if mvt is None else round(mvt, 1),
+                          recommendation=rec, core_forecast=core, profile=profile,
+                          fitted_params=fp, notes=notes)
+
+    def _probe_notes(self, latest: dict[str, Reading], fit: FitResult) -> list[str]:
+        notes = []
+        if len(latest) >= 2:
+            items = sorted(latest.values(), key=lambda r: r.temp_f)
+            cool, hot = items[0], items[-1]
+            if abs((hot.t - cool.t).total_seconds()) <= 20 * 60 and hot.temp_f - cool.temp_f > DISAGREE_F:
+                notes.append(f"Meat probe {hot.probe_id} reads {hot.temp_f - cool.temp_f:.0f} F hotter than "
+                             f"{cool.probe_id}: likely off-center. Using {cool.probe_id} (cooler = closer to "
+                             f"center) for the pull. Consider re-seating {hot.probe_id}.")
+        return notes
+
+    # --- phases after the low roast ---------------------------------------------
+    def _predict_post(self, now: datetime, phase: Phase) -> Prediction:
+        plan = self.plan
+        pull = self.phase_start(Phase.REST) or self.phase_start(Phase.SEAR_PREHEAT) or now
+        notes: list[str] = []
+        pre = self.phase_start(Phase.SEAR_PREHEAT)
+        sear = self.phase_start(Phase.SEAR)
+        done = self.phase_start(Phase.DONE)
+        if phase == Phase.REST:
+            ready = pull + timedelta(minutes=post_pull(plan))
+            rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
+            notes.append(f"Resting: {max(0, rest_left):.0f} min left; then preheat to {plan.sear_oven_f:.0f} F "
+                         f"(~{plan.sear_preheat_min:.0f} min) and sear ~{plan.sear_min:.0f} min.")
+        elif phase == Phase.SEAR_PREHEAT:
+            start = pre or now
+            amb = [r for r in self.readings if r.role == ProbeRole.AMBIENT and r.t >= start and r.t <= now]
+            hot = amb and amb[-1].temp_f >= plan.sear_oven_f - 15
+            preheat_end = now if hot else max(now, start + timedelta(minutes=plan.sear_preheat_min))
+            ready = preheat_end + timedelta(minutes=plan.sear_min)
+            notes.append("Oven is at sear temp: roast in!" if hot else "Preheating for the sear.")
+        elif phase == Phase.SEAR:
+            ready = (sear or now) + timedelta(minutes=plan.sear_min)
+            notes.append(f"Searing: out at {ready:%H:%M}.")
+        else:
+            ready = done or now
+            notes.append("Done. Enjoy!")
+        mvt = None
+        status = Status.ON_TRACK
+        if plan.dinner_time:
+            # same sign convention as the low roast: + = ahead of (dinner - buffer)
+            mvt = (plan.dinner_time - ready).total_seconds() / 60.0 - plan.buffer_min
+            status = planner.classify(mvt, 0.0, True)
+        meat = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t >= pull and r.t <= now]
+        if meat:
+            peak = max(r.temp_f for r in meat)
+            notes.append(f"Meat peak since pull: {peak:.0f} F.")
+        return Prediction(computed_at=now, status=status, pull_time=pull, pull_time_lo=pull, pull_time_hi=pull,
+                          dinner_ready_time=ready, minutes_vs_target=None if mvt is None else round(mvt, 1),
+                          recommendation=None, fitted_params={"phase": phase.value}, notes=notes)
+
+
+def post_pull(plan: CookPlan) -> float:
+    return planner.post_pull_minutes(plan)
+
+
+def _hm(minutes: float) -> str:
+    m = int(round(minutes))
+    return f"{m // 60}h{m % 60:02d}m"
