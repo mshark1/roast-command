@@ -1,0 +1,504 @@
+// Command center (mock-up A) wired to live data.
+import { store, FIXTURE, PLAY } from './state.js';
+import { command, bindControlVisibility } from './commands.js';
+import { MIN, T, $, esc, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, PHASE_NAME, STOPS, heat, profileAt, line, cssVar, noteLevel, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel } from './util.js';
+
+const C = cssVar;
+const V = store.view;
+let viewer = null, viewerFailed = false, colorStops = STOPS, lastProfileKey = '', dismissedRec = sessionStorage.getItem('roastDismissed') || '';
+
+// ------------------------------------------------------------------ derived values
+function derive() {
+  const st = V.state, P = st.prediction || {}, plan = st.plan || {}, roast = st.roast || {};
+  const now = V.now();
+  const pt = phaseTimes(st);
+  const probes = (st.probes || []).slice();
+  for (const id of Object.keys(V.series)) if (!probes.find(p => p.probe_id === id))
+    probes.push({ probe_id: id, role: V.roles[id] || 'meat', label: id, source: 'manual', last_seen: null, last_temp_f: null, stale: false });
+  const meat = probes.filter(p => p.role === 'meat'), amb = probes.filter(p => p.role === 'ambient');
+  const COLS = ['--p1', '--p2', '--p3'];
+  const col = {};
+  meat.forEach((p, i) => { col[p.probe_id] = C(COLS[Math.min(i, 2)]); });
+  amb.forEach(p => { col[p.probe_id] = C('--oven'); });
+  const lastOf = id => { const s = V.series[id]; if (s && s.length) return s[s.length - 1][1]; const p = probes.find(q => q.probe_id === id); return p ? p.last_temp_f : null; };
+  const live = meat.filter(p => !p.stale && lastOf(p.probe_id) != null);
+  const coreP = (live.length ? live : meat.filter(p => lastOf(p.probe_id) != null)).reduce((b, p) => (b == null || lastOf(p.probe_id) < lastOf(b.probe_id) ? p : b), null);
+  const core = coreP ? lastOf(coreP.probe_id) : null;
+  const pull = T(P.pull_time), lo = T(P.pull_time_lo), hi = T(P.pull_time_hi), dinner = T(plan.dinner_time);
+  const post = (plan.rest_min ?? 30) + (plan.sear_preheat_min ?? 15) + (plan.sear_min ?? 10);
+  const latest = dinner != null ? dinner - post * MIN : null;
+  const inAt = pt.actual.low_roast ?? null;
+  return { st, P, plan, roast, now, pt, probes, meat, amb, col, lastOf, core, coreP, pull, lo, hi, dinner, latest, inAt, phase: st.phase };
+}
+
+// ------------------------------------------------------------------ header / annunciators
+function renderHeader(d) {
+  const { st, roast, plan } = d;
+  const label = cookLabel(st.cook_id);
+  $('mission').textContent = [label || 'Cook', roast.ribs ? roast.ribs + '-bone prime rib' : 'prime rib', roast.weight_lb ? roast.weight_lb + ' lb' : null].filter(Boolean).join(' · ');
+  const sp = st.oven_setpoint_f;
+  $('phaseChip').textContent = (PHASE_NAME[st.phase] || '--') + (sp != null ? ' · oven ' + f0(sp) + '°F' : st.phase === 'rest' ? ' · oven off' : '');
+  $('date').textContent = new Date(d.now).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + (plan.dinner_time ? '' : '');
+}
+function renderAnn() {
+  const st = V.state, out = [];
+  const conn = V.conn;
+  out.push(conn === 'live' ? ['ok', 'LINK'] : conn === 'fixture' ? ['i', PLAY ? 'REPLAY' : 'FIXTURE'] : conn === 'lost' ? ['a', 'LINK LOST'] : ['', 'LINK …']);
+  if (st) {
+    const r = st.radio || {};
+    out.push(!r.enabled ? ['', 'RADIO OFF'] : r.running ? ['ok', 'RF 433'] : ['a', 'RADIO STOP']);
+    const stale = (st.probes || []).filter(p => p.stale && !probeOutExpected(st, p));
+    out.push(stale.length ? ['w', 'PROBE STALE ×' + stale.length] : ['ok', 'PROBES']);
+    const cooking = ['low_roast', 'rest', 'sear_preheat', 'sear'].includes(st.phase);
+    const age = V.lastReadingAt ? (V.now() - V.lastReadingAt) / 1000 : Infinity;
+    out.push(cooking && age > 60 && Date.now() - (V.lastReadingRx || 0) > 60000 ? ['w', 'DATA STALE'] : ['ok', 'DATA']);
+    const P = st.prediction;
+    out.push(!P ? ['', 'ENGINE …'] : P.status === 'insufficient_data' ? ['i', 'ENGINE LEARN'] : ['ok', 'ENGINE']);
+    if (st.mode !== 'live' || (st.speed || 1) !== 1) out.push(['i', (st.mode || '').toUpperCase() + ' ×' + (st.speed || 1)]);
+    out.push(st.can_control ? ['i', 'CONTROL'] : ['', 'VIEW ONLY']);
+  }
+  $('ann').innerHTML = out.map(([c, t]) => `<span class="${c}">${esc(t)}</span>`).join('');
+  $('lost').hidden = conn !== 'lost';
+}
+
+// ------------------------------------------------------------------ hero
+const ST = {
+  behind: ['Behind', 'var(--warn)', '#2a1f0a', '#6b4a0e', '<path d="M12 3 2 21h20L12 3z" fill="none" stroke="#ffb020" stroke-width="2"/><path d="M12 10v5M12 17.5v.5" stroke="#ffb020" stroke-width="2.2" stroke-linecap="round"/>'],
+  on_track: ['On track', 'var(--good)', '#0f2419', '#1f5a3a', '<circle cx="12" cy="12" r="10" fill="none" stroke="#35d07f" stroke-width="2"/><path d="m7 12 3.5 3.5L17 9" fill="none" stroke="#35d07f" stroke-width="2.2"/>'],
+  ahead: ['Ahead', 'var(--good)', '#0f2419', '#1f5a3a', '<circle cx="12" cy="12" r="10" fill="none" stroke="#35d07f" stroke-width="2"/><path d="M12 7v10M7 12l5-5 5 5" fill="none" stroke="#35d07f" stroke-width="2.2"/>'],
+  insufficient_data: ['Learning', 'var(--ink2)', '#171c22', '#252c35', '<circle cx="12" cy="12" r="10" fill="none" stroke="#a3afbd" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="#a3afbd" stroke-width="2.2"/>'],
+};
+function countTarget(d) {
+  const { phase, pt, pull, P, plan } = d;
+  switch (phase) {
+    case 'setup': return ['Not in the oven yet · est. low roast', null, `Pull ~${ampm(pull)} <span>if in now</span>`];
+    case 'low_roast': return ['Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${f0(plan.pull_temp_f)}°F`];
+    case 'rest': return ['Rest ends in', restEnd(d.st, pt), `Resting uncovered · then oven to ${f0(plan.sear_oven_f)}°F`];
+    case 'sear_preheat': return ['Roast back in for the sear in', pt.t.sear, `Oven heating to ${f0(plan.sear_oven_f)}°F`];
+    case 'sear': return ['Out of the oven in', pt.t.done ?? T(P.dinner_ready_time), `Searing at ${f0(plan.sear_oven_f)}°F · ${f0(plan.sear_min)} min`];
+    case 'done': return ['Served', null, 'Carve and enjoy'];
+    default: return ['--', null, '--'];
+  }
+}
+function renderHero(d) {
+  const { P, lo, hi, pull, latest, dinner, phase } = d;
+  const [lbl, , sub] = countTarget(d);
+  $('countL').textContent = lbl;
+  $('pullat').innerHTML = sub;
+  const showBand = lo != null && hi != null && ['setup', 'low_roast'].includes(phase);
+  $('band').classList.toggle('dim', !showBand);
+  if (showBand) {
+    const a = Math.min(lo, latest ?? lo) - 20 * MIN, b = Math.max(hi, latest ?? hi) + 20 * MIN, x = v => ((v - a) / (b - a) * 100).toFixed(2) + '%';
+    $('bandW').textContent = hm(lo) + ' – ' + ampm(hi);
+    $('bandbar').innerHTML = `<div class="rng" style="left:${x(lo)};width:calc(${x(hi)} - ${x(lo)})"></div><div class="med" style="left:${x(pull)}"></div>` + (latest != null ? `<div class="ddl" style="left:${x(latest)}" title="Latest pull for on-time dinner"></div>` : '');
+    $('bandlab').innerHTML = `<span>${hm(a)}</span>` + (latest != null ? `<span><b style="color:var(--warn)">| ${hm(latest)}</b> latest pull for ${hm(dinner)} dinner</span>` : '<span>no dinner target</span>') + `<span>${hm(b)}</span>`;
+  } else { $('bandW').textContent = phase === 'low_roast' || phase === 'setup' ? '--' : 'pulled ' + ampm(d.pt.actual.rest); $('bandbar').innerHTML = ''; $('bandlab').innerHTML = ''; }
+  const s = ST[P.status] || ST.insufficient_data;
+  const m = P.minutes_vs_target == null ? null : Math.round(Math.abs(P.minutes_vs_target));
+  const word = s[0] + (m != null && P.status !== 'on_track' && P.status !== 'insufficient_data' ? ' ' + m + ' min' : '');
+  const el = $('status'); el.style.background = s[2]; el.style.borderColor = s[3];
+  el.classList.toggle('dim', !d.st.prediction);
+  el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${s[4]}</svg><div><b style="color:${s[1]}">${word}</b><span>Dinner ready ${ampm(readyTime(d.st))} · target ${dinner != null ? ampm(dinner) : 'not set'}</span></div>`;
+}
+
+// ------------------------------------------------------------------ side: alarm, rec, probes, notes, fit
+const ICON = {
+  warn: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="#ffb020" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="#ffb020" stroke-width="2.4" stroke-linecap="round"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="#6f7c8b" stroke-width="2"/><path d="M12 11v6M12 7.5v.5" stroke="#a3afbd" stroke-width="2.4" stroke-linecap="round"/></svg>',
+  alarm: '<svg viewBox="0 0 24 24"><path d="M12 3 2 21h20L12 3z" fill="#ff4d4d"/><path d="M12 10v5M12 17.5v.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>',
+};
+function recentNotices() { return V.notices.filter(n => Date.now() - n.rx < 15 * 60000); }
+function renderSide(d) {
+  const { P, st, probes, col, lastOf, coreP, now } = d;
+  // alarm: PULL NOW notes + alarm notices
+  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(esc).concat(recentNotices().filter(n => n.level === 'alarm').map(n => esc(n.text)));
+  $('alarm').innerHTML = alarms.length ? `<div class="alarmcard">${alarms.map(a => `<b>${a}</b>`).join('')}</div>` : '';
+  // recommendation
+  const r = P.recommendation;
+  const recKey = r ? r.action + '|' + r.oven_setpoint_f : '';
+  if (r && recKey !== dismissedRec) {
+    const keep = /^keep\b/i.test(r.action) || (st.oven_setpoint_f != null && r.oven_setpoint_f === st.oven_setpoint_f && st.phase !== 'setup');
+    let btn = '';
+    if (st.can_control) {
+      if (st.phase === 'setup') btn = `<button class="pri" data-act="in" data-sp="${r.oven_setpoint_f}">Roast is in · oven on ${f0(r.oven_setpoint_f)}°F</button>`;
+      else if (!keep) btn = `<button class="pri" data-act="sp" data-sp="${r.oven_setpoint_f}">Done, oven at ${f0(r.oven_setpoint_f)}°F</button>`;
+      btn += `<button data-act="dismiss">Dismiss</button>`;
+    }
+    const rec = $('rec'); rec.hidden = false; rec.className = 'rec' + (keep ? ' info' : '');
+    rec.innerHTML = `<div class="k"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M12 3 2 21h20L12 3z" fill="${keep ? '#9cc7f5' : '#ffb020'}"/><path d="M12 10v5M12 17.5v.5" stroke="#1b1300" stroke-width="2.4" stroke-linecap="round"/></svg>Recommendation</div><div class="a">${esc(r.action)}</div><p>${esc(r.reason)}</p>${r.gray_band_note ? `<p class="gb">Trade-off: ${esc(r.gray_band_note)}</p>` : ''}${btn ? `<div class="btns">${btn}</div>` : ''}`;
+  } else { $('rec').hidden = true; $('rec').innerHTML = ''; }
+  // probes
+  const meat0 = d.meat[0];
+  $('probes').innerHTML = probes.map(p => {
+    const v = lastOf(p.probe_id);
+    const age = p.last_seen ? Math.max(0, Math.round((now - T(p.last_seen)) / 1000)) : null;
+    let extra = '';
+    if (p.role === 'ambient') extra = st.oven_setpoint_f != null ? ' · set ' + f0(st.oven_setpoint_f) + '°' : '';
+    else if (coreP && p.probe_id === coreP.probe_id) extra = ' · coldest = core';
+    else if (meat0 && v != null && lastOf(meat0.probe_id) != null && p.probe_id !== meat0.probe_id) { const o = v - lastOf(meat0.probe_id); extra = ` · ${o >= 0 ? '+' : ''}${o.toFixed(1)}° vs ${esc(meat0.label || meat0.probe_id)}`; }
+    const ageTxt = age == null ? 'no data' : age < 120 ? age + 's ago' : Math.round(age / 60) + ' min ago';
+    const out = p.stale && probeOutExpected(st, p);
+    return `<div class="pr${p.stale && !out ? ' isstale' : ''}${out ? ' dim' : ''}"><i class="sw" style="background:${col[p.probe_id]}"></i><span class="n">${esc(p.label || p.probe_id)}${out ? '<span class="stale" style="background:var(--ink3)">OUT</span>' : p.stale ? '<span class="stale">STALE</span>' : ''}</span><span class="t num">${f1(v)}°<small>${ageTxt} · ${esc(p.source || '')}</small></span><span class="w">${esc(p.probe_id)} · ${esc(p.role)}${extra}</span></div>`;
+  }).join('') || '<div class="pr"><span class="n" style="grid-column:1/-1;color:var(--ink3)">No probes reporting yet</span></div>';
+  // notes + recent notices
+  const notes = (P.notes || []).filter(n => noteLevel(n) !== 'alarm').map(n => [noteLevel(n), n]);
+  notes.sort((a, b) => (a[0] === 'warn' ? 0 : 1) - (b[0] === 'warn' ? 0 : 1));
+  const nts = recentNotices().filter(n => n.level !== 'alarm').slice(-2).map(n => [n.level === 'warn' ? 'warn' : 'info', n.text]);
+  $('notes').innerHTML = notes.concat(nts).slice(0, 4).map(([lv, n]) => `<div class="note ${lv}">${ICON[lv]}<span>${esc(n)}</span></div>`).join('');
+  // fit
+  const f = P.fitted_params || {};
+  const sg = v => v == null ? '--' : (v > 0 ? '+' : '') + Number(v).toFixed(1) + '°F';
+  $('fit').innerHTML = `<div>Fit χ²<b>${f.chi2_red ?? '--'}</b></div><div>Oven offset<b>${sg(f.oven_offset_f)}</b></div><div>Data points<b>${f.n_points ?? (Object.values(V.series).reduce((a, s) => a + s.length, 0) || '--')}</b></div>`;
+}
+
+// ------------------------------------------------------------------ roast: 3D viewer or 2D stand-in
+const FACE = 'M118,300 C96,238 118,168 190,148 C252,130 334,140 362,190 C388,232 382,292 350,322 C300,348 168,348 118,300 Z';
+function renderRoast2D(d, prof) {
+  const cx = 248, cy = 258, N = 34, DX = 232, DY = -74;
+  let s = `<defs><linearGradient id="ext" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a5673d"/><stop offset=".55" stop-color="#7a4425"/><stop offset="1" stop-color="#4c2814"/></linearGradient>
+  <radialGradient id="bone" cx=".4" cy=".35"><stop offset="0" stop-color="#f4ead6"/><stop offset="1" stop-color="#c9b48f"/></radialGradient></defs>
+  <ellipse cx="370" cy="352" rx="270" ry="40" fill="#000" opacity=".35"/><path d="M90 352 L560 352 L640 300" stroke="#3a4450" stroke-width="3" fill="none" opacity=".6"/>`;
+  const ribs = d.roast.ribs || 4, bonesAt = Array.from({ length: ribs }, (_, i) => Math.round(30 - i * 24 / Math.max(1, ribs - 1)));
+  for (let i = N; i >= 0; i--) {
+    const f = i / N;
+    s += `<path d="${FACE}" fill="url(#ext)" transform="translate(${(DX * f).toFixed(1)},${(DY * f).toFixed(1)})"/>`;
+    if (bonesAt.includes(i) && d.roast.bone_in !== false) { const x = 338 + DX * f, y = 318 + DY * f; s += `<path d="M${x},${y} q18,10 22,34 q2,10 -8,10 q-9,0 -10,-9 q-4,-18 -18,-26 z" fill="url(#bone)" stroke="#8a7656" stroke-width="1"/>`; }
+  }
+  s += `<path d="M190,148 C252,130 334,140 362,190" transform="translate(${DX},${DY})" stroke="#c98a5a" stroke-width="3" fill="none" opacity=".5"/>`;
+  const RINGS = 48;
+  for (let k = 0; k <= RINGS; k++) { const dd = k / RINGS, sc = Math.max(0.015, 1 - dd); s += `<path d="${FACE}" fill="${prof.length ? heat(profileAt(prof, dd), colorStops) : '#3a2a2e'}" transform="translate(${cx},${cy}) scale(${sc.toFixed(3)}) translate(${-cx},${-cy})"/>`; }
+  s += `<path d="${FACE}" fill="none" stroke="#5a2f17" stroke-width="6"/><path d="M150,222 C190,182 262,170 322,184" fill="none" stroke="#f1dcc0" stroke-width="2.5" opacity=".45"/>`;
+  if (d.roast.bone_in !== false) s += `<ellipse cx="332" cy="300" rx="24" ry="15" fill="url(#bone)" stroke="#8a7656"/><ellipse cx="332" cy="300" rx="8" ry="5" fill="#b98a7a" opacity=".6"/>`;
+  const tips = [[cx, cy, cx - 70], [cx + 46, cy - 40, cx + 86], [cx - 50, cy + 20, cx - 150]];
+  d.meat.slice(0, 3).forEach((p, i) => {
+    const [x, y, lx] = tips[i];
+    s += `<line x1="${lx}" y1="44" x2="${x}" y2="${y}" stroke="#cfd6de" stroke-width="3" stroke-linecap="round"/><circle cx="${x}" cy="${y}" r="7" fill="${d.col[p.probe_id]}" stroke="#0b0e12" stroke-width="2.5"/><text x="${lx}" y="34" text-anchor="middle" font-size="24" font-weight="600" fill="#eef2f6">${esc(p.label || p.probe_id)} ${f1(d.lastOf(p.probe_id))}°</text>`;
+  });
+  $('roastSvg').innerHTML = s;
+}
+function renderLegend() {
+  const st = colorStops, a = st[0][0], b = st[st.length - 1][0];
+  const grad = 'linear-gradient(0deg,' + st.map(([f, c]) => `${c} ${((f - a) / (b - a) * 100).toFixed(0)}%`).join(',') + ')';
+  const ticks = [b, Math.round((a + b) / 2), a];
+  $('legend3d').innerHTML = `<i class="bar" style="background:${grad}"></i><span class="ticks">${ticks.map(t => `<span>${t}°F</span>`).join('')}</span>`;
+}
+function renderRoast(d, full) {
+  const { P, roast, plan, core } = d;
+  const prof = (P.profile || []).slice().sort((a, b) => a[0] - b[0]);
+  $('coreV').innerHTML = f1(core) + '<sup>°F</sup>';
+  const pt = plan.pull_temp_f;
+  if (['rest', 'sear_preheat', 'sear', 'done'].includes(d.phase)) $('coreS').textContent = d.st.peak_temp_f != null ? 'peak ' + f1(d.st.peak_temp_f) + '°F since pull' : 'pulled at ' + f0(pt) + '°F';
+  else $('coreS').textContent = core != null && pt != null ? `of ${f0(pt)}°F pull · ${(pt - core).toFixed(1)}° to go` : `pull at ${f0(pt)}°F`;
+  const st0 = roast.start_temp_f ?? 38;
+  $('coreM').style.width = core != null && pt ? Math.max(0, Math.min(100, (core - st0) / (pt - st0) * 100)).toFixed(1) + '%' : '0%';
+  if (prof.length) {
+    const radius = (roast.girth_in || 20) / (2 * Math.PI);
+    $('grad').style.background = 'linear-gradient(90deg,' + prof.map(([dd, t]) => heat(t, colorStops) + ' ' + (dd * 100).toFixed(0) + '%').join(',') + ')';
+    const gray = prof.filter(([, t]) => t >= 140).pop();
+    $('gradT').innerHTML = `<span>Surface ${f0(prof[0][1])}°</span><span>Gray band (&gt;140°) ${gray ? (gray[0] * radius).toFixed(1) : '0'} in</span><span>1 in deep ${f0(profileAt(prof, 1 / radius))}°</span><span>Center ${f1(prof[prof.length - 1][1])}°</span>`;
+  } else { $('grad').style.background = 'var(--panel2)'; $('gradT').innerHTML = '<span>No temperature profile yet</span>'; }
+  const key = (P.computed_at || '') + d.meat.map(p => d.lastOf(p.probe_id)).join(',') + (viewer ? 'v' : '');
+  if (!viewer && key !== lastProfileKey) { lastProfileKey = key; renderRoast2D(d, prof); }
+  if (viewer) {
+    try {
+      const probes = d.probes.map(p => ({ ...p, temp_f: d.lastOf(p.probe_id) }));
+      if (full) viewer.update({ roast: { length_in: roast.length_in, girth_in: roast.girth_in }, profile: prof, pullTempF: pt, phase: d.phase, probes });
+      else viewer.update({ probes });
+      // a sensor sweep when a fresh prediction lands (at most every 2 min of wall time)
+      if (full && P.computed_at && P.computed_at !== renderRoast.lastScan && Date.now() - (renderRoast.scanAt || 0) > 120000) { renderRoast.lastScan = P.computed_at; renderRoast.scanAt = Date.now(); viewer.scan && viewer.scan(); }
+    } catch (e) { console.error('roast3d update failed', e); }
+  }
+}
+async function load3D() {
+  const host = document.createElement('div'); host.className = 'host3d';
+  try {
+    const m = await import('/roast3d/roast3d.js');
+    $('view').appendChild(host);
+    viewer = await m.createRoastViewer(host, { glbUrl: '/assets/roast_retro.glb', crossSectionUrl: '/assets/roast_retro_cross_section.json', twine: 'line' });
+    $('roastSvg').style.display = 'none';
+    $('tag3d').textContent = '3D · LIVE THERMAL CUTAWAY';
+    const cs = viewer.colorScale;
+    if (cs && cs.stops && cs.stops.length > 1) colorStops = cs.stops.map(s => [s.f, s.color]);
+    new ResizeObserver(() => { try { viewer.resize(); } catch (e) { /* ignore */ } }).observe($('view'));
+  } catch (e) {
+    console.warn('3D viewer unavailable, using the 2D stand-in:', e && e.message);
+    viewer = null; viewerFailed = true; host.remove();
+    $('roastSvg').style.display = '';
+    $('tag3d').textContent = '2D STAND-IN · 3D MODULE OFFLINE';
+  }
+  renderLegend();
+  if (V.state && V.state.cook_id) { lastProfileKey = ''; renderRoast(derive(), true); }
+}
+
+// ------------------------------------------------------------------ temperature chart
+function drawT() {
+  if (!V.state || !V.state.cook_id) return;
+  const d = derive(), { P, plan, pull, lo, hi, dinner, pt, inAt, now, meat, amb, col } = d;
+  const svg = $('tsvg'), W = svg.clientWidth, H = svg.clientHeight;
+  if (!W || !H) return;
+  const fs = Math.max(14, Math.min(W / 55, H / 16));
+  const L = fs * 3.2, Rt = fs * 6.4, top = 4, ovenH = H * 0.2, gap = fs * 1.4, bot = fs * 1.8;
+  const allT = Object.values(V.series).flatMap(s => s.length ? [s[0][0]] : []);
+  const start = inAt ?? (allT.length ? Math.min(...allT) : now);
+  const t0 = start - 15 * MIN;
+  const t1 = Math.max(now + 30 * MIN, dinner ?? 0, hi ?? 0, pt.t.done ?? 0, readyTime(d.st) ?? 0) + 25 * MIN;
+  const x = v => L + (v - t0) / (t1 - t0) * (W - L - Rt);
+  const meatS = meat.map(p => V.series[p.probe_id] || []), ovenS = amb.map(p => V.series[p.probe_id] || []);
+  const mMax = Math.max(130, ...meatS.flatMap(s => s.map(p => p[1] + 5)));
+  const yTop = Math.ceil(mMax / 10) * 10, yBot = 30;
+  const oVals = ovenS.flatMap(s => s.map(p => p[1])).concat([d.st.oven_setpoint_f ?? 250]);
+  const oLo = Math.max(0, Math.min(150, Math.floor(Math.min(...oVals) / 50) * 50)), oHi = Math.max(300, Math.ceil((Math.max(...oVals) + 10) / 50) * 50);
+  const yo = v => top + (oHi - v) / (oHi - oLo) * ovenH;
+  const mTop = top + ovenH + gap, mH = H - mTop - bot;
+  const y = v => mTop + (yTop - v) / (yTop - yBot) * mH;
+  const cut = (s) => s.filter(p => p[0] >= t0 && p[0] <= t1);
+  let s = '';
+  for (let v = 40; v < yTop; v += 20) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(v)}" y2="${y(v)}" stroke="${C('--grid')}"/><text x="${L - 6}" y="${y(v) + fs * .35}" text-anchor="end" fill="${C('--ink3')}" font-size="${fs}">${v}°</text>`;
+  for (const v of [oLo, (oLo + oHi) / 2, oHi]) s += `<line x1="${L}" x2="${W - Rt}" y1="${yo(v)}" y2="${yo(v)}" stroke="${C('--grid')}"/><text x="${L - 6}" y="${yo(v) + fs * .35}" text-anchor="end" fill="${C('--ink3')}" font-size="${fs * .85}">${Math.round(v)}°</text>`;
+  const hh = new Date(t0); hh.setMinutes(0, 0, 0);
+  const step = x(7200000) - x(0) < fs * 7 ? 7200000 : 3600000;
+  for (let v = hh.getTime() + 3600000; v <= t1; v += step) s += `<line x1="${x(v)}" x2="${x(v)}" y1="${top}" y2="${H - bot}" stroke="${C('--grid')}"/><text x="${x(v)}" y="${H - bot + fs * 1.2}" text-anchor="middle" fill="${C('--ink3')}" font-size="${fs}">${hm(v)}</text>`;
+  // post-pull phases (shaded): actual or planned
+  const rEnd = restEnd(d.st, pt), pre0 = pt.t.sear_preheat != null && rEnd != null ? Math.max(pt.t.sear_preheat, rEnd) : pt.t.sear_preheat;
+  const ph = [['Rest', pt.t.rest, rEnd], ['Preheat', pre0, pt.t.sear], ['Sear', pt.t.sear, pt.t.done]].filter(p => p[1] != null && p[2] != null && p[2] > p[1]);
+  ph.forEach(([, a, b], i) => { s += `<rect x="${x(a)}" y="${mTop}" width="${Math.max(0, x(b) - x(a) - 1)}" height="${mH}" fill="#ffffff" opacity="${.025 + i * .02}"/>`; });
+  const pT = plan.pull_temp_f;
+  if (pT != null) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(pT)}" y2="${y(pT)}" stroke="#c42a3a" stroke-width="2"/><text x="${L + 6}" y="${y(pT) - 6}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Pull ${f0(pT)}°F</text>`;
+  // forecast + pull-time range cone (median curve time-scaled to pull_time_lo / hi)
+  const fc = (P.core_forecast || []).map(([t, v]) => [T(t), v]);
+  if (d.phase === 'low_roast' && fc.length > 1 && pull != null && lo != null && hi != null && pull > fc[0][0]) {
+    const n0 = fc[0][0], sc = k => fc.map(([t, v]) => [n0 + (t - n0) * k, v]);
+    const cone = sc((lo - n0) / (pull - n0)).concat(sc((hi - n0) / (pull - n0)).reverse());
+    s += `<path d="${line(cone, x, y)}Z" fill="${C('--ink')}" opacity=".14"/>`;
+    s += `<path d="${line(fc, x, y)}" fill="none" stroke="${C('--ink')}" stroke-width="2" stroke-dasharray="6 5"/>`;
+    s += `<rect x="${x(lo)}" y="${y(pT) - 5}" width="${Math.max(2, x(hi) - x(lo))}" height="10" rx="3" fill="#c42a3a" opacity=".45"/>`;
+    s += `<text x="${x(pull)}" y="${y(pT) + fs * 1.5}" text-anchor="middle" fill="${C('--ink2')}" font-size="${fs * .9}">pull range ${hm(lo)}–${hm(hi)}</text>`;
+  }
+  // oven: set-point steps + air trace
+  const sps = (d.st.events || []).filter(e => e.oven_setpoint_f != null || ['rest', 'done'].includes(e.phase)).map(e => [T(e.t), e.oven_setpoint_f]);
+  s += `<text x="${L + 6}" y="${top + fs}" fill="${C('--ink2')}" font-size="${fs * .9}">Oven air · set ${d.st.oven_setpoint_f != null ? f0(d.st.oven_setpoint_f) + '°F' : 'off'}</text>`;
+  sps.forEach(([t, sp], i) => { if (sp == null) return; const e = i + 1 < sps.length ? sps[i + 1][0] : (d.phase === 'low_roast' ? Math.max(now, pull ?? now) : now); s += `<line x1="${x(t)}" x2="${x(Math.min(e, t1))}" y1="${yo(Math.min(oHi, sp))}" y2="${yo(Math.min(oHi, sp))}" stroke="${C('--ink3')}" stroke-dasharray="2 4"/>`; });
+  ovenS.forEach(sr => { s += `<path d="${line(cut(sr), x, yo)}" fill="none" stroke="${C('--oven')}" stroke-width="2" stroke-linejoin="round"/>`; });
+  meatS.map((sr, i) => [sr, i]).reverse().forEach(([sr, i]) => { s += `<path d="${line(cut(sr), x, y)}" fill="none" stroke="${col[meat[i].probe_id]}" stroke-width="${i ? 2 : 2.5}" stroke-linejoin="round"/>`; });
+  // now + dinner markers
+  s += `<line x1="${x(now)}" x2="${x(now)}" y1="${top}" y2="${H - bot}" stroke="${C('--ink')}" stroke-width="1.5"/><text x="${x(now) + 6}" y="${mTop + fs}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Now ${hm(now)}</text>`;
+  if (dinner != null) s += `<line x1="${x(dinner)}" x2="${x(dinner)}" y1="${top}" y2="${H - bot}" stroke="${C('--warn')}" stroke-width="2"/><text x="${x(dinner) - 6}" y="${x(dinner) - x(now) < fs * 9 ? H - bot - 6 : mTop + fs}" text-anchor="end" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Dinner ${hm(dinner)}</text>`;
+  ph.forEach(([n, a, b]) => { if (x(b) - x(a) > fs * 3) s += `<text x="${(x(a) + x(b)) / 2}" y="${y(45)}" text-anchor="middle" fill="${C('--ink3')}" font-size="${fs * .85}">${n}</text>`; });
+  // end dots + direct labels
+  const lx = W - Rt + fs * .6;
+  meatS.forEach((sr, i) => { const e = sr[sr.length - 1]; if (e) s += `<circle cx="${x(e[0])}" cy="${y(e[1])}" r="5" fill="${col[meat[i].probe_id]}" stroke="${C('--panel')}" stroke-width="2"/>`; });
+  if (d.phase === 'low_roast' && pull != null && pT != null) { s += `<circle cx="${x(pull)}" cy="${y(pT)}" r="6" fill="${C('--ink')}" stroke="${C('--panel')}" stroke-width="2"/><text x="${lx}" y="${y(pT) + fs * .35}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Pull ${hm(pull)}</text>`; }
+  const ov = ovenS[0] && ovenS[0][ovenS[0].length - 1];
+  if (ov) s += `<text x="${lx}" y="${yo(ov[1]) + fs * .35}" fill="${C('--ink2')}" font-size="${fs}">Oven ${f0(ov[1])}°</text>`;
+  if (meatS[0] && meatS[0].length && !(d.phase === 'low_roast' && pull != null)) { const e = meatS[0][meatS[0].length - 1]; s += `<text x="${lx}" y="${y(e[1]) + fs * .35}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Core ${f0(e[1])}°</text>`; }
+  s += `<g id="xh" visibility="hidden"><line id="xhl" y1="${top}" y2="${H - bot}" stroke="${C('--ink2')}"/></g>`;
+  svg.innerHTML = s;
+  $('tlegend').innerHTML = meat.map(p => `<span><i style="background:${col[p.probe_id]}"></i>${esc(p.label || p.probe_id)}${d.coreP && p.probe_id === d.coreP.probe_id ? ' (core)' : ''}</span>`).join('') + `<span><i style="background:repeating-linear-gradient(90deg,var(--ink) 0 5px,transparent 5px 8px)"></i>Forecast + pull-time range</span><span><i style="background:var(--oven)"></i>Oven air</span>`;
+  const tip = $('tip');
+  const near = (ser, tv) => ser.length ? ser.reduce((b, p) => Math.abs(p[0] - tv) < Math.abs(b[0] - tv) ? p : b) : null;
+  svg.onpointermove = e => {
+    const r = svg.getBoundingClientRect(), px = e.clientX - r.left;
+    const tv = t0 + (px - L) / (W - L - Rt) * (t1 - t0);
+    if (px < L || px > W - Rt) { $('xh').setAttribute('visibility', 'hidden'); tip.style.display = 'none'; return; }
+    $('xh').setAttribute('visibility', 'visible'); $('xhl').setAttribute('x1', px); $('xhl').setAttribute('x2', px);
+    let html;
+    if (tv <= now) html = `<b>${ampm(tv)}</b><br>` + meat.map((p, i) => { const n = near(meatS[i], tv); return `${esc(p.label || p.probe_id)} ${n ? f1(n[1]) : '--'}°`; }).join(' · ') + (ovenS[0] ? `<br>Oven ${f0((near(ovenS[0], tv) || [0, null])[1])}°` : '');
+    else if (fc.length && pull != null && tv <= pull) { const f = near(fc, tv); html = `<b>${ampm(f[0])}</b> forecast<br>Core ${f1(f[1])}°F`; }
+    else html = `<b>${ampm(tv)}</b><br>After pull: rest, preheat, sear`;
+    tip.innerHTML = html; tip.style.display = 'block';
+    tip.style.left = Math.min(px + 12, W - tip.offsetWidth) + 'px'; tip.style.top = (e.clientY - r.top + 12) + 'px';
+  };
+  svg.onpointerleave = () => { $('xh').setAttribute('visibility', 'hidden'); tip.style.display = 'none'; };
+}
+
+// ------------------------------------------------------------------ pull ETA convergence
+function drawE() {
+  if (!V.state || !V.state.cook_id) return;
+  const d = derive(), { P, latest } = d;
+  const svg = $('esvg'), W = svg.clientWidth, H = svg.clientHeight;
+  if (!W || !H) return;
+  const h = (d.st.prediction_history || []).filter(p => p.pull_time && p.pull_time_lo && p.pull_time_hi).map(p => [T(p.computed_at), T(p.pull_time), T(p.pull_time_lo), T(p.pull_time_hi)]);
+  if (d.phase === 'low_roast' && P.pull_time && P.pull_time_lo && P.pull_time_hi && (!h.length || T(P.computed_at) > h[h.length - 1][0])) h.push([T(P.computed_at), d.pull, d.lo, d.hi]);
+  const fs = Math.max(14, Math.min(W / 24, H / 14));
+  if (h.length < 2) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="${C('--ink3')}" font-size="${fs}">Collecting forecasts…</text>`; $('convS').textContent = '80% window, narrowing'; return; }
+  const L = fs * 3.4, Rt = fs * 4.6, top = fs * .6, bot = fs * 1.7;
+  const ta = h[0][0], tb = h[h.length - 1][0];
+  const ya = Math.min(...h.map(p => p[2])) - 5 * MIN, yb = Math.max(...h.map(p => p[3]), latest ?? 0) + 5 * MIN;
+  const x = v => L + (v - ta) / (tb - ta || 1) * (W - L - Rt);
+  const y = v => top + (yb - v) / (yb - ya) * (H - top - bot);
+  let s = '';
+  const span = yb - ya, stepY = span > 6 * 3600000 ? 120 * MIN : span > 3 * 3600000 ? 60 * MIN : 30 * MIN;
+  const st = new Date(ya); st.setMinutes(Math.ceil(st.getMinutes() / 30) * 30, 0, 0);
+  for (let v = st.getTime(); v <= yb; v += stepY) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(v)}" y2="${y(v)}" stroke="${C('--grid')}"/><text x="${L - 6}" y="${y(v) + fs * .35}" text-anchor="end" fill="${C('--ink3')}" font-size="${fs}">${hm(v)}</text>`;
+  const sx = tb - ta > 3 * 3600000 ? 120 * MIN : 60 * MIN;
+  for (let v = ta; v <= tb; v += sx) s += `<text x="${x(v)}" y="${H - bot + fs * 1.2}" text-anchor="middle" fill="${C('--ink3')}" font-size="${fs}">${hm(v)}</text>`;
+  s += `<path d="${line(h.map(p => [p[0], p[2]]), x, y)}${line(h.map(p => [p[0], p[3]]).reverse(), x, y).replace('M', 'L')}Z" fill="${C('--p1')}" opacity=".22"/>`;
+  s += `<path d="${line(h.map(p => [p[0], p[1]]), x, y)}" fill="none" stroke="${C('--p1')}" stroke-width="2"/>`;
+  if (latest != null && latest >= ya && latest <= yb) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(latest)}" y2="${y(latest)}" stroke="${C('--warn')}" stroke-width="1.5"/><text x="${W - Rt + 6}" y="${y(latest) + fs * 1.1}" fill="${C('--ink2')}" font-size="${fs * .9}">Latest</text><text x="${W - Rt + 6}" y="${y(latest) + fs * 2.1}" fill="${C('--ink2')}" font-size="${fs * .9}">${hm(latest)}</text>`;
+  const e = h[h.length - 1];
+  s += `<circle cx="${x(e[0])}" cy="${y(e[1])}" r="5" fill="${C('--p1')}" stroke="${C('--panel')}" stroke-width="2"/><text x="${W - Rt + 6}" y="${y(e[1]) - fs * .5}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">${hm(e[1])}</text>`;
+  s += `<text x="${x(h[0][0]) + 4}" y="${y(h[0][3]) - 6}" fill="${C('--ink3')}" font-size="${fs * .85}">±${Math.round((h[0][3] - h[0][2]) / 2 / MIN)} min</text>`;
+  svg.innerHTML = s;
+  $('convS').textContent = '80% window now ±' + Math.round((e[3] - e[2]) / 2 / MIN) + ' min';
+}
+
+// ------------------------------------------------------------------ phase timeline
+function renderTimeline(d) {
+  const { pt, now, dinner, phase, plan } = d;
+  const t = pt.t;
+  const inAt = t.low_roast ?? Math.max(now, t.setup ?? now);
+  const pull = t.rest ?? (d.pull != null && phase === 'setup' ? inAt + (d.pull - T(d.P.computed_at || d.st.now)) : d.pull);
+  const rest = pull != null ? Math.max(t.sear_preheat ?? 0, Math.min(pull + (plan.rest_min ?? 30) * MIN, t.sear ?? Infinity)) : null;
+  const sear = t.sear ?? (rest != null ? rest + (plan.sear_preheat_min ?? 15) * MIN : null);
+  const done = t.done ?? (sear != null ? sear + (plan.sear_min ?? 10) * MIN : null);
+  const setupT = t.setup ?? inAt - 15 * MIN;
+  const raw = [['setup', 'Setup', setupT, inAt], ['low_roast', 'Low roast', inAt, pull], ['rest', 'Rest', pull, rest], ['sear_preheat', 'Preheat', rest, sear], ['sear', 'Sear', sear, done], ['done', 'Served', done, done != null ? done + 12 * MIN : null]];
+  const segs = raw.filter(g => g[2] != null && g[3] != null && g[3] > g[2]);
+  const cur = PHASES.indexOf(phase);
+  const mark = (v, cls, label) => { const i = segs.findIndex(g => v >= g[2] && v < g[3]); return i < 0 ? null : [i, `<div class="tlmark ${cls}" style="left:${((v - segs[i][2]) / (segs[i][3] - segs[i][2]) * 100).toFixed(1)}%"><b>${label}</b></div>`]; };
+  const marks = [mark(now, '', 'Now ' + hm(now)), dinner != null ? mark(dinner, 'ddl', 'Target ' + hm(dinner)) : null].filter(Boolean);
+  $('tl').innerHTML = segs.map(([k, n, s0, s1], i) => {
+    const pi = PHASES.indexOf(k), c = pi < cur ? 'done' : pi === cur ? 'now' : '';
+    const fill = c === 'now' ? `<i class="fill" style="width:${Math.max(0, Math.min(100, (now - s0) / (s1 - s0) * 100)).toFixed(1)}%"></i>` : '';
+    return `<div class="seg ${c}" style="flex:${s1 - s0} 1 0" title="${n} ${hm(s0)}–${hm(s1)}">${fill}<span>${n}<em>${hm(s0)}</em></span>${marks.filter(m => m[0] === i).map(m => m[1]).join('')}</div>`;
+  }).join('');
+  $('tlS').textContent = (t.low_roast != null ? 'In the oven ' + ampm(t.low_roast) : 'Not in the oven yet') + ' · ready ' + ampm(done);
+}
+
+// ------------------------------------------------------------------ system log ticker
+function renderLog(d) {
+  const { st, P, now } = d, E = [];
+  for (const e of st.events || []) {
+    const t = T(e.t), n = (e.note || '').toLowerCase();
+    if (n === 'door') E.push([t, 'OVEN', 'w:door opened · heat loss logged']);
+    else if (n === 'setpoint') E.push([t, 'OVEN', `set point -> ${f0(e.oven_setpoint_f)} F`]);
+    else E.push([t, 'PHASE', `${e.phase}${e.oven_setpoint_f != null ? ' · set point ' + f0(e.oven_setpoint_f) + ' F' : ''}${e.note ? ' · ' + e.note : ''}`]);
+  }
+  for (const n of V.notices) E.push([T(n.t) ?? now, n.level === 'alarm' ? 'ALARM' : 'NOTICE', (n.level === 'alarm' ? 'a:' : n.level === 'warn' ? 'w:' : 'i:') + n.text]);
+  if (st.prediction) {
+    const f = P.fitted_params || {};
+    E.push([T(P.computed_at), 'ENGINE', `fit updated · status ${P.status}${f.chi2_red != null ? ' · chi2 ' + f.chi2_red : ''}${P.pull_time ? ' · pull p50 ' + hm(T(P.pull_time)) : ''}`]);
+    if (P.pull_time_lo && P.pull_time_hi && d.phase === 'low_roast') E.push([T(P.computed_at) - 1000, 'ENGINE', `pull window ±${Math.round((T(P.pull_time_hi) - T(P.pull_time_lo)) / 2 / MIN)} min`]);
+    if (P.recommendation) E.push([T(P.computed_at) - 2000, 'PLANNER', (/^keep/i.test(P.recommendation.action) ? '' : 'w:') + P.recommendation.action.toLowerCase()]);
+    (P.notes || []).forEach((n, i) => E.push([T(P.computed_at) - 3000 - i, 'PROBES', (noteLevel(n) === 'info' ? '' : 'w:') + n.slice(0, 90)]));
+  }
+  for (const p of d.probes) {
+    const s = V.series[p.probe_id], e = s && s[s.length - 1];
+    if (e) E.push([e[0], p.source === 'manual' ? 'MANUAL' : 'RF433', `${p.probe_id} ${f1(e[1])} F · ${p.stale ? 'w:STALE' : 'crc ok'}`]);
+  }
+  const r = st.radio || {};
+  E.push([now - 4000, 'RADIO', `rtl_433 ${r.running ? 'listening 433.92 MHz' : 'idle'} · gain ${r.gain ?? '--'} dB${r.last_packet ? ' · last pkt ' + hhmmss(T(r.last_packet)) : ''}`]);
+  E.push([now - 9000, 'SYS', `link ${V.conn} · ${V.mode} · ${Object.values(V.series).reduce((a, s) => a + s.length, 0)} samples buffered`]);
+  E.push([now - 15000, 'THERM', `2D conduction model · ${(P.profile || []).length} depth nodes · ${(P.core_forecast || []).length} forecast pts`]);
+  E.sort((a, b) => b[0] - a[0]);
+  const one = E.slice(0, 16).map(([t, k, m]) => {
+    const pre = m.slice(0, 2), cls = { 'w:': 'w', 'a:': 'a', 'i:': 'i' }[pre];
+    return `${hhmmss(t)} <b>${k}</b> ${cls ? `<span class="${cls}">${esc(m.slice(2))}</span>` : esc(m)}`;
+  }).join('&nbsp;&nbsp;&nbsp;·&nbsp;&nbsp;&nbsp;');
+  $('log').innerHTML = one + '&nbsp;&nbsp;&nbsp;·&nbsp;&nbsp;&nbsp;' + one;
+}
+
+// ------------------------------------------------------------------ render loop
+let pending = false, pendingFull = false;
+function schedule(full) {
+  pendingFull = pendingFull || full;
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; const f = pendingFull; pendingFull = false; render(f); });
+}
+function render(full) {
+  renderAnn();
+  const st = V.state;
+  if (!st) return;
+  $('nocook').hidden = !!st.cook_id;
+  if (!st.cook_id) return;
+  const d = derive();
+  renderHeader(d);
+  renderHero(d);
+  renderSide(d);
+  renderRoast(d, full);
+  renderTimeline(d);
+  if (full || !render.logAt || Date.now() - render.logAt > 15000) { render.logAt = Date.now(); renderLog(d); }
+  drawT(); drawE();
+  syncDrawer(d);
+  tick();
+}
+function tick() {
+  const st = V.state;
+  const n = V.now();
+  $('wall').textContent = clock(n);
+  if (!st || !st.cook_id) return;
+  const d = { ...derive() };
+  const [, target] = countTarget(d);
+  const P = d.P;
+  if (d.phase === 'done') $('count').textContent = 'DONE';
+  else if (d.phase === 'setup') $('count').textContent = P.pull_time && P.computed_at ? hms((T(P.pull_time) - T(P.computed_at)) / 1000) : '-:--:--';
+  else $('count').textContent = target != null ? hms((target - n) / 1000) : '-:--:--';
+  $('count').classList.toggle('dim', target == null && d.phase !== 'done' && d.phase !== 'setup');
+  $('met').textContent = d.inAt != null ? 'T+ ' + hms((n - d.inAt) / 1000) : 'T- --:--';
+}
+store.subscribe((v, why) => schedule(why !== 'readings'));
+setInterval(() => { if (V.state && (V.state.speed || 1) > 1) schedule(false); else tick(); }, 1000);
+setInterval(() => { if (V.state && (V.state.speed || 1) > 1) tick(); }, 200);
+setInterval(() => schedule(false), 10000); // ages, stale flags
+new ResizeObserver(() => { drawT(); drawE(); }).observe($('tplot'));
+new ResizeObserver(() => drawE()).observe($('eplot'));
+
+// ------------------------------------------------------------------ controls
+function confirmBox(q) {
+  return new Promise(res => {
+    $('modalQ').textContent = q; $('modal').hidden = false; $('modalOk').focus();
+    const done = v => { $('modal').hidden = true; $('modalOk').onclick = $('modalNo').onclick = null; res(v); };
+    $('modalOk').onclick = () => done(true); $('modalNo').onclick = () => done(false);
+  });
+}
+let toastT = 0;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3500); }
+async function run(cmd, args, label, ask) {
+  if (ask && !(await confirmBox(ask))) return;
+  const back = parseFloat($('when').value) || 0;
+  const t = back ? V.now() - back * MIN : null;
+  const r = await command(cmd, args, ['in', 'pull', 'preheat', 'sear', 'done', 'door', 'setpoint', 'reading'].includes(cmd) ? t : null);
+  toast((r.ok ? '✓ ' : '✗ ') + (label || cmd) + (r.message ? ' · ' + r.message : ''));
+  if (r.ok) $('when').value = '0';
+}
+function syncDrawer(d) {
+  document.querySelectorAll('.phb').forEach(b => b.classList.toggle('cur', b.dataset.ph === d.phase));
+  if (document.activeElement !== $('spIn') && !$('spIn').value && d.st.oven_setpoint_f != null) $('spIn').placeholder = f0(d.st.oven_setpoint_f) + ' °F';
+  if (document.activeElement !== $('ptIn') && !$('ptIn').value) $('ptIn').placeholder = f0(d.plan.pull_temp_f) + ' °F';
+}
+const PH_Q = { in: 'Roast is IN the oven and the oven is ON?', pull: 'PULL the roast now? Starts the rest.', preheat: 'Start the SEAR PRE-HEAT (oven to sear temp)?', sear: 'Roast back IN for the SEAR?', done: 'Mark the cook DONE (served)?' };
+$('phaseBtns').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const cmd = b.dataset.cmd, sp = parseFloat($('phSp').value);
+  const args = {};
+  if (!isNaN(sp) && (cmd === 'in' || cmd === 'preheat')) args.setpoint_f = sp;
+  const back = parseFloat($('when').value) || 0;
+  run(cmd, args, b.textContent, PH_Q[cmd] + (back ? ` (backdated ${back} min)` : ''));
+});
+$('spBtn').onclick = () => { const v = parseFloat($('spIn').value); if (isNaN(v)) return toast('Enter a set point'); run('setpoint', { setpoint_f: v }, 'Set point ' + v + '°F', `Oven set point to ${v}°F?`).then(() => { $('spIn').value = ''; }); };
+$('doorBtn').onclick = () => run('door', {}, 'Door logged');
+$('rdBtn').onclick = () => { const v = parseFloat($('rdTemp').value); if (isNaN(v)) return toast('Enter a temperature'); run('reading', { probe: $('rdProbe').value, temp_f: v }, 'Reading ' + v + '°F').then(() => { $('rdTemp').value = ''; }); };
+$('dinBtn').onclick = () => { const v = $('dinIn').value; if (!v) return toast('Pick a time'); run('dinner', { time: v }, 'Dinner ' + v, `Change the dinner target to ${v}?`); };
+$('ptBtn').onclick = () => { const v = parseFloat($('ptIn').value); if (isNaN(v)) return toast('Enter a pull temp'); run('pulltemp', { temp_f: v }, 'Pull temp ' + v + '°F', `Change the pull temperature to ${v}°F?`).then(() => { $('ptIn').value = ''; }); };
+$('undoBtn').onclick = () => run('undo', {}, 'Undo', 'Undo the last command?');
+$('ctlBtn').onclick = () => { $('drawer').classList.add('open'); };
+$('drawerX').onclick = () => { $('drawer').classList.remove('open'); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('drawer').classList.remove('open'); if (!$('modal').hidden) $('modalNo').click(); } });
+$('rec').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const P = V.state.prediction, r = P && P.recommendation;
+  if (b.dataset.act === 'dismiss') { dismissedRec = r ? r.action + '|' + r.oven_setpoint_f : ''; sessionStorage.setItem('roastDismissed', dismissedRec); schedule(true); }
+  else if (b.dataset.act === 'sp') run('setpoint', { setpoint_f: parseFloat(b.dataset.sp) }, 'Oven ' + b.dataset.sp + '°F', `Logged: you set the oven to ${b.dataset.sp}°F?`);
+  else if (b.dataset.act === 'in') run('in', { setpoint_f: parseFloat(b.dataset.sp) }, 'Roast in', PH_Q.in);
+});
+$('fsBtn').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); };
+$('setupLink').href = withKey('setup.html'); $('setupLink2').href = withKey('setup.html');
+bindControlVisibility();
+// keep the TV awake
+async function wake() { try { if (navigator.wakeLock && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); } catch (e) { /* not allowed */ } }
+document.addEventListener('visibilitychange', wake); wake();
+
+renderLegend();
+load3D();
+store.start();

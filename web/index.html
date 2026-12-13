@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roast Command</title>
+<link rel="stylesheet" href="css/command.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#338ced" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" fill="#c42a3a"/><circle cx="12" cy="12" r="2" fill="#eef2f6"/></svg>Roast Command</div>
+    <div class="mission" id="mission">--</div>
+    <div class="ann" id="ann" aria-label="System annunciators"></div>
+    <div class="sp"></div>
+    <span class="chip phase"><i></i><span id="phaseChip">--</span></span>
+    <div class="clk"><b class="num" id="met">T+ -:--:--</b><span>since in the oven</span></div>
+    <div class="clk"><b class="num" id="wall">--</b><span id="date">--</span></div>
+    <button class="tbtn" id="fsBtn" title="Full screen">FULL</button>
+    <button class="tbtn" id="ctlBtn" data-control hidden>CONTROL</button>
+  </header>
+
+  <section class="p hero" aria-label="Countdown">
+    <div>
+      <div class="lbl" id="countL">Pull from oven in</div>
+      <div class="count num" id="count">-:--:--</div>
+      <div class="pullat" id="pullat">--</div>
+    </div>
+    <div class="band" id="band">
+      <div class="lbl" style="font-size:inherit;font-weight:400">80% pull window <b id="bandW" style="color:var(--ink)">--</b></div>
+      <div class="bandbar" id="bandbar"></div>
+      <div class="bandlab" id="bandlab"></div>
+    </div>
+    <div class="status" id="status"></div>
+  </section>
+
+  <section class="p roast" aria-label="Roast cutaway">
+    <h2>Roast cross-section <small id="roastS">simulated internal temperature</small></h2>
+    <div class="stage">
+      <div class="view" id="view"><svg id="roastSvg" viewBox="70 20 580 370" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cutaway of the roast colored by temperature"></svg></div>
+      <div class="tag3d" id="tag3d">2D STAND-IN · 3D LOADING</div>
+      <div class="legend3d" id="legend3d"></div>
+      <div class="corebox"><div class="lbl" style="font-size:inherit">Core</div><div class="v num" id="coreV">--</div><div class="s" id="coreS">--</div><div class="meter"><i id="coreM"></i></div></div>
+    </div>
+    <div class="strip"><div class="g" id="grad"></div><div class="t" id="gradT"></div></div>
+  </section>
+
+  <aside class="p side" aria-label="Recommendation and probes">
+    <div id="alarm"></div>
+    <div class="rec" id="rec" hidden></div>
+    <div class="probes" id="probes"></div>
+    <div class="notes" id="notes"></div>
+    <div class="fit" id="fit"></div>
+  </aside>
+
+  <div class="lower">
+  <section class="p chart" aria-label="Temperature chart">
+    <h2>Temperatures <span class="legend" id="tlegend"></span></h2>
+    <div class="plot" id="tplot"><svg id="tsvg"></svg><div class="tip" id="tip"></div></div>
+  </section>
+  <section class="p side2" aria-label="Pull time forecast history">
+    <h2>Pull time forecast <small id="convS">80% window, narrowing</small></h2>
+    <div class="plot" id="eplot"><svg id="esvg"></svg></div>
+  </section>
+  </div>
+
+  <section class="p time" aria-label="Cook phases">
+    <div class="tlrow"><h2>Cook plan</h2><span style="color:var(--ink3)" id="tlS"></span></div>
+    <div class="tl" id="tl"></div>
+    <div class="tlpad"></div>
+  </section>
+
+  <footer class="log" aria-label="System log"><span class="run" id="log"></span></footer>
+</div>
+
+<div class="lost" id="lost" hidden>CONNECTION LOST · RECONNECTING</div>
+<div class="nocook" id="nocook" hidden><div><h1>No active cook</h1><p>Measure the roast and start a cook on the setup screen, or resume the last one.</p><a id="setupLink" href="setup.html">Open setup</a></div></div>
+
+<aside class="drawer" id="drawer" data-control hidden aria-label="Cook controls">
+  <button class="x" id="drawerX" aria-label="Close">CLOSE</button>
+  <h2 style="font-size:20px;color:var(--ink)">Cook controls</h2>
+  <small>Changes go to the server and every screen. Phase changes ask first.</small>
+  <h3>Phase</h3>
+  <div class="row" id="phaseBtns">
+    <button class="phb" data-cmd="in" data-ph="low_roast">IN</button>
+    <button class="phb" data-cmd="pull" data-ph="rest">PULL</button>
+    <button class="phb" data-cmd="preheat" data-ph="sear_preheat">PRE-HEAT</button>
+    <button class="phb" data-cmd="sear" data-ph="sear">SEAR</button>
+    <button class="phb" data-cmd="done" data-ph="done">DONE</button>
+  </div>
+  <div class="row" style="margin-top:8px"><label><small>When</small><br><select id="when"><option value="0">now</option><option value="2">2 min ago</option><option value="5">5 min ago</option><option value="10">10 min ago</option><option value="15">15 min ago</option><option value="30">30 min ago</option></select></label><label><small>Oven set point for IN / PRE-HEAT</small><br><input id="phSp" type="number" step="5" placeholder="auto"></label></div>
+  <h3>Oven</h3>
+  <div class="row"><input id="spIn" type="number" step="5" min="150" max="600" placeholder="°F"><button id="spBtn">Set point</button><button id="doorBtn">Door opened</button></div>
+  <h3>Manual reading</h3>
+  <div class="row"><select id="rdProbe"><option value="m">Meat 1</option><option value="m2">Meat 2</option><option value="o">Oven air</option></select><input id="rdTemp" type="number" step="0.1" placeholder="°F"><button id="rdBtn">Log</button></div>
+  <h3>Targets</h3>
+  <div class="row"><input id="dinIn" type="time" step="300"><button id="dinBtn">Dinner time</button></div>
+  <div class="row" style="margin-top:8px"><input id="ptIn" type="number" step="1" min="100" max="140" placeholder="°F"><button id="ptBtn">Pull temp</button></div>
+  <h3>Fix a mistake</h3>
+  <div class="row"><button class="danger" id="undoBtn">Undo last</button><a href="setup.html" id="setupLink2" style="color:var(--ink2)">New cook / resume…</a></div>
+</aside>
+
+<div class="modal" id="modal" hidden><div class="box"><p id="modalQ">Sure?</p><div class="btns"><button class="pri" id="modalOk">Yes</button><button id="modalNo">Cancel</button></div></div></div>
+<div class="toast" id="toast" hidden></div>
+
+<script type="module" src="js/index.js"></script>
+</body>
+</html>

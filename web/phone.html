@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e12">
+<title>Roast Command phone</title>
+<link rel="stylesheet" href="css/phone.css">
+</head>
+<body>
+<div class="ph">
+  <div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#338ced" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" fill="#c42a3a"/><circle cx="12" cy="12" r="2" fill="#eef2f6"/></svg>Roast Command<span class="sp"></span><span class="live" id="live"><i></i><span id="upd">connecting…</span></span></div>
+  <div class="bar" style="font-weight:400;margin-top:-4px"><span class="ph1" id="chip">--</span><span style="color:var(--ink3);font-size:14px" id="met"></span></div>
+  <div class="lost" id="lost" hidden>CONNECTION LOST · RECONNECTING</div>
+  <section class="card nocook" id="nocook" hidden><div class="lbl">No active cook</div><p style="color:var(--ink2)">Start or resume a cook on the setup screen.</p><a id="setupLink" href="setup.html">Open setup</a></section>
+
+  <div id="main">
+  <div id="alarm"></div>
+  <section class="card" aria-label="Countdown">
+    <div class="lbl" id="countL">Pull from oven in</div>
+    <div class="count" id="count">-:--:--</div>
+    <div class="pa" id="pa"></div>
+    <div class="rng" id="rng"></div>
+    <div class="rl" id="rl"></div>
+  </section>
+
+  <div class="st" id="st" style="margin-top:12px"></div>
+
+  <div class="row2" style="margin-top:12px">
+    <section class="card core" aria-label="Core temperature">
+      <div class="lbl">Core</div>
+      <div class="v" id="core">--</div>
+      <div class="s" id="coreS"></div>
+      <div class="meter"><i id="coreM"></i></div>
+    </section>
+    <section class="card slice" aria-label="Cross-section"><svg id="slice" viewBox="0 0 160 120" role="img" aria-label="Roast cross-section colored by temperature"></svg></section>
+  </div>
+
+  <section class="card rec" id="rec" aria-label="Next action" style="margin-top:12px"></section>
+
+  <div class="probes" id="probes" style="margin-top:12px"></div>
+  <div id="notes"></div>
+
+  <section class="card" aria-label="Core forecast" style="margin-top:12px">
+    <div class="lbl" style="margin-bottom:6px">Core so far and forecast</div>
+    <div class="chart" id="chart"><svg id="csvg"></svg></div>
+  </section>
+
+  <section class="card" aria-label="Remaining steps" style="margin-top:12px">
+    <div class="lbl" style="margin-bottom:4px">Cook plan</div>
+    <div class="steps" id="steps"></div>
+  </section>
+  </div>
+  <p class="foot" id="foot">Live over WebSocket</p>
+</div>
+<script type="module" src="js/phone.js"></script>
+</body>
+</html>

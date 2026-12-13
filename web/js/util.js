@@ -1,0 +1,95 @@
+// Shared helpers: time formatting, doneness ramp, SVG path, escaping.
+export const MIN = 60000;
+export const T = s => (s == null ? null : new Date(s).getTime());
+export const $ = id => document.getElementById(id);
+export const p2 = n => String(n).padStart(2, '0');
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const hm = ms => { if (ms == null || isNaN(ms)) return '--'; const d = new Date(ms); return (d.getHours() % 12 || 12) + ':' + p2(d.getMinutes()); };
+export const ampm = ms => ms == null || isNaN(ms) ? '--' : hm(ms) + (new Date(ms).getHours() < 12 ? ' AM' : ' PM');
+export const hms = s => { if (s == null || isNaN(s)) return '-:--:--'; s = Math.max(0, Math.round(s)); return Math.floor(s / 3600) + ':' + p2(Math.floor(s / 60) % 60) + ':' + p2(s % 60); };
+export const clock = ms => { const d = new Date(ms); return (d.getHours() % 12 || 12) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) + (d.getHours() < 12 ? ' AM' : ' PM'); };
+export const hhmmss = ms => { const d = new Date(ms); return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()); };
+export const f1 = v => (v == null || isNaN(v) ? '--' : Number(v).toFixed(1));
+export const f0 = v => (v == null || isNaN(v) ? '--' : Math.round(v).toString());
+export const durHM = m => { if (m == null || isNaN(m)) return '--'; m = Math.round(m); return Math.floor(m / 60) + 'h ' + p2(m % 60) + 'm'; };
+
+export const PHASES = ['setup', 'low_roast', 'rest', 'sear_preheat', 'sear', 'done'];
+export const PHASE_NAME = { setup: 'Setup', low_roast: 'Low roast', rest: 'Rest', sear_preheat: 'Sear preheat', sear: 'Sear', done: 'Served' };
+
+// Doneness color ramp (semantic heat): raw -> rare -> pink -> gray -> brown (mockups/README.md)
+export const STOPS = [[85, '#5c1428'], [100, '#8c1c30'], [115, '#bf2637'], [125, '#d6505a'], [133, '#e3807f'], [141, '#c9a198'], [150, '#a99189'], [160, '#937e74'], [175, '#7d6255']];
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+export function heat(t, stops = STOPS) {
+  if (t == null) return '#333';
+  if (t <= stops[0][0]) return stops[0][1];
+  for (let i = 1; i < stops.length; i++) if (t <= stops[i][0]) {
+    const [a, ca] = stops[i - 1], [b, cb] = stops[i], f = (t - a) / (b - a);
+    const x = hex(ca), y = hex(cb);
+    return 'rgb(' + x.map((v, k) => Math.round(v + (y[k] - v) * f)).join(',') + ')';
+  }
+  return stops[stops.length - 1][1];
+}
+// profile lookup: [[depth_fraction, temp_f], ...] sorted by depth
+export function profileAt(prof, d) {
+  if (!prof || !prof.length) return null;
+  if (d <= prof[0][0]) return prof[0][1];
+  for (let i = 1; i < prof.length; i++) if (d <= prof[i][0]) { const [a, ta] = prof[i - 1], [b, tb] = prof[i]; return ta + (tb - ta) * (d - a) / (b - a || 1); }
+  return prof[prof.length - 1][1];
+}
+export const line = (pts, x, y) => pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join('');
+export const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// Note severity per docs/VIEW_STATE.md: "PULL NOW..." = alarm; off-center / hot / cold = warn.
+// ("cold oven" / "cold start" are method words, not a temperature warning.)
+export function noteLevel(n) {
+  const s = String(n);
+  if (/^PULL NOW/i.test(s)) return 'alarm';
+  if (/off-center|\bhot(ter)?\b|\bcold(er)?\b(?!\s*(oven|start))/i.test(s)) return 'warn';
+  return 'info';
+}
+
+// Current phase's start + next targets, from events (actual) then schedule (planned) then plan math.
+export function phaseTimes(st) {
+  const ev = st.events || [], plan = st.plan || {}, P = st.prediction || {};
+  const actual = {};
+  for (const e of ev) {
+    if (/^(door|setpoint)$/i.test(e.note || '')) continue;
+    if (actual[e.phase] == null) actual[e.phase] = T(e.t);
+  }
+  const sched = {};
+  for (const s of st.schedule || []) sched[s.phase] = T(s.start);
+  const t = Object.assign({}, sched, actual);
+  const pull = t.rest ?? T(P.pull_time);
+  if (t.rest == null && pull != null) t.rest = pull;
+  if (t.sear_preheat == null && t.rest != null) t.sear_preheat = t.rest + (plan.rest_min ?? 30) * MIN;
+  if (t.sear == null && t.sear_preheat != null) t.sear = t.sear_preheat + (plan.sear_preheat_min ?? 15) * MIN;
+  if (t.done == null && t.sear != null) t.done = t.sear + (plan.sear_min ?? 10) * MIN;
+  return { t, actual };
+}
+// Headline "dinner ready": the schedule's done entry (it overlaps the preheat with the rest),
+// else prediction.dinner_ready_time.
+export function readyTime(st) {
+  const d = (st.schedule || []).find(s => s.phase === 'done');
+  return d ? T(d.start) : T((st.prediction || {}).dinner_ready_time);
+}
+// Rest end = pull + rest_min (the sear preheat may overlap the rest).
+export function restEnd(st, pt) {
+  const r = pt.t.rest; if (r == null) return null;
+  const e = r + ((st.plan || {}).rest_min ?? 30) * MIN;
+  return pt.t.sear != null ? Math.min(e, pt.t.sear) : e;
+}
+// Meat probes are pulled before the sear: silence then is expected, not a fault.
+export const probeOutExpected = (st, p) => p.role === 'meat' && ['sear', 'done'].includes(st.phase);
+// Short cook label from the cook id ("2026-12-24_1340_xmas" / "20261213-1230-demo").
+export function cookLabel(id) {
+  const parts = String(id || '').split(/[_-]/).filter(x => x && !/^\d+$/.test(x));
+  return parts.length ? parts.join(' ').replace(/^\w/, c => c.toUpperCase()) : '';
+}
+
+// Links between pages keep fixture/play params (the control key rides in sessionStorage, same tab).
+export function withKey(href) {
+  const u = new URL(href, location.href);
+  const q = new URLSearchParams(location.search);
+  for (const p of ['fixture', 'play', 'speed']) if (q.has(p)) u.searchParams.set(p, q.get(p));
+  return u.pathname + u.search;
+}
