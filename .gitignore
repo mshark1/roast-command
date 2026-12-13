@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.venv/
+data/cooks/*
+!data/cooks/.gitkeep
+*.blend1

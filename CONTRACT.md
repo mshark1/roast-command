@@ -1,0 +1,32 @@
+# Roast Command: shared contract
+
+Goal: predict (within ±10 min from the cook's halfway point on) when a bone-in prime rib
+reaches its pull temperature, plan back from a target dinner time, and recommend oven
+set-point changes. Method: Alton Brown-style reverse sear (low oven ~200 °F to ~118 °F core,
+rest, then a ~500 °F sear). Conventional (non-convection) oven by default. Christmas
+deadline: 2026-12-25. Smoker/stall support is explicitly deferred.
+
+Hardware: ThermoPro TP-08S (2 probes, 433 MHz RF) and TP-07S (1 probe, 433 MHz RF).
+Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings will arrive
+via `rtl_433` + an RTL-SDR dongle (not yet owned); until then, manual entry.
+
+## Package layout (Python 3.14, package `roastcmd`)
+
+| Path | Owner | What |
+|---|---|---|
+| `roastcmd/models.py` | lead | Shared dataclasses. Do not change without telling the lead. |
+| `roastcmd/physics.py`, `fit.py`, `planner.py`, `engine.py`, `store.py`, `sim.py`, `backtest.py`, `cli.py` | engine agent | Core engine + manual-entry CLI |
+| `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
+| `assets/` | blender agent | Roast 3D model (`roast.glb`, `roast.blend`, `ROAST_MODEL.md`) |
+| `mockups/` | UI agent | Static HTML mock-ups of the command center |
+| `tests/` | each agent, `tests/test_<area>.py` | pytest |
+
+## Key interfaces
+
+- `Reading`, `PhaseEvent`, `Roast`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
+- Engine entry point (engine agent defines it, everyone else consumes it):
+  `CookEngine(roast, plan)`, `.add_reading(r)`, `.add_event(e)`, `.predict(now) -> Prediction`.
+- Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.
+- Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
+  `events.jsonl`, `predictions.jsonl`. Every cook gets logged so it can be replayed in the backtester.
+- Future server (not yet built) will push `Prediction.to_dict()` to browsers over WebSocket.
