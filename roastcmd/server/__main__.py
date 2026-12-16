@@ -9,6 +9,7 @@ import tempfile
 from ..cli import DEFAULT_RTL433_EXE
 from ..store import CookStore
 from .app import Hub, create_app
+from .launch import keep_awake, open_when_ready, port_in_use, unfinished_cook
 
 
 def lan_ip() -> str:
@@ -35,6 +36,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--loop", action="store_true", help="demo/replay: start over after done")
     ap.add_argument("--resume", nargs="?", const="", metavar="COOK_ID",
                     help="resume a cook (default: most recent)")
+    ap.add_argument("--ask-resume", action="store_true",
+                    help="offer to resume an unfinished cook from the last 24 h")
+    ap.add_argument("--open", action="store_true", help="open the control page in the browser")
+    ap.add_argument("--allow-sleep", action="store_true",
+                    help="live mode: don't keep the PC and its display awake")
     ap.add_argument("--data", help="cooks directory (default data/cooks; replay reads from it; demo writes to a temp dir unless given)")
     ap.add_argument("--key", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
@@ -42,6 +48,12 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
     except Exception:
         pass
+
+    # Before touching a cook: a second server would fight the first for the radio and the log.
+    if port_in_use(a.port):
+        print(f"  ! Something is already running on port {a.port}, probably Roast Command in another window."
+              "\n    Use that one, or close it first.")
+        return 1
 
     import uvicorn
     if a.demo or a.replay:
@@ -55,6 +67,10 @@ def main(argv: list[str] | None = None) -> int:
             hub.driver = replay_driver(hub, store, CookStore(a.data), a.replay, a.speed, a.probes, a.loop)
     else:
         store = CookStore(a.data)
+        if a.ask_resume and a.resume is None:
+            cid = unfinished_cook(store)
+            if cid and not input(f"Resume unfinished cook {cid}? (y/n) [y]: ").strip().lower().startswith("n"):
+                a.resume = cid
         radio = {"exe": a.exe, "probes": a.probes, "gain": a.gain} if a.radio else None
         hub = Hub(store, mode="live", key=a.key, radio=radio)
         if a.resume is not None:
@@ -73,7 +89,16 @@ def main(argv: list[str] | None = None) -> int:
     if hub.session:
         print(f"  cook:    {hub.session.cid}")
     print("  Ctrl+C to stop.", flush=True)
-    uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
+    if a.open:
+        local = "localhost" if a.host in ("0.0.0.0", "::") else a.host
+        open_when_ready(f"http://{local}:{a.port}/?key={hub.key}", a.port)
+    if hub.mode != "live" or a.allow_sleep:
+        uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
+        return 0
+    with keep_awake() as awake:
+        print("  This PC will stay awake while this window is open." if awake else
+              "  ! Couldn't keep the PC awake: turn off sleep in Windows settings for the cook.", flush=True)
+        uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
     return 0
 
 

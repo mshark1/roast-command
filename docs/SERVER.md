@@ -30,6 +30,17 @@ holds, or with `--loop` it starts a new cook. Replay does the same with
 `data/cooks/<id>/readings.jsonl` and `events.jsonl` (and `rtl433_raw.jsonl` when the readings file
 has no radio readings), into a temp copy.
 
+## Desktop launcher and staying awake
+
+`Roast Command.cmd` runs `python -m roastcmd.server --radio --ask-resume --open`: it offers to
+resume a cook from the last 24 h that never reached `done`, and opens the control page.
+
+It uses `py -3.14`, not `python`: in a terminal where another project's virtual environment is
+active, `python` is that environment's and fails with `No module named 'fastapi'`.
+
+In live mode the server keeps the PC and its display awake until it stops (`--allow-sleep`
+turns that off). This blocks idle sleep only, not choosing Sleep yourself.
+
 ## URLs and the control key
 
 At startup the server prints:
