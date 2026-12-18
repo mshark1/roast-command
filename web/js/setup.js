@@ -1,7 +1,7 @@
 // Setup page: new-cook form, live plan preview (GET /api/plan_preview), start / resume.
 import { store, KEY, FIXTURE } from './state.js';
 import { startCook, resumeCook, planPreview } from './commands.js';
-import { MIN, T, $, p2, ampm, durHM, withKey } from './util.js';
+import { MIN, T, $, p2, ampm, durHM, withKey, postPullMin } from './util.js';
 
 const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38, bone: 1, pull: 118, cold: 1, oven: 250, rest: 30, searF: 550, pre: 15, sear: 10, buffer: 20, conv: 0 };
 const NUM = ['weight', 'length', 'girth', 'start', 'oven', 'rest', 'searF', 'pre', 'sear', 'buffer'];
@@ -41,7 +41,7 @@ function isoLocal(ms) {
 function localPreview(din) {
   const R = st.girth / (2 * Math.PI);
   const est = oven => { const p50 = 41 * R * R * Math.log((oven - st.start) / Math.max(1, oven - st.pull)) * (st.conv ? 0.85 : 1) * (st.bone ? 1 : 0.93) + (st.cold ? 15 : 0); return [p50 * 0.88, p50, p50 * 1.15]; };
-  const tgt = din != null ? din - (st.rest + st.pre + st.sear + st.buffer) * MIN : null;
+  const tgt = din != null ? din - (postPullMin(body().plan) + st.buffer) * MIN : null;
   const row = oven => { const [p10, p50, p90] = est(oven); return { oven_f: oven, p10, p50, p90, put_in_by: tgt != null ? new Date(tgt - (p50 + 0.5 * (p90 - p50)) * MIN).toISOString() : null }; };
   const main = row(st.oven);
   const table = []; for (let o = 200; o <= 300; o += 10) table.push(row(o));
@@ -53,7 +53,8 @@ function changed() { render(lastPreview, true); clearTimeout(timer); timer = set
 let lastPreview = null, offline = false;
 async function fetchPreview() {
   const my = ++seq, din = dinnerMs();
-  const params = { weight_lb: st.weight, length_in: st.length, girth_in: st.girth, ribs: st.ribs, start_temp_f: st.start, low_oven_f: st.oven, cold_start: st.cold ? 1 : 0, dinner_time: din != null ? isoLocal(din) : '' };
+  const b = body();  // same fields as Start cook, so the estimate is for the cook you'd get
+  const params = { ...b.roast, ...b.plan, dinner_time: din != null ? isoLocal(din) : '' };
   let pv;
   try { if (FIXTURE) throw new Error('fixture'); pv = await planPreview(params); offline = false; }
   catch (e) { pv = localPreview(din); offline = true; }
@@ -70,7 +71,7 @@ function render(pv, stale) {
   const din = dinnerMs();
   const { p10, p50, p90 } = pv.prior_minutes || {};
   const put = T(pv.put_in_by);
-  const latest = din != null ? din - (st.rest + st.pre + st.sear) * MIN : null;
+  const latest = din != null ? din - postPullMin(body().plan) * MIN : null;
   const verb = st.cold ? 'Into the cold oven, turn it on to' : 'Into the preheated oven at';
   if (put != null) {
     $('ans').innerHTML = `${ampm(put)} <span>at ${st.oven}°F</span>`;
@@ -92,8 +93,8 @@ function render(pv, stale) {
     const rows = [['key', put, 'Roast goes in', st.cold ? `Probes in, roast into the cold oven, turn it on to ${st.oven}°F` : `Oven at ${st.oven}°F, probes in, ambient probe clipped at roast height`],
       ['key', pull, 'Planned pull', `Core reaches ${st.pull}°F · ${DONE[st.pull] || ''}`],
       ['', pull, 'Rest, uncovered', `${st.rest} min in a warm spot, probe left in: its peak is the final temp`],
-      ['', pull + st.rest * MIN, 'Sear preheat', `Oven to ${st.searF}°F · about ${st.pre} min`],
-      ['', pull + (st.rest + st.pre) * MIN, 'Sear', `${st.sear} min at ${st.searF}°F for the crust`]];
+      ['', pull, 'Sear preheat', `Oven to ${st.searF}°F during the rest · about ${st.pre} min`],
+      ['', pull + Math.max(st.rest, st.pre) * MIN, 'Sear', `${st.sear} min at ${st.searF}°F for the crust`]];
     if (!st.cold) rows.push(['', put - 30 * MIN, 'Preheat the oven', `Set ${st.oven}°F so the air is stable`]);
     if (latest != null) rows.push(['dl', latest, 'Latest pull for on-time dinner', 'Past this, the planner will suggest raising the oven']);
     if (din != null) rows.push(['din', din, 'Dinner', 'Carve and serve']);

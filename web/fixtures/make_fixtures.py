@@ -229,8 +229,8 @@ def schedule(now: datetime, pred: dict | None) -> list[dict]:
         return rows
     # like the server: the sear preheat overlaps the rest (starts at the pull)
     pre = pull if now < REST_END else REST_END
-    sear = pull + timedelta(minutes=plan.rest_min) if now < SEAR_T else SEAR_T
-    done = sear + timedelta(minutes=plan.sear_min) if now < DONE_T else DONE_T
+    done = datetime.fromisoformat(pred["dinner_ready_time"]) if now < DONE_T else DONE_T
+    sear = done - timedelta(minutes=plan.sear_min) if now < SEAR_T else SEAR_T
     rows += [{"phase": "rest", "start": iso(pull), "estimated": now < PULL_T},
              {"phase": "sear_preheat", "start": iso(pre), "estimated": now < REST_END},
              {"phase": "sear", "start": iso(sear), "estimated": now < SEAR_T},

@@ -48,6 +48,9 @@ export function noteLevel(n) {
   return 'info';
 }
 
+// Minutes from pull to dinner: the oven preheats for the sear during the rest (planner.post_pull_minutes).
+export const postPullMin = plan => Math.max(plan.rest_min ?? 30, plan.sear_preheat_min ?? 15) + (plan.sear_min ?? 10);
+
 // Current phase's start + next targets, from events (actual) then schedule (planned) then plan math.
 export function phaseTimes(st) {
   const ev = st.events || [], plan = st.plan || {}, P = st.prediction || {};
@@ -61,13 +64,13 @@ export function phaseTimes(st) {
   const t = Object.assign({}, sched, actual);
   const pull = t.rest ?? T(P.pull_time);
   if (t.rest == null && pull != null) t.rest = pull;
-  if (t.sear_preheat == null && t.rest != null) t.sear_preheat = t.rest + (plan.rest_min ?? 30) * MIN;
-  if (t.sear == null && t.sear_preheat != null) t.sear = t.sear_preheat + (plan.sear_preheat_min ?? 15) * MIN;
+  if (t.sear_preheat == null && t.rest != null) t.sear_preheat = t.rest;
+  if (t.sear == null && t.rest != null) t.sear = Math.max(t.rest + (plan.rest_min ?? 30) * MIN, t.sear_preheat + (plan.sear_preheat_min ?? 15) * MIN);
   if (t.done == null && t.sear != null) t.done = t.sear + (plan.sear_min ?? 10) * MIN;
   return { t, actual };
 }
-// Headline "dinner ready": the schedule's done entry (it overlaps the preheat with the rest),
-// else prediction.dinner_ready_time.
+// Headline "dinner ready": the schedule's done entry (the actual time once served), else
+// prediction.dinner_ready_time. The server computes both the same way.
 export function readyTime(st) {
   const d = (st.schedule || []).find(s => s.phase === 'done');
   return d ? T(d.start) : T((st.prediction || {}).dinner_ready_time);

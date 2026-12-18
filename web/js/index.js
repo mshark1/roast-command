@@ -1,7 +1,7 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY } from './state.js';
 import { command, bindControlVisibility } from './commands.js';
-import { MIN, T, $, esc, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, PHASE_NAME, STOPS, heat, profileAt, line, cssVar, noteLevel, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel } from './util.js';
+import { MIN, T, $, esc, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, PHASE_NAME, STOPS, heat, profileAt, line, cssVar, noteLevel, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin } from './util.js';
 
 const C = cssVar;
 const V = store.view;
@@ -25,8 +25,7 @@ function derive() {
   const coreP = (live.length ? live : meat.filter(p => lastOf(p.probe_id) != null)).reduce((b, p) => (b == null || lastOf(p.probe_id) < lastOf(b.probe_id) ? p : b), null);
   const core = coreP ? lastOf(coreP.probe_id) : null;
   const pull = T(P.pull_time), lo = T(P.pull_time_lo), hi = T(P.pull_time_hi), dinner = T(plan.dinner_time);
-  const post = (plan.rest_min ?? 30) + (plan.sear_preheat_min ?? 15) + (plan.sear_min ?? 10);
-  const latest = dinner != null ? dinner - post * MIN : null;
+  const latest = dinner != null ? dinner - postPullMin(plan) * MIN : null;
   const inAt = pt.actual.low_roast ?? null;
   return { st, P, plan, roast, now, pt, probes, meat, amb, col, lastOf, core, coreP, pull, lo, hi, dinner, latest, inAt, phase: st.phase };
 }
@@ -76,7 +75,7 @@ function countTarget(d) {
   switch (phase) {
     case 'setup': return ['Not in the oven yet · est. low roast', null, `Pull ~${ampm(pull)} <span>if in now</span>`];
     case 'low_roast': return ['Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${f0(plan.pull_temp_f)}°F`];
-    case 'rest': return ['Rest ends in', restEnd(d.st, pt), `Resting uncovered · then oven to ${f0(plan.sear_oven_f)}°F`];
+    case 'rest': return ['Rest ends in', restEnd(d.st, pt), `Resting uncovered · heat the oven to ${f0(plan.sear_oven_f)}°F`];
     case 'sear_preheat': return ['Roast back in for the sear in', pt.t.sear, `Oven heating to ${f0(plan.sear_oven_f)}°F`];
     case 'sear': return ['Out of the oven in', pt.t.done ?? T(P.dinner_ready_time), `Searing at ${f0(plan.sear_oven_f)}°F · ${f0(plan.sear_min)} min`];
     case 'done': return ['Served', null, 'Carve and enjoy'];
@@ -376,7 +375,7 @@ function renderTimeline(d) {
   const inAt = t.low_roast ?? Math.max(now, t.setup ?? now);
   const pull = t.rest ?? (d.pull != null && phase === 'setup' ? inAt + (d.pull - T(d.P.computed_at || d.st.now)) : d.pull);
   const rest = pull != null ? Math.max(t.sear_preheat ?? 0, Math.min(pull + (plan.rest_min ?? 30) * MIN, t.sear ?? Infinity)) : null;
-  const sear = t.sear ?? (rest != null ? rest + (plan.sear_preheat_min ?? 15) * MIN : null);
+  const sear = t.sear ?? (pull != null ? pull + Math.max(plan.rest_min ?? 30, plan.sear_preheat_min ?? 15) * MIN : null);
   const done = t.done ?? (sear != null ? sear + (plan.sear_min ?? 10) * MIN : null);
   const setupT = t.setup ?? inAt - 15 * MIN;
   const raw = [['setup', 'Setup', setupT, inAt], ['low_roast', 'Low roast', inAt, pull], ['rest', 'Rest', pull, rest], ['sear_preheat', 'Preheat', rest, sear], ['sear', 'Sear', sear, done], ['done', 'Served', done, done != null ? done + 12 * MIN : null]];

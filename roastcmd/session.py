@@ -177,9 +177,11 @@ class CookSession:
             if phase == Phase.REST:
                 if self.eng.plan.cold_start:
                     out.append("Rest UNCOVERED in a warm spot, probe left in to watch carryover. "
-                               "Then crank the oven to max, pull the probe, sear ~10 min.")
+                               f"Heat the oven to {self.eng.plan.sear_oven_f:.0f} F during the rest, then pull "
+                               f"the probe and sear ~{self.eng.plan.sear_min:.0f} min.")
                 else:
-                    out.append("Tent loosely with foil. Keep a probe in to watch carryover.")
+                    out.append("Tent loosely with foil. Keep a probe in to watch carryover. "
+                               f"Heat the oven to {self.eng.plan.sear_oven_f:.0f} F during the rest.")
             return out
 
     def set_setpoint(self, sp: float, t: datetime) -> str:

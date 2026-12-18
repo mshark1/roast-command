@@ -66,8 +66,7 @@ def _aware(t: datetime) -> datetime:
 
 def schedule_for(eng: CookEngine, pred) -> list[dict[str, Any]]:
     """Phase starts: actual where the event exists, else estimated from the predicted pull.
-    Alton Brown: the oven heats to the sear temp during the rest."""
-    plan = eng.plan
+    The post-pull estimates are the engine's, so they agree with prediction.dinner_ready_time."""
     actual = {ph: eng.phase_start(ph) for ph in Phase}
     out = []
 
@@ -81,10 +80,10 @@ def schedule_for(eng: CookEngine, pred) -> list[dict[str, Any]]:
     pull = put(Phase.REST, pred.pull_time if pred else None)
     if pull is None:
         return out
-    pre = put(Phase.SEAR_PREHEAT, pull)
-    sear_est = max(pull + timedelta(minutes=plan.rest_min), (pre or pull) + timedelta(minutes=plan.sear_preheat_min))
-    sear = put(Phase.SEAR, sear_est)
-    put(Phase.DONE, sear + timedelta(minutes=plan.sear_min))
+    pre, sear, done = eng.post_pull_times(pull, pred.computed_at if pred else pull)
+    put(Phase.SEAR_PREHEAT, pre)
+    put(Phase.SEAR, sear)
+    put(Phase.DONE, done)
     return out
 
 
@@ -343,21 +342,29 @@ def _prior(roast_key: tuple, plan_key: tuple, oven_f: float):
     return planner.prior_cook_minutes(roast, plan, oven_f)
 
 
+def _flag(v: str) -> bool:
+    return v.strip().lower() in ("1", "true", "yes", "y", "on")
+
+
 def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
+    """Setup-page numbers. Takes any Roast / CookPlan field, with the same defaults as POST /api/cook."""
+    q = {k: v for k, v in q.items() if v != ""}
+
     def num(k, default=None):
         v = q.get(k)
-        return default if v in (None, "") else float(v)
+        return default if v is None else float(v)
     weight, length, girth = num("weight_lb"), num("length_in"), num("girth_in")
     if not (weight and length and girth):
         raise ValueError("weight_lb, length_in and girth_in are required")
     ribs = q.get("ribs")
     roast = Roast(weight_lb=weight, length_in=length, girth_in=girth,
-                  ribs=int(float(ribs)) if ribs not in (None, "") else None,
+                  bone_in=_flag(q.get("bone_in", "true")),
+                  ribs=int(float(ribs)) if ribs is not None else None,
                   start_temp_f=num("start_temp_f", 38.0))
-    kw = {"low_oven_f": num("low_oven_f", 250.0)}
-    if q.get("cold_start") not in (None, ""):
-        kw["cold_start"] = q["cold_start"].lower() in ("1", "true", "yes", "y", "on")
-    plan = method_plan(dinner_time=parse_dinner(q.get("dinner_time"), now), **kw)
+    flags = ("cold_start", "convection")
+    plan = plan_from_body({f.name: q[f.name] if f.name == "dinner_time" else
+                           _flag(q[f.name]) if f.name in flags else float(q[f.name])
+                           for f in fields(CookPlan) if f.name in q}, now)
     rk = tuple(sorted(asdict(roast).items()))
     pk = tuple(sorted((k, v) for k, v in asdict(plan).items() if k != "dinner_time"))
     tgt = planner.target_pull_time(plan)

@@ -79,6 +79,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
 ```
 
 Notes for page builders:
+* The oven preheats for the sear during the rest, so dinner is ready `max(rest_min, sear_preheat_min) +
+  sear_min` after the pull. `schedule` and `prediction.dinner_ready_time` use the same calculation.
 * `prediction.profile` is `[[depth_fraction, temp_f], ...]` with 0 = surface and
   1 = thermal center. The 3D cutaway colors from it.
 * `prediction.core_forecast` is `[[iso, temp_f], ...]`. There is no per-point
@@ -109,6 +111,6 @@ Other endpoints:
 * `POST /api/cook` starts a new cook from `{roast: {...}, plan: {...}, label?}`, using the CLI
   defaults from `cli.method_plan()` for anything left out.
 * `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook; the default is the most recent.
-* `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&ribs=&start_temp_f=&low_oven_f=&cold_start=&dinner_time=`
-  returns the setup screen's numbers:
+* `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
+  same defaults as `POST /api/cook`, and returns the setup screen's numbers:
   `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}]}`.

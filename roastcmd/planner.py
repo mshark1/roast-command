@@ -3,11 +3,11 @@
 Timeline (Alton Brown style reverse sear):
     low oven (~200 F) until the core reaches pull temp (~118 F)
     -> rest (tented, carryover is small at low oven temps)
-    -> sear preheat (oven to ~500 F) -> short sear -> dinner.
+       while the oven heats to the sear temp (~500 F) -> short sear -> dinner.
 
-dinner_ready = pull + rest + sear_preheat + sear. We aim for the low roast to finish
+dinner_ready = pull + max(rest, sear_preheat) + sear: the oven preheats during the rest. We aim for the low roast to finish
 ``buffer_min`` before it strictly needs to, so the target pull time is
-dinner_time - buffer - rest - preheat - sear.
+dinner_time - buffer - max(rest, preheat) - sear.
 """
 from __future__ import annotations
 
@@ -31,7 +31,8 @@ MIN_REMAINING_FOR_CHANGE_MIN = 40.0
 
 
 def post_pull_minutes(plan: CookPlan) -> float:
-    return plan.rest_min + plan.sear_preheat_min + plan.sear_min
+    """Pull to dinner. The oven preheats for the sear during the rest, so the longer one counts."""
+    return max(plan.rest_min, plan.sear_preheat_min) + plan.sear_min
 
 
 def target_pull_time(plan: CookPlan) -> datetime | None:
@@ -108,7 +109,7 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
                            "and extend the rest (tented, up to ~60-90 min is fine).")
         else:
             hold.reason = (_diff_text(diff) + ". Too late for an oven change to help much; "
-                           "shorten the rest a little and preheat for the sear during the rest.")
+                           "start the sear preheat as soon as you pull and shorten the rest a little.")
         return hold
     lo, hi = plan.oven_min_f, plan.oven_max_f
     cands = [float(s) for s in np.arange(round5(lo), round5(hi) + 0.1, 5.0) if lo <= s <= hi]
@@ -137,7 +138,7 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     if new_diff is not None:
         reason += f"; at {sp:.0f} F: {_diff_text(new_diff).lower().replace('projected ', '')}"
     if sp >= hi and diff < 0 and (new_diff or 0) < -tol:
-        reason += ". Even max oven can't fully catch up: shorten the rest and preheat the sear oven during the rest"
+        reason += ". Even max oven can't fully catch up: start the sear preheat as soon as you pull and shorten the rest"
     if sp <= lo and diff > 0 and (new_diff or 0) > tol:
         reason += ". Still early at the minimum: plan a longer tented rest"
     return Recommendation(oven_setpoint_f=sp, action=f"{verb} oven to {sp:.0f} F now",

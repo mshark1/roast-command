@@ -97,7 +97,7 @@ class Prediction:
     pull_time: datetime | None            # median estimate of hitting pull_temp_f
     pull_time_lo: datetime | None         # 10th percentile
     pull_time_hi: datetime | None         # 90th percentile
-    dinner_ready_time: datetime | None    # pull + rest + sear preheat + sear
+    dinner_ready_time: datetime | None    # pull + rest (oven preheats during it) + sear
     minutes_vs_target: float | None       # + = ahead of dinner target, - = behind
     recommendation: Recommendation | None
     # Forecast of the center (coldest) temperature from now until pull: (time, temp_f)

@@ -144,7 +144,30 @@ def test_phases_after_pull():
     assert p.dinner_ready_time == pull + timedelta(minutes=planner.post_pull_minutes(eng.plan))
     eng.add_event(PhaseEvent(pull + timedelta(minutes=30), Phase.SEAR_PREHEAT, oven_setpoint_f=500))
     p = eng.predict(pull + timedelta(minutes=31))
-    assert p.dinner_ready_time >= pull + timedelta(minutes=30 + eng.plan.sear_min)
+    assert p.dinner_ready_time == pull + timedelta(minutes=30 + eng.plan.sear_preheat_min + eng.plan.sear_min)
+
+
+def test_sear_preheat_overlaps_rest():
+    plan = CookPlan(rest_min=30, sear_preheat_min=15, sear_min=8)
+    assert planner.post_pull_minutes(plan) == 38
+    plan.sear_preheat_min = 40      # slow oven: the preheat outlasts the rest
+    assert planner.post_pull_minutes(plan) == 48
+
+    mins = lambda m: timedelta(minutes=m)
+    eng = _engine()
+    eng.plan.rest_min, eng.plan.sear_preheat_min, eng.plan.sear_min = 30, 15, 8
+    pull = T0 + timedelta(hours=4)
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    assert eng.predict(pull + mins(10)).dinner_ready_time == pull + mins(38)
+    # rest nearly over and the oven still isn't on: dinner slips
+    assert eng.predict(pull + mins(25)).dinner_ready_time == pull + mins(25 + 15 + 8)
+    # oven hot early: the roast still finishes its rest
+    eng.add_event(PhaseEvent(pull + mins(2), Phase.SEAR_PREHEAT, oven_setpoint_f=500))
+    eng.add_reading(Reading(pull + mins(14), "a1", ProbeRole.AMBIENT, 500, "manual"))
+    p = eng.predict(pull + mins(15))
+    assert p.dinner_ready_time == pull + mins(38)
+    assert any("when the rest ends" in n for n in p.notes)
+    assert any("roast in!" in n for n in eng.predict(pull + mins(31)).notes)
 
 
 # ---------------------------------------------------------------- planner

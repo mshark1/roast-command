@@ -1,11 +1,15 @@
 """Web server: State shape per docs/VIEW_STATE.md, control key, pushes, demo mode, plan preview."""
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
-from roastcmd.server.app import Hub, create_app
+from roastcmd import planner
+from roastcmd.cli import method_plan
+from roastcmd.engine import CookEngine
+from roastcmd.models import Phase, PhaseEvent, Roast
+from roastcmd.server.app import Hub, create_app, schedule_for
 from roastcmd.server.demo import demo_driver
 from roastcmd.store import CookStore
 
@@ -116,6 +120,46 @@ def test_plan_preview(live):
     p50s = [r["p50"] for r in out["table"]]
     assert p50s == sorted(p50s, reverse=True)  # hotter oven, shorter cook
     assert c.get("/api/plan_preview", params={"weight_lb": 9}).status_code == 400
+
+
+def test_plan_preview_uses_every_choice(live):
+    """The preview must be for the cook that Start cook would create."""
+    c, hub = live
+    roast = dict(weight_lb=9.6, length_in=9.5, girth_in=23, ribs=4, start_temp_f=38)
+    dinner = "2030-01-01T18:30:00-08:00"
+
+    def preview(**kw):
+        out = c.get("/api/plan_preview", params={**roast, "dinner_time": dinner, **kw}).json()
+        return out["prior_minutes"]["p50"], datetime.fromisoformat(out["put_in_by"])
+    p50, put = preview()
+    assert preview(pull_temp_f=130)[0] > p50 + 10
+    assert preview(bone_in="false")[0] < p50 - 10
+    assert preview(convection="true")[0] < p50 - 10
+    assert preview(rest_min=50) == (p50, put - timedelta(minutes=20))
+    assert preview(sear_min=15) == (p50, put - timedelta(minutes=5))
+    assert preview(buffer_min=0) == (p50, put + timedelta(minutes=20))
+
+    plan = dict(pull_temp_f=125, convection=True, cold_start=False, rest_min=20, dinner_time=dinner)
+    body = {"roast": {**roast, "bone_in": False}, "plan": plan}
+    assert c.post("/api/cook", json=body, headers={"X-Roast-Key": KEY}).json()["ok"]
+    eng = hub.session.eng
+    want = planner.put_in_time(eng.roast, eng.plan)
+    got = preview(bone_in="false", **{k: str(v) for k, v in plan.items()})
+    assert got[0] == pytest.approx(want["cook_min_p50"], abs=0.1)
+    assert abs((got[1] - want["put_in_at"]).total_seconds()) < 1
+
+
+@pytest.mark.parametrize("steps", [[], [(0, Phase.REST)], [(0, Phase.REST), (28, Phase.SEAR_PREHEAT)],
+                                   [(0, Phase.REST), (2, Phase.SEAR_PREHEAT), (31, Phase.SEAR)]])
+def test_schedule_agrees_with_prediction(steps):
+    now = datetime(2026, 12, 25, 15, 0).astimezone()
+    eng = CookEngine(Roast(9.6, 9.5, 23, ribs=4, start_temp_f=38), method_plan())
+    eng.add_event(PhaseEvent(now - timedelta(hours=3), Phase.LOW_ROAST, 250))
+    for m, ph in steps:
+        eng.add_event(PhaseEvent(now + timedelta(minutes=m), ph))
+    pred = eng.predict(now + timedelta(minutes=steps[-1][0] + 1 if steps else 0))
+    sched = schedule_for(eng, pred)
+    assert sched[-1]["phase"] == "done" and sched[-1]["start"] == pred.dinner_ready_time
 
 
 def test_demo_advances_and_predicts(tmp_path):
