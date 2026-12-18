@@ -1,5 +1,7 @@
 numpy>=2.0
-scipy>=1.13
+# scipy 1.18 changes least_squares results enough to push mid-cook pull-time error
+# from ~8 to ~13 min (tests/test_engine.py::test_engine_converges_and_is_fast fails).
+scipy>=1.13,<1.18
 pytest>=8.0
 fastapi>=0.115
 uvicorn[standard]>=0.30
