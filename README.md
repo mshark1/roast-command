@@ -48,7 +48,7 @@ probe readings as they arrive. Each forecast gives a pull time with an 80% windo
 compares it with your dinner target, allowing for the rest and the sear.
 
 **Accuracy so far is from simulation only.** On 40 synthetic cooks, made by a separate 2D
-simulator, 85% of predictions from the halfway point on were within 10 minutes of the true pull
+simulator, 91% of predictions from the halfway point on were within 10 minutes of the true pull
 time. Early predictions are much looser: in the first quarter the average miss was 34 minutes.
 Reproduce it with `python -m roastcmd.backtest`.
 
