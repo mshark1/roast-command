@@ -306,6 +306,10 @@ class Hub:
         cid = cid or (cooks[-1] if cooks else None)
         if not cid:
             raise ValueError("no cooks to resume")
+        if cid not in cooks:
+            # The id arrives in a request body. Joined to the store root unchecked, "../x" or an
+            # absolute path would load, and then log readings into, a directory outside it.
+            raise FileNotFoundError(f"No cook {cid!r} in {self.store.root}")
         eng = self.store.load_engine(cid)
         self.set_session(CookSession(self.store, cid, eng, clock=self.clock))
         return cid
