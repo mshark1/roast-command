@@ -297,8 +297,9 @@ class Hub:
         now = self.now()
         roast = roast_from_dict(body.get("roast") or {})
         plan = plan_from_body(body.get("plan") or {}, now)
+        eng = CookEngine(roast, plan)  # rejects a bad roast, so build it before anything is on disk
         cid = self.store.create(roast, plan, now, str(body.get("label") or ""))
-        self.set_session(CookSession(self.store, cid, CookEngine(roast, plan), clock=self.clock))
+        self.set_session(CookSession(self.store, cid, eng, clock=self.clock))
         return cid
 
     def resume(self, cid: str | None) -> str:
@@ -457,6 +458,8 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
             cid = await asyncio.to_thread(hub.resume, b.get("cook_id"))
         except (ValueError, FileNotFoundError) as e:
             return j({"ok": False, "message": str(e)}, 404)
+        except (TypeError, KeyError) as e:  # the cook's files are there but do not load
+            return j({"ok": False, "message": f"cook could not be loaded: {e}"}, 400)
         return j({"ok": True, "message": f"resumed {cid}", "cook_id": cid})
 
     @app.get("/api/plan_preview")
