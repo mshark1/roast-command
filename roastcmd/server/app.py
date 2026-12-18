@@ -405,6 +405,13 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
     app = FastAPI(title="Roast Command", lifespan=lifespan)
     app.state.hub = hub
 
+    @app.middleware("http")
+    async def revalidate(request: Request, call_next):
+        """Browsers must check for a newer file each time, so an update never runs with old scripts."""
+        r = await call_next(request)
+        r.headers.setdefault("Cache-Control", "no-cache")
+        return r
+
     def has_key(req_key: str | None) -> bool:
         return bool(req_key) and secrets.compare_digest(req_key, hub.key)
 

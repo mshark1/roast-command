@@ -251,6 +251,19 @@ def test_cook_saved_before_profiles_still_shows(live):
                              "visual": "rib_roast"}
 
 
+def test_browsers_revalidate_pages_after_an_update(tmp_path):
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "a.js").write_text("old", encoding="utf-8")
+    with TestClient(create_app(Hub(CookStore(tmp_path / "cooks"), key=KEY), web_dir=web)) as c:
+        r = c.get("/a.js")
+        assert r.headers["cache-control"] == "no-cache"
+        seen = {"If-None-Match": r.headers["etag"]}
+        assert c.get("/a.js", headers=seen).status_code == 304
+        (web / "a.js").write_text("newer", encoding="utf-8")
+        assert c.get("/a.js", headers=seen).text == "newer"
+
+
 def test_demo_advances_and_predicts(tmp_path):
     store = CookStore(tmp_path)
     hub = Hub(store, mode="demo", key=KEY)
