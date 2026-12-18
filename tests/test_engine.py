@@ -75,6 +75,20 @@ def _engine(dinner_h=5.5):
     return e
 
 
+def test_fit_moves_a_parameter_that_starts_near_zero():
+    # A warm start can leave log_h a hair off zero. A finite-difference step relative to the
+    # value is then too small to register, and the fit never moves it.
+    from roastcmd.fit import Fitter, Obs
+    base = default_params(ROAST)
+    air = np.full(240, f2c(200.0))
+    t_s = np.arange(10, 240, 10) * 60.0
+    truth = temp_at(simulate(with_fit(base, 1.0, 1.6), f2c(40.0), air), 0.0)
+    obs = Obs(["m1"], [t_s], [np.interp(t_s, np.arange(241) * 60.0, truth)])
+    warm = np.array([0.0, 1e-21, f2c(40.0), 0.0, 0.02])
+    fit = Fitter(base).fit(obs, air, f2c(40.0), 1.5 * 5 / 9, warm=warm)
+    assert np.exp(fit.theta[1]) > 1.15
+
+
 def test_engine_converges_and_is_fast():
     import time
     cen, truth = _truth_curve()
