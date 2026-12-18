@@ -138,6 +138,21 @@ class Fitter:
             r_data = np.concatenate([(y - mm) / s_ for y, mm, s_ in zip(obs.temp_c, m, sds)]) if P else np.zeros(0)
             return np.concatenate((r_data, (th - mu) / sd))
 
+        def jac(th):
+            # Forward differences with a step fixed per parameter (1e-3 prior sd). A step
+            # relative to the value, as least_squares' diff_step is, shrinks to nothing for
+            # a parameter near zero (log_r, log_h and the oven offset all start there): its
+            # Jacobian column comes out zero and it stays frozen at the prior.
+            r0 = resid(th)
+            J = np.empty((len(r0), len(th)))
+            for i, step in enumerate(1e-3 * sd):
+                if th[i] + step > hi[i]:
+                    step = -step
+                t2 = th.copy()
+                t2[i] += step
+                J[:, i] = (resid(t2) - r0) / step
+            return J
+
         x0 = mu.copy() if warm is None or len(warm) != len(mu) else np.clip(warm, lo + 1e-9, hi - 1e-9)
         x0[NFIX:] = np.clip(x0[NFIX:], 0.02, RHO_MAX - 0.01)  # avoid starting exactly on the bound
         x0 = np.clip(x0, lo + 1e-9, hi - 1e-9)
@@ -146,7 +161,7 @@ class Fitter:
             cov = np.diag(sd ** 2)
             return FitResult(theta, cov, obs.probe_ids, 1.0, 0, mu, self._names(obs))
         sol = least_squares(resid, x0, bounds=(lo, hi), loss="soft_l1", f_scale=2.5,
-                            x_scale=sd, diff_step=1e-3, max_nfev=60)
+                            x_scale=sd, jac=jac, max_nfev=60)
         n = obs.n
         # gross-outlier rejection (typos, probe pulled out): drop and refit once
         bad = np.abs(sol.fun[:n]) > OUTLIER_SIGMA
@@ -158,7 +173,7 @@ class Fitter:
             P = len(obs.probe_ids)
             sds = obs_sd()
             sol = least_squares(resid, sol.x, bounds=(lo, hi), loss="soft_l1", f_scale=2.5,
-                                x_scale=sd, diff_step=1e-3, max_nfev=60)
+                                x_scale=sd, jac=jac, max_nfev=60)
             n = obs.n
         J = sol.jac
         rd = sol.fun[:n]
