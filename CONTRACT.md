@@ -28,6 +28,9 @@ via `rtl_433` + an RTL-SDR dongle (not yet owned); until then, manual entry.
 ## Key interfaces
 
 - `Reading`, `PhaseEvent`, `Roast`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
+- Cook profiles: `profiles.plan_for(profile_id, **changes)` makes a `CookPlan`. The values are copied into
+  the cook, so editing a profile never changes a saved cook; only its name and 3D look are looked up by id
+  (`CookPlan.profile`). `CookPlan.rest_uncovered` is the rest style; don't infer it from `cold_start`.
 - Engine entry point (engine agent defines it, everyone else consumes it):
   `CookEngine(roast, plan)`, `.add_reading(r)`, `.add_event(e)`, `.predict(now) -> Prediction`.
 - Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.
