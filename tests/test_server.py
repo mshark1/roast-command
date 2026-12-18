@@ -106,6 +106,26 @@ def test_cook_command_pushes_state(live):
     assert c.get("/api/state").json()["phase"] == "setup"
 
 
+def test_rejected_cook_leaves_nothing_behind(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    bad = {**COOK, "roast": {**COOK["roast"], "weight_lb": "abc"}}
+    assert c.post("/api/cook", json=bad, headers=h).status_code == 400
+    assert list(hub.store.root.iterdir()) == []
+    assert c.post("/api/cook/resume", json={}, headers=h).status_code == 404
+
+
+def test_resume_reports_a_cook_that_does_not_load(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    hub.set_session(None)
+    roast = hub.store.path(cid) / "roast.json"
+    roast.write_text(roast.read_text(encoding="utf-8").replace("9,", '"abc",', 1), encoding="utf-8")
+    r = c.post("/api/cook/resume", json={}, headers=h)
+    assert r.status_code == 400 and r.json()["ok"] is False and hub.session is None
+
+
 def test_plan_preview(live):
     c, _ = live
     q = dict(weight_lb=9, length_in=9, girth_in=19, ribs=4, start_temp_f=38, low_oven_f=250,
