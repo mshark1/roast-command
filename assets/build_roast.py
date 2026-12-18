@@ -1,9 +1,10 @@
 # Procedural bone-in standing rib roast for Roast Command.
 # Blender coords: X = length (spine axis), Y = across (+Y = rib-tip / lateral side), Z = up.
-import bpy, bmesh, math, json
+import bpy, bmesh, math, json, os
 from mathutils import Vector
 
-OUT = "C:/Users/user0/Documents/Projects/roast-command/assets/"
+# Output folder (trailing slash). Set OUT before exec(), where __file__ is undefined.
+OUT = globals().get("OUT") or os.path.dirname(os.path.abspath(__file__)).replace("\\", "/") + "/"
 L = 0.28            # reference length (m), 3 ribs
 N_RIBS = 3
 N_PROF = 80         # profile points
