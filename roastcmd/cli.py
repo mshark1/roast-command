@@ -260,7 +260,7 @@ class Session:
         print(f"   Roast: {roast.weight_lb} lb, {roast.ribs or '?'} ribs, {roast.length_in} in long, "
               f"girth {roast.girth_in} in. {roast_geometry(roast).describe()}")
         tgt = planner.target_pull_time(plan)
-        print(f"   Pull {plan.pull_temp_f:.0f} F; rest {plan.rest_min:.0f} + preheat {plan.sear_preheat_min:.0f} "
+        print(f"   Pull {plan.pull_temp_f:.0f} F; rest {plan.rest_min:.0f} (sear preheat {plan.sear_preheat_min:.0f} during it) "
               f"+ sear {plan.sear_min:.0f} min; buffer {plan.buffer_min:.0f} min. Target pull: {fmt_t(tgt)}")
         start_txt = "cold oven, from switch-on" if plan.cold_start else "preheated oven"
         print(f"   Uncalibrated (prior) cook time ({start_txt}):")

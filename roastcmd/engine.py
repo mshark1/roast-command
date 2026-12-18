@@ -419,33 +419,52 @@ class CookEngine:
         return notes
 
     # --- phases after the low roast ---------------------------------------------
+    def _sear_oven_hot(self, now: datetime) -> bool:
+        """The ambient probe says the oven has reached the sear temperature since the preheat began."""
+        start = self.phase_start(Phase.SEAR_PREHEAT)
+        if start is None:
+            return False
+        amb = [r for r in self.readings if r.role == ProbeRole.AMBIENT and start <= r.t <= now]
+        return bool(amb) and amb[-1].temp_f >= self.plan.sear_oven_f - 15
+
+    def post_pull_times(self, pull: datetime, now: datetime) -> tuple[datetime, datetime, datetime]:
+        """(preheat start, sear start, done): actual where logged, else estimated.
+
+        The single source for "dinner ready" (predictions and the server's schedule). The oven
+        preheats during the rest; a preheat that hasn't been logged can't start before `now`.
+        """
+        plan = self.plan
+        pre, sear = self.phase_start(Phase.SEAR_PREHEAT), self.phase_start(Phase.SEAR)
+        if pre is None:
+            pre = pull if sear else max(pull, now)
+        if sear is None:
+            hot_at = now if self._sear_oven_hot(now) else max(now, pre + timedelta(minutes=plan.sear_preheat_min))
+            sear = max(pull + timedelta(minutes=plan.rest_min), hot_at)
+        done = self.phase_start(Phase.DONE) or sear + timedelta(minutes=plan.sear_min)
+        return pre, sear, done
+
     def _predict_post(self, now: datetime, phase: Phase) -> Prediction:
         plan = self.plan
         pull = self.phase_start(Phase.REST) or self.phase_start(Phase.SEAR_PREHEAT) or now
         notes: list[str] = []
-        pre = self.phase_start(Phase.SEAR_PREHEAT)
-        sear = self.phase_start(Phase.SEAR)
-        done = self.phase_start(Phase.DONE)
+        _, sear, ready = self.post_pull_times(pull, now)
         if phase == Phase.REST:
-            ready = pull + timedelta(minutes=post_pull(plan))
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
             if plan.cold_start:
                 notes.append("Rest uncovered in a warm spot, probe left in: the peak it reaches is the final "
                              "internal temp. Remove the probe before the sear.")
-            notes.append(f"Resting: {max(0, rest_left):.0f} min left; then preheat to {plan.sear_oven_f:.0f} F "
-                         f"(~{plan.sear_preheat_min:.0f} min) and sear ~{plan.sear_min:.0f} min.")
+            notes.append(f"Resting: {max(0, rest_left):.0f} min left. Heat the oven to {plan.sear_oven_f:.0f} F "
+                         f"during the rest (~{plan.sear_preheat_min:.0f} min), then sear ~{plan.sear_min:.0f} min.")
         elif phase == Phase.SEAR_PREHEAT:
-            start = pre or now
-            amb = [r for r in self.readings if r.role == ProbeRole.AMBIENT and r.t >= start and r.t <= now]
-            hot = amb and amb[-1].temp_f >= plan.sear_oven_f - 15
-            preheat_end = now if hot else max(now, start + timedelta(minutes=plan.sear_preheat_min))
-            ready = preheat_end + timedelta(minutes=plan.sear_min)
-            notes.append("Oven is at sear temp: roast in!" if hot else "Preheating for the sear.")
+            if not self._sear_oven_hot(now):
+                notes.append("Preheating for the sear.")
+            elif sear > now:
+                notes.append(f"Oven is at sear temp: roast in when the rest ends at {sear:%H:%M}.")
+            else:
+                notes.append("Oven is at sear temp: roast in!")
         elif phase == Phase.SEAR:
-            ready = (sear or now) + timedelta(minutes=plan.sear_min)
             notes.append(f"Searing: out at {ready:%H:%M}.")
         else:
-            ready = done or now
             notes.append("Done. Enjoy!")
         mvt = None
         status = Status.ON_TRACK
@@ -460,10 +479,6 @@ class CookEngine:
         return Prediction(computed_at=now, status=status, pull_time=pull, pull_time_lo=pull, pull_time_hi=pull,
                           dinner_ready_time=ready, minutes_vs_target=None if mvt is None else round(mvt, 1),
                           recommendation=None, fitted_params={"phase": phase.value}, notes=notes)
-
-
-def post_pull(plan: CookPlan) -> float:
-    return planner.post_pull_minutes(plan)
 
 
 def _hm(minutes: float) -> str:

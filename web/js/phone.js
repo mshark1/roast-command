@@ -1,7 +1,7 @@
 // Phone status view (mock-up mobile.html) on the shared data layer. Read-only unless the key grants control.
 import { store } from './state.js';
 import { command } from './commands.js';
-import { MIN, T, $, esc, hm, ampm, hms, f0, f1, PHASE_NAME, heat, line, cssVar, noteLevel, phaseTimes, withKey, readyTime, restEnd, probeOutExpected } from './util.js';
+import { MIN, T, $, esc, hm, ampm, hms, f0, f1, PHASE_NAME, heat, line, cssVar, noteLevel, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, postPullMin } from './util.js';
 
 const V = store.view, C = cssVar;
 $('setupLink').href = withKey('setup.html');
@@ -14,7 +14,7 @@ function derive() {
   const live = meat.filter(p => !p.stale && lastOf(p.probe_id) != null);
   const coreP = (live.length ? live : meat).reduce((b, p) => (lastOf(p.probe_id) != null && (b == null || lastOf(p.probe_id) < lastOf(b.probe_id)) ? p : b), null);
   const dinner = T(plan.dinner_time);
-  const latest = dinner != null ? dinner - ((plan.rest_min ?? 30) + (plan.sear_preheat_min ?? 15) + (plan.sear_min ?? 10)) * MIN : null;
+  const latest = dinner != null ? dinner - postPullMin(plan) * MIN : null;
   return { st, P, plan, roast, pt, now, meat, lastOf, coreP, core: coreP ? lastOf(coreP.probe_id) : null, pull: T(P.pull_time), lo: T(P.pull_time_lo), hi: T(P.pull_time_hi), dinner, latest, inAt: pt.actual.low_roast, phase: st.phase };
 }
 function target(d) {
@@ -86,7 +86,7 @@ function renderNext(d) {
   const { st, P, plan } = d, t = d.pt.t, r = P.recommendation;
   let k = 'Next', a, why = '', gb = '', btns = '', info = true;
   if (r && (d.phase === 'setup' || d.phase === 'low_roast')) { k = 'Recommendation'; a = r.action; why = r.reason; gb = r.gray_band_note; info = /^keep/i.test(r.action); }
-  else if (d.phase === 'rest') { a = `Oven to ${f0(plan.sear_oven_f)}°F at ${ampm(t.sear_preheat)}`; why = 'Rest uncovered, probe in. Pull the probe before the sear.'; }
+  else if (d.phase === 'rest') { a = `Heat the oven to ${f0(plan.sear_oven_f)}°F now`; why = 'It preheats while the roast rests uncovered, probe in. Pull the probe before the sear.'; }
   else if (d.phase === 'sear_preheat') { a = `Roast back in at ${ampm(t.sear)}`; why = 'When the oven reaches sear temperature.'; info = false; }
   else if (d.phase === 'sear') { a = `Out at ${ampm(t.done)}`; why = `${f0(plan.sear_min)} min sear for the crust.`; }
   else if (d.phase === 'done') { a = 'Carve and serve'; why = st.peak_temp_f != null ? `Peaked at ${f1(st.peak_temp_f)}°F.` : ''; }
