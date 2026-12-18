@@ -1,0 +1,8 @@
+version: 2
+updates:
+  # Keeps the action versions in .github/workflows current. Python packages are not
+  # included: a scipy or numpy bump should be a deliberate change with backtest numbers.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

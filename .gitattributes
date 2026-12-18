@@ -1,0 +1,10 @@
+# Store text with LF in the repo whatever the platform; working-tree endings follow each
+# person's own git settings.
+* text=auto
+
+# Windows batch files need CRLF to run reliably.
+*.cmd text eol=crlf
+
+*.png binary
+*.glb binary
+*.blend binary
