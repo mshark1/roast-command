@@ -4,6 +4,7 @@
   --p1:#338ced;--good:#35d07f;--warn:#ffb020;--meat:#c42a3a;
   --font:"Bahnschrift","DIN Alternate","Barlow","Segoe UI",system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--font);overflow-x:clip}
 header{display:flex;align-items:center;gap:20px;padding:14px max(2vw,16px);border-bottom:1px solid var(--line);flex-wrap:wrap}
 .logo{display:flex;align-items:center;gap:.6em;font-weight:700;font-size:22px}

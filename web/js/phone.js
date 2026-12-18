@@ -1,7 +1,7 @@
 // Phone status view (mock-up mobile.html) on the shared data layer. Read-only unless the key grants control.
 import { store } from './state.js';
 import { command } from './commands.js';
-import { MIN, T, $, esc, hm, ampm, hms, f0, f1, PHASE_NAME, heat, line, cssVar, noteLevel, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, postPullMin } from './util.js';
+import { MIN, T, $, esc, hm, ampm, hms, f0, f1, PHASE_NAME, heat, line, cssVar, noteLevel, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, postPullMin, restStyle } from './util.js';
 
 const V = store.view, C = cssVar;
 $('setupLink').href = withKey('setup.html');
@@ -76,7 +76,7 @@ function render() {
   $('notes').innerHTML = notes.map(n => `<div class="note"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="#ffb020" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="#ffb020" stroke-width="2.4" stroke-linecap="round"/></svg><span>${esc(n)}</span></div>`).join('');
   // steps
   const t = d.pt.t, cur = ['setup', 'low_roast', 'rest', 'sear_preheat', 'sear', 'done'].indexOf(d.phase);
-  const steps = [['setup', t.setup, 'Setup', 'Measured and planned'], ['low_roast', t.low_roast ?? d.now, 'Low roast', `Oven ${f0(st.phase === 'low_roast' ? st.oven_setpoint_f : plan.low_oven_f)}°F · until ${f0(plan.pull_temp_f)}°F core`], ['rest', t.rest, 'Pull and rest', `${f0(plan.rest_min)} min, uncovered`], ['sear_preheat', t.sear_preheat, 'Sear preheat', `Oven to ${f0(plan.sear_oven_f)}°F`], ['sear', t.sear, 'Sear', `${f0(plan.sear_min)} min`], ['done', t.done, 'Serve', 'Target ' + ampm(d.dinner)]];
+  const steps = [['setup', t.setup, 'Setup', esc(st.profile?.name || 'Measured and planned')], ['low_roast', t.low_roast ?? d.now, 'Low roast', `Oven ${f0(st.phase === 'low_roast' ? st.oven_setpoint_f : plan.low_oven_f)}°F · until ${f0(plan.pull_temp_f)}°F core`], ['rest', t.rest, 'Pull and rest', `${f0(plan.rest_min)} min, ${restStyle(plan)}`], ['sear_preheat', t.sear_preheat, 'Sear preheat', `Oven to ${f0(plan.sear_oven_f)}°F`], ['sear', t.sear, 'Sear', `${f0(plan.sear_min)} min`], ['done', t.done, 'Serve', 'Target ' + ampm(d.dinner)]];
   $('steps').innerHTML = steps.map(([k, tt, n, ds], i) => `<div class="step ${i < cur ? 'done' : i === cur ? 'now' : ''}"><time>${hm(tt)}</time><i></i><div>${n}<span>${ds}</span></div></div>`).join('');
   draw(d);
   tick();
@@ -86,7 +86,7 @@ function renderNext(d) {
   const { st, P, plan } = d, t = d.pt.t, r = P.recommendation;
   let k = 'Next', a, why = '', gb = '', btns = '', info = true;
   if (r && (d.phase === 'setup' || d.phase === 'low_roast')) { k = 'Recommendation'; a = r.action; why = r.reason; gb = r.gray_band_note; info = /^keep/i.test(r.action); }
-  else if (d.phase === 'rest') { a = `Heat the oven to ${f0(plan.sear_oven_f)}°F now`; why = 'It preheats while the roast rests uncovered, probe in. Pull the probe before the sear.'; }
+  else if (d.phase === 'rest') { a = `Heat the oven to ${f0(plan.sear_oven_f)}°F now`; why = `It preheats while the roast rests ${restStyle(plan)}, probe in. Pull the probe before the sear.`; }
   else if (d.phase === 'sear_preheat') { a = `Roast back in at ${ampm(t.sear)}`; why = 'When the oven reaches sear temperature.'; info = false; }
   else if (d.phase === 'sear') { a = `Out at ${ampm(t.done)}`; why = `${f0(plan.sear_min)} min sear for the crust.`; }
   else if (d.phase === 'done') { a = 'Carve and serve'; why = st.peak_temp_f != null ? `Peaked at ${f1(st.peak_temp_f)}°F.` : ''; }

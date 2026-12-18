@@ -1,20 +1,22 @@
 """Engine-area tests: physics, fit, planner, engine, store, CLI parsing."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
 
-from roastcmd import planner
-from roastcmd.cli import Session, parse_clock, split_when
+from roastcmd import planner, profiles
+from roastcmd.cli import Session, create_interactive, parse_clock, split_when
 from roastcmd.engine import CookEngine
 from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast, Status
 from roastcmd.oven import OvenSchedule, nominal_air
 from roastcmd.physics import (c2f, default_params, estimate_cook_minutes, f2c, first_crossing,
                               simulate, simulate_cn, temp_at, with_fit)
+from roastcmd.profiles import CUTS, DEFAULT_PROFILE, PROFILES, Cut, plan_for
 from roastcmd.sim import make_cook
-from roastcmd.store import CookStore
+from roastcmd.store import CookStore, plan_from_dict
 
 T0 = datetime(2026, 12, 13, 12, 0).astimezone()
 ROAST = Roast(weight_lb=9, length_in=8, girth_in=22, ribs=4, start_temp_f=40)
@@ -303,9 +305,111 @@ def test_cold_start_engine_messages():
     assert eng.schedule(T0).preheated is False
 
 
-def test_cli_method_plan_defaults():
-    from roastcmd.cli import method_plan
-    p = method_plan()
+def test_default_profile_plan():
+    p = plan_for()
     assert (p.cold_start, p.low_oven_f, p.oven_min_f, p.oven_max_f, p.sear_oven_f, p.sear_min, p.pull_temp_f) == \
         (True, 250.0, 200.0, 300.0, 550.0, 10.0, 118.0)
+    assert p.rest_uncovered is True and p.profile == DEFAULT_PROFILE.id
     assert CookPlan().cold_start is False and CookPlan().low_oven_f == 200.0  # contract defaults unchanged
+
+
+# ---------------------------------------------------------------- cook profiles
+
+@pytest.mark.parametrize("profile", PROFILES, ids=lambda p: p.id)
+def test_profile_is_valid(profile):
+    assert [p.id for p in PROFILES].count(profile.id) == 1
+    assert profile.cut in CUTS
+    assert profile.oven_min_f <= profile.low_oven_f <= profile.oven_max_f
+    assert profile.pull_temp_f in [t for t, _ in profile.pull_options]
+    plan = plan_for(profile.id, pull_temp_f=121.0, rest_uncovered=not profile.rest_uncovered)
+    assert (plan.profile, plan.pull_temp_f, plan.low_oven_f) == (profile.id, 121.0, profile.low_oven_f)
+    assert plan.rest_uncovered is not profile.rest_uncovered
+
+
+def test_unknown_profile_rejected():
+    with pytest.raises(ValueError, match="unknown profile"):
+        plan_for("no-such-profile")
+
+
+@pytest.mark.parametrize("cold, uncovered", [(False, True), (True, False), (True, True), (False, False)])
+def test_rest_style_independent_of_cold_start(tmp_path, cold, uncovered):
+    plan = CookPlan(cold_start=cold, rest_uncovered=uncovered)
+    st = CookStore(tmp_path)
+    s = Session(st, st.create(ROAST, plan, T0, ""), CookEngine(ROAST, plan))
+    s.add_event(Phase.LOW_ROAST, T0, 200)
+    s.add_reading("m", 40, T0)
+    s.add_reading("m", 70, T0 + timedelta(minutes=100))
+    notes = s.eng.predict(T0 + timedelta(minutes=100)).notes
+    carryover = next(n for n in notes if "carryover" in n)
+    assert ("uncovered rest" in carryover) is uncovered
+    pull = T0 + timedelta(hours=4)
+    advice = " ".join(s.core.phase_change(Phase.REST, pull))
+    assert ("UNCOVERED" in advice, "Tent loosely" in advice) == (uncovered, not uncovered)
+    notes = s.eng.predict(pull + timedelta(minutes=1)).notes
+    assert any("Rest uncovered" in n for n in notes) is uncovered
+
+
+def test_old_plan_rest_style_follows_cold_start():
+    assert plan_from_dict({"cold_start": True}).rest_uncovered is True
+    assert plan_from_dict({"cold_start": False}).rest_uncovered is False
+    assert plan_from_dict({}).rest_uncovered is False
+    assert plan_from_dict({"cold_start": True, "rest_uncovered": False}).rest_uncovered is False
+    assert plan_from_dict({"cold_start": False, "rest_uncovered": True}).rest_uncovered is True
+
+
+def _new_cook(tmp_path, monkeypatch, *answers):
+    """Run create_interactive on (prompt start, answer) pairs; every prompt must be expected."""
+    script = iter(answers)
+
+    def fake_input(prompt):
+        expected, answer = next(script)
+        assert prompt.strip().startswith(expected)
+        return answer
+    monkeypatch.setattr("builtins.input", fake_input)
+    s = create_interactive(CookStore(tmp_path))
+    assert next(script, None) is None
+    roast, plan, _, _ = s.store.load(s.cid)
+    return roast, plan
+
+
+def test_new_cook_defaults(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("roastcmd.cli.PROFILES", (DEFAULT_PROFILE,))
+    roast, plan = _new_cook(
+        tmp_path, monkeypatch, ("Weight", "9.2"), ("Number of ribs", ""), ("Length", "8"), ("Girth", "22"),
+        ("Bone-in", ""), ("Core temp", ""), ("Pull temp", ""), ("Cold oven", ""), ("Low-oven", ""),
+        ("Dinner", ""), ("Convection", ""), ("Rest uncovered", ""), ("Rest 30 min", ""), ("Label", ""))
+    assert plan == plan_for()
+    assert roast == Roast(9.2, 8, 22, bone_in=True, ribs=4, start_temp_f=38, cut="prime_rib")
+    out = capsys.readouterr().out
+    assert DEFAULT_PROFILE.name in out and "4 ribs" in out
+
+
+def test_new_cook_changed_values(tmp_path, monkeypatch):
+    monkeypatch.setattr("roastcmd.cli.PROFILES", (DEFAULT_PROFILE,))
+    roast, plan = _new_cook(
+        tmp_path, monkeypatch, ("Weight", "9"), ("Number of ribs", "3"), ("Length", "8"), ("Girth", "22"),
+        ("Bone-in", "n"), ("Core temp", "41"), ("Pull temp", "125"), ("Cold oven", "n"), ("Low-oven", "225"),
+        ("Dinner", ""), ("Convection", "y"), ("Rest uncovered", "n"), ("Rest 30 min", "n"), ("Rest (min)", "40"),
+        ("Sear preheat", ""), ("Sear (min)", "7"), ("Buffer", ""), ("Label", ""))
+    assert plan == plan_for(pull_temp_f=125, cold_start=False, low_oven_f=225, convection=True,
+                            rest_uncovered=False, rest_min=40, sear_min=7)
+    assert roast == Roast(9, 8, 22, bone_in=False, ribs=3, start_temp_f=41)
+
+
+def test_new_cook_second_profile_without_ribs(tmp_path, monkeypatch, capsys):
+    tender = replace(DEFAULT_PROFILE, id="test-tenderloin", name="Test tenderloin", cut="tenderloin",
+                     bone_in=False, pull_temp_f=120.0, low_oven_f=225.0, cold_start=False,
+                     rest_uncovered=False, convection=True)
+    monkeypatch.setitem(CUTS, "tenderloin", Cut("tenderloin", "beef tenderloin"))
+    monkeypatch.setitem(profiles._BY_ID, tender.id, tender)
+    monkeypatch.setattr("roastcmd.cli.PROFILES", (DEFAULT_PROFILE, tender))
+    roast, plan = _new_cook(
+        tmp_path, monkeypatch, ("Profile [1]", "x"), ("Profile [1]", "0"), ("Profile [1]", "3"), ("Profile [1]", "2"),
+        ("Weight", "5"), ("Length", "12"), ("Girth", "13"), ("Core temp", ""), ("Pull temp (F) [120.0]", ""),
+        ("Cold oven start? (y/n) [n]", ""), ("Low-oven set point (F) [225.0]", ""), ("Dinner", ""),
+        ("Convection fan on? (y/n) [y]", ""), ("Rest uncovered (no foil)? (y/n) [n]", ""), ("Rest 30 min", ""),
+        ("Label", ""))
+    assert plan == plan_for(tender.id)
+    assert (roast.cut, roast.ribs, roast.bone_in) == ("tenderloin", None, False)
+    out = capsys.readouterr().out
+    assert "Profile: Test tenderloin" in out and " ribs" not in out

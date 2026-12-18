@@ -48,6 +48,9 @@ export function noteLevel(n) {
   return 'info';
 }
 
+// How the roast rests, for use after "rest" or "resting" (plans without the field rest uncovered).
+export const restStyle = plan => plan.rest_uncovered === false ? 'tented with foil' : 'uncovered';
+
 // Minutes from pull to dinner: the oven preheats for the sear during the rest (planner.post_pull_minutes).
 export const postPullMin = plan => Math.max(plan.rest_min ?? 30, plan.sear_preheat_min ?? 15) + (plan.sear_min ?? 10);
 
