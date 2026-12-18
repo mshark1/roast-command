@@ -7,8 +7,8 @@ rest, then a ~500 °F sear). Conventional (non-convection) oven by default. Chri
 deadline: 2026-12-25. Smoker/stall support is explicitly deferred.
 
 Hardware: ThermoPro TP-08S (2 probes, 433 MHz RF) and TP-07S (1 probe, 433 MHz RF).
-Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings will arrive
-via `rtl_433` + an RTL-SDR dongle (not yet owned); until then, manual entry.
+Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arrive via
+`rtl_433` + an RTL-SDR dongle, or by manual entry.
 
 ## Package layout (Python 3.14, package `roastcmd`)
 
@@ -32,6 +32,4 @@ via `rtl_433` + an RTL-SDR dongle (not yet owned); until then, manual entry.
 - Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`. Every cook gets logged so it can be replayed in the backtester.
-- Future server (not yet built) will push `Prediction.to_dict()` to browsers over WebSocket.
-
 - Server <-> browser: see `docs/VIEW_STATE.md`.

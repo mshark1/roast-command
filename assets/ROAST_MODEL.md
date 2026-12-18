@@ -142,7 +142,7 @@ scale its rib positions. Using the template for every N is simpler.
 ## Rebuilding
 
 Open `roast.blend`, or any Blender 4.x session. Then run:
-`exec(open(r".../assets/build_roast.py").read())`. It rebuilds the objects in the
+`OUT = r".../assets/"; exec(open(OUT + "build_roast.py").read())`. It rebuilds the objects in the
 `RoastCommand` collection of scene `RoastCommand`. It does not export anything; the export
 settings were the defaults for GLB with selection only, `export_yup=True`, and
 `export_apply=True`. The parameters at the top are length, profile semi-axes and exponents,
