@@ -80,6 +80,23 @@ def test_empty_state_and_key(live):
     assert c.post("/api/cook", json=COOK, headers={"X-Roast-Key": "wrong"}).status_code == 403
 
 
+def test_resume_only_loads_cooks_inside_the_store(live, tmp_path_factory):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    outside = tmp_path_factory.mktemp("outside")
+    for f in ("roast.json", "plan.json"):
+        (outside / f).write_text((hub.store.path(cid) / f).read_text(encoding="utf-8"), encoding="utf-8")
+    hub.set_session(None)
+    for bad in (str(outside), f"../{outside.name}", f"{cid}/../{cid}", 7):
+        r = c.post("/api/cook/resume", json={"cook_id": bad}, headers=h)
+        assert r.status_code == 404 and r.json()["ok"] is False, bad
+        assert hub.session is None
+    assert c.post("/api/cook/resume", json={"cook_id": cid}, headers=h).json()["cook_id"] == cid
+    hub.set_session(None)
+    assert c.post("/api/cook/resume", json={}, headers=h).json()["cook_id"] == cid
+
+
 def test_cook_command_pushes_state(live):
     c, hub = live
     h = {"X-Roast-Key": KEY}
