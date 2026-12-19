@@ -3,6 +3,7 @@ import { store, FIXTURE, PLAY } from './state.js';
 import { command, bindControlVisibility } from './commands.js';
 import { MIN, T, $, esc, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
+import { initAlerts } from './alerts.js';
 
 const C = cssVar;
 const V = store.view;
@@ -548,4 +549,6 @@ async function wake() { try { if (navigator.wakeLock && document.visibilityState
 document.addEventListener('visibilitychange', wake); wake();
 
 renderLegend();
+initAlerts(store, { mount: document.querySelector('header.top'), keyClass: 'tbtn' });
+$('fsBtn').before(document.querySelector('header.top .snd'));
 store.start();

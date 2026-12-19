@@ -1,6 +1,7 @@
 // Phone status view (mock-up mobile.html) on the shared data layer. Read-only unless the key grants control.
 import { store } from './state.js';
 import { command } from './commands.js';
+import { initAlerts } from './alerts.js';
 import { MIN, T, $, esc, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 
 const V = store.view, C = cssVar;
@@ -150,4 +151,5 @@ let pend = false;
 store.subscribe(() => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; render(); }); });
 setInterval(tick, 500);
 new ResizeObserver(() => { if (V.state && V.state.cook_id) draw(derive()); }).observe($('chart'));
+initAlerts(store, { mount: document.querySelectorAll('.ph .bar')[1] });
 store.start();

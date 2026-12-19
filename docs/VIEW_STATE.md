@@ -38,7 +38,10 @@ send it as the `X-Roast-Key` header.
     `readings` omitted. It is sent whenever the prediction, events, plan, phase or probe health
     change, and at least every 60 s;
   * `{"type": "notice", "id": str, "level": "info"|"warn"|"alarm", "text": str, "t": iso}`
-    for radio relinks, dropouts, a stopped radio, command errors and similar.
+    for radio relinks, dropouts, a stopped radio, command errors and similar, and the pull
+    alerts from `roastcmd/alerts.py` (warn about 15 and 5 min before the forecast pull, alarm
+    when the coolest meat probe reaches the pull temperature). Pages play a chime for `warn`
+    and a repeating alarm for `alarm` (`web/js/alerts.js`); `level` is the contract for that.
 * Clients keep the reading history themselves: the snapshot, then appended `readings`
   batches. On reconnect they replace it with the new snapshot. Countdowns tick locally from
   `now` plus the local time elapsed × `speed`.
