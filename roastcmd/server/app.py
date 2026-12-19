@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from .. import planner
 from ..cli import PHASE_CMDS, method_plan, parse_clock
 from ..engine import CookEngine
+from ..limits import check_cook, check_when
 from ..models import CookPlan, Phase, Roast
 from ..session import PROBES, CookSession, RadioError, RealClock
 from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
@@ -61,7 +62,10 @@ def dumps(v: Any) -> str:
 
 
 def _aware(t: datetime) -> datetime:
-    return t if t.tzinfo else t.astimezone()
+    try:
+        return t if t.tzinfo else t.astimezone()
+    except (OSError, OverflowError):  # Windows has no local time zone for years before 1970
+        raise ValueError(f"can't use the date {t:%Y-%m-%d}") from None
 
 
 def schedule_for(eng: CookEngine, pred) -> list[dict[str, Any]]:
@@ -262,8 +266,7 @@ class Hub:
             raise ValueError("no active cook (start one on the setup page)")
         now = s.now()
         t = _aware(t) if t else now
-        if t > now + timedelta(minutes=5):
-            raise ValueError(f"{t:%H:%M} is in the future")
+        check_when(t, now)
         sp = args.get("setpoint_f")
         sp = None if sp is None else float(sp)
         if cmd in PHASE_CMDS:
@@ -297,6 +300,7 @@ class Hub:
         now = self.now()
         roast = roast_from_dict(body.get("roast") or {})
         plan = plan_from_body(body.get("plan") or {}, now)
+        check_cook(roast, plan)
         eng = CookEngine(roast, plan)  # rejects a bad roast, so build it before anything is on disk
         cid = self.store.create(roast, plan, now, str(body.get("label") or ""))
         self.set_session(CookSession(self.store, cid, eng, clock=self.clock))

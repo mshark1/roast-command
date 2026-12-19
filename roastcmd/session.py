@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from .engine import CookEngine
+from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .store import CookStore
 
@@ -167,6 +168,8 @@ class CookSession:
         return e
 
     def phase_change(self, phase: Phase, t: datetime, sp: float | None = None) -> list[str]:
+        if sp is not None:
+            check_number("set point", sp, SETPOINT_F)
         with self.lock:
             if phase == Phase.LOW_ROAST and sp is None:
                 sp = self.eng.plan.low_oven_f
@@ -185,6 +188,7 @@ class CookSession:
             return out
 
     def set_setpoint(self, sp: float, t: datetime) -> str:
+        check_number("set point", sp, SETPOINT_F)
         with self.lock:
             ph = self.eng.phase_at(t)
             if ph == Phase.SETUP:
@@ -211,12 +215,14 @@ class CookSession:
         return f"dinner target {dt:%a %H:%M}"
 
     def set_pull_temp(self, f: float) -> str:
+        check_number("pull temp", f, PULL_TEMP_F)
         with self.lock:
             self.eng.plan.pull_temp_f = float(f)
             self._save_plan()
         return f"pull temp {float(f):.0f} F"
 
     def set_rest_min(self, m: float) -> None:
+        check_number("rest", m, MINUTES)
         with self.lock:
             self.eng.plan.rest_min = float(m)
             self._save_plan()
