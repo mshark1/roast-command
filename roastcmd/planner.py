@@ -18,8 +18,7 @@ from typing import Callable
 import numpy as np
 
 from .models import CookPlan, Recommendation, Roast, Status
-from .physics import (H_REST_TENTED, H_REST_UNCOVERED, c2f, default_params, f2c, first_crossing, gray_band_in,
-                      simulate, temp_at)
+from .physics import (H_REST_TENTED, H_REST_UNCOVERED, c2f, default_params, f2c, first_crossing, simulate, temp_at)
 from .fit import PRIOR_SD_LOG_H, PRIOR_SD_LOG_R, structural_sd_min
 from .physics import with_fit
 from .oven import OvenSchedule, nominal_air

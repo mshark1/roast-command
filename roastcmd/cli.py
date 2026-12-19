@@ -25,13 +25,12 @@ import re
 import sys
 import threading
 import time
-from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import planner
 from .engine import CookEngine
-from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status
+from .models import Phase, Prediction, ProbeRole, Reading, Roast, Status
 from .physics import roast_geometry
 from .profiles import CUTS, DEFAULT_PROFILE, PROFILES, Profile, display_info, plan_for
 from .session import PROBES, CookSession, RadioError, fmt_t, now_local

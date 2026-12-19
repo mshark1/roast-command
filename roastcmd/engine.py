@@ -264,7 +264,6 @@ class CookEngine:
         notes: list[str] = []
         t_in = self.t_in
         elapsed_min = (now - t_in).total_seconds() / 60.0
-        pull_c = f2c(plan.pull_temp_f)
 
         # ensemble
         thetas = fit.samples(ENSEMBLE)
