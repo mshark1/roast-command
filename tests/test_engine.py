@@ -527,6 +527,48 @@ def test_new_cook_second_profile_without_ribs(tmp_path, monkeypatch, capsys):
     assert "Profile: Test tenderloin" in out and " ribs" not in out
 
 
+# ---------------------------------------------------------------- top loin (boneless, flat)
+
+TOP_LOIN = Roast(4.79, 7.5, 18.5, bone_in=False, start_temp_f=38, cut="top_loin")
+
+
+def test_top_loin_published_time_is_in_range():
+    # published: a 4 lb strip roast takes 2 to 2.5 h at 225 F to a medium-rare pull. The estimate is on
+    # the early side of that (p50 is under 2 h), which is one reason the profile is experimental.
+    p10, _, p90 = planner.prior_cook_minutes(replace(TOP_LOIN, weight_lb=4.0, length_in=6.5), plan_for("top-loin-low-slow"), 225)
+    assert p10 < 120 < p90
+
+
+def test_top_loin_is_experimental_and_not_changed_by_default():
+    p = profiles.get_profile("top-loin-low-slow")
+    assert p.description.startswith("Experimental")
+    info = profiles.display_info(TOP_LOIN, plan_for(p.id))
+    assert (info["name"], info["cut_name"], info["safe_temp_f"]) == (p.name, "top loin roast", None)
+
+
+def test_top_loin_advice_has_no_rib_or_poultry_text():
+    eng = CookEngine(TOP_LOIN, plan_for("top-loin-low-slow"))
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=200))
+    for m, f in ((0, 38), (60, 70), (90, 92)):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "m", ProbeRole.MEAT, f, "manual"))
+    notes = eng.predict(T0 + timedelta(minutes=90)).notes
+    eng.add_event(PhaseEvent(T0 + timedelta(minutes=140), Phase.REST))
+    notes += eng.predict(T0 + timedelta(minutes=141)).notes
+    text = " ".join(notes).lower()
+    assert "sear ~5 min" in text
+    assert not any(w in text for w in ("rib", "bone", "breast", "thigh", "not safe"))
+
+
+def test_new_top_loin_cook_does_not_ask_about_ribs(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("roastcmd.cli.PROFILES", (profiles.get_profile("top-loin-low-slow"),))
+    roast, plan = _new_cook(
+        tmp_path, monkeypatch, ("Weight", "4.79"), ("Length", "7.5"), ("Girth", "18.5"), ("Core temp", ""),
+        ("Pull temp", ""), ("Cold oven", ""), ("Low-oven", ""), ("Dinner", ""), ("Convection", ""),
+        ("Rest uncovered", ""), ("Rest 20 min", ""), ("Label", ""))
+    assert plan == plan_for("top-loin-low-slow") and roast == TOP_LOIN
+    assert "half the height" in capsys.readouterr().out
+
+
 # ---------------------------------------------------------------- roast chicken (no sear, safe temperature)
 
 CHICKEN = Roast(4.5, 8.0, 17.0, bone_in=False, start_temp_f=38, cut="chicken")
