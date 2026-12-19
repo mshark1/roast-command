@@ -564,7 +564,7 @@ def test_new_top_loin_cook_does_not_ask_about_ribs(tmp_path, monkeypatch, capsys
     roast, plan = _new_cook(
         tmp_path, monkeypatch, ("Weight", "4.79"), ("Length", "7.5"), ("Girth", "18.5"), ("Core temp", ""),
         ("Pull temp", ""), ("Cold oven", ""), ("Low-oven", ""), ("Dinner", ""), ("Convection", ""),
-        ("Rest uncovered", ""), ("Rest 30 min", ""), ("Label", ""))
+        ("Rest uncovered", ""), ("Rest 20 min", ""), ("Label", ""))
     assert plan == plan_for("top-loin-low-slow") and roast == TOP_LOIN
     assert "half the height" in capsys.readouterr().out
 

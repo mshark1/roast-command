@@ -279,7 +279,7 @@
    "low_oven_f": 200.0,
    "oven_min_f": 170.0,
    "oven_max_f": 250.0,
-   "rest_min": 30.0,
+   "rest_min": 20.0,
    "rest_uncovered": false,
    "sear_oven_f": 500.0,
    "sear_preheat_min": 15.0,
