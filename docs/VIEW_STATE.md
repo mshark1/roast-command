@@ -88,6 +88,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
 Notes for page builders:
 * `plan.rest_uncovered` says how the roast rests (bare, or tented with foil). Don't infer it from
   `plan.cold_start`.
+* `plan.cookers` maps a phase to a cooker id. It is left out when the cook names no cookers, which is
+  every cook until #22.
 * The oven preheats for the sear during the rest, so dinner is ready `max(rest_min, sear_preheat_min) +
   sear_min` after the pull. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
