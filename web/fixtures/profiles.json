@@ -248,6 +248,58 @@
     8.0,
     17.0
    ]
+  },
+  {
+   "id": "top-loin-low-slow",
+   "name": "Top loin, low and slow",
+   "description": "Experimental: the timing has not been checked against a real top loin, so go by the probe. Boneless strip roast in a preheated 200-degree oven, a tented rest, then a short hot sear.",
+   "pull_options": [
+    [
+     115.0,
+     "Rare after rest and sear"
+    ],
+    [
+     118.0,
+     "Medium-rare after carryover"
+    ],
+    [
+     120.0,
+     "Medium-rare"
+    ],
+    [
+     125.0,
+     "Medium-rare to medium"
+    ],
+    [
+     130.0,
+     "Medium"
+    ]
+   ],
+   "pull_temp_f": 118.0,
+   "low_oven_f": 200.0,
+   "oven_min_f": 170.0,
+   "oven_max_f": 250.0,
+   "rest_min": 30.0,
+   "rest_uncovered": false,
+   "sear_oven_f": 500.0,
+   "sear_preheat_min": 15.0,
+   "sear_min": 5.0,
+   "buffer_min": 20.0,
+   "convection": false,
+   "cold_start": false,
+   "cut": "top_loin",
+   "bone_in": false,
+   "visual": "rib_roast",
+   "cut_name": "top loin roast",
+   "has_ribs": false,
+   "safe_temp_f": null,
+   "probe_hint": "from the side at half the height, with the tip in the center",
+   "probe2_hint": null,
+   "example": [
+    4.8,
+    7.5,
+    18.5
+   ]
   }
  ]
 }
