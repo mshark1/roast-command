@@ -1,0 +1,41 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 runs the checks again and, if they pass, publishes a GitHub
+# release with notes generated from the merged pull requests. See CONTRIBUTING.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Tag matches roastcmd.__version__
+        shell: bash
+        run: |
+          version="$(python -c 'import roastcmd; print(roastcmd.__version__)')"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match roastcmd.__version__ ($version)"
+            exit 1
+          fi
+      - run: python -m pytest
+      - name: Backtest
+        shell: bash
+        run: |
+          python -m roastcmd.backtest | tee backtest.txt
+          grep -q -- '-> MET' backtest.txt
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "Roast Command $GITHUB_REF_NAME"
