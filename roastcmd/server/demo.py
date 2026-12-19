@@ -9,9 +9,9 @@ from pathlib import Path
 
 import numpy as np
 
-from ..cli import method_plan
 from ..engine import CookEngine
 from ..models import Phase, PhaseEvent, ProbeRole, Reading
+from ..profiles import plan_for
 from ..session import CookSession, VirtualClock
 from ..sim import make_cook
 from ..store import CookStore
@@ -24,7 +24,7 @@ def demo_timeline(seed: int, start: datetime):
     """Synthetic 4-rib, cold-start, 250 F reverse sear. Returns (roast, plan, items)."""
     c = make_cook(seed, oven_sp_f=250.0, ribs=4, two_probes=True, ambient=True)
     rng = np.random.default_rng(seed + 1000)
-    plan = method_plan(low_oven_f=250.0, cold_start=True)
+    plan = plan_for()
     roast = c.roast
     t_in = start + timedelta(minutes=3)
     lag = 10.0              # cold oven: the meat sits still while the oven comes up to heat

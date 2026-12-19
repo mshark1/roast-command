@@ -35,6 +35,8 @@ def plan_to_dict(p: CookPlan) -> dict[str, Any]:
 def plan_from_dict(d: dict[str, Any]) -> CookPlan:
     names = {f.name for f in fields(CookPlan)}
     d = {k: v for k, v in d.items() if k in names}
+    # cooks saved before rest_uncovered existed: the rest style followed the oven start
+    d.setdefault("rest_uncovered", d.get("cold_start", False))
     d["dinner_time"] = _dt(d.get("dinner_time"))
     return CookPlan(**d)
 

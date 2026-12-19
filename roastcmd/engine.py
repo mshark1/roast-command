@@ -344,11 +344,10 @@ class CookEngine:
 
         # carryover from the MAP state at pull
         i_pull = int(min(len(map_fld) - 1, round(fc.now_step + map_min * 60 / DT)))
-        uncovered = plan.cold_start  # Alton Brown method rests uncovered; TODO: explicit plan field
         co, co_peak, co_t = planner.carryover_f(map_p, map_fld[i_pull], fc.rho_pull, plan.rest_min,
-                                                uncovered=uncovered)
+                                                uncovered=plan.rest_uncovered)
         notes.append(f"Expected carryover: +{co:.0f} F by the end of a {plan.rest_min:.0f} min "
-                     f"{'uncovered ' if uncovered else ''}rest "
+                     f"{'uncovered ' if plan.rest_uncovered else ''}rest "
                      f"(peak +{co_peak:.0f} F ~{co_t:.0f} min after pull).")
 
         # probe sanity
@@ -467,7 +466,7 @@ class CookEngine:
             fc = eng._build(pull)
             p, fld = eng._simulate(fc, fc.fit.theta)
             at_pull, rho = fld[round(fc.now_step)], fc.rho_pull
-            _, rise, _ = planner.carryover_f(p, at_pull, rho, self.plan.rest_min, uncovered=self.plan.cold_start)
+            _, rise, _ = planner.carryover_f(p, at_pull, rho, self.plan.rest_min, uncovered=self.plan.rest_uncovered)
             pid = fc.fit.probe_ids[int(np.argmin(fc.fit.rho()))]
             self._peak_cache = key, (pid, float(c2f(temp_at(at_pull[None, :], rho)[0])) + rise)
         return self._peak_cache[1]
@@ -480,7 +479,7 @@ class CookEngine:
         _, sear, ready = self.post_pull_times(pull, now)
         if phase == Phase.REST:
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
-            if plan.cold_start:
+            if plan.rest_uncovered:
                 notes.append("Rest uncovered in a warm spot, probe left in: the peak it reaches is the final "
                              "internal temp. Remove the probe before the sear.")
             notes.append(f"Resting: {max(0, rest_left):.0f} min left. Heat the oven to {plan.sear_oven_f:.0f} F "

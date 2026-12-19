@@ -31,8 +31,9 @@ from pathlib import Path
 
 from . import planner
 from .engine import CookEngine
-from .models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status
+from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status
 from .physics import roast_geometry
+from .profiles import CUTS, DEFAULT_PROFILE, PROFILES, Profile, display_info, plan_for
 from .session import PROBES, CookSession, RadioError, fmt_t, now_local
 from .store import CookStore
 
@@ -95,6 +96,24 @@ def ask(prompt: str, default=None, cast=str, optional: bool = False):
             return cast(raw)
         except (ValueError, TypeError) as e:
             print(f"    didn't understand that: {e}")
+
+
+def ask_yes(prompt: str, default: bool) -> bool:
+    return ask(f"{prompt} (y/n)", default="y" if default else "n").lower().startswith("y")
+
+
+def ask_profile() -> Profile:
+    if len(PROFILES) == 1:
+        return PROFILES[0]
+
+    def pick(raw) -> Profile:
+        n = int(raw)
+        if not 1 <= n <= len(PROFILES):
+            raise ValueError(f"enter a number from 1 to {len(PROFILES)}")
+        return PROFILES[n - 1]
+    for i, p in enumerate(PROFILES, 1):
+        print(f"  {i}. {p.name}: {p.description}")
+    return ask("Profile", default=PROFILES.index(DEFAULT_PROFILE) + 1, cast=pick)
 
 
 def fmt_hm(minutes: float) -> str:
@@ -257,7 +276,12 @@ class Session:
 
     def show_plan(self, now: datetime) -> None:
         roast, plan = self.eng.roast, self.eng.plan
-        print(f"   Roast: {roast.weight_lb} lb, {roast.ribs or '?'} ribs, {roast.length_in} in long, "
+        name = display_info(roast, plan)["name"]
+        if name:
+            print(f"   Profile: {name}")
+        cut = CUTS.get(roast.cut)
+        ribs = f"{roast.ribs or '?'} ribs, " if roast.ribs or (cut and cut.has_ribs) else ""
+        print(f"   Roast: {roast.weight_lb} lb, {ribs}{roast.length_in} in long, "
               f"girth {roast.girth_in} in. {roast_geometry(roast).describe()}")
         tgt = planner.target_pull_time(plan)
         print(f"   Pull {plan.pull_temp_f:.0f} F; rest {plan.rest_min:.0f} (sear preheat {plan.sear_preheat_min:.0f} during it) "
@@ -357,28 +381,23 @@ class Session:
         print(f"Bye. Resume with:  python -m roastcmd.cli resume {self.cid}{radio}")
 
 
-def method_plan(**kw) -> CookPlan:
-    """CookPlan with the CLI's defaults for Alton Brown's current method (cold start at 250 F,
-    planner may move 200-300 F, sear at 550 F for ~10 min). models.CookPlan defaults are
-    left unchanged for other callers."""
-    base = dict(pull_temp_f=118.0, low_oven_f=250.0, oven_min_f=200.0, oven_max_f=300.0,
-                sear_oven_f=550.0, sear_min=10.0, cold_start=True)
-    base.update(kw)
-    return CookPlan(**base)
-
-
 def create_interactive(store: CookStore) -> Session:
     now = now_local()
     print("\nNew cook. Press Enter to accept [defaults].")
+    profile = ask_profile()
+    has_ribs = CUTS[profile.cut].has_ribs
+    ribs, bone_in = None, profile.bone_in
     weight = ask("Weight (lb)", cast=float)
-    ribs = ask("Number of ribs", default=max(1, round(weight / 2.3)), cast=int)
-    length = ask("Length along the backbone (in)", cast=float)
-    girth = ask("Girth: tape around the thickest part, bones included (in)", cast=float)
-    bone_in = ask("Bone-in? (y/n)", default="y").lower().startswith("y")
+    if has_ribs:
+        ribs = ask("Number of ribs", default=max(1, round(weight / 2.3)), cast=int)
+    length = ask("Length along the backbone (in)" if has_ribs else "Length (in)", cast=float)
+    girth = ask("Girth: tape around the thickest part, any bones included (in)", cast=float)
+    if has_ribs:
+        bone_in = ask_yes("Bone-in?", profile.bone_in)
     start = ask("Core temp when it goes in (F)", default=38.0, cast=float)
-    pull = ask("Pull temp (F)", default=118.0, cast=float)
-    cold = ask("Cold oven start (Alton Brown method)? (y/n)", default="y").lower().startswith("y")
-    oven = ask("Low-oven set point (F)", default=250.0, cast=float)
+    pull = ask("Pull temp (F)", default=profile.pull_temp_f, cast=float)
+    cold = ask_yes("Cold oven start?", profile.cold_start)
+    oven = ask("Low-oven set point (F)", default=profile.low_oven_f, cast=float)
     dinner_raw = ask("Dinner time (e.g. 18:30; blank = none)", optional=True)
     dinner = None
     if dinner_raw:
@@ -386,17 +405,19 @@ def create_interactive(store: CookStore) -> Session:
         if dinner < now:
             print(f"    note: {dinner:%H:%M} is earlier than now; using tomorrow")
             dinner += timedelta(days=1)
-    conv = ask("Convection fan on? (y/n)", default="n").lower().startswith("y")
-    plan = method_plan(pull_temp_f=pull, dinner_time=dinner, low_oven_f=oven, convection=conv, cold_start=cold)
-    if not ask(f"Rest {plan.rest_min:.0f} min, sear preheat {plan.sear_preheat_min:.0f} min, sear "
-               f"{plan.sear_min:.0f} min, buffer {plan.buffer_min:.0f} min. OK? (y/n)", default="y").lower().startswith("y"):
+    conv = ask_yes("Convection fan on?", profile.convection)
+    uncovered = ask_yes("Rest uncovered (no foil)?", profile.rest_uncovered)
+    plan = plan_for(profile.id, pull_temp_f=pull, dinner_time=dinner, low_oven_f=oven, convection=conv,
+                    cold_start=cold, rest_uncovered=uncovered)
+    if not ask_yes(f"Rest {plan.rest_min:.0f} min, sear preheat {plan.sear_preheat_min:.0f} min, sear "
+                   f"{plan.sear_min:.0f} min, buffer {plan.buffer_min:.0f} min. OK?", True):
         plan.rest_min = ask("Rest (min)", default=plan.rest_min, cast=float)
         plan.sear_preheat_min = ask("Sear preheat (min)", default=plan.sear_preheat_min, cast=float)
         plan.sear_min = ask("Sear (min)", default=plan.sear_min, cast=float)
         plan.buffer_min = ask("Buffer (min)", default=plan.buffer_min, cast=float)
     label = ask("Label (optional)", optional=True) or ""
     roast = Roast(weight_lb=weight, length_in=length, girth_in=girth, bone_in=bone_in, ribs=ribs,
-                  start_temp_f=start)
+                  start_temp_f=start, cut=profile.cut)
     cid = store.create(roast, plan, now, label)
     eng = CookEngine(roast, plan)
     s = Session(store, cid, eng)

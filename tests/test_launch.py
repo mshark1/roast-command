@@ -1,8 +1,8 @@
 import socket
 from datetime import datetime, timedelta
 
-from roastcmd.cli import method_plan
 from roastcmd.models import Phase, PhaseEvent, Roast
+from roastcmd.profiles import plan_for
 from roastcmd.server.launch import port_in_use, unfinished_cook
 from roastcmd.store import CookStore
 
@@ -12,7 +12,7 @@ NOW = datetime.now().astimezone()
 def test_unfinished_cook(tmp_path):
     store = CookStore(tmp_path)
     assert unfinished_cook(store, NOW) is None
-    cid = store.create(Roast(9, 8, 22), method_plan(), NOW)
+    cid = store.create(Roast(9, 8, 22), plan_for(), NOW)
     assert unfinished_cook(store, NOW) is None  # never went in the oven
     store.append_event(cid, PhaseEvent(NOW - timedelta(hours=2), Phase.LOW_ROAST, 250))
     assert unfinished_cook(store, NOW) == cid
