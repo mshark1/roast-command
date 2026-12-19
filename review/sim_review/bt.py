@@ -1,5 +1,6 @@
 import sys, json, time, numpy as np
-sys.path.insert(0, r"C:/Users/user0/Documents/Projects/roast-command"); sys.path.insert(0,".")
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import simx
 from simx import make_cook
 from roastcmd.backtest import replay

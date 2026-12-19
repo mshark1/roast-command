@@ -2,14 +2,15 @@
 # Low-ish poly, evenly faceted, flat shaded, per-face thermal vertex colors.
 # Blender coords: X = length (spine axis), Y = across (+Y = fat-cap / tapering side), Z = up.
 #
-# Run inside Blender 4.x:  exec(open(r".../assets/build_roast_retro.py").read())
+# Run inside Blender 4.x:  OUT = r".../assets/"; exec(open(OUT + "build_roast_retro.py").read())
 # Builds export objects in collection "RoastCommand" and the style-test preview rig in
 # "RoastCommand_Preview" (scene "RoastCommand"; both collections are cleared first).
 # Then call render_preview() / export_all() / save_blend_copy() (or set RUN_OUTPUT = True first).
 import bpy, bmesh, math, json, os
 from mathutils import Vector
 
-OUT = "C:/Users/user0/Documents/Projects/roast-command/assets/"
+# Output folder (trailing slash). Set OUT before exec(), where __file__ is undefined.
+OUT = globals().get("OUT") or os.path.dirname(os.path.abspath(__file__)).replace("\\", "/") + "/"
 L = 0.19              # 7.5 in: 3-rib-equivalent, ~7 lb roast
 N_RIBS = 3            # reference only (boneless model)
 N_PROF = 48           # profile points (~11 mm edges)

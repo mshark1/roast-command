@@ -54,14 +54,14 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "speed": 1,                            // demo/replay time multiplier; 1 = live
   "mode": "live",                        // "live" | "demo" | "replay"
   "can_control": true,
-  "cook_id": "2026-12-24_1340_xmas",     // null = no active cook: pages show the setup prompt
+  "cook_id": "20261224-1340-xmas",       // null = no active cook: pages show the setup prompt
   "phase": "low_roast",                  // setup|low_roast|rest|sear_preheat|sear|done
   "oven_setpoint_f": 250,
   "roast": { /* models.Roast as a dict */ },
   "plan":  { /* models.CookPlan as a dict; dinner_time ISO or null */ },
   "profile": {                       // profiles.display_info(); null when there is no cook
     "id": "prime-rib-cold-start",    // id and name are null for cooks without a known profile
-    "name": "Prime rib, cold start",
+    "name": "Prime rib, medium-rare", // ends in " (changed)" if the cook departs from the method
     "cut": "prime_rib", "cut_name": "prime rib",
     "safe_temp_f": null,             // e.g. 165 for chicken: must be reached before serving
     "visual": "rib_roast"            // 3D look, see web/js/looks.js; unknown = standard roast
@@ -81,7 +81,7 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
     { "phase": "rest", "start": "...", "estimated": true }
   ],
   "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "..." },
-  "peak_temp_f": null                // predicted carryover peak, when the engine provides it
+  "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull
 }
 ```
 
@@ -97,13 +97,18 @@ Notes for page builders:
   uncertainty yet, so draw the cone from `pull_time_lo` and `pull_time_hi` only, and
   label it as the pull-time range.
 * `prediction.notes` are plain strings. A note starting with "PULL NOW" is an alarm. Notes
-  starting with "NOT SAFE" (poultry below its safe temperature) and ones that mention "off-center", "hot" or "cold" are warnings.
+  starting with "NOT SAFE" (poultry below its safe temperature) and ones that mention "off-center",
+  "hot" or "cold" are warnings. Pages must always show a "NOT SAFE" note, whatever else they cap.
+* `peak_temp_f` is a prediction for the coolest meat probe, in every phase: label it "expected", not
+  "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
+  raised if that probe reads higher during the rest; sear readings do not count.
 * `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`.
 
 ## Commands (need the control key)
 
 `POST /api/command` takes `{"cmd": ..., "args": {...}, "t": iso | null}`, where `t` defaults to now
-and lets a command be backdated. The response is `{"ok": bool, "message": str}`, followed by a
+and lets a command be backdated by up to 48 hours. Temperatures outside a plausible range are refused
+(`roastcmd/limits.py`); `POST /api/cook` checks its values the same way, as a 400 naming the field. The response is `{"ok": bool, "message": str}`, followed by a
 pushed `state` update.
 
 | cmd | args | Same as CLI |

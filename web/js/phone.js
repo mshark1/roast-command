@@ -40,7 +40,7 @@ function render() {
   const d = derive(), { P, plan, roast } = d;
   $('chip').textContent = phaseName(st) + (st.oven_setpoint_f != null ? ' · ' + f0(st.oven_setpoint_f) + '°F' : '');
   $('countL').textContent = target(d)[0];
-  $('pa').innerHTML = d.phase === 'low_roast' || d.phase === 'setup' ? `Pull at ${ampm(d.pull)} <span>at ${f0(plan.pull_temp_f)}°F</span>` : d.phase === 'done' ? 'Carve and enjoy' : `Pulled ${ampm(d.pt.actual.rest)}${st.peak_temp_f != null ? ` <span>· peak ${f1(st.peak_temp_f)}°F</span>` : ''}`;
+  $('pa').innerHTML = d.phase === 'low_roast' || d.phase === 'setup' ? `Pull at ${ampm(d.pull)} <span>at ${f0(plan.pull_temp_f)}°F</span>` : d.phase === 'done' ? 'Carve and enjoy' : `Pulled ${ampm(d.pt.actual.rest)}${st.peak_temp_f != null ? ` <span>· expected peak ${f1(st.peak_temp_f)}°F</span>` : ''}`;
   if (d.lo != null && d.hi != null && ['low_roast', 'setup'].includes(d.phase)) {
     const a = Math.min(d.lo, d.latest ?? d.lo) - 20 * MIN, b = Math.max(d.hi, d.latest ?? d.hi) + 20 * MIN, x = v => ((v - a) / (b - a) * 100).toFixed(1) + '%';
     $('rng').hidden = false;
@@ -51,7 +51,7 @@ function render() {
   const el = $('st'); el.style.background = s[2]; el.style.borderColor = s[3];
   el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${s[4]}</svg><div><b style="color:${s[1]}">${s[0]}${m != null && (P.status === 'behind' || P.status === 'ahead') ? ' ' + m + ' min' : ''}</b><span>Dinner ready ${ampm(readyTime(st))} · target ${d.dinner != null ? ampm(d.dinner) : 'not set'}</span></div>`;
   $('core').innerHTML = f1(d.core) + '<sup>°F</sup>';
-  $('coreS').textContent = d.core != null && d.phase === 'low_roast' ? (plan.pull_temp_f - d.core).toFixed(1) + '° to ' + f0(plan.pull_temp_f) + '°F' : st.peak_temp_f != null ? 'peak ' + f1(st.peak_temp_f) + '°F' : 'pull at ' + f0(plan.pull_temp_f) + '°F';
+  $('coreS').textContent = d.core != null && d.phase === 'low_roast' ? (plan.pull_temp_f - d.core).toFixed(1) + '° to ' + f0(plan.pull_temp_f) + '°F' : st.peak_temp_f != null ? 'expected peak ' + f1(st.peak_temp_f) + '°F' : 'pull at ' + f0(plan.pull_temp_f) + '°F';
   const s0 = roast.start_temp_f ?? 38;
   $('coreM').style.width = d.core != null ? Math.max(0, Math.min(100, (d.core - s0) / (plan.pull_temp_f - s0) * 100)).toFixed(1) + '%' : '0%';
   // slice
@@ -94,7 +94,7 @@ function renderNext(d) {
   } else if (d.phase === 'rest') { a = `Heat the oven to ${f0(plan.sear_oven_f)}°F now`; why = `It preheats while the roast rests ${restStyle(plan)}, probe in. Pull the probe before the sear.`; }
   else if (d.phase === 'sear_preheat') { a = `Roast back in at ${ampm(t.sear)}`; why = 'When the oven reaches sear temperature.'; info = false; }
   else if (d.phase === 'sear') { a = `Out at ${ampm(t.done)}`; why = `${f0(plan.sear_min)} min sear for the crust.`; }
-  else if (d.phase === 'done') { a = 'Carve and serve'; why = st.peak_temp_f != null ? `Peaked at ${f1(st.peak_temp_f)}°F.` : ''; }
+  else if (d.phase === 'done') { a = 'Carve and serve'; why = st.peak_temp_f != null ? `Expected peak if left to rest: ${f1(st.peak_temp_f)}°F.` : ''; }
   if (st.can_control) {
     if (r && d.phase === 'low_roast' && !info) btns += `<button data-act="sp" data-sp="${r.oven_setpoint_f}">Done, oven at ${f0(r.oven_setpoint_f)}°F</button>`;
     const nx = d.phase === 'rest' && !hasSear(plan) ? ['done', 'Rested · served'] : NEXT[d.phase];

@@ -1,8 +1,9 @@
 # Radio setup: ThermoPro TP-08S / TP-07S -> rtl_433 -> Roast Command (Windows 11)
 
 This guide covers buying an RTL-SDR dongle, installing the driver, running `rtl_433`, and
-mapping each physical probe to a Roast Command `probe_id`. None of this has been tested on
-real hardware yet. Steps marked **VERIFY** are the ones to check when the dongle arrives.
+mapping each physical probe to a Roast Command `probe_id`. Sections 0-8 were written before the
+hardware arrived, so **VERIFY** marks what was still uncertain then. Section 9 records what has
+since been confirmed on real hardware.
 
 ## 0. What the research says
 

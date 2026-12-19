@@ -33,7 +33,7 @@
  },
  "profile": {
   "id": "prime-rib-cold-start",
-  "name": "Prime rib, cold start",
+  "name": "Prime rib, medium-rare",
   "cut": "prime_rib",
   "cut_name": "prime rib",
   "safe_temp_f": null,
@@ -282,6 +282,7 @@
    "oven_offset_f": 1.7,
    "oven_setpoint_f": 250.0,
    "carryover_f": -2.9,
+   "peak_temp_f": 119.6,
    "target_pull_time": "2026-12-24T18:00:00-08:00",
    "geometry": "R_eff 2.62 in (girth-R 3.66 in, area-R 2.93 in), end factor 1.10"
   },

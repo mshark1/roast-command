@@ -23,10 +23,24 @@ jobs:
         # Windows is where the live cook runs; Linux is the cheap second opinion.
         os: [windows-latest, ubuntu-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
           cache: pip
       - run: python -m pip install -r requirements.txt
       - run: python -m pytest -q
+      # Tests show the code runs; the backtest shows the predictions are still accurate. It
+      # replays 40 simulated cooks (about 20 s) and fails if the goal line is not met. The full
+      # table goes on the run's summary page.
+      - name: Backtest
+        shell: bash
+        run: |
+          python -m roastcmd.backtest | tee backtest.txt
+          {
+            echo "### Backtest (${{ matrix.os }})"
+            echo '```'
+            cat backtest.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -q -- '-> MET' backtest.txt

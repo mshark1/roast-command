@@ -11,7 +11,7 @@ To add a prime rib variation, add a Profile to PROFILES. A new cut also needs an
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from typing import Any
 
 from .models import CookPlan, Roast
@@ -64,19 +64,29 @@ CUTS = {c.id: c for c in (
         probe2_hint="in the inner thigh, close to the body, not touching bone", example=(4.5, 8.0, 17.0)),
 )}
 
+_COLD_START = Profile(
+    id="prime-rib-cold-start",
+    name="Prime rib, medium-rare",
+    description="Alton Brown's method: into a cold oven, low roast, uncovered rest, hot sear.",
+    pull_options=((115.0, "Rare after rest and sear"),
+                  (118.0, "Medium-rare after carryover (recommended)"),
+                  (120.0, "Medium-rare"),
+                  (125.0, "Medium-rare to medium"),
+                  (130.0, "Medium")),
+    pull_temp_f=118.0, low_oven_f=250.0, oven_min_f=200.0, oven_max_f=300.0,
+    rest_min=30.0, rest_uncovered=True, sear_oven_f=550.0, sear_preheat_min=15.0, sear_min=10.0,
+    cold_start=True)
+
 PROFILES = (
-    Profile(
-        id="prime-rib-cold-start",
-        name="Prime rib, cold start",
-        description="Alton Brown's method: into a cold oven, low roast, uncovered rest, hot sear.",
-        pull_options=((115.0, "Rare after rest and sear"),
-                      (118.0, "Medium-rare after carryover (recommended)"),
-                      (120.0, "Medium-rare"),
-                      (125.0, "Medium-rare to medium"),
-                      (130.0, "Medium")),
-        pull_temp_f=118.0, low_oven_f=250.0, oven_min_f=200.0, oven_max_f=300.0,
-        rest_min=30.0, rest_uncovered=True, sear_oven_f=550.0, sear_preheat_min=15.0, sear_min=10.0,
-        cold_start=True),
+    _COLD_START,
+    replace(_COLD_START, id="prime-rib-rare", name="Prime rib, rare", pull_temp_f=115.0,
+            description="The same cold-start method, pulled earlier."),
+    replace(_COLD_START, id="prime-rib-medium", name="Prime rib, medium", pull_temp_f=130.0,
+            description="The same cold-start method, pulled later."),
+    replace(_COLD_START, id="prime-rib-preheated", name="Prime rib, low and slow",
+            description="Into a preheated 200-degree oven for a longer, gentler roast, then a tented rest and hot sear.",
+            low_oven_f=200.0, oven_min_f=170.0, oven_max_f=250.0, cold_start=False,
+            rest_uncovered=False, sear_oven_f=500.0, sear_min=8.0),
     # No sear (sear_min=0): the skin browns during the roast. bone_in=False because that flag adds the
     # shielding of a rib rack, which a bird doesn't have; without it the model's times fit a chicken.
     Profile(
@@ -96,6 +106,8 @@ _PLAN_FIELDS = [f.name for f in fields(CookPlan) if f.name in {g.name for g in f
 
 def get_profile(profile_id: str | None = None) -> Profile:
     """The profile with this id (default: the first one). ValueError if there is none."""
+    if profile_id is not None and not isinstance(profile_id, str):
+        raise ValueError("profile must be a profile id (text)")
     if not profile_id:
         return DEFAULT_PROFILE
     try:
@@ -108,6 +120,20 @@ def plan_for(profile_id: str | None = None, **overrides: Any) -> CookPlan:
     """A CookPlan with the profile's defaults, then any CookPlan field the cook changed."""
     p = get_profile(profile_id)
     return CookPlan(**{**{k: getattr(p, k) for k in _PLAN_FIELDS}, "profile": p.id, **overrides})
+
+
+def check_cut(cut: Any) -> None:
+    """ValueError for a cut the app doesn't know: it would be timed as a rib roast whatever it is."""
+    if not isinstance(cut, str) or cut not in CUTS:
+        raise ValueError(f"unknown cut {cut!r} (have: {', '.join(CUTS)})")
+
+
+def is_changed(p: Profile, plan: CookPlan) -> bool:
+    """True if the cook no longer follows the method its profile names. Timing settings and oven moves
+    within the profile's range don't count: the planner suggests those during a normal cook."""
+    method = ("pull_temp_f", "cold_start", "rest_uncovered", "sear_oven_f", "sear_min")
+    return (any(getattr(plan, k) != getattr(p, k) for k in method)
+            or not p.oven_min_f <= plan.low_oven_f <= p.oven_max_f)
 
 
 def cut_name(cut: str) -> str:
@@ -134,7 +160,8 @@ def display_info(roast: Roast, plan: CookPlan) -> dict[str, Any]:
     """What the pages need to label and draw a cook. Works for cooks saved before profiles
     existed and for profiles that have since been removed (id / name None, standard look)."""
     p = _BY_ID.get(plan.profile or "")
-    return {"id": p.id if p else None, "name": p.name if p else None,
+    name = p.name + (" (changed)" if is_changed(p, plan) else "") if p else None
+    return {"id": p.id if p else None, "name": name,
             "cut": roast.cut, "cut_name": cut_name(roast.cut), "safe_temp_f": safe_temp_f(roast.cut),
             "visual": p.visual if p else DEFAULT_PROFILE.visual}
 

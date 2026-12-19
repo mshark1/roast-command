@@ -15,12 +15,13 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from .. import planner, profiles
 from ..cli import PHASE_CMDS, parse_clock
 from ..engine import CookEngine
+from ..limits import check_cook, check_when
 from ..models import CookPlan, Phase, Roast
 from ..session import PROBES, CookSession, RadioError, RealClock
 from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
@@ -61,7 +62,10 @@ def dumps(v: Any) -> str:
 
 
 def _aware(t: datetime) -> datetime:
-    return t if t.tzinfo else t.astimezone()
+    try:
+        return t if t.tzinfo else t.astimezone()
+    except (OSError, OverflowError):  # Windows has no local time zone for years before 1970
+        raise ValueError(f"can't use the date {t:%Y-%m-%d}") from None
 
 
 def schedule_for(eng: CookEngine, pred) -> list[dict[str, Any]]:
@@ -263,8 +267,7 @@ class Hub:
             raise ValueError("no active cook (start one on the setup page)")
         now = s.now()
         t = _aware(t) if t else now
-        if t > now + timedelta(minutes=5):
-            raise ValueError(f"{t:%H:%M} is in the future")
+        check_when(t, now)
         sp = args.get("setpoint_f")
         sp = None if sp is None else float(sp)
         if cmd in PHASE_CMDS:
@@ -299,6 +302,8 @@ class Hub:
         plan = plan_from_body(body.get("plan") or {}, now)
         p = profiles.get_profile(plan.profile)
         roast = roast_from_dict({"cut": p.cut, "bone_in": p.bone_in, **(body.get("roast") or {})})
+        profiles.check_cut(roast.cut)
+        check_cook(roast, plan)
         eng = CookEngine(roast, plan)  # rejects a bad roast, so build it before anything is on disk
         cid = self.store.create(roast, plan, now, str(body.get("label") or ""))
         self.set_session(CookSession(self.store, cid, eng, clock=self.clock))
@@ -369,6 +374,7 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
                   bone_in=_flag(q["bone_in"]) if "bone_in" in q else p.bone_in, cut=q.get("cut", p.cut),
                   ribs=int(float(ribs)) if ribs is not None else None,
                   start_temp_f=num("start_temp_f", 38.0))
+    profiles.check_cut(roast.cut)
     flags = ("cold_start", "convection", "rest_uncovered")
     plan = plan_from_body({f.name: q[f.name] if f.name in ("dinner_time", "profile") else
                            _flag(q[f.name]) if f.name in flags else float(q[f.name])
