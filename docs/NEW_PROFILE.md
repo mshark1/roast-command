@@ -76,7 +76,7 @@ in `roastcmd/limits.py`; they catch typos, so being inside them does not make a 
 | `pull_temp_f` | F, 90-210 | Engine, planner | Must be one of `pull_options`. Center temperature when it leaves the oven, before carryover. |
 | `low_oven_f` | F, 60-700 | Engine, planner | Starting set point, from your sources. Also the only oven temperature when there is no sear. |
 | `oven_min_f`, `oven_max_f` | F, 60-700 | Planner, setup page table | The range the planner may move the oven in when dinner is early or late. Every value in it must still give good food. A cook outside it shows as "(changed)". The existing ranges are 75-100 F wide. The setup page lists `oven_min_f` and every 10 F above it, so put `low_oven_f` on one of those steps. |
-| `rest_min` | min, 0-600 | Engine, schedule | Rest before the sear, or before carving. It delays dinner. |
+| `rest_min` | min, 0-600 | Engine, schedule | Rest before the sear, or before carving. It delays dinner, and the probes can't correct it: see "Check the rest and the sear". |
 | `rest_uncovered` | bool | Engine (heat loss), advice text | True for a bare rest that keeps the surface dry, False for tented with foil. |
 | `sear_min` | min, 0-600 | Everything | 0 means no sear: roast, rest, serve. |
 | `sear_oven_f`, `sear_preheat_min` | F, 60-700; min, 0-600 | Schedule, advice | Preheating overlaps the rest. Without a sear use `low_oven_f` and 0. |
@@ -105,6 +105,24 @@ at the end: the first one is the default.
 
 A field you add to `Cut` reaches the pages only if you also add it to `catalog()`, and to
 [VIEW_STATE.md](VIEW_STATE.md).
+
+### Check the rest and the sear
+
+Do this for every new profile, including a new method on an existing cut. The probes correct a wrong roast
+time while the cook runs. Nothing corrects a wrong rest, so it must be right before the cook starts.
+
+```
+python -m roastcmd.profile_check <profile-id> --size <lb> <length in> <girth in>
+```
+
+It simulates the roast, rest and sear in 3D. Run it for a small, a typical and a large piece.
+
+- **Rest:** choose a value inside the "rest settled after" range, at the typical size. Never copy the rest from
+  a cut of another thickness: the top loin took 30 min from prime rib and needed 20.
+- **Center at carving:** must match what the pull option promises.
+- **`CHECK` lines:** fix the profile, or explain in the PR why the simulation is wrong for this cut.
+- It is a simulation, without bones or a fat cap. A logged cook overrules it. It can't do a cut that is not solid,
+  such as a bird: use published rests for those.
 
 ## 4. Temperatures and food safety
 
@@ -162,7 +180,10 @@ someone is using.
    - `TIP`: the middle of the thickest part of the section. For a solid cut use the deepest point.
    - `view`: keep `body_length_m`. The default probe positions fit a section about 5 in tall and 8 in wide.
      For anything else set all four: the top of each needle goes 35-45 mm above the outline, or the
-     needles take up the picture.
+     needles take up the picture. For a flat cut, bring the probes in from the sides instead, 35-45 mm
+     outside the outline, from opposite sides and with both tips on the cut face (see `build_top_loin.py`).
+   - A flat surface needs soft lumps, or the viewer has no edges to draw. Use one wave along X plus one along Y:
+     a wave that mixes them twists the faces and draws messy diagonals.
    - The volume limits in the `assert`: use the weight divided by about 1.05 kg/L, plus or minus 20%.
 3. **Build it** with the command in ["Building a model"](../assets/ROAST_MODEL.md#building-a-model).
 4. **Check it:** `python assets/check_model.py <look>` must pass.
@@ -290,6 +311,7 @@ Fill in the template. As well as the points in [AGENTS.md](../AGENTS.md), includ
 
 - **Values:** a table of the profile's numbers, with a source for each temperature and time.
 - **Safety:** the safe minimum and its source, the carryover value and why.
+- **Rest and sear:** the `profile_check` output.
 - **Model fit:** roundness, and p10/p50/p90 next to published times for two or three sizes.
 - **3D:** screenshots (mid-cook and inspect), triangle count and the result of `check_model.py`.
 - **Not tested:** whether anyone has cooked it for real, and the radio.
@@ -299,6 +321,7 @@ Fill in the template. As well as the points in [AGENTS.md](../AGENTS.md), includ
 
 - [ ] Kind A, B or C decided; nothing from kind D needed
 - [ ] New cut: roundness 0.62-1, p50 inside published times
+- [ ] `profile_check` run for three sizes, with no unexplained `CHECK` line
 - [ ] Sources noted; `safe_temp_f` and `carryover_f` set, or a maintainer agreed to leave them out
 - [ ] Every pull option reaches `safe_temp_f` after carryover
 - [ ] Description starts with "Experimental" for a new cut without a logged cook
