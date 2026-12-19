@@ -368,3 +368,13 @@ def test_demo_advances_and_predicts(tmp_path):
         assert (datetime.fromisoformat(st["now"]) - t0).total_seconds() > 200  # virtual clock runs fast
         assert {p["probe_id"] for p in st["probes"]} == {"tp08s-1", "tp08s-2", "tp07s-1"}
         assert st["schedule"] and st["schedule"][0]["phase"] == "low_roast"
+
+
+@pytest.mark.parametrize("cookers", [{"low_roast": "smoker"}, 0, False, "", [], {}])
+def test_new_cook_cannot_name_cookers_yet(live, cookers):
+    c, hub = live
+    before = set(hub.store.root.iterdir())
+    body = {**COOK, "plan": {**COOK["plan"], "cookers": cookers}}
+    r = c.post("/api/cook", json=body, headers={"X-Roast-Key": KEY})
+    assert r.status_code == 400 and "cookers cannot be set yet" in r.text
+    assert set(hub.store.root.iterdir()) == before  # no half-written cook for resume to pick up
