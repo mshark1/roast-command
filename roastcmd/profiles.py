@@ -109,7 +109,7 @@ PROFILES = (
     replace(_LOW_AND_SLOW, id="top-loin-low-slow", name="Top loin, low and slow",
             description="Experimental: the timing has not been checked against a real top loin, so go by the probe. "
                         "Boneless strip roast in a preheated 200-degree oven, a tented rest, then a short hot sear.",
-            sear_min=5.0, cut="top_loin", bone_in=False),
+            sear_min=5.0, cut="top_loin", bone_in=False, visual="top_loin"),
 )
 DEFAULT_PROFILE = PROFILES[0]
 _BY_ID = {p.id: p for p in PROFILES}

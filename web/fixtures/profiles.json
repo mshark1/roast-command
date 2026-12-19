@@ -289,7 +289,7 @@
    "cold_start": false,
    "cut": "top_loin",
    "bone_in": false,
-   "visual": "rib_roast",
+   "visual": "top_loin",
    "cut_name": "top loin roast",
    "has_ribs": false,
    "safe_temp_f": null,
