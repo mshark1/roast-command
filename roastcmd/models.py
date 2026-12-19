@@ -80,6 +80,8 @@ class CookPlan:
     buffer_min: float = 20.0           # aim to finish the low roast this much early
     convection: bool = False
     cold_start: bool = False           # roast goes into a cold oven, then it is switched on
+    rest_uncovered: bool = False       # rest bare in a warm spot instead of tented with foil
+    profile: str | None = None         # profiles.Profile id the plan started from (values are copied, not linked)
 
 
 @dataclass

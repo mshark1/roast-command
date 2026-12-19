@@ -20,9 +20,10 @@
     <h1>Measure the roast</h1>
     <p class="sub">Measure it cold, straight from the fridge, just before it goes in. The planner works backward from dinner.</p>
     <form class="f" id="form" autocomplete="off" onsubmit="return false">
+      <label class="wide">Cook profile<div class="in"><select id="profile" disabled><option>Loading…</option></select></div><span class="hint" id="profileHint"></span></label>
       <label>Weight<div class="in"><input id="weight" type="number" inputmode="decimal" step="0.1" min="2" max="25" value="9.6"><span>lb</span></div></label>
-      <label>Ribs (bones)<div class="seg" id="ribs" role="group" aria-label="Ribs"></div></label>
-      <label>Length along the bones<div class="in"><input id="length" type="number" inputmode="decimal" step="0.5" min="3" max="30" value="9.5"><span>in</span></div><span class="hint">Measure it; roughly 2–2.5 in per rib</span></label>
+      <label data-ribs hidden>Ribs (bones)<div class="seg" id="ribs" role="group" aria-label="Ribs"></div></label>
+      <label><span>Length<span data-ribs hidden> along the bones</span><span data-noribs>, end to end</span></span><div class="in"><input id="length" type="number" inputmode="decimal" step="0.5" min="3" max="30" value="9.5"><span>in</span></div><span class="hint">Measure it<span data-ribs hidden>; roughly 2–2.5 in per rib</span></span></label>
       <label>Girth at the thickest part<div class="in"><input id="girth" type="number" inputmode="decimal" step="0.5" min="8" max="40" value="23"><span>in</span></div><span class="hint">Drives cook time more than weight</span></label>
       <div class="measure wide">
         <svg viewBox="0 0 200 150" role="img" aria-label="How to measure girth with a string">
@@ -30,34 +31,35 @@
           <path d="M30,110 C22,70 40,32 90,26 C140,20 175,44 178,84 C180,112 160,128 120,130 C80,132 38,130 30,110Z" fill="#8a4a28"/>
           <path d="M44,104 C38,76 54,46 92,42 C132,38 160,58 162,86 C163,106 148,118 118,119 C86,120 50,120 44,104Z" fill="#c42a3a"/>
           <path d="M58,98 C54,78 68,58 94,56 C124,54 146,70 147,88 C147,102 134,108 116,108 C90,109 62,110 58,98Z" fill="#d6505a" opacity=".7"/>
-          <ellipse cx="150" cy="112" rx="14" ry="8" fill="#efe4cc"/>
+          <ellipse data-ribs hidden cx="150" cy="112" rx="14" ry="8" fill="#efe4cc"/>
           <path d="M28,110 C18,66 40,24 92,20 C146,15 182,44 184,86 C186,116 162,134 120,136 C78,138 34,134 28,110Z" fill="none" stroke="#ffd36a" stroke-width="3" stroke-dasharray="7 4"/>
           <circle cx="28" cy="108" r="5" fill="#ffd36a"/>
           <path d="M20,40 l8,12 M14,52 l14,0" stroke="#ffd36a" stroke-width="2" fill="none"/>
           <text x="6" y="34" font-size="13" fill="#eef2f6" font-family="inherit">string</text>
         </svg>
         <div>
-          <p><b>Girth with a string:</b> wrap a piece of kitchen string all the way around the thickest part, across the bones, snug but not squeezing.</p>
+          <p><b>Girth with a string:</b> wrap a piece of kitchen string all the way around the thickest part<span data-ribs hidden>, across the bones</span>, snug but not squeezing.</p>
           <p>Pinch where it meets, lay the string flat on a tape measure, and enter that length.</p>
         </div>
       </div>
       <label>Starting core temp<div class="in"><input id="start" type="number" inputmode="decimal" step="1" min="30" max="80" value="38"><span>°F</span></div><span class="hint">Probe the center before it goes in</span></label>
-      <label>Bone<div class="seg" id="bone" role="group" aria-label="Bone in or boneless"><button type="button" aria-pressed="true" data-v="1">Bone-in</button><button type="button" aria-pressed="false" data-v="0">Boneless</button></div></label>
+      <label data-ribs hidden>Bone<div class="seg" id="bone" role="group" aria-label="Bone in or boneless"><button type="button" data-v="1">Bone-in</button><button type="button" data-v="0">Boneless</button></div></label>
       <label class="wide">Pull temperature (center)<div class="seg" id="pull" role="group" aria-label="Pull temperature"></div><span class="hint" id="pullHint"></span></label>
-      <label>Oven start<div class="seg" id="cold" role="group" aria-label="Oven start"><button type="button" aria-pressed="true" data-v="1">Cold start</button><button type="button" aria-pressed="false" data-v="0">Preheated</button></div><span class="hint">Alton Brown: roast in a cold oven, then turn it on</span></label>
-      <label>Low oven set point<div class="in"><input id="oven" type="number" inputmode="numeric" step="10" min="200" max="300" value="250"><span>°F</span></div><span class="hint">Planner may move it within 200–300 °F</span></label>
+      <label>Oven start<div class="seg" id="cold" role="group" aria-label="Oven start"><button type="button" data-v="1">Cold start</button><button type="button" data-v="0">Preheated</button></div><span class="hint">Cold start: roast in a cold oven, then turn it on</span></label>
+      <label>Low oven set point<div class="in"><input id="oven" type="number" inputmode="numeric" step="10"><span>°F</span></div><span class="hint" id="ovenHint"></span></label>
       <label>Dinner on the table<div class="in"><input id="dinner" type="time" step="300" value="19:00"></div><span class="hint">Leave blank for no target</span></label>
       <label>Label<div class="in"><input id="label" type="text" maxlength="40" placeholder="xmas"></div><span class="hint">Shows in the cook id and header</span></label>
     </form>
     <details>
       <summary>Advanced: rest, sear, buffer</summary>
       <div class="f" style="margin-top:12px">
-        <label>Rest (uncovered)<div class="in"><input id="rest" type="number" step="5" min="10" max="90" value="30"><span>min</span></div></label>
-        <label>Sear oven<div class="in"><input id="searF" type="number" step="25" min="450" max="550" value="550"><span>°F</span></div></label>
-        <label>Sear preheat<div class="in"><input id="pre" type="number" step="1" min="5" max="40" value="15"><span>min</span></div></label>
-        <label>Sear<div class="in"><input id="sear" type="number" step="1" min="4" max="15" value="10"><span>min</span></div></label>
-        <label>Safety buffer<div class="in"><input id="buffer" type="number" step="5" min="0" max="60" value="20"><span>min</span></div><span class="hint">Aim to finish the low roast this early</span></label>
-        <label>Convection<div class="seg" id="conv" role="group" aria-label="Convection"><button type="button" aria-pressed="true" data-v="0">Off</button><button type="button" aria-pressed="false" data-v="1">On</button></div></label>
+        <label><span id="restLabel">Rest</span><div class="in"><input id="rest" type="number" step="5" min="0"><span>min</span></div></label>
+        <label>Rest style<div class="seg" id="uncovered" role="group" aria-label="Rest style"><button type="button" data-v="1">Uncovered</button><button type="button" data-v="0">Tented</button></div><span class="hint">Tented: loosely covered with foil</span></label>
+        <label>Sear oven<div class="in"><input id="searF" type="number" step="25" min="0"><span>°F</span></div></label>
+        <label>Sear preheat<div class="in"><input id="pre" type="number" step="1" min="0"><span>min</span></div></label>
+        <label>Sear<div class="in"><input id="sear" type="number" step="1" min="0"><span>min</span></div></label>
+        <label>Safety buffer<div class="in"><input id="buffer" type="number" step="5" min="0"><span>min</span></div><span class="hint">Aim to finish the low roast this early</span></label>
+        <label>Convection<div class="seg" id="conv" role="group" aria-label="Convection"><button type="button" data-v="0">Off</button><button type="button" data-v="1">On</button></div></label>
       </div>
     </details>
   </section>
@@ -82,7 +84,7 @@
     <div class="p roastpic">
       <svg viewBox="0 0 420 170" role="img" aria-label="Roast with measured dimensions" id="pic"></svg>
       <div>
-        <div class="go"><button type="button" id="startBtn">Start cook</button><button type="button" class="s" id="resumeBtn">Resume last cook</button></div>
+        <div class="go"><button type="button" id="startBtn" disabled>Start cook</button><button type="button" class="s" id="resumeBtn">Resume last cook</button></div>
         <p class="msg" id="msg"></p>
       </div>
     </div>

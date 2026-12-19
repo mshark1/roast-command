@@ -18,8 +18,8 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from .. import planner
-from ..cli import PHASE_CMDS, method_plan, parse_clock
+from .. import planner, profiles
+from ..cli import PHASE_CMDS, parse_clock
 from ..engine import CookEngine
 from ..models import CookPlan, Phase, Roast
 from ..session import PROBES, CookSession, RadioError, RealClock
@@ -162,7 +162,7 @@ class Hub:
                  "gain": self.radio_cfg.get("gain") if self.radio_cfg else None, "last_packet": None}
         base = {"now": self.now(), "speed": self.speed, "mode": self.mode, "can_control": False,
                 "cook_id": None, "phase": Phase.SETUP.value, "oven_setpoint_f": None, "roast": None,
-                "plan": None, "events": [], "prediction": None, "prediction_history": [],
+                "plan": None, "profile": None, "events": [], "prediction": None, "prediction_history": [],
                 "probes": [], "schedule": [], "radio": radio, "peak_temp_f": None}
         if include_readings:
             base["readings"] = []
@@ -182,6 +182,7 @@ class Hub:
             base.update(
                 now=now, cook_id=s.cid, phase=phase.value, oven_setpoint_f=sp,
                 roast=asdict(eng.roast), plan=plan_to_dict(eng.plan),
+                profile=profiles.display_info(eng.roast, eng.plan),
                 events=[event_to_dict(e) for e in eng.events],
                 prediction=pred.to_dict() if pred else None,
                 prediction_history=list(s.prediction_history),
@@ -295,8 +296,10 @@ class Hub:
 
     def new_cook(self, body: dict) -> str:
         now = self.now()
-        roast = roast_from_dict(body.get("roast") or {})
         plan = plan_from_body(body.get("plan") or {}, now)
+        p = profiles.get_profile(plan.profile)
+        roast = roast_from_dict({"cut": p.cut, "bone_in": p.bone_in, **(body.get("roast") or {})})
+        profiles.check_cut(roast.cut)
         eng = CookEngine(roast, plan)  # rejects a bad roast, so build it before anything is on disk
         cid = self.store.create(roast, plan, now, str(body.get("label") or ""))
         self.set_session(CookSession(self.store, cid, eng, clock=self.clock))
@@ -327,7 +330,7 @@ def plan_from_body(d: dict, now: datetime) -> CookPlan:
     kw = {k: v for k, v in d.items() if k in names and v is not None}
     if isinstance(kw.get("dinner_time"), str):
         kw["dinner_time"] = parse_dinner(kw["dinner_time"], now)
-    return method_plan(**kw)
+    return profiles.plan_for(kw.pop("profile", None), **kw)
 
 
 def parse_dinner(raw: str | None, now: datetime) -> datetime | None:
@@ -362,12 +365,14 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
     if not (weight and length and girth):
         raise ValueError("weight_lb, length_in and girth_in are required")
     ribs = q.get("ribs")
+    p = profiles.get_profile(q.get("profile"))
     roast = Roast(weight_lb=weight, length_in=length, girth_in=girth,
-                  bone_in=_flag(q.get("bone_in", "true")),
+                  bone_in=_flag(q["bone_in"]) if "bone_in" in q else p.bone_in, cut=q.get("cut", p.cut),
                   ribs=int(float(ribs)) if ribs is not None else None,
                   start_temp_f=num("start_temp_f", 38.0))
-    flags = ("cold_start", "convection")
-    plan = plan_from_body({f.name: q[f.name] if f.name == "dinner_time" else
+    profiles.check_cut(roast.cut)
+    flags = ("cold_start", "convection", "rest_uncovered")
+    plan = plan_from_body({f.name: q[f.name] if f.name in ("dinner_time", "profile") else
                            _flag(q[f.name]) if f.name in flags else float(q[f.name])
                            for f in fields(CookPlan) if f.name in q}, now)
     rk = tuple(sorted(asdict(roast).items()))
@@ -401,6 +406,13 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
 
     app = FastAPI(title="Roast Command", lifespan=lifespan)
     app.state.hub = hub
+
+    @app.middleware("http")
+    async def revalidate(request: Request, call_next):
+        """Browsers must check for a newer file each time, so an update never runs with old scripts."""
+        r = await call_next(request)
+        r.headers.setdefault("Cache-Control", "no-cache")
+        return r
 
     def has_key(req_key: str | None) -> bool:
         return bool(req_key) and secrets.compare_digest(req_key, hub.key)
@@ -461,6 +473,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
         except (TypeError, KeyError) as e:  # the cook's files are there but do not load
             return j({"ok": False, "message": f"cook could not be loaded: {e}"}, 400)
         return j({"ok": True, "message": f"resumed {cid}", "cook_id": cid})
+
+    @app.get("/api/profiles")
+    async def get_profiles():
+        return j(profiles.catalog())
 
     @app.get("/api/plan_preview")
     async def get_plan_preview(request: Request):

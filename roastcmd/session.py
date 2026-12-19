@@ -177,7 +177,7 @@ class CookSession:
             self.add_event(phase, t, sp)
             out = [f"ok: {phase.value} at {fmt_t(t)}" + (f", oven {sp:.0f} F" if sp else "")]
             if phase == Phase.REST:
-                if self.eng.plan.cold_start:
+                if self.eng.plan.rest_uncovered:
                     out.append("Rest UNCOVERED in a warm spot, probe left in to watch carryover. "
                                f"Heat the oven to {self.eng.plan.sear_oven_f:.0f} F during the rest, then pull "
                                f"the probe and sear ~{self.eng.plan.sear_min:.0f} min.")

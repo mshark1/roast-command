@@ -4,6 +4,7 @@
 
 Writes
   web/fixtures/state.json          one mid-cook `State` (docs/VIEW_STATE.md), readings included
+  web/fixtures/profiles.json       the profile list, as GET /api/profiles returns it
   web/fixtures/cook_timeline.json  {"messages": [{"at": iso, "msg": <ws message>}, ...]}
                                    a whole cook from "no cook" through done, as the WebSocket
                                    would send it: snapshot, then readings / state / notice messages.
@@ -24,9 +25,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from roastcmd.cli import method_plan  # noqa: E402
 from roastcmd.engine import CookEngine  # noqa: E402
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast  # noqa: E402
+from roastcmd.profiles import catalog, display_info, plan_for  # noqa: E402
 
 TZ = timezone(timedelta(hours=-8))
 DAY = datetime(2026, 12, 24, tzinfo=TZ)
@@ -41,7 +42,7 @@ SETUP_T = at(13, 25)
 IN_T = at(13, 40)
 START_F = 38.0
 roast = Roast(weight_lb=9.6, length_in=9.5, girth_in=23.0, bone_in=True, ribs=4, start_temp_f=START_F)
-plan = method_plan(pull_temp_f=118.0, dinner_time=at(19, 0), low_oven_f=250.0)
+plan = plan_for(dinner_time=at(19, 0))
 COOK_ID = "2026-12-24_1340_xmas"
 SP_CHANGE = at(16, 20)   # user acknowledges "raise to 275" recommendation (exercise setpoint events)
 
@@ -241,7 +242,7 @@ def schedule(now: datetime, pred: dict | None) -> list[dict]:
 def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
     if not cook:
         s = {"now": iso(now), "speed": 1, "mode": "demo", "can_control": True, "cook_id": None,
-             "phase": None, "oven_setpoint_f": None, "roast": None, "plan": None, "events": [],
+             "phase": None, "oven_setpoint_f": None, "roast": None, "plan": None, "profile": None, "events": [],
              "prediction": None, "prediction_history": [], "probes": [], "schedule": [],
              "radio": {"enabled": True, "running": False, "gain": 30, "last_packet": None},
              "peak_temp_f": None}
@@ -260,7 +261,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
     s = {
         "now": iso(now), "speed": 1, "mode": "demo", "can_control": True, "cook_id": COOK_ID,
         "phase": ph.value, "oven_setpoint_f": sp_at(now),
-        "roast": dc(roast), "plan": dc(plan),
+        "roast": dc(roast), "plan": dc(plan), "profile": display_info(roast, plan),
         "events": [dc(e) for e in events_all if e.t <= now],
         "prediction": pred,
         "prediction_history": history(now),
@@ -277,6 +278,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
 
 
 def main():
+    (OUT / "profiles.json").write_text(json.dumps(catalog(), indent=1), encoding="utf-8")
     mid = at(16, 12)
     st = state(mid)
     (OUT / "state.json").write_text(json.dumps(st, indent=1), encoding="utf-8")

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from roastcmd.cli import method_plan
+from roastcmd.profiles import plan_for
 from roastcmd.engine import CookEngine
 from roastcmd.models import Phase, ProbeRole, Reading, Roast
 from roastcmd.server.app import Hub
@@ -40,7 +40,7 @@ def record(m, **kw):
 def cook(tmp_path):
     """(store, cook id, clock) of a cook with nothing logged yet."""
     store = CookStore(tmp_path / "cooks")
-    return store, store.create(ROAST, method_plan(), T0), Clock()
+    return store, store.create(ROAST, plan_for(None), T0), Clock()
 
 
 def write_log(store, cid, lines):
@@ -54,7 +54,7 @@ def resume(store, cid, clock):
 
 def test_resumed_history_matches_uninterrupted_session(cook):
     store, cid, clock = cook
-    live = CookSession(store, cid, CookEngine(ROAST, method_plan()), clock=clock)
+    live = CookSession(store, cid, CookEngine(ROAST, plan_for(None)), clock=clock)
     assert live.prediction_history == []
     events = {6: Phase.LOW_ROAST, 60: Phase.REST, 80: Phase.SEAR, 90: Phase.DONE}
     phases = set()
