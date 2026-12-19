@@ -71,7 +71,8 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
 ## Behavior notes
 
 * Predictions: live, at most every 30 s or right after a command. Demo and replay, every
-  virtual minute. `prediction_history` keeps one point per 5 (virtual) minutes.
+  virtual minute. `prediction_history` keeps one point per 5 (virtual) minutes. Resuming a cook
+  refills it from `predictions.jsonl`. Nothing is added once the cook is done.
 * Readings go out in batches, at most once a second. `state` goes out on every change and at
   least every 60 s.
 * `schedule` is derived: rest starts at the (predicted) pull. The oven heats to sear

@@ -21,7 +21,7 @@ from typing import Any
 
 from .engine import CookEngine
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
-from .store import CookStore
+from .store import CookStore, _dt
 
 PROBES = {
     "m": ("manual-meat-1", ProbeRole.MEAT), "m1": ("manual-meat-1", ProbeRole.MEAT),
@@ -30,6 +30,7 @@ PROBES = {
 }
 STALE_AFTER = timedelta(minutes=3)
 HISTORY_EVERY = timedelta(minutes=5)
+HISTORY_KEYS = ("computed_at", "pull_time", "pull_time_lo", "pull_time_hi", "dinner_ready_time")
 
 Listener = Callable[[dict[str, Any]], None]
 
@@ -91,6 +92,7 @@ class CookSession:
         # predictions
         self.prediction: Prediction | None = None
         self.prediction_history: list[dict[str, Any]] = []
+        self._restore_history()
         for r in eng.readings:
             self.probe_last[r.probe_id] = r
 
@@ -256,13 +258,37 @@ class CookSession:
                     self.store.append_prediction(self.cid, p)
                 except OSError:
                     pass
-            last = self.prediction_history[-1]["computed_at"] if self.prediction_history else None
-            if p.pull_time is not None and (last is None or now - last >= HISTORY_EVERY):
-                self.prediction_history.append({
-                    "computed_at": now, "pull_time": p.pull_time, "pull_time_lo": p.pull_time_lo,
-                    "pull_time_hi": p.pull_time_hi, "dinner_ready_time": p.dinner_ready_time})
+            self._add_history(vars(p))
         self.changed("prediction")
         return p
+
+    def _add_history(self, p: dict[str, Any]) -> None:
+        """Keep one point per HISTORY_EVERY. None once the cook is done: opening a finished cook
+        predicts again, and that point would stretch the chart to today."""
+        if p["pull_time"] is None or p["fitted_params"].get("phase") == Phase.DONE:
+            return
+        last = self.prediction_history[-1]["computed_at"] if self.prediction_history else None
+        if last is None or p["computed_at"] - last >= HISTORY_EVERY:
+            self.prediction_history.append({k: p[k] for k in HISTORY_KEYS})
+
+    def _restore_history(self) -> None:
+        """Refill the history of a resumed cook from its log. Records that can't be used are
+        skipped: a bad log must not stop a resume."""
+        try:
+            records = self.store.load_predictions(self.cid)
+        except (OSError, ValueError):  # unreadable, or not UTF-8
+            return
+        now = self.now()
+        for d in records:
+            try:
+                times = {k: _dt(d[k]) for k in HISTORY_KEYS}
+                if any(t is not None and t.tzinfo is None for t in times.values()):
+                    continue
+                if times["computed_at"] > now:  # e.g. a demo's clock; would block new points until then
+                    continue
+                self._add_history({**times, "fitted_params": d.get("fitted_params") or {}})
+            except (AttributeError, KeyError, TypeError, ValueError):
+                continue
 
     # ------------------------------------------------------------------ probe health
     def probes(self, now: datetime | None = None) -> list[dict[str, Any]]:
