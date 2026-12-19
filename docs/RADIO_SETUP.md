@@ -102,7 +102,7 @@ port.
 ## 4. The command Roast Command runs
 
 ```
-rtl_433 -f 433.92M -R 84 -R 97 -F json -M time:iso:usec -g 30
+rtl_433 -f 433.92M -R 84 -R 97 -F json -M time:iso:usec -M level -g 30
 ```
 
 * `-R 84 -R 97` enables only the TP11 and TP12 decoders. This cuts out neighbors' weather
@@ -110,6 +110,9 @@ rtl_433 -f 433.92M -R 84 -R 97 -F json -M time:iso:usec -g 30
   moved in your version.
 * `-F json` prints one JSON object per line.
 * `-M time:iso:usec` stamps each line with local wall-clock time to the microsecond.
+* `-M level` adds `rssi`, `snr` and `noise` to each line, in dB relative to the receiver's full
+  scale (so `rssi` is negative, and closer to 0 is stronger). They are saved with each reading
+  as `signal` and shown per probe in the view state (#48).
 * `-g 30` fixes the tuner gain. With auto gain, the TP-07S got through only about once a
   minute; at gain 30 it was 4-5 times a minute (tested 2026-12-13). If the closed oven drops
   readings, try `--gain 49.6` on the cook tool.

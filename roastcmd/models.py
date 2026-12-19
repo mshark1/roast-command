@@ -45,12 +45,27 @@ class Status(str, Enum):
 
 
 @dataclass(frozen=True)
+class Signal:
+    """How strongly the packet behind a reading was received.
+
+    Values are only comparable within one ``scale``: rtl_433 reports dB relative to the
+    receiver's full scale ("dbfs"), and a Bluetooth LE source would report dBm ("dbm").
+    Turning them into "strong", "weak" or "lost" is up to each source (#48).
+    """
+    scale: str                    # "dbfs" (rtl_433) | "dbm" (Bluetooth LE)
+    rssi_db: float | None = None  # received signal strength
+    snr_db: float | None = None   # signal over noise
+    noise_db: float | None = None  # noise floor, same scale as rssi_db
+
+
+@dataclass(frozen=True)
 class Reading:
     t: datetime
     probe_id: str      # stable id, e.g. "tp08s-1", "tp08s-2", "tp07s-1", "manual-meat-1"
     role: ProbeRole
     temp_f: float
     source: str        # "manual" | "rtl_433" | "sim"
+    signal: Signal | None = None  # None when the source reports no signal level (manual, sim)
 
 
 @dataclass(frozen=True)
