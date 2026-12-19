@@ -137,7 +137,7 @@ def test_rejected_cook_leaves_nothing_behind(live):
 @pytest.mark.parametrize("part, field, value", [
     ("plan", "low_oven_f", "hot"), ("plan", "low_oven_f", 2500), ("plan", "pull_temp_f", 12),
     ("plan", "pull_temp_f", float("nan")), ("plan", "rest_min", -1), ("plan", "sear_oven_f", float("inf")),
-    ("plan", "cold_start", "false"), ("plan", "oven_min_f", 400), ("plan", "dinner_time", 5),
+    ("plan", "cold_start", "false"), ("plan", "rest_uncovered", "no"), ("plan", "oven_min_f", 400), ("plan", "dinner_time", 5),
     ("roast", "weight_lb", 0), ("roast", "length_in", -5), ("roast", "girth_in", None),
     ("roast", "ribs", "four"), ("roast", "start_temp_f", 380)])
 def test_new_cook_rejects_values_that_cannot_be_a_cook(live, part, field, value):

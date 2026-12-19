@@ -43,7 +43,8 @@ def check_cook(roast: Roast, plan: CookPlan) -> None:
             v = getattr(obj, name)
             if v is not None or name not in OPTIONAL:
                 check_number(name, v, lim)
-    for obj, name in ((roast, "bone_in"), (plan, "convection"), (plan, "cold_start")):
+    for obj, name in ((roast, "bone_in"), (plan, "convection"), (plan, "cold_start"),
+                      (plan, "rest_uncovered")):
         if not isinstance(getattr(obj, name), bool):
             raise ValueError(f"{name} must be true or false")
     if plan.oven_min_f > plan.oven_max_f:
