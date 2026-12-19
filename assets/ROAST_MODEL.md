@@ -4,6 +4,7 @@
 |---|---|---|---|
 | `rib_roast` (default) | `roast_retro.glb` | `roast_retro_cross_section.json` | `build_roast_retro.py` |
 | `chicken` | `chicken.glb` | `chicken_cross_section.json` | `build_chicken.py` |
+| `top_loin` | `top_loin.glb` | `top_loin_cross_section.json` | `build_top_loin.py` |
 
 `web/js/looks.js` maps a look to its files. `roast.glb`, `roast_rib.glb` and `build_roast.py` are an
 earlier realistic model that the app does not load.
