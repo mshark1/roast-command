@@ -1,6 +1,9 @@
-numpy>=2.0
-scipy>=1.13
-pytest>=8.0
-fastapi>=0.115
-uvicorn[standard]>=0.30
-httpx>=0.27
+# Exact versions: the ones CI last passed with on Windows and Linux (tests and backtest).
+# Fit results have changed with a scipy version before, so upgrades come as Dependabot
+# pull requests that CI checks, not as whatever is newest on the day of the cook.
+numpy==2.5.5
+scipy==1.18.1
+pytest==9.2.0
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+httpx==0.29.0
