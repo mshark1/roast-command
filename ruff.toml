@@ -1,0 +1,6 @@
+# Only the checks that find real mistakes: unused and undefined names (pyflakes).
+# No formatting or style rules. Run locally with `ruff check`.
+extend-exclude = ["assets", "review", "web"]   # Blender scripts and one-off analysis
+
+[lint]
+select = ["F"]
