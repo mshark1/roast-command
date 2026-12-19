@@ -10,7 +10,7 @@ To add a prime rib variation, add a Profile to PROFILES. A new cut also needs an
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from typing import Any
 
 from .models import CookPlan, Roast
@@ -52,19 +52,29 @@ CUTS = {c.id: c for c in (
     Cut("prime_rib", "prime rib", has_ribs=True),
 )}
 
+_COLD_START = Profile(
+    id="prime-rib-cold-start",
+    name="Prime rib, medium-rare",
+    description="Alton Brown's method: into a cold oven, low roast, uncovered rest, hot sear.",
+    pull_options=((115.0, "Rare after rest and sear"),
+                  (118.0, "Medium-rare after carryover (recommended)"),
+                  (120.0, "Medium-rare"),
+                  (125.0, "Medium-rare to medium"),
+                  (130.0, "Medium")),
+    pull_temp_f=118.0, low_oven_f=250.0, oven_min_f=200.0, oven_max_f=300.0,
+    rest_min=30.0, rest_uncovered=True, sear_oven_f=550.0, sear_preheat_min=15.0, sear_min=10.0,
+    cold_start=True)
+
 PROFILES = (
-    Profile(
-        id="prime-rib-cold-start",
-        name="Prime rib, cold start",
-        description="Alton Brown's method: into a cold oven, low roast, uncovered rest, hot sear.",
-        pull_options=((115.0, "Rare after rest and sear"),
-                      (118.0, "Medium-rare after carryover (recommended)"),
-                      (120.0, "Medium-rare"),
-                      (125.0, "Medium-rare to medium"),
-                      (130.0, "Medium")),
-        pull_temp_f=118.0, low_oven_f=250.0, oven_min_f=200.0, oven_max_f=300.0,
-        rest_min=30.0, rest_uncovered=True, sear_oven_f=550.0, sear_preheat_min=15.0, sear_min=10.0,
-        cold_start=True),
+    _COLD_START,
+    replace(_COLD_START, id="prime-rib-rare", name="Prime rib, rare", pull_temp_f=115.0,
+            description="The same cold-start method, pulled earlier."),
+    replace(_COLD_START, id="prime-rib-medium", name="Prime rib, medium", pull_temp_f=130.0,
+            description="The same cold-start method, pulled later."),
+    replace(_COLD_START, id="prime-rib-preheated", name="Prime rib, low and slow",
+            description="Into a preheated 200-degree oven for a longer, gentler roast, then a tented rest and hot sear.",
+            low_oven_f=200.0, oven_min_f=170.0, oven_max_f=250.0, cold_start=False,
+            rest_uncovered=False, sear_oven_f=500.0, sear_min=8.0),
 )
 DEFAULT_PROFILE = PROFILES[0]
 _BY_ID = {p.id: p for p in PROFILES}

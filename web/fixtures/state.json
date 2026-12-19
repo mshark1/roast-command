@@ -33,7 +33,7 @@
  },
  "profile": {
   "id": "prime-rib-cold-start",
-  "name": "Prime rib, cold start",
+  "name": "Prime rib, medium-rare",
   "cut": "prime_rib",
   "cut_name": "prime rib",
   "visual": "rib_roast"
