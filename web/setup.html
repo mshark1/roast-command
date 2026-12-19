@@ -21,9 +21,9 @@
     <p class="sub">Measure it cold, straight from the fridge, just before it goes in. The planner works backward from dinner.</p>
     <form class="f" id="form" autocomplete="off" onsubmit="return false">
       <label class="wide">Cook profile<div class="in"><select id="profile" disabled><option>Loading…</option></select></div><span class="hint" id="profileHint"></span></label>
-      <label>Weight<div class="in"><input id="weight" type="number" inputmode="decimal" step="0.1" min="2" max="25" value="9.6"><span>lb</span></div></label>
+      <label><span>Weight</span><div class="in"><input id="weight" type="number" inputmode="decimal" step="0.1" min="2" max="25" value="9.6"><span>lb</span></div></label>
       <label data-ribs hidden>Ribs (bones)<div class="seg" id="ribs" role="group" aria-label="Ribs"></div></label>
-      <label><span>Length<span data-ribs hidden> along the bones</span><span data-noribs>, end to end</span></span><div class="in"><input id="length" type="number" inputmode="decimal" step="0.5" min="3" max="30" value="9.5"><span>in</span></div><span class="hint">Measure it<span data-ribs hidden>; roughly 2–2.5 in per rib</span></span></label>
+      <label><span>Length<span data-ribs hidden> along the bones</span><span data-noribs>, end to end</span></span><div class="in"><input id="length" type="number" inputmode="decimal" step="0.5" min="3" max="30" value="9.5"><span>in</span></div><span class="hint">Measure it<span data-chicken hidden>: the body only, neck to tail, without the legs</span><span data-ribs hidden>; roughly 2–2.5 in per rib</span></span></label>
       <label>Girth at the thickest part<div class="in"><input id="girth" type="number" inputmode="decimal" step="0.5" min="8" max="40" value="23"><span>in</span></div><span class="hint">Drives cook time more than weight</span></label>
       <div class="measure wide">
         <svg viewBox="0 0 200 150" role="img" aria-label="How to measure girth with a string">
@@ -42,23 +42,23 @@
           <p>Pinch where it meets, lay the string flat on a tape measure, and enter that length.</p>
         </div>
       </div>
-      <label>Starting core temp<div class="in"><input id="start" type="number" inputmode="decimal" step="1" min="30" max="80" value="38"><span>°F</span></div><span class="hint">Probe the center before it goes in</span></label>
+      <label>Starting core temp<div class="in"><input id="start" type="number" inputmode="decimal" step="1" min="30" max="80" value="38"><span>°F</span></div><span class="hint" id="probeHint">Probe the center before it goes in</span></label>
       <label data-ribs hidden>Bone<div class="seg" id="bone" role="group" aria-label="Bone in or boneless"><button type="button" data-v="1">Bone-in</button><button type="button" data-v="0">Boneless</button></div></label>
       <label class="wide">Pull temperature (center)<div class="seg" id="pull" role="group" aria-label="Pull temperature"></div><span class="hint" id="pullHint"></span></label>
       <label>Oven start<div class="seg" id="cold" role="group" aria-label="Oven start"><button type="button" data-v="1">Cold start</button><button type="button" data-v="0">Preheated</button></div><span class="hint">Cold start: roast in a cold oven, then turn it on</span></label>
-      <label>Low oven set point<div class="in"><input id="oven" type="number" inputmode="numeric" step="10"><span>°F</span></div><span class="hint" id="ovenHint"></span></label>
+      <label><span id="ovenLabel">Low oven set point</span><div class="in"><input id="oven" type="number" inputmode="numeric" step="10"><span>°F</span></div><span class="hint" id="ovenHint"></span></label>
       <label>Dinner on the table<div class="in"><input id="dinner" type="time" step="300" value="19:00"></div><span class="hint">Leave blank for no target</span></label>
       <label>Label<div class="in"><input id="label" type="text" maxlength="40" placeholder="xmas"></div><span class="hint">Shows in the cook id and header</span></label>
     </form>
     <details>
-      <summary>Advanced: rest, sear, buffer</summary>
+      <summary>Advanced: rest, <span data-sear>sear, </span>buffer</summary>
       <div class="f" style="margin-top:12px">
         <label><span id="restLabel">Rest</span><div class="in"><input id="rest" type="number" step="5" min="0"><span>min</span></div></label>
         <label>Rest style<div class="seg" id="uncovered" role="group" aria-label="Rest style"><button type="button" data-v="1">Uncovered</button><button type="button" data-v="0">Tented</button></div><span class="hint">Tented: loosely covered with foil</span></label>
-        <label>Sear oven<div class="in"><input id="searF" type="number" step="25" min="0"><span>°F</span></div></label>
-        <label>Sear preheat<div class="in"><input id="pre" type="number" step="1" min="0"><span>min</span></div></label>
-        <label>Sear<div class="in"><input id="sear" type="number" step="1" min="0"><span>min</span></div></label>
-        <label>Safety buffer<div class="in"><input id="buffer" type="number" step="5" min="0"><span>min</span></div><span class="hint">Aim to finish the low roast this early</span></label>
+        <label data-sear>Sear oven<div class="in"><input id="searF" type="number" step="25" min="0"><span>°F</span></div></label>
+        <label data-sear>Sear preheat<div class="in"><input id="pre" type="number" step="1" min="0"><span>min</span></div></label>
+        <label data-sear>Sear<div class="in"><input id="sear" type="number" step="1" min="0"><span>min</span></div></label>
+        <label>Safety buffer<div class="in"><input id="buffer" type="number" step="5" min="0"><span>min</span></div><span class="hint">Aim to finish roasting this early</span></label>
         <label>Convection<div class="seg" id="conv" role="group" aria-label="Convection"><button type="button" data-v="0">Off</button><button type="button" data-v="1">On</button></div></label>
       </div>
     </details>
@@ -74,7 +74,7 @@
       <div class="rl" id="rl"></div>
     </div>
     <div class="p">
-      <h2>Low-roast time by oven set point <small style="color:var(--ink3);font-weight:400">· tap a row to use it</small></h2>
+      <h2>Time by oven set point <small style="color:var(--ink3);font-weight:400">· tap a row to use it</small></h2>
       <table class="tbl"><thead><tr><th>Oven</th><th>Median</th><th>80% range</th><th>Put in by</th></tr></thead><tbody id="tbl"></tbody></table>
     </div>
     <div class="p">

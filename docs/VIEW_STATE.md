@@ -63,6 +63,7 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
     "id": "prime-rib-cold-start",    // id and name are null for cooks without a known profile
     "name": "Prime rib, medium-rare", // ends in " (changed)" if the cook departs from the method
     "cut": "prime_rib", "cut_name": "prime rib",
+    "safe_temp_f": null,             // e.g. 165 for chicken: must be reached before serving
     "visual": "rib_roast"            // 3D look, see web/js/looks.js; unknown = standard roast
   },
   "events": [ { "t": "...", "phase": "low_roast", "oven_setpoint_f": 250, "note": "" } ],
@@ -80,7 +81,7 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
     { "phase": "rest", "start": "...", "estimated": true }
   ],
   "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "..." },
-  "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull
+  "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, and for chicken
 }
 ```
 
@@ -88,17 +89,20 @@ Notes for page builders:
 * `plan.rest_uncovered` says how the roast rests (bare, or tented with foil). Don't infer it from
   `plan.cold_start`.
 * The oven preheats for the sear during the rest, so dinner is ready `max(rest_min, sear_preheat_min) +
-  sear_min` after the pull. `schedule` and `prediction.dinner_ready_time` use the same calculation.
+  sear_min` after the pull. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
+  `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
 * `prediction.profile` is `[[depth_fraction, temp_f], ...]` with 0 = surface and
   1 = thermal center. The 3D cutaway colors from it.
 * `prediction.core_forecast` is `[[iso, temp_f], ...]`. There is no per-point
   uncertainty yet, so draw the cone from `pull_time_lo` and `pull_time_hi` only, and
   label it as the pull-time range.
-* `prediction.notes` are plain strings. A note starting with "PULL NOW" is an alarm, and
-  ones that mention "off-center", "hot" or "cold" are warnings.
+* `prediction.notes` are plain strings. A note starting with "PULL NOW" is an alarm. Notes
+  starting with "NOT SAFE" (poultry below its safe temperature) and ones that mention "off-center",
+  "hot" or "cold" are warnings. Pages must always show a "NOT SAFE" note, whatever else they cap.
 * `peak_temp_f` is a prediction for the coolest meat probe, in every phase: label it "expected", not
   "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
-  raised if that probe reads higher during the rest; sear readings do not count.
+  raised if that probe reads higher during the rest; sear readings do not count. It is null for cuts
+  with a fixed carryover (chicken): that is a rule of thumb, so show `profile.safe_temp_f` instead.
 * `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`.
 
 ## Commands (need the control key)
@@ -125,6 +129,7 @@ Other endpoints:
   field left out, plus `roast.cut` and `roast.bone_in`. An unknown id is a 400.
 * `GET /api/profiles` returns `profiles.catalog()`: `{default: id, profiles: [...]}`. Each profile has
   `id`, `name`, `description`, `cut`, `cut_name`, `has_ribs`, `bone_in`, `visual`,
+  `safe_temp_f`, `probe_hint`, `probe2_hint` (null, or the other muscle for a second probe), `example: [weight_lb, length_in, girth_in]`,
   `pull_options: [[temp_f, text], ...]` and the default for each `CookPlan` field it sets. No key needed.
   Fixture mode reads the same object from `web/fixtures/profiles.json`.
 * `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook; the default is the most recent.
