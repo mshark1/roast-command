@@ -54,7 +54,7 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "speed": 1,                            // demo/replay time multiplier; 1 = live
   "mode": "live",                        // "live" | "demo" | "replay"
   "can_control": true,
-  "cook_id": "2026-12-24_1340_xmas",     // null = no active cook: pages show the setup prompt
+  "cook_id": "20261224-1340-xmas",       // null = no active cook: pages show the setup prompt
   "phase": "low_roast",                  // setup|low_roast|rest|sear_preheat|sear|done
   "oven_setpoint_f": 250,
   "roast": { /* models.Roast as a dict */ },
@@ -101,7 +101,8 @@ Notes for page builders:
 ## Commands (need the control key)
 
 `POST /api/command` takes `{"cmd": ..., "args": {...}, "t": iso | null}`, where `t` defaults to now
-and lets a command be backdated. The response is `{"ok": bool, "message": str}`, followed by a
+and lets a command be backdated by up to 48 hours. Temperatures outside a plausible range are refused
+(`roastcmd/limits.py`); `POST /api/cook` checks its values the same way, as a 400 naming the field. The response is `{"ok": bool, "message": str}`, followed by a
 pushed `state` update.
 
 | cmd | args | Same as CLI |

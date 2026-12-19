@@ -29,6 +29,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import planner
+from .limits import check_when
 from .engine import CookEngine
 from .models import Phase, Prediction, ProbeRole, Reading, Roast, Status
 from .physics import roast_geometry
@@ -73,10 +74,13 @@ def split_when(line: str, now: datetime) -> tuple[str, datetime]:
     tok = m.group(1)
     rest = (line[:m.start()] + line[m.end():]).strip()
     if re.fullmatch(r"-\d+", tok):
-        return rest, now - timedelta(minutes=int(tok[1:]))
-    t = parse_clock(tok, now)
-    if t > now + timedelta(minutes=5):
-        raise ValueError(f"{t:%H:%M} is in the future")
+        try:
+            t = now - timedelta(minutes=int(tok[1:]))
+        except OverflowError:
+            raise ValueError(f"{tok} minutes is too long ago") from None
+    else:
+        t = parse_clock(tok, now)
+    check_when(t, now)
     return rest, t
 
 
