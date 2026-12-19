@@ -105,11 +105,12 @@ PROFILES = (
         pull_temp_f=160.0, low_oven_f=425.0, oven_min_f=375.0, oven_max_f=450.0,
         rest_min=15.0, rest_uncovered=True, sear_oven_f=425.0, sear_preheat_min=0.0, sear_min=0.0,
         buffer_min=10.0, cut="chicken", bone_in=False, visual="chicken"),
-    # A shorter sear than prime rib: the roast is only about 2.5 in thick, so a long one overcooks it.
+    # A shorter rest and sear than prime rib: the roast is only about 2.5 in thick, so its center is done
+    # rising sooner (profile_check.py) and a long sear overcooks it.
     replace(_LOW_AND_SLOW, id="top-loin-low-slow", name="Top loin, low and slow",
             description="Experimental: the timing has not been checked against a real top loin, so go by the probe. "
                         "Boneless strip roast in a preheated 200-degree oven, a tented rest, then a short hot sear.",
-            sear_min=5.0, cut="top_loin", bone_in=False, visual="top_loin"),
+            rest_min=20.0, sear_min=5.0, cut="top_loin", bone_in=False, visual="top_loin"),
 )
 DEFAULT_PROFILE = PROFILES[0]
 _BY_ID = {p.id: p for p in PROFILES}

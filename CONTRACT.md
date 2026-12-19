@@ -16,7 +16,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 |---|---|---|
 | `roastcmd/models.py` | lead | Shared dataclasses. Do not change without telling the lead. |
 | `roastcmd/profiles.py` | lead | Cook profiles: the only place a method's defaults are written down |
-| `roastcmd/physics.py`, `fit.py`, `planner.py`, `engine.py`, `store.py`, `sim.py`, `backtest.py`, `cli.py` | engine agent | Core engine + manual-entry CLI |
+| `roastcmd/physics.py`, `fit.py`, `planner.py`, `engine.py`, `store.py`, `sim.py`, `backtest.py`, `profile_check.py`, `cli.py` | engine agent | Core engine + manual-entry CLI |
 | `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
 | `assets/` | blender agent | Roast 3D model (`roast.glb`, `roast.blend`, `ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
