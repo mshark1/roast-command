@@ -16,8 +16,16 @@ Versions are `MAJOR.MINOR.PATCH` and follow the milestones (`v0.2 Hardening` is 
 `0.2.0`). The number lives in `roastcmd/__init__.py`.
 
 1. Open a pull request that sets `__version__` to the new number, and merge it.
-2. Tag that commit on `master` and push the tag: `git tag -s v0.2.0 -m "v0.2.0"`, then
-   `git push origin v0.2.0`.
+2. Tag that commit on `master` and push the tag:
+
+   ```
+   git switch master && git pull
+   git tag -a v0.2.0 -m "v0.2.0"
+   git push origin v0.2.0
+   ```
+
+   Nothing checks that the tagged commit is on `master`, so always start from an up-to-date
+   `master`. A signed tag (`git tag -s`) is welcome but not required.
 3. The Release workflow runs the tests and the backtest again, then publishes a GitHub release.
    Its notes are generated from the merged pull requests, grouped by label, so label pull
    requests before merging them.
