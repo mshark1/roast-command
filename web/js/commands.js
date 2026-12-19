@@ -36,6 +36,13 @@ export function command(cmd, args = {}, t = null) {
 export const startCook = body => post('/api/cook', body);
 export const resumeCook = cookId => post('/api/cook/resume', cookId ? { cook_id: cookId } : {});
 
+// Cook profiles and their defaults: {default, profiles: [...]} (roastcmd/profiles.py catalog()).
+export async function getProfiles() {
+  const r = await fetch(FIXTURE ? 'fixtures/profiles.json' : '/api/profiles');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
 export async function planPreview(params) {
   const u = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v != null && v !== '') u.set(k, v);

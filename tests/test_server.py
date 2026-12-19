@@ -1,15 +1,16 @@
 """Web server: State shape per docs/VIEW_STATE.md, control key, pushes, demo mode, plan preview."""
 import json
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
-from roastcmd import planner
-from roastcmd.cli import method_plan
+from roastcmd import planner, profiles
 from roastcmd.engine import CookEngine
 from roastcmd.models import Phase, PhaseEvent, Roast
+from roastcmd.profiles import DEFAULT_PROFILE, catalog, plan_for
 from roastcmd.server.app import Hub, create_app, schedule_for
 from roastcmd.server.demo import demo_driver
 from roastcmd.store import CookStore
@@ -17,7 +18,7 @@ from roastcmd.store import CookStore
 KEY = "k3y"
 TOP = {"now": str, "speed": (int, float), "mode": str, "can_control": bool, "cook_id": (str, type(None)),
        "phase": str, "oven_setpoint_f": (int, float, type(None)), "roast": (dict, type(None)),
-       "plan": (dict, type(None)), "events": list, "readings": list, "prediction": (dict, type(None)),
+       "plan": (dict, type(None)), "profile": (dict, type(None)), "events": list, "readings": list, "prediction": (dict, type(None)),
        "prediction_history": list, "probes": list, "schedule": list, "radio": dict,
        "peak_temp_f": (int, float, type(None))}
 PHASES = {"setup", "low_roast", "rest", "sear_preheat", "sear", "done"}
@@ -243,13 +244,108 @@ def test_plan_preview_uses_every_choice(live):
                                    [(0, Phase.REST), (2, Phase.SEAR_PREHEAT), (31, Phase.SEAR)]])
 def test_schedule_agrees_with_prediction(steps):
     now = datetime(2026, 12, 25, 15, 0).astimezone()
-    eng = CookEngine(Roast(9.6, 9.5, 23, ribs=4, start_temp_f=38), method_plan())
+    eng = CookEngine(Roast(9.6, 9.5, 23, ribs=4, start_temp_f=38), plan_for())
     eng.add_event(PhaseEvent(now - timedelta(hours=3), Phase.LOW_ROAST, 250))
     for m, ph in steps:
         eng.add_event(PhaseEvent(now + timedelta(minutes=m), ph))
     pred = eng.predict(now + timedelta(minutes=steps[-1][0] + 1 if steps else 0))
     sched = schedule_for(eng, pred)
     assert sched[-1]["phase"] == "done" and sched[-1]["start"] == pred.dinner_ready_time
+
+
+def test_profiles_reach_the_pages(live, monkeypatch):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    assert c.get("/api/profiles").json() == json.loads(json.dumps(catalog()))
+    size = dict(weight_lb=4, length_in=10, girth_in=12, start_temp_f=38)
+
+    # a second profile, for a cut without ribs
+    p2 = replace(DEFAULT_PROFILE, id="test-cut", name="Test cut", cut="test_cut", bone_in=False, visual="other",
+                 pull_temp_f=125.0, low_oven_f=225.0, cold_start=False, rest_uncovered=False)
+    monkeypatch.setitem(profiles._BY_ID, p2.id, p2)
+    monkeypatch.setitem(profiles.CUTS, "test_cut", profiles.Cut("test_cut", "test cut"))
+    assert c.post("/api/cook", json={"roast": size, "plan": {"profile": p2.id, "rest_min": 20}}, headers=h).json()["ok"]
+    st = c.get("/api/state").json()
+    assert st["profile"] == {"id": "test-cut", "name": "Test cut", "cut": "test_cut", "cut_name": "test cut",
+                             "visual": "other"}
+    assert st["roast"]["cut"] == "test_cut" and st["roast"]["bone_in"] is False
+    plan = st["plan"]
+    assert (plan["pull_temp_f"], plan["low_oven_f"], plan["rest_min"]) == (125, 225, 20)
+    assert plan["cold_start"] is False and plan["rest_uncovered"] is False
+
+    # the preview uses the profile's defaults too
+    q = {**size, "dinner_time": "2030-01-01T18:30:00-08:00"}
+    a = c.get("/api/plan_preview", params={**q, "profile": p2.id}).json()
+    b = c.get("/api/plan_preview", params={**q, "bone_in": "false", "pull_temp_f": 125, "low_oven_f": 225,
+                                           "cold_start": "false"}).json()
+    assert a == b
+
+    # changing the profile later doesn't change the cook, only how it is shown
+    monkeypatch.setitem(profiles._BY_ID, p2.id, replace(p2, pull_temp_f=140.0, name="Renamed"))
+    hub.resume(st["cook_id"])
+    st = c.get("/api/state").json()
+    assert st["plan"]["pull_temp_f"] == 125 and st["profile"]["name"] == "Renamed (changed)"
+
+    assert c.post("/api/cook", json={"roast": size, "plan": {"profile": "nope"}}, headers=h).status_code == 400
+    assert c.get("/api/plan_preview", params={**q, "profile": "nope"}).status_code == 400
+
+
+@pytest.mark.parametrize("change, changed", [
+    ({}, False),
+    ({"low_oven_f": 260, "rest_min": 45, "buffer_min": 10}, False),    # normal planner moves
+    ({"pull_temp_f": 130}, True),
+    ({"cold_start": False}, True),
+    ({"rest_uncovered": False}, True),
+    ({"sear_oven_f": 500}, True),
+    ({"low_oven_f": 325}, True),
+])
+def test_profile_name_says_when_the_method_was_changed(change, changed):
+    plan = plan_for("prime-rib-rare", **change)
+    name = profiles.display_info(Roast(9, 9, 22, ribs=4), plan)["name"]
+    assert name == "Prime rib, rare" + (" (changed)" if changed else "")
+
+
+def test_unknown_cut_or_bad_profile_id_is_rejected(live):
+    c, hub = live
+    size = dict(weight_lb=9, length_in=9, girth_in=22, start_temp_f=38)
+    def start(roast, plan):
+        return c.post("/api/cook", json={"roast": {**size, **roast}, "plan": plan}, headers={"X-Roast-Key": KEY})
+    before = hub.store.list_cooks()
+    for cut in ("brisket", ["prime_rib"], None):
+        r = start({"cut": cut}, {})
+        assert r.status_code == 400 and "unknown cut" in r.json()["message"]
+    assert c.get("/api/plan_preview", params={**size, "cut": "brisket"}).status_code == 400
+    for pid in (["x"], [], 5):
+        r = start({}, {"profile": pid})
+        assert r.status_code == 400 and r.json()["message"] == "profile must be a profile id (text)"
+    assert hub.store.list_cooks() == before     # nothing left on disk
+
+
+def test_cook_saved_before_profiles_still_shows(live):
+    _, hub = live
+    cid = hub.store.create(Roast(9, 9, 22, ribs=4), plan_for(), datetime.now().astimezone())
+    f = hub.store.path(cid) / "plan.json"
+    d = json.loads(f.read_text(encoding="utf-8"))
+    del d["profile"], d["rest_uncovered"]
+    f.write_text(json.dumps(d), encoding="utf-8")
+    hub.resume(cid)
+    st = hub.state()
+    assert st["plan"]["rest_uncovered"] is True     # followed the cold start
+    assert st["profile"] == {"id": None, "name": None, "cut": "prime_rib", "cut_name": "prime rib",
+                             "visual": "rib_roast"}
+
+
+def test_browsers_revalidate_pages_after_an_update(tmp_path):
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "a.js").write_text("old", encoding="utf-8")
+    with TestClient(create_app(Hub(CookStore(tmp_path / "cooks"), key=KEY), web_dir=web)) as c:
+        r = c.get("/a.js")
+        assert r.headers["cache-control"] == "no-cache"
+        seen = {"If-None-Match": r.headers["etag"]}
+        assert c.get("/a.js", headers=seen).status_code == 304
+        (web / "a.js").write_text("newer", encoding="utf-8")
+        assert c.get("/a.js", headers=seen).text == "newer"
 
 
 def test_demo_advances_and_predicts(tmp_path):

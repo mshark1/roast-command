@@ -59,6 +59,12 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "oven_setpoint_f": 250,
   "roast": { /* models.Roast as a dict */ },
   "plan":  { /* models.CookPlan as a dict; dinner_time ISO or null */ },
+  "profile": {                       // profiles.display_info(); null when there is no cook
+    "id": "prime-rib-cold-start",    // id and name are null for cooks without a known profile
+    "name": "Prime rib, medium-rare", // ends in " (changed)" if the cook departs from the method
+    "cut": "prime_rib", "cut_name": "prime rib",
+    "visual": "rib_roast"            // 3D look, see web/js/looks.js; unknown = standard roast
+  },
   "events": [ { "t": "...", "phase": "low_roast", "oven_setpoint_f": 250, "note": "" } ],
   "readings": [ { "t": "...", "probe_id": "tp08s-1", "role": "meat", "temp_f": 92.7, "source": "rtl_433" } ],
   "prediction": { /* models.Prediction.to_dict(), or null before the first prediction */ },
@@ -79,6 +85,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
 ```
 
 Notes for page builders:
+* `plan.rest_uncovered` says how the roast rests (bare, or tented with foil). Don't infer it from
+  `plan.cold_start`.
 * The oven preheats for the sear during the rest, so dinner is ready `max(rest_min, sear_preheat_min) +
   sear_min` after the pull. `schedule` and `prediction.dinner_ready_time` use the same calculation.
 * `prediction.profile` is `[[depth_fraction, temp_f], ...]` with 0 = surface and
@@ -109,8 +117,13 @@ pushed `state` update.
 | `undo` | `{}` | `undo` |
 
 Other endpoints:
-* `POST /api/cook` starts a new cook from `{roast: {...}, plan: {...}, label?}`, using the CLI
-  defaults from `cli.method_plan()` for anything left out.
+* `POST /api/cook` starts a new cook from `{roast: {...}, plan: {...}, label?}`. `plan.profile` is the
+  profile id (default: the first profile); its defaults, from `roastcmd/profiles.py`, fill in any plan
+  field left out, plus `roast.cut` and `roast.bone_in`. An unknown id is a 400.
+* `GET /api/profiles` returns `profiles.catalog()`: `{default: id, profiles: [...]}`. Each profile has
+  `id`, `name`, `description`, `cut`, `cut_name`, `has_ribs`, `bone_in`, `visual`,
+  `pull_options: [[temp_f, text], ...]` and the default for each `CookPlan` field it sets. No key needed.
+  Fixture mode reads the same object from `web/fixtures/profiles.json`.
 * `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook; the default is the most recent.
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:

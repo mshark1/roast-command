@@ -1,27 +1,59 @@
 // Setup page: new-cook form, live plan preview (GET /api/plan_preview), start / resume.
 import { store, KEY, FIXTURE } from './state.js';
-import { startCook, resumeCook, planPreview } from './commands.js';
-import { MIN, T, $, p2, ampm, durHM, withKey, postPullMin } from './util.js';
+import { startCook, resumeCook, planPreview, getProfiles } from './commands.js';
+import { MIN, T, $, p2, esc, ampm, durHM, withKey, postPullMin } from './util.js';
 
-const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38, bone: 1, pull: 118, cold: 1, oven: 250, rest: 30, searF: 550, pre: 15, sear: 10, buffer: 20, conv: 0 };
+// Example measurements. The method fields (METHOD) are filled in from the chosen cook profile.
+const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38 };
+const METHOD = { bone: 'bone_in', pull: 'pull_temp_f', cold: 'cold_start', oven: 'low_oven_f', rest: 'rest_min', uncovered: 'rest_uncovered', searF: 'sear_oven_f', pre: 'sear_preheat_min', sear: 'sear_min', buffer: 'buffer_min', conv: 'convection' };
 const NUM = ['weight', 'length', 'girth', 'start', 'oven', 'rest', 'searF', 'pre', 'sear', 'buffer'];
-NUM.forEach(k => { $(k).value = st[k]; $(k).addEventListener('input', () => { const v = parseFloat($(k).value); if (!isNaN(v)) { st[k] = v; changed(); } }); });
+NUM.forEach(k => { $(k).value = st[k] ?? ''; $(k).addEventListener('input', () => { const v = parseFloat($(k).value); if (!isNaN(v)) { st[k] = v; changed(); } }); });
 $('dinner').addEventListener('input', changed);
-const segGroup = (id, opts, key, fmt) => {
-  const el = $(id);
-  if (opts) el.innerHTML = opts.map(v => `<button type="button" data-v="${v}" aria-pressed="${v === st[key]}">${fmt ? fmt(v) : v}</button>`).join('');
-  el.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
-    st[key] = parseFloat(b.dataset.v);
-    el.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
-    if (key === 'ribs') { st.length = Math.round(st.ribs * 2.25 * 2 + 2) / 2; $('length').value = st.length; }
-    changed();
-  });
-};
-segGroup('ribs', [2, 3, 4, 5, 6, 7], 'ribs');
-segGroup('pull', [115, 118, 120, 125, 130], 'pull', v => v + '°');
-segGroup('bone', null, 'bone'); segGroup('conv', null, 'conv'); segGroup('cold', null, 'cold');
-const DONE = { 115: 'Rare after rest and sear', 118: 'Medium-rare after carryover (recommended)', 120: 'Medium-rare', 125: 'Medium-rare to medium', 130: 'Medium' };
+// button groups: the element id is also the st key
+const press = id => $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', parseFloat(b.dataset.v) === st[id]));
+const fillSeg = (id, opts, unit = '') => { $(id).innerHTML = opts.map(v => `<button type="button" data-v="${esc(v)}">${esc(v)}${unit}</button>`).join(''); };
+fillSeg('ribs', [2, 3, 4, 5, 6, 7]); press('ribs');
+['ribs', 'pull', 'bone', 'conv', 'cold', 'uncovered'].forEach(id => $(id).addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  st[id] = parseFloat(b.dataset.v); press(id);
+  if (id === 'ribs') { st.length = Math.round(st.ribs * 2.25 * 2 + 2) / 2; $('length').value = st.length; }
+  changed();
+}));
+
+// ---------------------------------------------------------------- cook profiles
+let profiles = [], prof = null, loading = false, loadFailed = false;  // prof: the chosen profile, null until loaded
+const doneness = () => ((prof ? prof.pull_options : []).find(o => o[0] === st.pull) || [])[1] || '';
+const restStyle = () => (st.uncovered ? 'uncovered' : 'tented');
+function useProfile(p) {
+  prof = p;
+  fillSeg('pull', p.pull_options.map(o => o[0]), '°');
+  for (const [k, f] of Object.entries(METHOD)) { st[k] = Number(p[f]); if (NUM.includes(k)) $(k).value = st[k]; else press(k); }
+  $('profile').value = p.id; $('profileHint').textContent = p.description;
+  $('oven').min = p.oven_min_f; $('oven').max = p.oven_max_f;
+  $('ovenHint').textContent = `Planner may move it within ${p.oven_min_f}–${p.oven_max_f} °F`;
+  document.querySelectorAll('[data-ribs]').forEach(el => el.toggleAttribute('hidden', !p.has_ribs));
+  document.querySelectorAll('[data-noribs]').forEach(el => el.toggleAttribute('hidden', p.has_ribs));
+}
+$('profile').addEventListener('change', () => { const p = profiles.find(x => x.id === $('profile').value); if (p) { useProfile(p); changed(); } });
+async function loadProfiles() {
+  if (loading || prof) return;
+  loading = true;
+  try {
+    const c = await getProfiles();
+    profiles = c.profiles;
+    $('profile').innerHTML = profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+    useProfile(profiles.find(p => p.id === c.default) || profiles[0]);
+    $('profile').disabled = false;
+    if (loadFailed) { loadFailed = false; msg(''); }
+    render(null); fetchPreview();
+  } catch (e) {
+    console.error(e); prof = null; loadFailed = true;
+    $('profile').innerHTML = '<option>Not available</option>';
+    msg('Could not load the cook profiles, so a cook can\'t be started yet. Check that the server is running, then reload this page.', true);
+  }
+  loading = false;
+  gate();
+}
 $('backLink').href = withKey('./');
 
 // dinner "HH:MM" -> ms (today, or tomorrow if already past), from the server clock when known
@@ -44,7 +76,7 @@ function localPreview(din) {
   const tgt = din != null ? din - (postPullMin(body().plan) + st.buffer) * MIN : null;
   const row = oven => { const [p10, p50, p90] = est(oven); return { oven_f: oven, p10, p50, p90, put_in_by: tgt != null ? new Date(tgt - (p50 + 0.5 * (p90 - p50)) * MIN).toISOString() : null }; };
   const main = row(st.oven);
-  const table = []; for (let o = 200; o <= 300; o += 10) table.push(row(o));
+  const table = []; for (let o = prof.oven_min_f; o <= prof.oven_max_f; o += 10) table.push(row(o));
   return { prior_minutes: { p10: main.p10, p50: main.p50, p90: main.p90 }, put_in_by: main.put_in_by, table };
 }
 
@@ -52,6 +84,7 @@ let timer = 0, seq = 0;
 function changed() { render(lastPreview, true); clearTimeout(timer); timer = setTimeout(fetchPreview, 350); }
 let lastPreview = null, offline = false;
 async function fetchPreview() {
+  if (!prof) return;
   const my = ++seq, din = dinnerMs();
   const b = body();  // same fields as Start cook, so the estimate is for the cook you'd get
   const params = { ...b.roast, ...b.plan, dinner_time: din != null ? isoLocal(din) : '' };
@@ -63,9 +96,10 @@ async function fetchPreview() {
 }
 
 function render(pv, stale) {
-  $('pullHint').textContent = DONE[st.pull] || '';
+  $('pullHint').textContent = doneness();
+  $('restLabel').textContent = prof ? `Rest (${restStyle()})` : 'Rest';
   drawPic();
-  if (!pv) return;
+  if (!pv || !prof) return;
   $('offline').hidden = !offline;
   document.querySelector('.big').style.opacity = stale ? .6 : 1;
   const din = dinnerMs();
@@ -91,8 +125,8 @@ function render(pv, stale) {
   if (put != null) {
     const pull = put + p50 * MIN;
     const rows = [['key', put, 'Roast goes in', st.cold ? `Probes in, roast into the cold oven, turn it on to ${st.oven}°F` : `Oven at ${st.oven}°F, probes in, ambient probe clipped at roast height`],
-      ['key', pull, 'Planned pull', `Core reaches ${st.pull}°F · ${DONE[st.pull] || ''}`],
-      ['', pull, 'Rest, uncovered', `${st.rest} min in a warm spot, probe left in: its peak is the final temp`],
+      ['key', pull, 'Planned pull', `Core reaches ${st.pull}°F · ${esc(doneness())}`],
+      ['', pull, `Rest, ${restStyle()}`, `${st.rest} min in a warm spot, probe left in: its peak is the final temp`],
       ['', pull, 'Sear preheat', `Oven to ${st.searF}°F during the rest · about ${st.pre} min`],
       ['', pull + Math.max(st.rest, st.pre) * MIN, 'Sear', `${st.sear} min at ${st.searF}°F for the crust`]];
     if (!st.cold) rows.push(['', put - 30 * MIN, 'Preheat the oven', `Set ${st.oven}°F so the air is stable`]);
@@ -105,13 +139,13 @@ function render(pv, stale) {
 $('tbl').addEventListener('click', e => { const tr = e.target.closest('tr'); if (!tr) return; st.oven = parseFloat(tr.dataset.o); $('oven').value = st.oven; changed(); });
 
 function drawPic() {
-  const ribs = st.ribs, L = Math.min(300, 60 + st.length * 15), H = 30 + st.girth * 2.6;
+  const ribs = prof && prof.has_ribs ? st.ribs : 0, L = Math.min(300, 60 + st.length * 15), H = 30 + st.girth * 2.6;
   let s = `<ellipse cx="${60 + L / 2}" cy="150" rx="${L / 2 + 30}" ry="10" fill="#000" opacity=".4"/>
   <rect x="60" y="${140 - H}" width="${L}" height="${H}" rx="${H / 2.2}" fill="#8a4a28"/>
   <rect x="64" y="${144 - H}" width="${L - 8}" height="${H * .35}" rx="${H / 5}" fill="#a5673d" opacity=".6"/>`;
   if (st.bone) for (let i = 0; i < ribs; i++) { const x = 60 + (i + .5) * L / ribs; s += `<path d="M${x - 5},${140 - H * .2} q2,30 -4,34 q-6,2 -6,-4 q1,-14 -2,-28z" fill="#efe4cc" stroke="#8a7656" transform="translate(6,0)"/>`; }
   s += `<g stroke="#a3afbd" fill="#a3afbd" font-size="14"><line x1="60" y1="${130 - H}" x2="${60 + L}" y2="${130 - H}"/><path d="M60,${130 - H} l7,-4 v8z M${60 + L},${130 - H} l-7,-4 v8z"/></g>
-  <text x="${60 + L / 2}" y="${122 - H}" text-anchor="middle" fill="#eef2f6" font-size="15" font-weight="600">${st.length} in · ${ribs} ribs</text>
+  <text x="${60 + L / 2}" y="${122 - H}" text-anchor="middle" fill="#eef2f6" font-size="15" font-weight="600">${st.length} in${ribs ? ` · ${ribs} ribs` : ''}</text>
   <ellipse cx="${60 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="#ffd36a" stroke-width="2.5" stroke-dasharray="6 4"/>
   <text x="${70 + L}" y="${140 - H / 2 + 24}" fill="#ffd36a" font-size="15" font-weight="600">girth ${st.girth} in</text>
   <text x="${70 + L}" y="${140 - H / 2 + 5}" fill="#eef2f6" font-size="15" font-weight="600">${st.weight} lb</text>`;
@@ -124,8 +158,8 @@ function msg(t, err) { $('msg').textContent = t; $('msg').className = 'msg' + (e
 function body() {
   const label = $('label').value.trim();
   return {
-    roast: { weight_lb: st.weight, length_in: st.length, girth_in: st.girth, bone_in: !!st.bone, ribs: st.ribs, start_temp_f: st.start },
-    plan: { pull_temp_f: st.pull, dinner_time: $('dinner').value || null, low_oven_f: st.oven, cold_start: !!st.cold, rest_min: st.rest, sear_oven_f: st.searF, sear_preheat_min: st.pre, sear_min: st.sear, buffer_min: st.buffer, convection: !!st.conv },
+    roast: { weight_lb: st.weight, length_in: st.length, girth_in: st.girth, bone_in: !!st.bone, ribs: prof.has_ribs ? st.ribs : null, start_temp_f: st.start, cut: prof.cut },
+    plan: { profile: prof.id, pull_temp_f: st.pull, dinner_time: $('dinner').value || null, low_oven_f: st.oven, cold_start: !!st.cold, rest_min: st.rest, rest_uncovered: !!st.uncovered, sear_oven_f: st.searF, sear_preheat_min: st.pre, sear_min: st.sear, buffer_min: st.buffer, convection: !!st.conv },
     ...(label ? { label } : {}),
   };
 }
@@ -143,13 +177,18 @@ $('resumeBtn').addEventListener('click', async () => {
   if (r.ok && !FIXTURE) { location.href = withKey('./'); return; }
   msg(r.message || (r.ok ? 'ok' : 'failed'), !r.ok);
 });
-store.subscribe(v => {
-  const can = v.canControl;
-  $('startBtn').disabled = $('resumeBtn').disabled = !can;
+// Start needs control and a loaded profile; resume only control.
+function gate() {
+  const v = store.view, can = v.canControl;
+  $('startBtn').disabled = !can || !prof; $('resumeBtn').disabled = !can;
   $('ctlChip').textContent = can ? 'Control' : 'View only';
-  if (!can && !$('msg').textContent) msg(KEY ? 'This key does not grant control.' : 'Open the control URL (…/?key=…) printed by the server to start a cook.', true);
+  if (v.state && !can && !$('msg').textContent) msg(KEY ? 'This key does not grant control.' : 'Open the control URL (…/?key=…) printed by the server to start a cook.', true);
+}
+store.subscribe((v, why) => {
+  gate();
+  if (why === 'conn' && v.conn === 'live') loadProfiles();  // retry once the server is back
   const s = v.state;
   $('hdr').textContent = 'Pre-cook setup · ' + new Date(v.now()).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + (s && s.cook_id ? ` · active cook ${s.cook_id} (${s.phase})` : '');
 });
 store.start();
-render(null); fetchPreview();
+render(null); loadProfiles();

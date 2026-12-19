@@ -1,8 +1,17 @@
 version: 2
 updates:
-  # Keeps the action versions in .github/workflows current. Python packages are not
-  # included: a scipy or numpy bump should be a deliberate change with backtest numbers.
+  # Keeps the action versions in .github/workflows current.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+
+  # Python packages in requirements.txt, as one pull request a month. CI runs the tests and
+  # the backtest on it; check the backtest figure on the run summary before merging.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      python-packages:
+        patterns: ["*"]

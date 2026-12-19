@@ -1,0 +1,181 @@
+{
+ "default": "prime-rib-cold-start",
+ "profiles": [
+  {
+   "id": "prime-rib-cold-start",
+   "name": "Prime rib, medium-rare",
+   "description": "Alton Brown's method: into a cold oven, low roast, uncovered rest, hot sear.",
+   "pull_options": [
+    [
+     115.0,
+     "Rare after rest and sear"
+    ],
+    [
+     118.0,
+     "Medium-rare after carryover (recommended)"
+    ],
+    [
+     120.0,
+     "Medium-rare"
+    ],
+    [
+     125.0,
+     "Medium-rare to medium"
+    ],
+    [
+     130.0,
+     "Medium"
+    ]
+   ],
+   "pull_temp_f": 118.0,
+   "low_oven_f": 250.0,
+   "oven_min_f": 200.0,
+   "oven_max_f": 300.0,
+   "rest_min": 30.0,
+   "rest_uncovered": true,
+   "sear_oven_f": 550.0,
+   "sear_preheat_min": 15.0,
+   "sear_min": 10.0,
+   "buffer_min": 20.0,
+   "convection": false,
+   "cold_start": true,
+   "cut": "prime_rib",
+   "bone_in": true,
+   "visual": "rib_roast",
+   "cut_name": "prime rib",
+   "has_ribs": true
+  },
+  {
+   "id": "prime-rib-rare",
+   "name": "Prime rib, rare",
+   "description": "The same cold-start method, pulled earlier.",
+   "pull_options": [
+    [
+     115.0,
+     "Rare after rest and sear"
+    ],
+    [
+     118.0,
+     "Medium-rare after carryover (recommended)"
+    ],
+    [
+     120.0,
+     "Medium-rare"
+    ],
+    [
+     125.0,
+     "Medium-rare to medium"
+    ],
+    [
+     130.0,
+     "Medium"
+    ]
+   ],
+   "pull_temp_f": 115.0,
+   "low_oven_f": 250.0,
+   "oven_min_f": 200.0,
+   "oven_max_f": 300.0,
+   "rest_min": 30.0,
+   "rest_uncovered": true,
+   "sear_oven_f": 550.0,
+   "sear_preheat_min": 15.0,
+   "sear_min": 10.0,
+   "buffer_min": 20.0,
+   "convection": false,
+   "cold_start": true,
+   "cut": "prime_rib",
+   "bone_in": true,
+   "visual": "rib_roast",
+   "cut_name": "prime rib",
+   "has_ribs": true
+  },
+  {
+   "id": "prime-rib-medium",
+   "name": "Prime rib, medium",
+   "description": "The same cold-start method, pulled later.",
+   "pull_options": [
+    [
+     115.0,
+     "Rare after rest and sear"
+    ],
+    [
+     118.0,
+     "Medium-rare after carryover (recommended)"
+    ],
+    [
+     120.0,
+     "Medium-rare"
+    ],
+    [
+     125.0,
+     "Medium-rare to medium"
+    ],
+    [
+     130.0,
+     "Medium"
+    ]
+   ],
+   "pull_temp_f": 130.0,
+   "low_oven_f": 250.0,
+   "oven_min_f": 200.0,
+   "oven_max_f": 300.0,
+   "rest_min": 30.0,
+   "rest_uncovered": true,
+   "sear_oven_f": 550.0,
+   "sear_preheat_min": 15.0,
+   "sear_min": 10.0,
+   "buffer_min": 20.0,
+   "convection": false,
+   "cold_start": true,
+   "cut": "prime_rib",
+   "bone_in": true,
+   "visual": "rib_roast",
+   "cut_name": "prime rib",
+   "has_ribs": true
+  },
+  {
+   "id": "prime-rib-preheated",
+   "name": "Prime rib, low and slow",
+   "description": "Into a preheated 200-degree oven for a longer, gentler roast, then a tented rest and hot sear.",
+   "pull_options": [
+    [
+     115.0,
+     "Rare after rest and sear"
+    ],
+    [
+     118.0,
+     "Medium-rare after carryover (recommended)"
+    ],
+    [
+     120.0,
+     "Medium-rare"
+    ],
+    [
+     125.0,
+     "Medium-rare to medium"
+    ],
+    [
+     130.0,
+     "Medium"
+    ]
+   ],
+   "pull_temp_f": 118.0,
+   "low_oven_f": 200.0,
+   "oven_min_f": 170.0,
+   "oven_max_f": 250.0,
+   "rest_min": 30.0,
+   "rest_uncovered": false,
+   "sear_oven_f": 500.0,
+   "sear_preheat_min": 15.0,
+   "sear_min": 8.0,
+   "buffer_min": 20.0,
+   "convection": false,
+   "cold_start": false,
+   "cut": "prime_rib",
+   "bone_in": true,
+   "visual": "rib_roast",
+   "cut_name": "prime rib",
+   "has_ribs": true
+  }
+ ]
+}
