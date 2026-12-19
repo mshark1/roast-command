@@ -183,7 +183,7 @@ button.danger{background:#3a0d10;border-color:var(--crit);color:#fff}
 .snd-banner{position:fixed;left:0;right:0;top:0;z-index:50;display:flex;gap:1em;align-items:center;padding:.8em 1.2em;background:var(--crit);color:#fff;font-weight:600;box-shadow:0 4px 20px rgba(0,0,0,.5)}
 .snd-banner[hidden]{display:none}
 .snd-banner b{letter-spacing:.12em}
-.snd{white-space:nowrap}
+.snd{white-space:nowrap;flex-shrink:0}
 .snd-banner span{flex:1 1 14em}
 .snd-banner{flex-wrap:wrap}
 .snd-banner button{flex:0 0 auto}
