@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 
 from roastcmd import shoulder_check
-from roastcmd.shoulder import (C_RAW, CW, FAT_CP, PORK, SMOKERS, SOLID_CP, dew_point_f, f2c, forecast,
-                               held_water, humidity_ratio, latent_heat, simulate, surface_flux, wet_surface_f)
+from roastcmd.shoulder import (C_RAW, PORK, SMOKERS, dew_point_f, forecast, held_water, humidity_ratio,
+                               simulate, wet_surface_f)
 
 KAMADO = SMOKERS["kamado"]
 
@@ -34,12 +34,29 @@ def test_dew_point_round_trip():
     assert dew_point_f(humidity_ratio(97.0)) == pytest.approx(97.0, abs=1e-6)
 
 
-def test_stall_emerges_then_ends(cook):
-    rate = lambda a, b: (b - a) / (cook.hours_to(b) - cook.hours_to(a))
-    assert rate(145, 165) < 0.35 * rate(60, 110)
-    nodry = simulate(8, 235, KAMADO, meat=replace(PORK, perm=1e-20, diff=1e-14))   # water cannot reach the surface
-    assert nodry.hours_to(180) - nodry.hours_to(145) < 0.7 * (cook.hours_to(180) - cook.hours_to(145))
+def test_evaporation_slows_the_climb(cook):
+    assert cook.rate_at(155) < 0.35 * cook.rate_at(85)
+    dry = simulate(8, 235, KAMADO, meat=replace(PORK, perm=1e-20, diff=1e-14))   # water cannot reach the surface
+    assert dry.hours_to(180) - dry.hours_to(145) < 0.7 * (cook.hours_to(180) - cook.hours_to(145))
     assert cook.reached and 0.25 < cook.water_loss < 0.45
+
+
+@pytest.mark.xfail(strict=True, reason="known gap: shipped constants slow down but never recover; "
+                                       "needs a continuous core trace to recalibrate (docs/STALL.md)")
+def test_shipped_constants_stall_and_recover(cook):
+    where, _ = cook.stall()
+    assert 145 <= where <= 175
+
+
+def test_equations_can_stall_and_recover():
+    r = simulate(8, 235, KAMADO, meat=replace(PORK, perm=3 * PORK.perm, dry_exp=1.0))
+    where, slowest = r.stall()
+    assert 130 < where < 155 and slowest < 3
+    assert max(r.rate_at(t) for t in (165, 175, 185)) > 3 * slowest
+
+
+def test_easing_toward_the_pit_is_not_a_stall(cook):
+    assert cook.stall() is None and cook.rate_at(195) < cook.rate_at(165)
 
 
 def test_surface_never_passes_the_pit_and_losses_only_grow(cook):
@@ -51,27 +68,17 @@ def test_water_balance(cook):
     assert cook.water_left + cook.water_loss == pytest.approx(PORK.lean * C_RAW, abs=1e-6)
 
 
-def test_heat_balance():
-    """Heat from the pit = heat stored in the meat + heat leaving with the water."""
-    n, dt, h = 24, 10.0, 8.0
-    r = simulate(8, 235, KAMADO, stop_f=999, max_h=h, n=n, dt=dt)
-    edge = 1 - (1 - np.linspace(0, 1, n + 1)) ** 2
-    share = np.diff(edge ** 3)                                # mass share of each shell
-    T = f2c(r.nodes_f)
-    dry_cap = (1 - PORK.lean) * FAT_CP + PORK.lean * (1 - C_RAW) * SOLID_CP
-    water0 = PORK.lean * C_RAW
-    # bounds on stored heat: all the lost water gone from the start / none of it gone
-    rise = float((share * (T[-1] - T[0])).sum())
-    lo, hi = (dry_cap + (water0 - r.water_loss) * CW) * rise, (dry_cap + water0 * CW) * rise
-    ts = f2c(r.surface_f[1:])
-    from roastcmd.shoulder import radius_m
-    R = radius_m(8)
-    lost = r.evaporated[:-1] + r.dripped[:-1]
-    area = 3 / R / PORK.rho * (1 - PORK.shrink * PORK.rho / 1000 * lost) ** (2 / 3)   # m2 per raw kg
-    q = np.array([surface_flux(KAMADO, f2c(235), 0.01, float(t), 1.0)[0] for t in ts])
-    heat_in = float((q * area).sum() * dt)
-    steam = float((np.diff(r.evaporated) * latent_heat(ts)).sum())
-    assert 0.95 * lo < heat_in - steam < 1.08 * hi + 0.05 * heat_in
+def test_heat_balance(cook):
+    """The ledger is kept separately from the solve; what is left over is time-step error."""
+    assert abs(cook.heat_error) < 0.016
+    assert abs(simulate(8, 235, KAMADO, dt=15).heat_error) < 0.3 * abs(cook.heat_error)
+    assert abs(simulate(8, 350, KAMADO).heat_error) < 0.05
+
+
+def test_pit_too_hot_is_refused():
+    for pit in (500, [(0, 225), (3, 500)]):
+        with pytest.raises(ValueError):
+            simulate(8, pit, KAMADO)
 
 
 def test_result_does_not_depend_on_the_grid(cook):
@@ -106,10 +113,24 @@ def test_published_cooks():
     assert np.abs(e).mean() < 9 and abs(e.mean()) < 5
 
 
-def test_forecast_learns_from_readings():
-    truth = simulate(8, 235, replace(KAMADO, h_conv=6.0), meat=replace(PORK, shape=0.85, perm=3e-16))
-    real = truth.hours_to(203)
-    before = forecast(8, 235, KAMADO, samples=20)
-    after = forecast(8, 235, KAMADO, [(h, float(truth.core_at(h))) for h in range(1, 10)], samples=20)
-    assert after.early_h - 0.5 <= real <= after.late_h + 0.5
-    assert after.late_h - after.early_h < before.late_h - before.early_h
+def test_baseline_is_reported_honestly():
+    """The water physics has not earned its keep on these cooks. If this fails because the model got
+    better, update docs/STALL.md."""
+    cooks = shoulder_check.COOKS
+    z = shoulder_check.fit_lag(cooks)
+    lag = np.abs(np.concatenate([shoulder_check.lag_errors(c, z) for c in cooks])).mean()
+    ours = np.abs(np.concatenate([shoulder_check.errors(c) for c in cooks])).mean()
+    assert lag < ours
+
+
+def test_forecast_allows_for_a_wrong_pit_reading():
+    """Truth has a hotter pit than reported and constants the model does not ship with."""
+    truth = simulate(8, 247, KAMADO, meat=replace(PORK, perm=2 * PORK.perm, dry_exp=1.6))
+    seen = [(h, float(truth.core_at(h))) for h in range(1, 9)]
+    f = forecast(8, 235, KAMADO, seen, target_f=195)
+    # an 80% window may miss a given cook; ``shoulder_check --window`` measures how often it does
+    assert f.early_h - 0.5 <= truth.hours_to(195) <= f.late_h + 0.5
+    sure = forecast(8, 235, KAMADO, target_f=195, pit_sd_f=1.0)
+    unsure = forecast(8, 235, KAMADO, target_f=195)
+    assert unsure.late_h - unsure.early_h > sure.late_h - sure.early_h
+    assert f.late_h - f.early_h < unsure.late_h - unsure.early_h

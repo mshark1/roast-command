@@ -5,7 +5,7 @@ reaches its pull temperature, plan back from a target dinner time, and recommend
 set-point changes. Method: Alton Brown-style reverse sear (low oven ~200 °F to ~118 °F core,
 rest, then a ~500 °F sear). Conventional (non-convection) oven by default. Christmas
 deadline: 2026-12-25. Smoker/stall support is not in the app yet:
-`roastcmd/shoulder.py` is a standalone model under development (see `docs/STALL.md`).
+`roastcmd/shoulder.py` is an experimental, standalone model that does not yet reproduce a full stall (see `docs/STALL.md`).
 
 Hardware: ThermoPro TP-08S (2 probes, 433 MHz RF) and TP-07S (1 probe, 433 MHz RF).
 Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arrive via

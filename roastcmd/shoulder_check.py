@@ -1,12 +1,18 @@
 """Check the shoulder model against published cooks: ``python -m roastcmd.shoulder_check``.
 
-``--fit`` recalibrates and also reports leave-one-out errors (each cook predicted by a model fitted
-without it). Everything here is a home cook's log, read off a lid thermometer and a hand-held probe
-in several spots, so differences of 5-10 F are within the data's own noise.
+* no option: the model and a two-constant lag with no water in it, on the same cooks.
+* ``--fit``: recalibrate, with leave-one-out errors (each cook predicted by a model fitted without it).
+* ``--window``: how often the forecast's 10-90% window holds the truth, on synthetic cooks that come
+  from different physics than the model ships with (a few minutes).
+
+The cooks are home logs, read off a lid thermometer and a hand-held probe in several spots, so
+differences of 5-10 F are within the data's own noise. They have one to three readings each, all late
+in the cook: they cannot show whether the model gets a stall right.
 """
 from __future__ import annotations
 
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -39,6 +45,7 @@ COOKS = (
                 (5.08, 225), (7.08, 245), (9.08, 226), (10.83, 210), (11.08, 212), (12.08, 241), (13.08, 235),
                 (13.58, 232), (14.08, 260), (15.08, 242), (16.08, 247), (17.08, 235)),
                ((11.08, 174), (15.08, 185), (16.6, 195))),
+    # (mr-brown's source says only "170s", "180s" and "190s": the values above are stand-ins)
     # wrapped at 7 h, so only the reading before that is used
     LoggedCook("harry-soo", TVWB + "pork3.html", "bullet", 8.2, 2,
                ((0, 100), (.33, 192), (.75, 275), (1.25, 280), (1.75, 273), (2.5, 267), (3, 274), (4, 265), (7, 267)),
@@ -95,6 +102,70 @@ def fit(cooks, start=None):
     return *unpack(sol.x), sol.x
 
 
+def lag_core(hours, pit, weight_lb: float, tau_h: float, drop_f: float) -> np.ndarray:
+    """Baseline: the center closes on (pit - drop_f) at a rate set by tau_h for 8 lb. No water, no stall."""
+    dt = 1 / 60
+    t = np.arange(0.0, max(hours) + dt, dt)
+    core, out = 40.0, np.empty(len(t))
+    tau = tau_h * (weight_lb / 8) ** (2 / 3)
+    for i, p in enumerate(np.interp(t, *zip(*pit))):
+        out[i] = core
+        core += dt * (p - drop_f - core) / tau
+    return np.interp(hours, t, out)
+
+
+def lag_errors(cook: LoggedCook, z) -> np.ndarray:
+    return lag_core([h for h, _ in cook.meat], cook.pit, cook.weight_lb, *z) - [f for _, f in cook.meat]
+
+
+def fit_lag(cooks) -> np.ndarray:
+    return least_squares(lambda z: np.concatenate([lag_errors(c, z) / np.sqrt(len(c.meat)) for c in cooks]),
+                         [6.0, 20.0], x_scale=[1.0, 10.0]).x
+
+
+WINDOW_TARGET_F = 195.0
+
+
+def _mismatched_cook(args):
+    """One synthetic cook, forecast at core 130, 155 and 175 F. Its real pit is off by 12 F (1 sd)."""
+    family, seed = args
+    rng = np.random.default_rng(seed)
+    kamado = SMOKERS["kamado"]
+    while True:
+        lb, said = rng.uniform(5, 11), rng.uniform(235, 265)
+        pit = said + rng.normal(0, 12)
+        if family == "lag":
+            t = np.arange(0.0, 45.0, 0.02)
+            c = lag_core(t, ((0, pit), (45, pit)), lb, 6.0 * np.exp(rng.normal(0, .15)), rng.normal(30, 6))
+        else:                                         # more water: plateaus, then recovers
+            meat = replace(PORK, perm=PORK.perm * np.exp(rng.uniform(0, np.log(4))), dry_exp=rng.uniform(1, 2.2),
+                           shape=PORK.shape * np.exp(rng.normal(0, .07)))
+            s = replace(kamado, h_conv=kamado.h_conv * np.exp(rng.normal(0, .25)),
+                        emissivity=min(1.0, .9 * np.exp(rng.normal(-.1, .15))))
+            r = simulate(lb, pit, s, meat=meat, stop_f=WINDOW_TARGET_F + 1, max_h=45)
+            t, c = r.t_h, r.core_f
+        if c.max() >= WINDOW_TARGET_F:
+            break
+    end, rows = t[np.argmax(c >= WINDOW_TARGET_F)], []
+    for at in (130, 155, 175):
+        now = t[np.argmax(c >= at)]
+        seen = [(h, float(np.interp(h, t, c) + rng.normal(0, 1.5))) for h in np.arange(.5, now + .01, .5)]
+        f = forecast(lb, said, kamado, seen, target_f=WINDOW_TARGET_F, max_h=50)
+        rows.append((family, at, (f.early_h or 99) <= end <= (f.late_h or 99), abs((f.median_h or 50) - end), end - now))
+    return rows
+
+
+def check_window(n: int = 40, seed0: int = 1000) -> None:
+    with ProcessPoolExecutor() as ex:
+        rows = [x for r in ex.map(_mismatched_cook, [(f, seed0 + s) for f in ("plateau", "lag") for s in range(n)]) for x in r]
+    print(f"\nForecast window, {n} synthetic cooks of each kind (target 80%):")
+    for fam in ("plateau", "lag"):
+        for at in (130, 155, 175):
+            q = [x for x in rows if x[:2] == (fam, at)]
+            print(f"  {fam:8s} core {at} F: held the truth {np.mean([x[2] for x in q]):.0%}, "
+                  f"mean miss {np.mean([x[3] for x in q]):.1f} h with {np.mean([x[4] for x in q]):.1f} h to go")
+
+
 def report(rows) -> None:
     allerr = []
     for c, e in rows:
@@ -108,6 +179,11 @@ def report(rows) -> None:
 def main() -> None:
     print("Measured core temperature (model minus measured):")
     report([(c, errors(c)) for c in COOKS])
+    z = fit_lag(COOKS)
+    print(f"\nBaseline with no water in it: lag {z[0]:.1f} h at 8 lb, {z[1]:.0f} F below the pit, fitted to these cooks:")
+    report([(c, lag_errors(c, z)) for c in COOKS])
+    print("baseline, leave-one-out:")
+    report([(c, lag_errors(c, fit_lag([o for o in COOKS if o is not c]))) for c in COOKS])
     print("\nLater readings, predicted after correcting with the first one (uncorrected error in brackets):")
     for c in COOKS:
         if len(c.meat) < 2:
@@ -129,6 +205,10 @@ def main() -> None:
             m, h, _ = fit([o for o in COOKS if o is not c], z)
             rows.append((c, errors(c, m, h)))
         report(rows)
+
+
+    if "--window" in sys.argv:
+        check_window()
 
 
 if __name__ == "__main__":

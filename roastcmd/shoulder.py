@@ -1,20 +1,24 @@
-"""Coupled heat + water model of a smoked pork shoulder: where the stall comes from.
+"""EXPERIMENTAL: coupled heat + water model of a smoked pork shoulder. Not used by the app.
 
-``physics.py`` (prime rib) is linear heat conduction. A shoulder needs more, because for most of
-the cook the heat arriving at its surface goes into evaporating water, not into warming the meat.
-Nothing here is told that a stall exists; it has to emerge from:
+``physics.py`` (prime rib) is linear heat conduction. For most of a shoulder cook the heat arriving
+at the surface goes into evaporating water, so this model adds:
 
-* conduction inside the meat, plus the heat carried outward by moving water,
+* heat carried outward by moving water,
 * water release: heated proteins hold less water (``held_water``), and the excess is squeezed
   toward the surface by Darcy flow, which is easier through cooked meat than raw,
 * evaporation at the surface by the heat/mass transfer analogy, limited by how wet the surface
-  still is. A drying surface (bark) throttles the flow and ends the stall,
+  still is. A drying surface (bark) throttles the flow,
 * shrinkage as water leaves,
-* pit humidity from a water balance on the pit air: room air + fuel + water pan + the meat's own
-  steam, diluted by the airflow. This is what makes a kamado differ from a pellet smoker.
+* pit humidity from a water balance on the pit air. It sets the surface temperature early on but
+  hardly moves the finish; smokers differ mostly by convection at the meat (``h_conv``).
+
+With the shipped constants evaporation slows the center down, but the center never speeds up again,
+so this does NOT yet reproduce a stall that ends. The equations can (about 3x the permeability), but
+the cooks available so far do not support those constants, and a two-constant lag with no water in
+it fits those cooks at least as well. See docs/STALL.md before relying on any of this.
 
 Limits: one spherical piece per model (several equal pieces may share the pit), no bone or fat
-cap, no wrapping. See docs/STALL.md for sources, calibration and measured accuracy.
+cap, no wrapping, pit up to 350 F. Not a food-safety tool.
 
 Internal units are SI / deg C; the public functions take and return deg F and pounds.
 """
@@ -30,6 +34,7 @@ from scipy.optimize import least_squares
 
 LB = 0.45359237
 P_ATM = 101325.0
+MAX_PIT_F = 350.0        # hotter than this the fixed time step loses track of the heat
 CW = 4180.0              # J/kg K, water
 CP_AIR = 1010.0
 SIGMA = 5.670e-8
@@ -66,7 +71,8 @@ SMOKERS = {s.id: s for s in (
 
 @dataclass(frozen=True)
 class Meat:
-    """Pork shoulder properties. The last four set how water moves and are calibrated."""
+    """Pork shoulder properties. perm, perm_raw_ratio and dry_exp are rounded by hand from an early
+    run of ``shoulder_check --fit``; they are not its current output, which is within its noise."""
     k: float = 0.45
     rho: float = 1050.0
     lean: float = 0.85           # lean share of the raw weight (the rest is fat)
@@ -95,7 +101,8 @@ def _logistic(x):
 
 def held_water(T):
     """Water fraction lean pork shoulder can hold at T. Same form as van der Sman (2007), refitted
-    to shoulder cooked for 24 h at 57-74 C (beef constants lose far too much above 65 C)."""
+    to one piece of shoulder per temperature, 24 h at 57-74 C, taking 3 points of the weight loss as
+    fat and gelatin (an assumption). Above 74 C (165 F) this is extrapolation."""
     return C_RAW - 0.16 * _logistic(0.152 * (T - 56.0))
 
 
@@ -169,6 +176,7 @@ class Smoke:
     reached: bool
     nodes_f: np.ndarray = field(repr=False, default=None)  # (time, shell), center first
     water_left: float = 0.0   # at the end, as a fraction of the raw weight
+    heat_error: float = 0.0   # heat unaccounted for, as a fraction of the heat taken in
 
     @property
     def water_loss(self) -> float:
@@ -186,18 +194,22 @@ class Smoke:
             return float(self.t_h[0])
         return float(np.interp(temp_f, self.core_f[i - 1:i + 1], self.t_h[i - 1:i + 1]))
 
-    def stall(self, slow_f_per_h: float = 5.0) -> tuple[float, float, float] | None:
-        """(start hour, end hour, slowest deg F/h): the span above 130 F where the core climbs
-        slower than slow_f_per_h. None if it never does."""
-        g = np.arange(0.0, self.t_h[-1], 0.1)
-        if len(g) < 3:
-            return None
-        c = self.core_at(g)
-        rate = np.gradient(c, g)
-        m = (c > 130) & (rate < slow_f_per_h)
-        if not m.any():
-            return None
-        return float(g[m][0]), float(g[m][-1]), float(rate[m].min())
+    def rate_at(self, temp_f: float) -> float | None:
+        """Heating rate of the center, deg F/h, averaged over the 5 F either side of temp_f."""
+        a, b = self.hours_to(temp_f - 5), self.hours_to(temp_f + 5)
+        return None if a is None or b is None else 10.0 / (b - a)
+
+    def stall(self, recovery: float = 1.2) -> tuple[float, float] | None:
+        """(core temperature, deg F/h) where the climb is slowest, if it later speeds up by at least
+        ``recovery``. None if the center only ever slows down: easing toward the pit temperature
+        is not a stall."""
+        temps = np.arange(120.0, self.core_f[-1] - 5, 1.0)
+        rates = [self.rate_at(t) for t in temps]
+        best = None
+        for i, v in enumerate(rates[:-1]):
+            if max(rates[i + 1:]) >= recovery * v and (best is None or v < best[1]):
+                best = (float(temps[i]), v)
+        return best
 
 
 def radius_m(weight_lb: float, meat: Meat = PORK) -> float:
@@ -218,6 +230,8 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
     """
     if weight_lb <= 0 or pieces < 1:
         raise ValueError("weight and number of pieces must be positive")
+    if np.max(np.asarray(pit_f, float)[..., -1] if np.ndim(pit_f) else pit_f) > MAX_PIT_F:
+        raise ValueError(f"pit temperature above {MAX_PIT_F:g} F is outside what this model handles")
     pts = [(0.0, float(pit_f))] if np.ndim(pit_f) == 0 else [(float(a), float(b)) for a, b in pit_f]
     steps = int(math.ceil(max_h * 3600 / dt))
     pit = np.interp((np.arange(steps) + 1) * dt, [a * 3600 for a, _ in pts], [f2c(b) for _, b in pts])
@@ -240,6 +254,10 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
     out = [(0.0, T, ts, evap, drip, w)]
     stop, reached = f2c(stop_f), False
     ab = np.zeros((3, n))
+
+    def stored():
+        return float(((fixed_cap + dry * X * CW) * T).sum())
+    heat0, heat_in, heat_out = stored(), 0.0, 0.0
 
     for s in range(steps):
         V = V0 * (1 - meat.shrink * solid * (X0 - X) / 1000.0)
@@ -265,7 +283,7 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
             ts, move = new, abs(new - ts)
             if move < 1e-7:
                 break
-        ev = surface_flux(smoker, pit[s], w, ts, wet)[1]
+        q, ev = surface_flux(smoker, pit[s], w, ts, wet)
         resist = 1.0 / (1.0 / g + 1.0 / max(-slope - g, 1e-6))  # d(heat in)/d(T[-1]), negated
 
         # --- water
@@ -315,9 +333,13 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
         rhs[-1] += As * (g * (ts - tn) + resist * tn)
         T = solve_banded((1, 1), ab, rhs, check_finite=False, overwrite_b=True)
 
+        # --- heat ledger, kept apart from the solve so it can catch the solve being wrong
+        steam = ev_out if ev > 0 else ev * As
+        heat_in += q * As * dt
+        heat_out += (steam * latent_heat(ts) + (ev_out + run_off) * CW * T[-1]) * dt
+
         # --- pit air
-        net = ev_out if ev > 0 else ev * As                    # condensation runs off the meat
-        w = (w + dt / smoker.air_hold_kg * (w_src + net * to_pit + air * w_room)) / (1 + dt * air / smoker.air_hold_kg)
+        w = (w + dt / smoker.air_hold_kg * (w_src + steam * to_pit + air * w_room)) / (1 + dt * air / smoker.air_hold_kg)
         evap += ev_out * dt
         drip += run_off * dt
         out.append(((s + 1) * dt, T, ts, evap, drip, w))
@@ -328,14 +350,19 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
     t, nodes, surf, e, dr, hum = zip(*out)
     nodes = c2f(np.array(nodes))
     return Smoke(np.array(t) / 3600, nodes[:, 0], c2f(np.array(surf)), np.array(e) / m0, np.array(dr) / m0,
-                 np.array([dew_point_f(v) for v in hum]), reached, nodes, float((dry * X).sum() / m0))
+                 np.array([dew_point_f(v) for v in hum]), reached, nodes, float((dry * X).sum() / m0),
+                 (heat_in - heat_out - (stored() - heat0)) / heat_in)
 
 
 # --- correcting the model with probe readings during the cook
 
-# 1 sd of log(size), log(permeability), log(h_conv): how much one shoulder or cooker differs from
-# the calibrated average. Judgement, not measured: there are too few logged cooks to estimate it.
-PRIOR_SD = np.array([0.07, 0.5, 0.25])
+# 1 sd of log(size), log(permeability), log(h_conv), log(emissivity): how much one shoulder or
+# cooker differs from the average. Judgement: there are too few logged cooks to estimate them.
+PRIOR_SD = np.array([0.07, 0.5, 0.25, 0.2])
+PIT_SD_F = 12.0          # pit reading vs the air at the meat, when nobody has checked the grate
+# Model error in the finish time, 1 sd: hours + share of the time still to go. Set with
+# ``shoulder_check --window``.
+STRUCT_SD_H = (0.5, 0.15)
 
 
 @dataclass
@@ -350,27 +377,33 @@ class Forecast:
 
 
 def forecast(weight_lb: float, pit_f, smoker: Smoker, readings: Sequence[tuple[float, float]] = (), *,
-             target_f: float = 203.0, meat: Meat = PORK, reading_sd_f: float = 4.0, samples: int = 40,
+             target_f: float = 203.0, meat: Meat = PORK, reading_sd_f: float = 4.0,
+             pit_sd_f: float = PIT_SD_F, samples: int = 40,
              max_h: float = 40.0, **cook) -> Forecast:
     """When will it be done, given core readings (hour, deg F) so far?
 
-    Adjusts the meat's size and permeability and the pit's convection toward the readings, as far
-    as the priors allow. reading_sd_f covers probe placement and model error as well as noise.
+    Adjusts the meat's size and permeability, the pit's convection and emissivity, and a constant
+    pit-temperature error (pit_sd_f, 1 sd; about 4 with a probe at the grate) toward the readings,
+    as far as the priors allow. The window adds STRUCT_SD_H for what the model gets wrong. reading_sd_f covers probe placement and model error as well as noise.
     Readings closer than an hour apart share one hour's weight, because the model's errors drift
     slowly: a probe logging every minute is not 60 times the evidence.
     """
+    prior = np.append(PRIOR_SD, pit_sd_f)
+    pit = [(0.0, float(pit_f))] if np.ndim(pit_f) == 0 else pit_f
     obs = np.array(sorted(readings), float).reshape(-1, 2)
     hours = np.floor(obs[:, 0])
     sd = reading_sd_f * np.sqrt(np.array([(hours == h).sum() for h in hours], float))
 
     def tuned(z):
-        f = np.exp(PRIOR_SD * z)
+        f = np.exp(PRIOR_SD * z[:4])
         return (replace(meat, shape=meat.shape * float(f[0]), perm=meat.perm * float(f[1])),
-                replace(smoker, h_conv=smoker.h_conv * float(f[2])))
+                replace(smoker, h_conv=smoker.h_conv * float(f[2]),
+                        emissivity=min(smoker.emissivity * float(f[3]), 1.0)))
 
     def run(z, stop_f, until):
         m, s = tuned(z)
-        return simulate(weight_lb, pit_f, s, meat=m, stop_f=stop_f, max_h=until, **cook)
+        shifted = [(h, min(f + prior[4] * z[4], MAX_PIT_F)) for h, f in pit]
+        return simulate(weight_lb, shifted, s, meat=m, stop_f=stop_f, max_h=until, **cook)
 
     def resid(z):
         if not len(obs):
@@ -380,15 +413,20 @@ def forecast(weight_lb: float, pit_f, smoker: Smoker, readings: Sequence[tuple[f
 
     def jac(z):
         r0 = resid(z)
-        return np.column_stack([(resid(z + 0.05 * e) - r0) / 0.05 for e in np.eye(3)])
+        return np.column_stack([(resid(z + 0.05 * e) - r0) / 0.05 for e in np.eye(5)])
 
-    z, cov = np.zeros(3), np.eye(3)
+    z, cov = np.zeros(5), np.eye(5)
     if len(obs):
         sol = least_squares(resid, z, jac=jac, xtol=1e-3, ftol=1e-3, max_nfev=15)
         z, cov = sol.x, np.linalg.inv(sol.jac.T @ sol.jac)
-    draws = np.random.default_rng(7).multivariate_normal(z, cov, samples)
+    rng = np.random.default_rng(7)
+    draws = rng.multivariate_normal(z, cov, samples)
     ends = [run(d, target_f, max_h).hours_to(target_f) for d in draws]
     ends = np.array([np.inf if e is None else e for e in ends])
+    now = float(obs[-1, 0]) if len(obs) else 0.0
+    sd_h = STRUCT_SD_H[0] + STRUCT_SD_H[1] * np.maximum(ends - now, 0.0)
+    ok = np.isfinite(ends)
+    ends[ok] = np.maximum(ends[ok] + sd_h[ok] * rng.standard_normal(samples)[ok], now)
     best = run(z, target_f, max_h)
 
     def hour(v):
