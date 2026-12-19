@@ -1,11 +1,12 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY } from './state.js';
 import { command, bindControlVisibility } from './commands.js';
-import { MIN, T, $, esc, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, PHASE_NAME, STOPS, heat, profileAt, line, cssVar, noteLevel, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin } from './util.js';
+import { MIN, T, $, esc, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, PHASE_NAME, STOPS, heat, profileAt, line, cssVar, noteLevel, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle } from './util.js';
+import { lookFor } from './looks.js';
 
 const C = cssVar;
 const V = store.view;
-let viewer = null, viewerFailed = false, colorStops = STOPS, lastProfileKey = '', dismissedRec = sessionStorage.getItem('roastDismissed') || '';
+let viewer = null, look = null, loading = false, colorStops = STOPS, lastProfileKey = '', dismissedRec = sessionStorage.getItem('roastDismissed') || '';
 
 // ------------------------------------------------------------------ derived values
 function derive() {
@@ -34,7 +35,9 @@ function derive() {
 function renderHeader(d) {
   const { st, roast, plan } = d;
   const label = cookLabel(st.cook_id);
-  $('mission').textContent = [label || 'Cook', roast.ribs ? roast.ribs + '-bone prime rib' : 'prime rib', roast.weight_lb ? roast.weight_lb + ' lb' : null].filter(Boolean).join(' · ');
+  const cut = st.profile?.cut_name || 'prime rib';
+  $('mission').title = st.profile?.name || '';
+  $('mission').textContent = [label || 'Cook', roast.ribs ? roast.ribs + '-bone ' + cut : cut, roast.weight_lb ? roast.weight_lb + ' lb' : null].filter(Boolean).join(' · ');
   const sp = st.oven_setpoint_f;
   $('phaseChip').textContent = (PHASE_NAME[st.phase] || '--') + (sp != null ? ' · set ' + f0(sp) + '°' : st.phase === 'rest' ? ' · oven off' : '');
   // actual oven air from the ambient probe (it has no place in the 3D view); dimmed when stale
@@ -75,7 +78,7 @@ function countTarget(d) {
   switch (phase) {
     case 'setup': return ['Not in the oven yet · est. low roast', null, `Pull ~${ampm(pull)} <span>if in now</span>`];
     case 'low_roast': return ['Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${f0(plan.pull_temp_f)}°F`];
-    case 'rest': return ['Rest ends in', restEnd(d.st, pt), `Resting uncovered · heat the oven to ${f0(plan.sear_oven_f)}°F`];
+    case 'rest': return ['Rest ends in', restEnd(d.st, pt), `Resting ${restStyle(plan)} · heat the oven to ${f0(plan.sear_oven_f)}°F`];
     case 'sear_preheat': return ['Roast back in for the sear in', pt.t.sear, `Oven heating to ${f0(plan.sear_oven_f)}°F`];
     case 'sear': return ['Out of the oven in', pt.t.done ?? T(P.dinner_ready_time), `Searing at ${f0(plan.sear_oven_f)}°F · ${f0(plan.sear_min)} min`];
     case 'done': return ['Served', null, 'Carve and enjoy'];
@@ -197,26 +200,41 @@ function renderRoast(d, full) {
 }
 // keep the roast clear of the figures overlay (top-left) and the legend/tag (bottom)
 const viewPad = () => ({ top: $('figs').offsetHeight + 4, bottom: Math.round($('tag3d').offsetHeight * .5) });
-async function load3D() {
+const fitView = () => { if (viewer) try { viewer.setPadding(viewPad()); viewer.resize(); } catch (e) { /* ignore */ } };
+new ResizeObserver(fitView).observe($('view'));
+$('view').addEventListener('click', () => viewer && viewer.inspect && viewer.inspect());
+// Show a look (looks.js). One load runs at a time; if the look changes meanwhile, the latest one is loaded next.
+async function setLook(next) {
+  if (next === look) return;
+  look = next;
+  if (loading) return;
+  loading = true;
+  try { for (let cur = null; cur !== look;) { cur = look; await load3D(cur); } } finally { loading = false; }
+}
+async function load3D(files) {
+  if (viewer) {   // another cook's look: back to the 2D stand-in until the new one is ready
+    viewer.dispose(); viewer = null; $('view').querySelector('.host3d').remove(); lastProfileKey = '';
+    $('roastSvg').style.display = '';
+    $('tag3d').textContent = '2D STAND-IN · 3D LOADING';
+  }
   const host = document.createElement('div'); host.className = 'host3d';
   try {
     const m = await import('/roast3d/roast3d.js');
     $('view').appendChild(host);
-    viewer = await m.createRoastViewer(host, { glbUrl: '/assets/roast_retro.glb', crossSectionUrl: '/assets/roast_retro_cross_section.json', twine: 'none', autoInspect: 3, padding: viewPad() });
+    viewer = await m.createRoastViewer(host, { ...files, twine: 'none', autoInspect: 3, padding: viewPad() });
     $('roastSvg').style.display = 'none';
     $('tag3d').textContent = '3D THERMAL CUTAWAY · TAP TO INSPECT';
-    $('view').addEventListener('click', () => viewer && viewer.inspect && viewer.inspect());
     const cs = viewer.colorScale;
     if (cs && cs.stops && cs.stops.length > 1) colorStops = cs.stops.map(s => [s.f, s.color]);
-    new ResizeObserver(() => { try { viewer.setPadding(viewPad()); viewer.resize(); } catch (e) { /* ignore */ } }).observe($('view'));
   } catch (e) {
     console.warn('3D viewer unavailable, using the 2D stand-in:', e && e.message);
-    viewer = null; viewerFailed = true; host.remove();
+    viewer = null; host.remove();
     $('roastSvg').style.display = '';
     $('tag3d').textContent = '2D STAND-IN · 3D MODULE OFFLINE';
   }
   renderLegend();
   if (V.state && V.state.cook_id) { lastProfileKey = ''; renderRoast(derive(), true); }
+  fitView();
 }
 
 // ------------------------------------------------------------------ temperature chart
@@ -437,6 +455,7 @@ function render(full) {
   const st = V.state;
   if (!st) return;
   $('nocook').hidden = !!st.cook_id;
+  if (st.cook_id || !look) setLook(lookFor(st.profile?.visual));   // no cook: keep the current look
   if (!st.cook_id) return;
   const d = derive();
   renderHeader(d);
@@ -526,5 +545,4 @@ async function wake() { try { if (navigator.wakeLock && document.visibilityState
 document.addEventListener('visibilitychange', wake); wake();
 
 renderLegend();
-load3D();
 store.start();

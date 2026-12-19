@@ -25,6 +25,11 @@ v.twineColor   // '#ff3cf0'
 v.stats        // { fps, tier, bloom }
 ```
 
+`dispose()` stops the animation loop, removes the observers, listeners and canvas, and frees the WebGL
+context. The viewer can't be used afterwards; create a new one. To show another model, dispose and recreate.
+The dashboard does this when a new cook has a different look: `../js/looks.js` maps a profile's `visual`
+name to its `glbUrl` and `crossSectionUrl`, and unknown names get `rib_roast`.
+
 The container must have a size, because the canvas fills it at 100% x 100%. A ResizeObserver tracks
 the container, so `resize()` is only needed in unusual cases. The viewer renders a black background.
 

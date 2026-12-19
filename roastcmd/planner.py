@@ -106,7 +106,7 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     if remaining_min < MIN_REMAINING_FOR_CHANGE_MIN:
         if diff > 0:
             hold.reason = (_diff_text(diff) + ". Too late for an oven change to matter; pull on temp "
-                           "and extend the rest (tented, up to ~60-90 min is fine).")
+                           "and extend the rest (up to ~60-90 min is fine).")
         else:
             hold.reason = (_diff_text(diff) + ". Too late for an oven change to help much; "
                            "start the sear preheat as soon as you pull and shorten the rest a little.")
@@ -140,7 +140,7 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     if sp >= hi and diff < 0 and (new_diff or 0) < -tol:
         reason += ". Even max oven can't fully catch up: start the sear preheat as soon as you pull and shorten the rest"
     if sp <= lo and diff > 0 and (new_diff or 0) > tol:
-        reason += ". Still early at the minimum: plan a longer tented rest"
+        reason += ". Still early at the minimum: plan a longer rest"
     return Recommendation(oven_setpoint_f=sp, action=f"{verb} oven to {sp:.0f} F now",
                           reason=reason + ".",
                           gray_band_note=gray_band_note(now_out.gray_band_in, best.gray_band_in, current_sp, sp))

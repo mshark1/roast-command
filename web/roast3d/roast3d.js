@@ -583,8 +583,11 @@ export async function createRoastViewer(container, opts = {}) {
 
   // ---- quality / composer
   let tier = o.quality === 'low' ? 2 : 0, composer = null, bloom = null;
+  function freeComposer() {
+    if (composer) { composer.passes.forEach(p => p.dispose()); composer.dispose(); composer = bloom = null; }
+  }
   function buildComposer() {
-    if (composer) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); bloom && bloom.dispose(); composer = bloom = null; }
+    freeComposer();
     const pr = Math.min(window.devicePixelRatio || 1, 2) * (tier >= 3 ? 0.75 : tier >= 1 ? Math.min(1, 1.25 / (window.devicePixelRatio || 1)) : 1);
     renderer.setPixelRatio(pr);
     renderer.setSize(W, H, false);
@@ -823,11 +826,13 @@ export async function createRoastViewer(container, opts = {}) {
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerup', onUp);
       canvas.removeEventListener('pointercancel', onUp);
-      if (composer) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); bloom.dispose(); }
+      insp.resolve.splice(0).forEach(r => r(false));
+      freeComposer();
       probeObjs.forEach(p => { p.label.material.map.dispose(); p.label.material.dispose(); p.needle && p.needle.traverse(n => n.geometry && n.geometry.dispose()); });
       brackets.geometry.dispose();
       disposables.forEach(d => d.dispose && d.dispose());
       renderer.dispose();
+      renderer.forceContextLoss();   // browsers limit live WebGL contexts: free it now, not at garbage collection
       canvas.remove();
     },
   };

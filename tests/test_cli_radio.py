@@ -2,16 +2,17 @@
 import time
 from datetime import datetime, timedelta
 
-from roastcmd.cli import Session, method_plan
+from roastcmd.cli import Session
 from roastcmd.engine import CookEngine
 from roastcmd.models import Phase, ProbeRole, Reading, Roast
+from roastcmd.profiles import plan_for
 from roastcmd.store import CookStore
 
 
 def test_radio_readings_feed_engine_and_store(tmp_path):
     store = CookStore(tmp_path)
     roast = Roast(weight_lb=9, length_in=8, girth_in=22, ribs=4, start_temp_f=38)
-    plan = method_plan()
+    plan = plan_for()
     now = datetime.now().astimezone()
     cid = store.create(roast, plan, now)
     s = Session(store, cid, CookEngine(roast, plan))
