@@ -52,7 +52,7 @@ simulator, 91% of predictions from the halfway point on were within 10 minutes o
 time. Early predictions are much looser: in the first quarter the average miss was 34 minutes.
 Reproduce it with `python -m roastcmd.backtest`.
 
-## Safety
+## Safety: roast at your own risk
 
 Roast Command is a planning aid, not a food-safety device.
 
