@@ -41,6 +41,9 @@ When a phase names a cooker:
   naming the cooker and its maximum;
 - the cooker's `convection` is used for that phase and `CookPlan.convection` is ignored.
 
+Only phases spent in a cooker can name one: `low_roast`, `sear_preheat` and `sear` today. When
+`sear_preheat` names none, it uses the sear's cooker.
+
 A cook that names no cooker uses the plan's values, as today.
 
 `CookEngine(roast, plan)` stays one per cook and does not change. It is handed the cooker's
@@ -155,14 +158,13 @@ Answers from the lead on #37:
 3. **Limit on active cooks.** No hard limit; test with four. Each prediction takes about 50 to
    75 ms.
 4. **Control key.** Stays one per server.
+5. **Convection.** The cooker's `convection` wins for a phase that names a cooker.
+   `CookPlan.convection` stays for cooks that name none.
+6. **Which phases can name a cooker.** Any phase spent in a cooker: today `low_roast`,
+   `sear_preheat` and `sear`, plus cooker phases added in #23, such as a wrap or a hold.
+   `setup`, `rest` and `done` are refused. When `sear_preheat` names no cooker, it uses the
+   sear's cooker. The check is part of #22.
 
-## Open questions
-
-1. `Cooker.convection` and `CookPlan.convection` now both exist. This note proposes that the
-   cooker's value wins for a phase that names a cooker. The other choice is to drop the plan's
-   field once every cook names a cooker.
-2. Should `cookers` accept only the phases spent in a cooker (`low_roast`, `sear`)? #41 accepts
-   any phase, including `rest` and `done`.
 
 ## Order of work
 
