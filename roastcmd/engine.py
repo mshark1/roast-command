@@ -17,7 +17,7 @@ this is the roast center. profile is the fitted radial profile right now.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -64,6 +64,7 @@ class CookEngine:
         self._warm_key: tuple | None = None
         self._last_rec_sp: float | None = None
         self._last_rec_from_sp: float | None = None
+        self._peak_cache: tuple[tuple, tuple[str, float] | None] | None = None  # (inputs, result)
 
     # ------------------------------------------------------------------ inputs
     def add_reading(self, r: Reading) -> None:
@@ -377,6 +378,9 @@ class CookEngine:
             "oven_offset_f": round(off + float(fit.theta[3]) * 9 / 5, 1),
             "oven_setpoint_f": current_sp,
             "carryover_f": round(co, 1),
+            # nothing to add the rise to without a meat probe, or if the model never gets to pull temp
+            "peak_temp_f": (round(max(plan.pull_temp_f, coolest.temp_f) + co_peak, 1)
+                            if latest and not never[0] else None),
             "target_pull_time": tgt.isoformat() if tgt else None,
             "geometry": self.geom.describe(),
         }
@@ -443,9 +447,35 @@ class CookEngine:
         done = self.phase_start(Phase.DONE) or sear + timedelta(minutes=plan.sear_min)
         return pre, sear, done
 
+    def _carryover_peak(self, pull: datetime) -> tuple[str, float] | None:
+        """(pull probe id, predicted peak F at that probe) for a roast pulled at `pull`.
+
+        Refits the low roast from what was logged up to the pull, so it is the same after a
+        resume and is not disturbed by rest or sear readings. The peak builds on the fitted
+        temperature at the actual pull, not plan.pull_temp_f. None if there is nothing to fit.
+        """
+        t_in = self.t_in
+        before = [r for r in self.readings if r.t <= pull]
+        if t_in is None or pull <= t_in or not any(r.role == ProbeRole.MEAT and r.t >= t_in for r in before):
+            return None
+        # one fit per pull: redo it only when something it depends on changed (undo, late entries, plan)
+        events = [e for e in self.events if e.t <= pull]
+        key = (pull, before, events, replace(self.plan))
+        if self._peak_cache is None or self._peak_cache[0] != key:
+            eng = CookEngine(self.roast, self.plan)
+            eng.readings, eng.events = before, events
+            fc = eng._build(pull)
+            p, fld = eng._simulate(fc, fc.fit.theta)
+            at_pull, rho = fld[round(fc.now_step)], fc.rho_pull
+            _, rise, _ = planner.carryover_f(p, at_pull, rho, self.plan.rest_min, uncovered=self.plan.cold_start)
+            pid = fc.fit.probe_ids[int(np.argmin(fc.fit.rho()))]
+            self._peak_cache = key, (pid, float(c2f(temp_at(at_pull[None, :], rho)[0])) + rise)
+        return self._peak_cache[1]
+
     def _predict_post(self, now: datetime, phase: Phase) -> Prediction:
         plan = self.plan
-        pull = self.phase_start(Phase.REST) or self.phase_start(Phase.SEAR_PREHEAT) or now
+        logged_pull = self.phase_start(Phase.REST) or self.phase_start(Phase.SEAR_PREHEAT)
+        pull = logged_pull or now
         notes: list[str] = []
         _, sear, ready = self.post_pull_times(pull, now)
         if phase == Phase.REST:
@@ -476,9 +506,17 @@ class CookEngine:
         if meat:
             peak = max(r.temp_f for r in meat)
             notes.append(f"Meat peak since pull: {peak:.0f} F.")
+        peak_f = None
+        carry = self._carryover_peak(logged_pull) if logged_pull else None
+        if carry:
+            # never below what the same probe has already read in the rest; the sear is not carryover
+            pid, peak_f = carry
+            sear_t = self.phase_start(Phase.SEAR) or self.phase_start(Phase.DONE)
+            peak_f = round(max([peak_f] + [r.temp_f for r in meat if r.probe_id == pid
+                                           and (sear_t is None or r.t < sear_t)]), 1)
         return Prediction(computed_at=now, status=status, pull_time=pull, pull_time_lo=pull, pull_time_hi=pull,
                           dinner_ready_time=ready, minutes_vs_target=None if mvt is None else round(mvt, 1),
-                          recommendation=None, fitted_params={"phase": phase.value}, notes=notes)
+                          recommendation=None, fitted_params={"phase": phase.value, "peak_temp_f": peak_f}, notes=notes)
 
 
 def _hm(minutes: float) -> str:

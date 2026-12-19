@@ -78,5 +78,8 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
   temperature during the rest, so the sear starts at max(pull + rest, pull + sear preheat), and
   done is the sear start + sear minutes. Phases that have already happened carry their actual
   time and `estimated: false`.
-* `peak_temp_f` stays null until the engine provides `fitted_params.peak_temp_f`.
+* `peak_temp_f` comes from the engine (`fitted_params.peak_temp_f`). Before the pull it is the
+  planned pull temperature plus the predicted rise. After it, the engine refits the readings up to
+  the logged pull and adds the rise to the temperature at that moment, so an early or late pull
+  counts and a resumed cook gives the same number.
 * Example of real demo output mid-cook: `docs/examples/state_demo.json`.
