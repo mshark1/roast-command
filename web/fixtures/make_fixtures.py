@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT))
 from roastcmd.engine import CookEngine  # noqa: E402
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast  # noqa: E402
 from roastcmd.profiles import catalog, display_info, plan_for  # noqa: E402
+from roastcmd.store import plan_to_dict  # noqa: E402
 
 TZ = timezone(timedelta(hours=-8))
 DAY = datetime(2026, 12, 24, tzinfo=TZ)
@@ -261,7 +262,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
     s = {
         "now": iso(now), "speed": 1, "mode": "demo", "can_control": True, "cook_id": COOK_ID,
         "phase": ph.value, "oven_setpoint_f": sp_at(now),
-        "roast": dc(roast), "plan": dc(plan), "profile": display_info(roast, plan),
+        "roast": dc(roast), "plan": plan_to_dict(plan), "profile": display_info(roast, plan),
         "events": [dc(e) for e in events_all if e.t <= now],
         "prediction": pred,
         "prediction_history": history(now),

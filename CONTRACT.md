@@ -27,10 +27,14 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 
 ## Key interfaces
 
-- `Reading`, `PhaseEvent`, `Roast`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
+- `Reading`, `PhaseEvent`, `Roast`, `Cooker`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
 - Cook profiles: `profiles.plan_for(profile_id, **changes)` makes a `CookPlan`. The values are copied into
   the cook, so editing a profile never changes a saved cook; only its name and 3D look are looked up by id
   (`CookPlan.profile`). To add one, follow `docs/NEW_PROFILE.md`. `CookPlan.sear_min` 0 means no sear (`planner.has_sear`). `CookPlan.rest_uncovered` is the rest style; don't infer it from `cold_start`.
+- Cookers: `Cooker` is an oven, smoker or grill. A cook can use several: `CookPlan.cookers` pairs each phase spent
+  in a cooker with a cooker id, saved in `plan.json` as `{"low_roast": "smoker", "sear": "kitchen-oven"}` and
+  left out when empty (one unnamed oven). Model only so far: nothing stores `Cooker` records, the engine ignores
+  `cookers`, and `limits.check_cook` refuses it on a new cook. #22 builds the rest.
 - Engine entry point (engine agent defines it, everyone else consumes it):
   `CookEngine(roast, plan)`, `.add_reading(r)`, `.add_event(e)`, `.predict(now) -> Prediction`.
 - Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.

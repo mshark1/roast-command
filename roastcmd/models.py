@@ -31,6 +31,12 @@ class Phase(str, Enum):
     DONE = "done"                  # served
 
 
+class CookerKind(str, Enum):
+    OVEN = "oven"
+    SMOKER = "smoker"
+    GRILL = "grill"
+
+
 class Status(str, Enum):
     INSUFFICIENT_DATA = "insufficient_data"
     AHEAD = "ahead"
@@ -66,6 +72,17 @@ class Roast:
     cut: str = "prime_rib"
 
 
+@dataclass(frozen=True)
+class Cooker:
+    """Something a cook sits in. Several cooks can share one, and one cook can use several."""
+    id: str                          # stable id, e.g. "kitchen-oven"
+    name: str                        # what people see, e.g. "Kitchen oven"
+    kind: CookerKind = CookerKind.OVEN
+    temp_min_f: float | None = None  # range it can hold; None = not known
+    temp_max_f: float | None = None
+    convection: bool = False
+
+
 @dataclass
 class CookPlan:
     pull_temp_f: float = 118.0
@@ -82,6 +99,9 @@ class CookPlan:
     cold_start: bool = False           # roast goes into a cold oven, then it is switched on
     rest_uncovered: bool = False       # rest bare in a warm spot instead of tented with foil
     profile: str | None = None         # profiles.Profile id the plan started from (values are copied, not linked)
+    # Cooker.id for each phase spent in a cooker, e.g. ((Phase.LOW_ROAST, "smoker"), (Phase.SEAR, "kitchen-oven")).
+    # Empty = one unnamed oven throughout. Pairs, not a dict, so plan values stay hashable.
+    cookers: tuple[tuple[Phase, str], ...] = ()
 
 
 @dataclass

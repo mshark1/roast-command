@@ -29,6 +29,9 @@ def roast_from_dict(d: dict[str, Any]) -> Roast:
 def plan_to_dict(p: CookPlan) -> dict[str, Any]:
     d = asdict(p)
     d["dinner_time"] = p.dinner_time.isoformat() if p.dinner_time else None
+    d["cookers"] = {phase.value: cooker_id for phase, cooker_id in p.cookers}
+    if not d["cookers"]:
+        del d["cookers"]  # cooks that name no cooker are saved and sent as before
     return d
 
 
@@ -38,6 +41,7 @@ def plan_from_dict(d: dict[str, Any]) -> CookPlan:
     # cooks saved before rest_uncovered existed: the rest style followed the oven start
     d.setdefault("rest_uncovered", d.get("cold_start", False))
     d["dinner_time"] = _dt(d.get("dinner_time"))
+    d["cookers"] = tuple((Phase(phase), cooker_id) for phase, cooker_id in (d.get("cookers") or {}).items())
     return CookPlan(**d)
 
 
