@@ -315,6 +315,17 @@ def test_default_profile_plan():
 
 # ---------------------------------------------------------------- cook profiles
 
+def test_profiles_differ_the_way_they_say():
+    def minutes(pid):
+        plan = plan_for(pid)
+        return planner.prior_cook_minutes(ROAST, plan, plan.low_oven_f)[1]
+    standard = minutes(None)
+    assert minutes("prime-rib-rare") < standard < minutes("prime-rib-medium")
+    assert minutes("prime-rib-preheated") > standard
+    slow = plan_for("prime-rib-preheated")
+    assert not slow.cold_start and not slow.rest_uncovered
+
+
 @pytest.mark.parametrize("profile", PROFILES, ids=lambda p: p.id)
 def test_profile_is_valid(profile):
     assert [p.id for p in PROFILES].count(profile.id) == 1

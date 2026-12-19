@@ -61,7 +61,7 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "plan":  { /* models.CookPlan as a dict; dinner_time ISO or null */ },
   "profile": {                       // profiles.display_info(); null when there is no cook
     "id": "prime-rib-cold-start",    // id and name are null for cooks without a known profile
-    "name": "Prime rib, cold start",
+    "name": "Prime rib, medium-rare", // ends in " (changed)" if the cook departs from the method
     "cut": "prime_rib", "cut_name": "prime rib",
     "visual": "rib_roast"            // 3D look, see web/js/looks.js; unknown = standard roast
   },

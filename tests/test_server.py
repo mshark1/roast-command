@@ -211,6 +211,7 @@ def test_profiles_reach_the_pages(live, monkeypatch):
     p2 = replace(DEFAULT_PROFILE, id="test-cut", name="Test cut", cut="test_cut", bone_in=False, visual="other",
                  pull_temp_f=125.0, low_oven_f=225.0, cold_start=False, rest_uncovered=False)
     monkeypatch.setitem(profiles._BY_ID, p2.id, p2)
+    monkeypatch.setitem(profiles.CUTS, "test_cut", profiles.Cut("test_cut", "test cut"))
     assert c.post("/api/cook", json={"roast": size, "plan": {"profile": p2.id, "rest_min": 20}}, headers=h).json()["ok"]
     st = c.get("/api/state").json()
     assert st["profile"] == {"id": "test-cut", "name": "Test cut", "cut": "test_cut", "cut_name": "test cut",
@@ -231,10 +232,41 @@ def test_profiles_reach_the_pages(live, monkeypatch):
     monkeypatch.setitem(profiles._BY_ID, p2.id, replace(p2, pull_temp_f=140.0, name="Renamed"))
     hub.resume(st["cook_id"])
     st = c.get("/api/state").json()
-    assert st["plan"]["pull_temp_f"] == 125 and st["profile"]["name"] == "Renamed"
+    assert st["plan"]["pull_temp_f"] == 125 and st["profile"]["name"] == "Renamed (changed)"
 
     assert c.post("/api/cook", json={"roast": size, "plan": {"profile": "nope"}}, headers=h).status_code == 400
     assert c.get("/api/plan_preview", params={**q, "profile": "nope"}).status_code == 400
+
+
+@pytest.mark.parametrize("change, changed", [
+    ({}, False),
+    ({"low_oven_f": 260, "rest_min": 45, "buffer_min": 10}, False),    # normal planner moves
+    ({"pull_temp_f": 130}, True),
+    ({"cold_start": False}, True),
+    ({"rest_uncovered": False}, True),
+    ({"sear_oven_f": 500}, True),
+    ({"low_oven_f": 325}, True),
+])
+def test_profile_name_says_when_the_method_was_changed(change, changed):
+    plan = plan_for("prime-rib-rare", **change)
+    name = profiles.display_info(Roast(9, 9, 22, ribs=4), plan)["name"]
+    assert name == "Prime rib, rare" + (" (changed)" if changed else "")
+
+
+def test_unknown_cut_or_bad_profile_id_is_rejected(live):
+    c, hub = live
+    size = dict(weight_lb=9, length_in=9, girth_in=22, start_temp_f=38)
+    def start(roast, plan):
+        return c.post("/api/cook", json={"roast": {**size, **roast}, "plan": plan}, headers={"X-Roast-Key": KEY})
+    before = hub.store.list_cooks()
+    for cut in ("brisket", ["prime_rib"], None):
+        r = start({"cut": cut}, {})
+        assert r.status_code == 400 and "unknown cut" in r.json()["message"]
+    assert c.get("/api/plan_preview", params={**size, "cut": "brisket"}).status_code == 400
+    for pid in (["x"], [], 5):
+        r = start({}, {"profile": pid})
+        assert r.status_code == 400 and r.json()["message"] == "profile must be a profile id (text)"
+    assert hub.store.list_cooks() == before     # nothing left on disk
 
 
 def test_cook_saved_before_profiles_still_shows(live):

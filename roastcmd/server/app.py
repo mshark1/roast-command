@@ -299,6 +299,7 @@ class Hub:
         plan = plan_from_body(body.get("plan") or {}, now)
         p = profiles.get_profile(plan.profile)
         roast = roast_from_dict({"cut": p.cut, "bone_in": p.bone_in, **(body.get("roast") or {})})
+        profiles.check_cut(roast.cut)
         eng = CookEngine(roast, plan)  # rejects a bad roast, so build it before anything is on disk
         cid = self.store.create(roast, plan, now, str(body.get("label") or ""))
         self.set_session(CookSession(self.store, cid, eng, clock=self.clock))
@@ -369,6 +370,7 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
                   bone_in=_flag(q["bone_in"]) if "bone_in" in q else p.bone_in, cut=q.get("cut", p.cut),
                   ribs=int(float(ribs)) if ribs is not None else None,
                   start_temp_f=num("start_temp_f", 38.0))
+    profiles.check_cut(roast.cut)
     flags = ("cold_start", "convection", "rest_uncovered")
     plan = plan_from_body({f.name: q[f.name] if f.name in ("dinner_time", "profile") else
                            _flag(q[f.name]) if f.name in flags else float(q[f.name])
