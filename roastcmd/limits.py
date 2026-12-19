@@ -51,7 +51,7 @@ def check_cook(roast: Roast, plan: CookPlan) -> None:
         raise ValueError("oven_min_f is above oven_max_f")
     if plan.dinner_time is not None and not isinstance(plan.dinner_time, datetime):
         raise ValueError("dinner_time must be a time")
-    if plan.cookers:  # no cooker records to check the ids against yet (#22)
+    if plan.cookers != ():  # no cooker records to check the ids against yet (#22)
         raise ValueError("cookers cannot be set yet")
 
 

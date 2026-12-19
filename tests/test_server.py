@@ -370,8 +370,11 @@ def test_demo_advances_and_predicts(tmp_path):
         assert st["schedule"] and st["schedule"][0]["phase"] == "low_roast"
 
 
-def test_new_cook_cannot_name_cookers_yet(live):
-    c, _ = live
-    body = {**COOK, "plan": {**COOK["plan"], "cookers": {"low_roast": "smoker"}}}
+@pytest.mark.parametrize("cookers", [{"low_roast": "smoker"}, 0, False, "", [], {}])
+def test_new_cook_cannot_name_cookers_yet(live, cookers):
+    c, hub = live
+    before = set(hub.store.root.iterdir())
+    body = {**COOK, "plan": {**COOK["plan"], "cookers": cookers}}
     r = c.post("/api/cook", json=body, headers={"X-Roast-Key": KEY})
-    assert r.status_code == 400 and "cookers" in r.text
+    assert r.status_code == 400 and "cookers cannot be set yet" in r.text
+    assert set(hub.store.root.iterdir()) == before  # no half-written cook for resume to pick up
