@@ -255,3 +255,22 @@ works in a temporary scene and writes both files. The same axes and scaling as t
 - `view` in the JSON tells the viewer the size to frame and where the probes go. It is optional; the
   defaults fit the rib roast.
 - The look has its own color scale in `web/js/looks.js`: the beef scale is solid red at 160 F.
+
+## Top loin (look `top_loin`)
+
+A boneless strip roast, flat and roughly square, fat cap up, for the top loin profile. Built by
+`build_top_loin.py` (Blender 4.x), which works in a temporary scene and writes both files. The same axes and
+scaling as the retro roast apply.
+
+| File | What |
+|---|---|
+| `top_loin.glb` | Root `Roast` + `Roast_Meat` and `Roast_FatCap`. 5,076 triangles, both meshes closed and 2-manifold. No twine. |
+| `top_loin_cross_section.json` | `outer` (meat + fat) and `meat` polygons at x = 0. |
+
+- Reference size: length 0.1905 m (7.5 in), girth 0.4699 m (18.5 in): a 4.8 lb roast, 7.5 x 7.5 x 2.5 in. The
+  drawn size is about 0.3 in more each way and 0.2 in in height, because of the soft lumps and the bulging ends.
+- The top is lower toward Blender +Y, the thinner edge of the cut. The fat cap is up to about 9 mm thick.
+- The probes go in from opposite sides at about half the height, as the profile's probe hint says. Both tips are on the
+  cut face, 45 mm apart.
+- The surface lumps are one wave along X plus one along Y. A wave that mixes the two twists the quads, and
+  the viewer then draws their diagonals as a messy wire.

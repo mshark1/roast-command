@@ -62,6 +62,9 @@ CUTS = {c.id: c for c in (
     Cut("chicken", "whole chicken", safe_temp_f=165.0, carryover_f=5.0,
         probe_hint="deep in the thickest part of the breast, not touching bone",
         probe2_hint="in the inner thigh, close to the body, not touching bone", example=(4.5, 8.0, 17.0)),
+    # Boneless strip loin. No safe_temp_f, like prime rib: medium-rare is below the USDA minimum by choice.
+    Cut("top_loin", "top loin roast", probe_hint="from the side at half the height, with the tip in the center",
+        example=(4.8, 7.5, 18.5)),
 )}
 
 _COLD_START = Profile(
@@ -77,16 +80,19 @@ _COLD_START = Profile(
     rest_min=30.0, rest_uncovered=True, sear_oven_f=550.0, sear_preheat_min=15.0, sear_min=10.0,
     cold_start=True)
 
+_LOW_AND_SLOW = replace(
+    _COLD_START, id="prime-rib-preheated", name="Prime rib, low and slow",
+    description="Into a preheated 200-degree oven for a longer, gentler roast, then a tented rest and hot sear.",
+    low_oven_f=200.0, oven_min_f=170.0, oven_max_f=250.0, cold_start=False,
+    rest_uncovered=False, sear_oven_f=500.0, sear_min=8.0)
+
 PROFILES = (
     _COLD_START,
     replace(_COLD_START, id="prime-rib-rare", name="Prime rib, rare", pull_temp_f=115.0,
             description="The same cold-start method, pulled earlier."),
     replace(_COLD_START, id="prime-rib-medium", name="Prime rib, medium", pull_temp_f=130.0,
             description="The same cold-start method, pulled later."),
-    replace(_COLD_START, id="prime-rib-preheated", name="Prime rib, low and slow",
-            description="Into a preheated 200-degree oven for a longer, gentler roast, then a tented rest and hot sear.",
-            low_oven_f=200.0, oven_min_f=170.0, oven_max_f=250.0, cold_start=False,
-            rest_uncovered=False, sear_oven_f=500.0, sear_min=8.0),
+    _LOW_AND_SLOW,
     # No sear (sear_min=0): the skin browns during the roast. bone_in=False because that flag adds the
     # shielding of a rib rack, which a bird doesn't have; without it the model's times fit a chicken.
     Profile(
@@ -99,6 +105,11 @@ PROFILES = (
         pull_temp_f=160.0, low_oven_f=425.0, oven_min_f=375.0, oven_max_f=450.0,
         rest_min=15.0, rest_uncovered=True, sear_oven_f=425.0, sear_preheat_min=0.0, sear_min=0.0,
         buffer_min=10.0, cut="chicken", bone_in=False, visual="chicken"),
+    # A shorter sear than prime rib: the roast is only about 2.5 in thick, so a long one overcooks it.
+    replace(_LOW_AND_SLOW, id="top-loin-low-slow", name="Top loin, low and slow",
+            description="Experimental: the timing has not been checked against a real top loin, so go by the probe. "
+                        "Boneless strip roast in a preheated 200-degree oven, a tented rest, then a short hot sear.",
+            sear_min=5.0, cut="top_loin", bone_in=False, visual="top_loin"),
 )
 DEFAULT_PROFILE = PROFILES[0]
 _BY_ID = {p.id: p for p in PROFILES}
