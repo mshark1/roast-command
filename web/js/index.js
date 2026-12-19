@@ -1,7 +1,7 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY } from './state.js';
 import { command, bindControlVisibility } from './commands.js';
-import { MIN, T, $, esc, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, PHASE_NAME, STOPS, heat, profileAt, line, cssVar, noteLevel, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle } from './util.js';
+import { MIN, T, $, esc, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
 
 const C = cssVar;
@@ -39,7 +39,7 @@ function renderHeader(d) {
   $('mission').title = st.profile?.name || '';
   $('mission').textContent = [label || 'Cook', roast.ribs ? roast.ribs + '-bone ' + cut : cut, roast.weight_lb ? roast.weight_lb + ' lb' : null].filter(Boolean).join(' · ');
   const sp = st.oven_setpoint_f;
-  $('phaseChip').textContent = (PHASE_NAME[st.phase] || '--') + (sp != null ? ' · set ' + f0(sp) + '°' : st.phase === 'rest' ? ' · oven off' : '');
+  $('phaseChip').textContent = phaseName(st) + (sp != null ? ' · set ' + f0(sp) + '°' : st.phase === 'rest' ? ' · oven off' : '');
   // actual oven air from the ambient probe (it has no place in the 3D view); dimmed when stale
   const amb = d.amb[0], ov = amb ? d.lastOf(amb.probe_id) : null;
   $('ovenChip').innerHTML = ov != null ? ` · <span class="${amb.stale ? 'dim' : ''}" title="${esc(amb.label || amb.probe_id)}${amb.stale ? ' (stale)' : ''}">oven ${f0(ov)}°${amb.stale ? ' ?' : ''}</span>` : '';
@@ -76,9 +76,9 @@ const ST = {
 function countTarget(d) {
   const { phase, pt, pull, P, plan } = d;
   switch (phase) {
-    case 'setup': return ['Not in the oven yet · est. low roast', null, `Pull ~${ampm(pull)} <span>if in now</span>`];
+    case 'setup': return ['Not in the oven yet · est. ' + roastName(plan).toLowerCase(), null, `Pull ~${ampm(pull)} <span>if in now</span>`];
     case 'low_roast': return ['Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${f0(plan.pull_temp_f)}°F`];
-    case 'rest': return ['Rest ends in', restEnd(d.st, pt), `Resting ${restStyle(plan)} · heat the oven to ${f0(plan.sear_oven_f)}°F`];
+    case 'rest': return ['Rest ends in', restEnd(d.st, pt), `Resting ${restStyle(plan)} · ` + (hasSear(plan) ? `heat the oven to ${f0(plan.sear_oven_f)}°F` : d.st.profile?.safe_temp_f ? `check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'then carve and serve')];
     case 'sear_preheat': return ['Roast back in for the sear in', pt.t.sear, `Oven heating to ${f0(plan.sear_oven_f)}°F`];
     case 'sear': return ['Out of the oven in', pt.t.done ?? T(P.dinner_ready_time), `Searing at ${f0(plan.sear_oven_f)}°F · ${f0(plan.sear_min)} min`];
     case 'done': return ['Served', null, 'Carve and enjoy'];
@@ -134,9 +134,9 @@ function renderAdvice(d) {
     rec.innerHTML = `<div class="a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z" fill="${keep ? '#9cc7f5' : '#ffb020'}"/><path d="M12 10v5M12 17.5v.5" stroke="#1b1300" stroke-width="2.4" stroke-linecap="round"/></svg>${esc(r.action)}</div><p title="${esc(r.reason)}">${esc(r.reason)}</p>${r.gray_band_note ? `<p class="gb" title="${esc(r.gray_band_note)}">Trade-off: ${esc(r.gray_band_note)}</p>` : ''}${btn ? `<div class="btns">${btn}</div>` : ''}`;
   } else { $('rec').hidden = true; $('rec').innerHTML = ''; }
   $('status').hidden = showRec;
-  const lines = (P.notes || []).filter(n => noteLevel(n) === 'warn').map(n => ['warn', n])
-    .concat(recentNotices().filter(n => n.level === 'warn').slice(-2).map(n => ['warn', n.text]));
-  $('notes').innerHTML = lines.slice(0, 3).map(([lv, n]) => `<div class="note ${lv}" title="${esc(n)}">${ICON[lv]}<span>${esc(n)}</span></div>`).join('');
+  const warn = warnNotes(P.notes, 3);
+  const lines = warn.concat(recentNotices().filter(n => n.level === 'warn').slice(-2).map(n => n.text)).slice(0, Math.max(3, warn.length));
+  $('notes').innerHTML = lines.map(n => `<div class="note warn" title="${esc(n)}">${ICON.warn}<span>${esc(n)}</span></div>`).join('');
 }
 
 // ------------------------------------------------------------------ roast: 3D viewer or 2D stand-in
@@ -182,9 +182,10 @@ function renderRoast(d, full) {
   // compact depth figures (overlay, top-left of the 3D view): surface -> center strip + numbers
   if (prof.length) {
     const radius = (roast.girth_in || 20) / (2 * Math.PI);
+    const showGray = pt == null || pt < 145;   // past that the whole roast is above it (planner.shows_gray_band)
     const gray = prof.filter(([, t]) => t >= 140).pop();
     $('figs').innerHTML = `<i class="g" style="background:linear-gradient(90deg,${prof.map(([dd, t]) => heat(t, colorStops) + ' ' + (dd * 100).toFixed(0) + '%').join(',')})"></i>`
-      + (held ? '<span>LAST MODEL</span>' : '') + `<span>SURF <b>${f0(prof[0][1])}°</b></span><span>GRAY&gt;140° <b>${gray ? (gray[0] * radius).toFixed(1) : '0'} in</b></span><span>1 IN <b>${f0(profileAt(prof, 1 / radius))}°</b></span><span>CTR <b>${f1(prof[prof.length - 1][1])}°</b></span>`;
+      + (held ? '<span>LAST MODEL</span>' : '') + `<span>SURF <b>${f0(prof[0][1])}°</b></span>${showGray ? `<span>GRAY&gt;140° <b>${gray ? (gray[0] * radius).toFixed(1) : '0'} in</b></span>` : ''}<span>1 IN <b>${f0(profileAt(prof, 1 / radius))}°</b></span><span>CTR <b>${f1(prof[prof.length - 1][1])}°</b></span>`;
   } else $('figs').innerHTML = '<span>NO TEMPERATURE PROFILE YET</span>';
   const key = (P.computed_at || '') + d.meat.map(p => d.lastOf(p.probe_id)).join(',') + (viewer ? 'v' : '');
   if (!viewer && key !== lastProfileKey) { lastProfileKey = key; renderRoast2D(d, prof); }
@@ -254,7 +255,7 @@ function drawT() {
   const t1 = Math.max(now + 30 * MIN, dinner ?? 0, hi ?? 0, pt.t.done ?? 0, readyTime(d.st) ?? 0) + 25 * MIN;
   const x = v => L + (v - t0) / (t1 - t0) * (W - L - Rt);
   const meatS = meat.map(p => V.series[p.probe_id] || []), ovenS = amb.map(p => V.series[p.probe_id] || []);
-  const mMax = Math.max(130, ...meatS.flatMap(s => s.map(p => p[1] + 5)));
+  const mMax = Math.max(130, (plan.pull_temp_f ?? 0) + 5, ...meatS.flatMap(s => s.map(p => p[1] + 5)));
   const yTop = Math.ceil((mMax + 18) / 10) * 10, yBot = 30;   // headroom above the pull line for two label rows
   const oVals = ovenS.flatMap(s => s.map(p => p[1])).concat([d.st.oven_setpoint_f ?? 250]);
   // strip floor near the cooking range (the cold-oven ramp is clipped at the bottom edge)
@@ -335,7 +336,7 @@ function drawT() {
     let html;
     if (tv <= now) html = `<b>${ampm(tv)}</b><br>` + meat.map((p, i) => { const n = near(meatS[i], tv); return `${esc(p.label || p.probe_id)} ${n ? f1(n[1]) : '--'}°`; }).join(' · ') + (ovenS[0] ? `<br>Oven ${f0((near(ovenS[0], tv) || [0, null])[1])}°` : '');
     else if (fc.length && pull != null && tv <= pull) { const f = near(fc, tv); html = `<b>${ampm(f[0])}</b> forecast<br>Core ${f1(f[1])}°F`; }
-    else html = `<b>${ampm(tv)}</b><br>After pull: rest, preheat, sear`;
+    else html = `<b>${ampm(tv)}</b><br>After pull: ${hasSear(plan) ? 'rest, preheat, sear' : 'rest'}`;
     tip.innerHTML = html; tip.style.display = 'block';
     tip.style.left = Math.min(px + 12, W - tip.offsetWidth) + 'px'; tip.style.top = (e.clientY - r.top + 12) + 'px';
   };
@@ -392,11 +393,12 @@ function renderTimeline(d) {
   const t = pt.t;
   const inAt = t.low_roast ?? Math.max(now, t.setup ?? now);
   const pull = t.rest ?? (d.pull != null && phase === 'setup' ? inAt + (d.pull - T(d.P.computed_at || d.st.now)) : d.pull);
-  const rest = pull != null ? Math.max(t.sear_preheat ?? 0, Math.min(pull + (plan.rest_min ?? 30) * MIN, t.sear ?? Infinity)) : null;
-  const sear = t.sear ?? (pull != null ? pull + Math.max(plan.rest_min ?? 30, plan.sear_preheat_min ?? 15) * MIN : null);
+  const seared = hasSear(plan);
+  const rest = !seared ? t.done ?? null : pull != null ? Math.max(t.sear_preheat ?? 0, Math.min(pull + (plan.rest_min ?? 30) * MIN, t.sear ?? Infinity)) : null;
+  const sear = !seared ? null : t.sear ?? (pull != null ? pull + Math.max(plan.rest_min ?? 30, plan.sear_preheat_min ?? 15) * MIN : null);
   const done = t.done ?? (sear != null ? sear + (plan.sear_min ?? 10) * MIN : null);
   const setupT = t.setup ?? inAt - 15 * MIN;
-  const raw = [['setup', 'Setup', setupT, inAt], ['low_roast', 'Low roast', inAt, pull], ['rest', 'Rest', pull, rest], ['sear_preheat', 'Preheat', rest, sear], ['sear', 'Sear', sear, done], ['done', 'Served', done, done != null ? done + 12 * MIN : null]];
+  const raw = [['setup', 'Setup', setupT, inAt], ['low_roast', roastName(plan), inAt, pull], ['rest', 'Rest', pull, rest], ['sear_preheat', 'Preheat', rest, sear], ['sear', 'Sear', sear, done], ['done', 'Served', done, done != null ? done + 12 * MIN : null]];
   const segs = raw.filter(g => g[2] != null && g[3] != null && g[3] > g[2]);
   const cur = PHASES.indexOf(phase);
   const mark = (v, cls, label) => { const i = segs.findIndex(g => v >= g[2] && v < g[3]); return i < 0 ? null : [i, `<div class="tlmark ${cls}" style="left:${((v - segs[i][2]) / (segs[i][3] - segs[i][2]) * 100).toFixed(1)}%"><b>${label}</b></div>`]; };
@@ -509,6 +511,7 @@ async function run(cmd, args, label, ask) {
 }
 function syncDrawer(d) {
   document.querySelectorAll('.phb').forEach(b => b.classList.toggle('cur', b.dataset.ph === d.phase));
+  document.querySelectorAll('[data-cmd="preheat"], [data-cmd="sear"]').forEach(b => { b.hidden = !hasSear(d.plan); });
   if (document.activeElement !== $('spIn') && !$('spIn').value && d.st.oven_setpoint_f != null) $('spIn').placeholder = f0(d.st.oven_setpoint_f) + ' °F';
   if (document.activeElement !== $('ptIn') && !$('ptIn').value) $('ptIn').placeholder = f0(d.plan.pull_temp_f) + ' °F';
 }

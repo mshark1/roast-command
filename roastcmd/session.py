@@ -20,8 +20,11 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from .engine import CookEngine
+from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
-from .store import CookStore
+from .planner import has_sear
+from .profiles import safe_temp_f
+from .store import CookStore, _dt
 
 PROBES = {
     "m": ("manual-meat-1", ProbeRole.MEAT), "m1": ("manual-meat-1", ProbeRole.MEAT),
@@ -30,6 +33,7 @@ PROBES = {
 }
 STALE_AFTER = timedelta(minutes=3)
 HISTORY_EVERY = timedelta(minutes=5)
+HISTORY_KEYS = ("computed_at", "pull_time", "pull_time_lo", "pull_time_hi", "dinner_ready_time")
 
 Listener = Callable[[dict[str, Any]], None]
 
@@ -91,6 +95,7 @@ class CookSession:
         # predictions
         self.prediction: Prediction | None = None
         self.prediction_history: list[dict[str, Any]] = []
+        self._restore_history()
         for r in eng.readings:
             self.probe_last[r.probe_id] = r
 
@@ -167,14 +172,24 @@ class CookSession:
         return e
 
     def phase_change(self, phase: Phase, t: datetime, sp: float | None = None) -> list[str]:
+        if sp is not None:
+            check_number("set point", sp, SETPOINT_F)
         with self.lock:
+            if phase in (Phase.SEAR_PREHEAT, Phase.SEAR) and not has_sear(self.eng.plan):
+                raise ValueError("this cook has no sear: after the rest, mark it done")
             if phase == Phase.LOW_ROAST and sp is None:
                 sp = self.eng.plan.low_oven_f
             if phase == Phase.SEAR_PREHEAT and sp is None:
                 sp = self.eng.plan.sear_oven_f
             self.add_event(phase, t, sp)
             out = [f"ok: {phase.value} at {fmt_t(t)}" + (f", oven {sp:.0f} F" if sp else "")]
-            if phase == Phase.REST:
+            if phase == Phase.REST and not has_sear(self.eng.plan):
+                out.append(("Rest uncovered" if self.eng.plan.rest_uncovered else "Tent loosely with foil")
+                           + f" for {self.eng.plan.rest_min:.0f} min. Keep the probe in to watch carryover.")
+                safe = safe_temp_f(self.eng.roast.cut)
+                if safe is not None:
+                    out.append(f"Check that the thickest part reads {safe:.0f} F before carving.")
+            elif phase == Phase.REST:
                 if self.eng.plan.rest_uncovered:
                     out.append("Rest UNCOVERED in a warm spot, probe left in to watch carryover. "
                                f"Heat the oven to {self.eng.plan.sear_oven_f:.0f} F during the rest, then pull "
@@ -185,6 +200,7 @@ class CookSession:
             return out
 
     def set_setpoint(self, sp: float, t: datetime) -> str:
+        check_number("set point", sp, SETPOINT_F)
         with self.lock:
             ph = self.eng.phase_at(t)
             if ph == Phase.SETUP:
@@ -211,12 +227,14 @@ class CookSession:
         return f"dinner target {dt:%a %H:%M}"
 
     def set_pull_temp(self, f: float) -> str:
+        check_number("pull temp", f, PULL_TEMP_F)
         with self.lock:
             self.eng.plan.pull_temp_f = float(f)
             self._save_plan()
         return f"pull temp {float(f):.0f} F"
 
     def set_rest_min(self, m: float) -> None:
+        check_number("rest", m, MINUTES)
         with self.lock:
             self.eng.plan.rest_min = float(m)
             self._save_plan()
@@ -256,13 +274,37 @@ class CookSession:
                     self.store.append_prediction(self.cid, p)
                 except OSError:
                     pass
-            last = self.prediction_history[-1]["computed_at"] if self.prediction_history else None
-            if p.pull_time is not None and (last is None or now - last >= HISTORY_EVERY):
-                self.prediction_history.append({
-                    "computed_at": now, "pull_time": p.pull_time, "pull_time_lo": p.pull_time_lo,
-                    "pull_time_hi": p.pull_time_hi, "dinner_ready_time": p.dinner_ready_time})
+            self._add_history(vars(p))
         self.changed("prediction")
         return p
+
+    def _add_history(self, p: dict[str, Any]) -> None:
+        """Keep one point per HISTORY_EVERY. None once the cook is done: opening a finished cook
+        predicts again, and that point would stretch the chart to today."""
+        if p["pull_time"] is None or p["fitted_params"].get("phase") == Phase.DONE:
+            return
+        last = self.prediction_history[-1]["computed_at"] if self.prediction_history else None
+        if last is None or p["computed_at"] - last >= HISTORY_EVERY:
+            self.prediction_history.append({k: p[k] for k in HISTORY_KEYS})
+
+    def _restore_history(self) -> None:
+        """Refill the history of a resumed cook from its log. Records that can't be used are
+        skipped: a bad log must not stop a resume."""
+        try:
+            records = self.store.load_predictions(self.cid)
+        except (OSError, ValueError):  # unreadable, or not UTF-8
+            return
+        now = self.now()
+        for d in records:
+            try:
+                times = {k: _dt(d[k]) for k in HISTORY_KEYS}
+                if any(t is not None and t.tzinfo is None for t in times.values()):
+                    continue
+                if times["computed_at"] > now:  # e.g. a demo's clock; would block new points until then
+                    continue
+                self._add_history({**times, "fitted_params": d.get("fitted_params") or {}})
+            except (AttributeError, KeyError, TypeError, ValueError):
+                continue
 
     # ------------------------------------------------------------------ probe health
     def probes(self, now: datetime | None = None) -> list[dict[str, Any]]:

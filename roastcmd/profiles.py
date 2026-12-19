@@ -6,6 +6,7 @@ profile later therefore never changes a saved cook. Only the display information
 3D look) is looked up again by id, via `display_info`.
 
 To add a prime rib variation, add a Profile to PROFILES. A new cut also needs an entry in CUTS.
+`sear_min` 0 means no sear: roast, rest, serve.
 `visual` names a 3D look in web/js/looks.js; unknown names fall back to the standard roast.
 """
 from __future__ import annotations
@@ -21,6 +22,14 @@ class Cut:
     id: str
     name: str               # lower case, for use in a sentence: "4-bone prime rib"
     has_ribs: bool = False  # ask for the rib count and bone-in / boneless
+    safe_temp_f: float | None = None  # must be reached before serving (poultry); None = no check
+    # Rise during the rest to count on, instead of the model's estimate. The model is a solid cylinder,
+    # so for a hollow bird it predicts several times the real rise: wrong in the unsafe direction.
+    carryover_f: float | None = None
+    probe_hint: str = "in the center of the thickest part"
+    # A second probe in a different muscle: a gap between the two is then normal, not a badly placed probe.
+    probe2_hint: str | None = None
+    example: tuple[float, float, float] = (9.6, 9.5, 23.0)  # weight lb, length in, girth in: setup page start values
 
 
 @dataclass(frozen=True)
@@ -50,6 +59,9 @@ class Profile:
 
 CUTS = {c.id: c for c in (
     Cut("prime_rib", "prime rib", has_ribs=True),
+    Cut("chicken", "whole chicken", safe_temp_f=165.0, carryover_f=5.0,
+        probe_hint="deep in the thickest part of the breast, not touching bone",
+        probe2_hint="in the inner thigh, close to the body, not touching bone", example=(4.5, 8.0, 17.0)),
 )}
 
 _COLD_START = Profile(
@@ -57,7 +69,7 @@ _COLD_START = Profile(
     name="Prime rib, medium-rare",
     description="Alton Brown's method: into a cold oven, low roast, uncovered rest, hot sear.",
     pull_options=((115.0, "Rare after rest and sear"),
-                  (118.0, "Medium-rare after carryover (recommended)"),
+                  (118.0, "Medium-rare after carryover"),
                   (120.0, "Medium-rare"),
                   (125.0, "Medium-rare to medium"),
                   (130.0, "Medium")),
@@ -75,6 +87,18 @@ PROFILES = (
             description="Into a preheated 200-degree oven for a longer, gentler roast, then a tented rest and hot sear.",
             low_oven_f=200.0, oven_min_f=170.0, oven_max_f=250.0, cold_start=False,
             rest_uncovered=False, sear_oven_f=500.0, sear_min=8.0),
+    # No sear (sear_min=0): the skin browns during the roast. bone_in=False because that flag adds the
+    # shielding of a rib rack, which a bird doesn't have; without it the model's times fit a chicken.
+    Profile(
+        id="roast-chicken",
+        name="Roast chicken",
+        description="Experimental: the timing has not been checked against a real bird, so go by the probe. "
+                    "Whole bird in a hot oven, then a short rest. No sear: the skin browns as it roasts.",
+        pull_options=((160.0, "Rises to 165 while it rests: check before carving (recommended)"),
+                      (165.0, "Already at the USDA safe minimum when it comes out")),
+        pull_temp_f=160.0, low_oven_f=425.0, oven_min_f=375.0, oven_max_f=450.0,
+        rest_min=15.0, rest_uncovered=True, sear_oven_f=425.0, sear_preheat_min=0.0, sear_min=0.0,
+        buffer_min=10.0, cut="chicken", bone_in=False, visual="chicken"),
 )
 DEFAULT_PROFILE = PROFILES[0]
 _BY_ID = {p.id: p for p in PROFILES}
@@ -118,18 +142,34 @@ def cut_name(cut: str) -> str:
     return c.name if c else cut.replace("_", " ")
 
 
+def safe_temp_f(cut: str) -> float | None:
+    c = CUTS.get(cut)
+    return c.safe_temp_f if c else None
+
+
+def fixed_carryover_f(cut: str) -> float | None:
+    c = CUTS.get(cut)
+    return c.carryover_f if c else None
+
+
+def two_spots(cut: str) -> bool:
+    c = CUTS.get(cut)
+    return bool(c and c.probe2_hint)
+
+
 def display_info(roast: Roast, plan: CookPlan) -> dict[str, Any]:
     """What the pages need to label and draw a cook. Works for cooks saved before profiles
     existed and for profiles that have since been removed (id / name None, standard look)."""
     p = _BY_ID.get(plan.profile or "")
     name = p.name + (" (changed)" if is_changed(p, plan) else "") if p else None
     return {"id": p.id if p else None, "name": name,
-            "cut": roast.cut, "cut_name": cut_name(roast.cut),
+            "cut": roast.cut, "cut_name": cut_name(roast.cut), "safe_temp_f": safe_temp_f(roast.cut),
             "visual": p.visual if p else DEFAULT_PROFILE.visual}
 
 
 def catalog() -> dict[str, Any]:
     """Everything the setup page needs to offer the profiles (GET /api/profiles)."""
     return {"default": DEFAULT_PROFILE.id,
-            "profiles": [{**asdict(p), "cut_name": cut_name(p.cut), "has_ribs": CUTS[p.cut].has_ribs}
+            "profiles": [{**asdict(p), "cut_name": cut_name(p.cut),
+                          **{k: getattr(CUTS[p.cut], k) for k in ("has_ribs", "safe_temp_f", "probe_hint", "probe2_hint", "example")}}
                          for p in PROFILES]}

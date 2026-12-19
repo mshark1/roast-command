@@ -15,6 +15,10 @@ export const durHM = m => { if (m == null || isNaN(m)) return '--'; m = Math.rou
 
 export const PHASES = ['setup', 'low_roast', 'rest', 'sear_preheat', 'sear', 'done'];
 export const PHASE_NAME = { setup: 'Setup', low_roast: 'Low roast', rest: 'Rest', sear_preheat: 'Sear preheat', sear: 'Sear', done: 'Served' };
+// A plan with sear_min 0 has no sear: roast, rest, serve (planner.has_sear).
+export const hasSear = plan => (plan?.sear_min ?? 10) > 0;
+export const roastName = plan => (hasSear(plan) ? 'Low roast' : 'Roast');
+export const phaseName = st => (st.phase === 'low_roast' ? roastName(st.plan) : PHASE_NAME[st.phase] || '--');
 
 // Doneness color ramp (semantic heat): raw -> rare -> pink -> gray -> brown (mockups/README.md)
 export const STOPS = [[85, '#5c1428'], [100, '#8c1c30'], [115, '#bf2637'], [125, '#d6505a'], [133, '#e3807f'], [141, '#c9a198'], [150, '#a99189'], [160, '#937e74'], [175, '#7d6255']];
@@ -39,20 +43,26 @@ export function profileAt(prof, d) {
 export const line = (pts, x, y) => pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join('');
 export const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
-// Note severity per docs/VIEW_STATE.md: "PULL NOW..." = alarm; off-center / hot / cold = warn.
+// Note severity per docs/VIEW_STATE.md: "PULL NOW..." = alarm; "NOT SAFE..." / off-center / hot / cold = warn.
 // ("cold oven" / "cold start" are method words, not a temperature warning.)
 export function noteLevel(n) {
   const s = String(n);
   if (/^PULL NOW/i.test(s)) return 'alarm';
-  if (/off-center|\bhot(ter)?\b|\bcold(er)?\b(?!\s*(oven|start))/i.test(s)) return 'warn';
+  if (/^NOT SAFE|off-center|\bhot(ter)?\b|\bcold(er)?\b(?!\s*(oven|start))/i.test(s)) return 'warn';
   return 'info';
+}
+
+// Warn notes to show, at most `max`. "NOT SAFE" notes come first and are never dropped by the cap.
+export function warnNotes(notes, max) {
+  const warn = (notes || []).filter(n => noteLevel(n) === 'warn'), unsafe = warn.filter(n => /^NOT SAFE/i.test(n));
+  return unsafe.concat(warn.filter(n => !unsafe.includes(n)).slice(0, Math.max(0, max - unsafe.length)));
 }
 
 // How the roast rests, for use after "rest" or "resting" (plans without the field rest uncovered).
 export const restStyle = plan => plan.rest_uncovered === false ? 'tented with foil' : 'uncovered';
 
 // Minutes from pull to dinner: the oven preheats for the sear during the rest (planner.post_pull_minutes).
-export const postPullMin = plan => Math.max(plan.rest_min ?? 30, plan.sear_preheat_min ?? 15) + (plan.sear_min ?? 10);
+export const postPullMin = plan => (hasSear(plan) ? Math.max(plan.rest_min ?? 30, plan.sear_preheat_min ?? 15) + (plan.sear_min ?? 10) : plan.rest_min ?? 30);
 
 // Current phase's start + next targets, from events (actual) then schedule (planned) then plan math.
 export function phaseTimes(st) {
@@ -67,6 +77,10 @@ export function phaseTimes(st) {
   const t = Object.assign({}, sched, actual);
   const pull = t.rest ?? T(P.pull_time);
   if (t.rest == null && pull != null) t.rest = pull;
+  if (!hasSear(plan)) {
+    if (t.done == null && t.rest != null) t.done = t.rest + (plan.rest_min ?? 30) * MIN;
+    return { t, actual };
+  }
   if (t.sear_preheat == null && t.rest != null) t.sear_preheat = t.rest;
   if (t.sear == null && t.rest != null) t.sear = Math.max(t.rest + (plan.rest_min ?? 30) * MIN, t.sear_preheat + (plan.sear_preheat_min ?? 15) * MIN);
   if (t.done == null && t.sear != null) t.done = t.sear + (plan.sear_min ?? 10) * MIN;

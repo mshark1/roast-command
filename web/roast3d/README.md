@@ -13,6 +13,7 @@ const v = await createRoastViewer(containerEl, {
   quality: 'auto',      // 'auto' (steps down when fps < 40) | 'high' (always bloom + MSAA) | 'low' (no bloom)
   autoScan: true,       // play the scan sweep on the first profile and on phase changes
   autoInspect: 0,       // minutes between automatic inspect moves (0 = off); also once per phase change
+  stops: undefined,     // false-color scale [{ f, color }], coolest first (default: the beef scale below)
   padding: null,        // {top,right,bottom,left} px the fit keeps clear for page overlays
 });
 v.update({ roast: { length_in, girth_in }, profile: [[depthFrac, tempF], ...], pullTempF, phase,

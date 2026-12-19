@@ -1,0 +1,17 @@
+# Groups the pull requests in GitHub's generated release notes by label.
+changelog:
+  categories:
+    - title: Security
+      labels: [security]
+    - title: Prediction accuracy
+      labels: [accuracy]
+    - title: New
+      labels: [enhancement]
+    - title: Fixed
+      labels: [bug]
+    - title: Documentation
+      labels: [documentation]
+    - title: Maintenance
+      labels: [ci, tests, dependencies, github_actions]
+    - title: Other changes
+      labels: ["*"]

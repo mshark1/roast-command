@@ -14,7 +14,8 @@ from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roa
 from roastcmd.oven import OvenSchedule, nominal_air
 from roastcmd.physics import (c2f, default_params, estimate_cook_minutes, f2c, first_crossing,
                               simulate, simulate_cn, temp_at, with_fit)
-from roastcmd.profiles import CUTS, DEFAULT_PROFILE, PROFILES, Cut, plan_for
+from roastcmd.profiles import CUTS, DEFAULT_PROFILE, PROFILES, Cut, display_info, get_profile, plan_for
+from roastcmd.session import CookSession
 from roastcmd.sim import make_cook
 from roastcmd.store import CookStore, plan_from_dict
 
@@ -161,6 +162,104 @@ def test_phases_after_pull():
     eng.add_event(PhaseEvent(pull + timedelta(minutes=30), Phase.SEAR_PREHEAT, oven_setpoint_f=500))
     p = eng.predict(pull + timedelta(minutes=31))
     assert p.dinner_ready_time == pull + timedelta(minutes=30 + eng.plan.sear_preheat_min + eng.plan.sear_min)
+
+
+def _pulled(readings, pull):
+    e = CookEngine(ROAST, CookPlan())
+    e.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=200))
+    for m, f in readings:
+        e.add_reading(Reading(T0 + timedelta(minutes=m), "m1", ProbeRole.MEAT, float(f), "manual"))
+    if pull is not None:
+        e.add_event(PhaseEvent(T0 + timedelta(minutes=pull), Phase.REST))
+    return e
+
+
+# a cook that tracks the model: center temperature every 20 min
+_CENTER = c2f(simulate(default_params(ROAST), f2c(40.0), np.full(400, f2c(200.0)))[:, 0])
+_PULL = int(np.argmax(_CENTER >= 118.0))
+_LOGGED = [(m, round(float(_CENTER[m]))) for m in range(0, _PULL, 20)]
+
+
+def _peak(e, minutes):
+    return e.predict(T0 + timedelta(minutes=minutes)).fitted_params["peak_temp_f"]
+
+
+def test_peak_temp_low_roast_and_rest():
+    low = _peak(_pulled(_LOGGED, None), _PULL - 5)
+    assert 120 < low < 140
+    e = _pulled(_LOGGED, _PULL)
+    rest = _peak(e, _PULL + 1)
+    assert rest == pytest.approx(low, abs=1.5)
+    # oven and sear readings do not move it, and the fit is not repeated
+    cached = e._peak_cache
+    e.add_reading(Reading(T0 + timedelta(minutes=_PULL + 5), "o", ProbeRole.AMBIENT, 480.0, "manual"))
+    e.add_event(PhaseEvent(T0 + timedelta(minutes=_PULL + 30), Phase.SEAR))
+    e.add_reading(Reading(T0 + timedelta(minutes=_PULL + 33), "m1", ProbeRole.MEAT, 190.0, "manual"))
+    e.add_event(PhaseEvent(T0 + timedelta(minutes=_PULL + 38), Phase.DONE))
+    assert _peak(e, _PULL + 40) == rest
+    assert e._peak_cache is cached
+
+
+def test_peak_temp_uses_the_actual_pull():
+    pull = _PULL - 25
+    early = _peak(_pulled([x for x in _LOGGED if x[0] < pull], pull), pull + 1)
+    assert early < _peak(_pulled(_LOGGED, _PULL), _PULL + 1) - 4
+
+
+def test_peak_temp_follows_the_rest_style_not_the_oven_start():
+    peaks = {}
+    for uncovered in (False, True):
+        e = _pulled(_LOGGED, _PULL)
+        assert e.plan.cold_start is False
+        e.plan.rest_uncovered = uncovered
+        peaks[uncovered] = _peak(e, _PULL + 1)
+    assert peaks[True] < peaks[False] - 0.5   # a bare roast loses more heat, so it rises less
+
+
+def test_peak_temp_rises_with_the_probe_but_not_another_one():
+    e = _pulled(_LOGGED, _PULL)
+    rest = _peak(e, _PULL + 1)
+    e.add_reading(Reading(T0 + timedelta(minutes=_PULL + 10), "hot", ProbeRole.MEAT, rest + 9, "manual"))
+    assert _peak(e, _PULL + 11) == rest
+    e.add_reading(Reading(T0 + timedelta(minutes=_PULL + 12), "m1", ProbeRole.MEAT, rest + 3, "manual"))
+    assert _peak(e, _PULL + 13) == pytest.approx(rest + 3)
+
+
+def test_peak_temp_survives_resume_and_follows_undo(tmp_path):
+    st = CookStore(tmp_path)
+    cid = st.create(ROAST, CookPlan(), T0)
+    s = CookSession(st, cid, CookEngine(ROAST, CookPlan()))
+    src = _pulled(_LOGGED, None)
+    s.add_event(Phase.LOW_ROAST, T0, 200.0)
+    for r in src.readings:
+        s.ingest_reading(r)
+    s.predict(T0 + timedelta(minutes=_PULL - 5))  # leaves a warm start the resumed engine will not have
+    s.phase_change(Phase.REST, T0 + timedelta(minutes=_PULL))
+    peak = _peak(s.eng, _PULL + 10)
+    roast, plan, readings, events = st.load(cid)
+    resumed = CookEngine(roast, plan)
+    for ev in events:
+        resumed.add_event(ev)
+    for r in readings:
+        resumed.add_reading(r)
+    assert _peak(resumed, _PULL + 10) == peak
+    # the pull was logged at the wrong time: undo it and log it again
+    s.undo()
+    s.phase_change(Phase.REST, T0 + timedelta(minutes=_PULL - 25))
+    assert _peak(s.eng, _PULL + 10) < peak - 4
+
+
+def test_peak_temp_null_when_there_is_nothing_to_predict_from():
+    assert _peak(_pulled([], None), 60) is None                # no meat readings, low roast
+    assert _peak(_pulled([], 200), 210) is None                # ... and after the pull
+    assert _peak(_pulled([(205, 119)], 200), 210) is None      # first reading came after the pull
+    e = CookEngine(ROAST, CookPlan())                          # pulled, but never logged going in
+    e.add_reading(Reading(T0, "m1", ProbeRole.MEAT, 110.0, "manual"))
+    e.add_event(PhaseEvent(T0 + timedelta(minutes=5), Phase.REST))
+    assert _peak(e, 10) is None
+    e = _pulled(_LOGGED, None)                                 # sear logged, pull never was
+    e.add_event(PhaseEvent(T0 + timedelta(minutes=_PULL), Phase.SEAR))
+    assert _peak(e, _PULL + 2) is None
 
 
 def test_sear_preheat_overlaps_rest():
@@ -332,6 +431,8 @@ def test_profile_is_valid(profile):
     assert profile.cut in CUTS
     assert profile.oven_min_f <= profile.low_oven_f <= profile.oven_max_f
     assert profile.pull_temp_f in [t for t, _ in profile.pull_options]
+    # a shared list must not recommend a temperature other than the one this profile selects (#34)
+    assert all(t == profile.pull_temp_f for t, label in profile.pull_options if "recommended" in label)
     plan = plan_for(profile.id, pull_temp_f=121.0, rest_uncovered=not profile.rest_uncovered)
     assert (plan.profile, plan.pull_temp_f, plan.low_oven_f) == (profile.id, 121.0, profile.low_oven_f)
     assert plan.rest_uncovered is not profile.rest_uncovered
@@ -424,3 +525,130 @@ def test_new_cook_second_profile_without_ribs(tmp_path, monkeypatch, capsys):
     assert (roast.cut, roast.ribs, roast.bone_in) == ("tenderloin", None, False)
     out = capsys.readouterr().out
     assert "Profile: Test tenderloin" in out and " ribs" not in out
+
+
+# ---------------------------------------------------------------- roast chicken (no sear, safe temperature)
+
+CHICKEN = Roast(4.5, 8.0, 17.0, bone_in=False, start_temp_f=38, cut="chicken")
+
+
+def _chicken(**changes):
+    eng = CookEngine(CHICKEN, plan_for("roast-chicken", **changes))
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=425))
+    return eng
+
+
+def test_chicken_cook_time_is_realistic():
+    plan = plan_for("roast-chicken")
+    _, p50, _ = planner.prior_cook_minutes(CHICKEN, plan, 425.0)
+    assert 60 < p50 < 95     # typical for 4.5 lb at 425 F
+
+
+def test_no_sear_goes_from_rest_to_dinner():
+    eng = _chicken(dinner_time=T0 + timedelta(hours=2))
+    assert planner.post_pull_minutes(eng.plan) == 15
+    assert planner.target_pull_time(eng.plan) == T0 + timedelta(minutes=120 - 15 - 10)
+    pull = T0 + timedelta(minutes=80)
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    assert eng.post_pull_times(pull, pull) == (None, None, pull + timedelta(minutes=15))
+    p = eng.predict(pull + timedelta(minutes=5))
+    assert p.dinner_ready_time == pull + timedelta(minutes=15)
+    assert "sear" not in " ".join(p.notes).lower()
+    late = pull + timedelta(minutes=40)     # not served yet: ready now, not in the past
+    assert eng.predict(late).dinner_ready_time == late
+
+
+def test_chicken_low_roast_advice_has_no_beef_or_sear_text():
+    for dinner_min in (70, 100, 300):
+        eng = _chicken(dinner_time=T0 + timedelta(minutes=dinner_min))
+        for m, f in ((0, 38), (15, 50), (30, 80), (45, 112)):
+            eng.add_reading(Reading(T0 + timedelta(minutes=m), "m", ProbeRole.MEAT, f, "manual"))
+        p = eng.predict(T0 + timedelta(minutes=45))
+        text = " ".join([p.recommendation.action, p.recommendation.reason, p.recommendation.gray_band_note, *p.notes])
+        assert "sear" not in text and "gray" not in text and "60-90" not in text
+        assert "+5 F" in text and p.fitted_params["carryover_f"] == 5
+
+
+@pytest.mark.parametrize("pull_f, warned", [(150, True), (159, True), (160, False), (165, False)])
+def test_chicken_unsafe_pull_temp_is_flagged(pull_f, warned):
+    eng = _chicken(pull_temp_f=pull_f)
+    eng.add_reading(Reading(T0, "m", ProbeRole.MEAT, 38, "manual"))
+    assert any("NOT SAFE" in n for n in eng.predict(T0 + timedelta(minutes=10)).notes) is warned
+
+
+def test_chicken_rest_waits_for_165_on_the_coolest_probe():
+    eng = _chicken()
+    pull = T0 + timedelta(minutes=80)
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+
+    def note(minutes):
+        return next(n for n in eng.predict(pull + timedelta(minutes=minutes)).notes if "165" in n)
+    assert note(1).startswith("NOT SAFE YET: no reading")
+    eng.add_reading(Reading(pull + timedelta(minutes=5), "m1", ProbeRole.MEAT, 168, "manual"))
+    eng.add_reading(Reading(pull + timedelta(minutes=5), "m2", ProbeRole.MEAT, 162, "manual"))
+    assert note(6).startswith("NOT SAFE YET: peak so far 162")
+    eng.add_reading(Reading(pull + timedelta(minutes=12), "m2", ProbeRole.MEAT, 165.2, "manual"))
+    assert note(13) == "Reached 165 F at all 2 meat probes."
+
+
+def test_chicken_with_one_probe_is_told_to_check_the_thigh():
+    eng = _chicken()
+    pull = T0 + timedelta(minutes=80)
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    eng.add_reading(Reading(pull + timedelta(minutes=5), "m1", ProbeRole.MEAT, 168, "manual"))
+    assert any("Reached 165" in n and "Check the thigh" in n for n in eng.predict(pull + timedelta(minutes=6)).notes)
+
+
+def test_chicken_has_no_expected_peak():
+    # the model's rise is several times the real one for a bird: a peak from it would look safe
+    eng = _chicken()
+    for m, f in ((0, 38), (15, 50), (30, 80), (45, 112), (60, 140), (75, 158)):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "m1", ProbeRole.MEAT, f, "manual"))
+    assert _peak(eng, 75) is None
+    eng.add_event(PhaseEvent(T0 + timedelta(minutes=77), Phase.REST))
+    eng.add_reading(Reading(T0 + timedelta(minutes=80), "m1", ProbeRole.MEAT, 161, "manual"))
+    assert _peak(eng, 81) is None
+
+
+def test_chicken_profile_is_experimental_and_not_changed_by_default():
+    plan = plan_for("roast-chicken")
+    assert display_info(CHICKEN, plan)["name"] == "Roast chicken"
+    plan.pull_temp_f = 150
+    assert display_info(CHICKEN, plan)["name"] == "Roast chicken (changed)"
+    assert "Experimental" in get_profile("roast-chicken").description
+
+
+def test_chicken_thigh_probe_is_not_called_off_center():
+    eng = _chicken()
+    for m, breast, thigh in ((0, 38, 38), (20, 62, 55), (40, 112, 96)):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "breast", ProbeRole.MEAT, breast, "manual"))
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "thigh", ProbeRole.MEAT, thigh, "manual"))
+    notes = " ".join(eng.predict(T0 + timedelta(minutes=40)).notes)
+    assert "thigh is the slower spot" in notes and "re-seat" not in notes and "off-center" not in notes
+    eng.add_reading(Reading(T0 + timedelta(minutes=60), "breast", ProbeRole.MEAT, 163, "manual"))
+    eng.add_reading(Reading(T0 + timedelta(minutes=60), "thigh", ProbeRole.MEAT, 155, "manual"))
+    assert not any("PULL NOW" in n for n in eng.predict(T0 + timedelta(minutes=60)).notes)
+
+
+def test_chicken_phase_commands(tmp_path):
+    eng = _chicken()
+    st = CookStore(tmp_path)
+    s = Session(st, st.create(CHICKEN, eng.plan, T0, ""), eng)
+    advice = " ".join(s.core.phase_change(Phase.REST, T0 + timedelta(minutes=80)))
+    assert "165 F" in advice and "sear" not in advice
+    for ph in (Phase.SEAR_PREHEAT, Phase.SEAR):
+        with pytest.raises(ValueError, match="no sear"):
+            s.core.phase_change(ph, T0 + timedelta(minutes=85))
+    s.core.phase_change(Phase.DONE, T0 + timedelta(minutes=95))
+
+
+def test_new_chicken_cook(tmp_path, monkeypatch, capsys):
+    n = [p.id for p in PROFILES].index("roast-chicken") + 1
+    roast, plan = _new_cook(
+        tmp_path, monkeypatch, ("Profile", str(n)), ("Weight", "4.5"), ("Length", "8"), ("Girth", "17"),
+        ("Core temp", ""), ("Pull temp (F) [160.0]", ""), ("Cold oven start? (y/n) [n]", ""),
+        ("Oven set point (F) [425.0]", ""), ("Dinner", ""), ("Convection", ""), ("Rest uncovered", ""),
+        ("Rest 15 min, no sear", ""), ("Label", ""))
+    assert plan == plan_for("roast-chicken") and roast == CHICKEN
+    out = capsys.readouterr().out
+    assert "breast" in out and "no sear" in out

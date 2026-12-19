@@ -134,6 +134,58 @@ def test_rejected_cook_leaves_nothing_behind(live):
     assert c.post("/api/cook/resume", json={}, headers=h).status_code == 404
 
 
+@pytest.mark.parametrize("part, field, value", [
+    ("plan", "low_oven_f", "hot"), ("plan", "low_oven_f", 2500), ("plan", "pull_temp_f", 12),
+    ("plan", "pull_temp_f", float("nan")), ("plan", "rest_min", -1), ("plan", "sear_oven_f", float("inf")),
+    ("plan", "cold_start", "false"), ("plan", "rest_uncovered", "no"), ("plan", "oven_min_f", 400), ("plan", "dinner_time", 5),
+    ("roast", "weight_lb", 0), ("roast", "length_in", -5), ("roast", "girth_in", None),
+    ("roast", "ribs", "four"), ("roast", "start_temp_f", 380)])
+def test_new_cook_rejects_values_that_cannot_be_a_cook(live, part, field, value):
+    c, hub = live
+    body = {**COOK, part: {**COOK[part], field: value}}
+    r = c.post("/api/cook", content=json.dumps(body), headers={"X-Roast-Key": KEY})  # json= refuses NaN
+    assert r.status_code == 400 and field in r.json()["message"]
+    assert hub.session is None and list(hub.store.root.iterdir()) == []
+
+
+@pytest.mark.parametrize("cmd, args", [
+    ("pulltemp", {"temp_f": 9999}), ("pulltemp", {"temp_f": 12}), ("pulltemp", {"temp_f": float("nan")}),
+    ("setpoint", {"setpoint_f": -500}), ("setpoint", {"setpoint_f": float("nan")}),
+    ("in", {"setpoint_f": 2500}), ("preheat", {"setpoint_f": float("inf")})])
+def test_commands_reject_implausible_temperatures(live, cmd, args):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    before = hub.store.load(cid)
+    r = c.post("/api/command", content=json.dumps({"cmd": cmd, "args": args}), headers=h)
+    assert r.status_code == 200 and r.json()["ok"] is False
+    assert hub.store.load(cid) == before
+    assert hub.session.eng.plan == before[1] and hub.session.eng.events == []
+
+
+def test_commands_cannot_be_backdated_past_the_limit(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    c.post("/api/cook", json=COOK, headers=h)
+    now = datetime.now().astimezone()
+    for t in ("1999-01-01T00:00:00+00:00", "1900-01-01T00:00:00", (now - timedelta(hours=49)).isoformat()):
+        r = c.post("/api/command", json={"cmd": "in", "t": t}, headers=h)
+        assert r.status_code == 200 and r.json()["ok"] is False, t
+        assert hub.session.eng.events == []
+    t = (now - timedelta(hours=47)).isoformat()
+    assert c.post("/api/command", json={"cmd": "in", "t": t}, headers=h).json()["ok"]
+
+
+def test_saved_cook_outside_the_limits_still_resumes(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    hub.session.eng.plan.pull_temp_f = 80.0
+    hub.store.save_plan(cid, hub.session.eng.plan)
+    hub.set_session(None)
+    assert c.post("/api/cook/resume", json={}, headers=h).json()["ok"]
+
+
 def test_resume_reports_a_cook_that_does_not_load(live):
     c, hub = live
     h = {"X-Roast-Key": KEY}
@@ -215,7 +267,7 @@ def test_profiles_reach_the_pages(live, monkeypatch):
     assert c.post("/api/cook", json={"roast": size, "plan": {"profile": p2.id, "rest_min": 20}}, headers=h).json()["ok"]
     st = c.get("/api/state").json()
     assert st["profile"] == {"id": "test-cut", "name": "Test cut", "cut": "test_cut", "cut_name": "test cut",
-                             "visual": "other"}
+                             "safe_temp_f": None, "visual": "other"}
     assert st["roast"]["cut"] == "test_cut" and st["roast"]["bone_in"] is False
     plan = st["plan"]
     assert (plan["pull_temp_f"], plan["low_oven_f"], plan["rest_min"]) == (125, 225, 20)
@@ -280,7 +332,7 @@ def test_cook_saved_before_profiles_still_shows(live):
     st = hub.state()
     assert st["plan"]["rest_uncovered"] is True     # followed the cold start
     assert st["profile"] == {"id": None, "name": None, "cut": "prime_rib", "cut_name": "prime rib",
-                             "visual": "rib_roast"}
+                             "safe_temp_f": None, "visual": "rib_roast"}
 
 
 def test_browsers_revalidate_pages_after_an_update(tmp_path):

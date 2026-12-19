@@ -29,6 +29,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import planner
+from .limits import check_when
 from .engine import CookEngine
 from .models import Phase, Prediction, ProbeRole, Reading, Roast, Status
 from .physics import roast_geometry
@@ -73,10 +74,13 @@ def split_when(line: str, now: datetime) -> tuple[str, datetime]:
     tok = m.group(1)
     rest = (line[:m.start()] + line[m.end():]).strip()
     if re.fullmatch(r"-\d+", tok):
-        return rest, now - timedelta(minutes=int(tok[1:]))
-    t = parse_clock(tok, now)
-    if t > now + timedelta(minutes=5):
-        raise ValueError(f"{t:%H:%M} is in the future")
+        try:
+            t = now - timedelta(minutes=int(tok[1:]))
+        except OverflowError:
+            raise ValueError(f"{tok} minutes is too long ago") from None
+    else:
+        t = parse_clock(tok, now)
+    check_when(t, now)
     return rest, t
 
 
@@ -283,8 +287,9 @@ class Session:
         print(f"   Roast: {roast.weight_lb} lb, {ribs}{roast.length_in} in long, "
               f"girth {roast.girth_in} in. {roast_geometry(roast).describe()}")
         tgt = planner.target_pull_time(plan)
-        print(f"   Pull {plan.pull_temp_f:.0f} F; rest {plan.rest_min:.0f} (sear preheat {plan.sear_preheat_min:.0f} during it) "
-              f"+ sear {plan.sear_min:.0f} min; buffer {plan.buffer_min:.0f} min. Target pull: {fmt_t(tgt)}")
+        after = (f"(sear preheat {plan.sear_preheat_min:.0f} during it) + sear {plan.sear_min:.0f} min"
+                 if planner.has_sear(plan) else "min, no sear")
+        print(f"   Pull {plan.pull_temp_f:.0f} F; rest {plan.rest_min:.0f} {after}; buffer {plan.buffer_min:.0f} min. Target pull: {fmt_t(tgt)}")
         start_txt = "cold oven, from switch-on" if plan.cold_start else "preheated oven"
         print(f"   Uncalibrated (prior) cook time ({start_txt}):")
         for sp in range(int(plan.oven_min_f), int(plan.oven_max_f) + 1, 10):
@@ -389,14 +394,20 @@ def create_interactive(store: CookStore) -> Session:
     weight = ask("Weight (lb)", cast=float)
     if has_ribs:
         ribs = ask("Number of ribs", default=max(1, round(weight / 2.3)), cast=int)
-    length = ask("Length along the backbone (in)" if has_ribs else "Length (in)", cast=float)
+    length = ask("Length along the backbone (in)" if has_ribs else
+                 "Length of the body, neck to tail, without the legs (in)" if profile.cut == "chicken" else
+                 "Length (in)", cast=float)
     girth = ask("Girth: tape around the thickest part, any bones included (in)", cast=float)
     if has_ribs:
         bone_in = ask_yes("Bone-in?", profile.bone_in)
+    print(f"  Probe: {CUTS[profile.cut].probe_hint}.")
+    if CUTS[profile.cut].probe2_hint:
+        print(f"  Second probe: {CUTS[profile.cut].probe2_hint}.")
     start = ask("Core temp when it goes in (F)", default=38.0, cast=float)
     pull = ask("Pull temp (F)", default=profile.pull_temp_f, cast=float)
     cold = ask_yes("Cold oven start?", profile.cold_start)
-    oven = ask("Low-oven set point (F)", default=profile.low_oven_f, cast=float)
+    sear = profile.sear_min > 0
+    oven = ask("Low-oven set point (F)" if sear else "Oven set point (F)", default=profile.low_oven_f, cast=float)
     dinner_raw = ask("Dinner time (e.g. 18:30; blank = none)", optional=True)
     dinner = None
     if dinner_raw:
@@ -408,11 +419,12 @@ def create_interactive(store: CookStore) -> Session:
     uncovered = ask_yes("Rest uncovered (no foil)?", profile.rest_uncovered)
     plan = plan_for(profile.id, pull_temp_f=pull, dinner_time=dinner, low_oven_f=oven, convection=conv,
                     cold_start=cold, rest_uncovered=uncovered)
-    if not ask_yes(f"Rest {plan.rest_min:.0f} min, sear preheat {plan.sear_preheat_min:.0f} min, sear "
-                   f"{plan.sear_min:.0f} min, buffer {plan.buffer_min:.0f} min. OK?", True):
+    sear_txt = f"sear preheat {plan.sear_preheat_min:.0f} min, sear {plan.sear_min:.0f} min" if sear else "no sear"
+    if not ask_yes(f"Rest {plan.rest_min:.0f} min, {sear_txt}, buffer {plan.buffer_min:.0f} min. OK?", True):
         plan.rest_min = ask("Rest (min)", default=plan.rest_min, cast=float)
-        plan.sear_preheat_min = ask("Sear preheat (min)", default=plan.sear_preheat_min, cast=float)
-        plan.sear_min = ask("Sear (min)", default=plan.sear_min, cast=float)
+        if sear:
+            plan.sear_preheat_min = ask("Sear preheat (min)", default=plan.sear_preheat_min, cast=float)
+            plan.sear_min = ask("Sear (min)", default=plan.sear_min, cast=float)
         plan.buffer_min = ask("Buffer (min)", default=plan.buffer_min, cast=float)
     label = ask("Label (optional)", optional=True) or ""
     roast = Roast(weight_lb=weight, length_in=length, girth_in=girth, bone_in=bone_in, ribs=ribs,

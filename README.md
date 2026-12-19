@@ -52,8 +52,24 @@ simulator, 91% of predictions from the halfway point on were within 10 minutes o
 time. Early predictions are much looser: in the first quarter the average miss was 34 minutes.
 Reproduce it with `python -m roastcmd.backtest`.
 
-It's a planning aid, not a food-safety device. Check the final temperature with a thermometer you
-trust.
+## Safety: roast at your own risk
+
+Roast Command is a planning aid, not a food-safety device.
+
+- **Times are estimates.** They come from a heat model and your probe readings, and they can be
+  wrong, most of all early in a cook.
+- **It never decides that food is safe to eat.** A note that a probe reached a temperature reports
+  that one reading. A probe can sit in the wrong spot, touch bone, or read off.
+- **Check the final temperature yourself** with a thermometer you trust, in the thickest part and
+  in more than one place, before carving or serving.
+- **Follow official guidance** for safe minimum temperatures and holding times, such as the USDA's
+  in the United States or your local food-safety authority's.
+
+The software comes with no warranty; see the [license](LICENSE).
+
+It runs on your own computer and saves cook data there, in the `data/` folder by default. It doesn't
+send cook data to any online service. While the server is running, any device on your network that
+opens the view link can see the cook; start it with `--host 127.0.0.1` to prevent that.
 
 ## Find your way around
 

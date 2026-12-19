@@ -50,14 +50,17 @@
 </div>
 <script type="module">
 import { createRoastViewer } from './roast3d.js';
+import { lookFor } from '../js/looks.js';
 
 const q = new URLSearchParams(location.search);
 if (q.has('bare')) document.body.classList.add('bare');
 const $ = id => document.getElementById(id);
-const PULL = 118;
+const CHICKEN = q.get('look') === 'chicken';   // ?look=<name in web/js/looks.js>
+const PULL = CHICKEN ? 160 : 118;
 
 // Plausible reverse-sear cook (low oven, rest, sear) as a function of t in [0, 1].
 function cook(t) {
+  if (CHICKEN) return chicken(t);
   let phase, core, surf, n;
   if (t < 0.72) { const s = t / 0.72; phase = 'low_roast';
     core = 38 + (PULL - 38) * Math.pow(s, 1.25); surf = 38 + 132 * (1 - Math.exp(-s * 5)); n = 5 - 3.4 * s; }
@@ -72,10 +75,18 @@ function cook(t) {
   return { phase, core, surf, profile, probe2: at(0.55) };
 }
 
+function chicken(t) {   // hot oven, then rest
+  const s = Math.min(1, t / 0.8), r = Math.max(0, t - 0.8) / 0.2;
+  const core = 38 + 122 * Math.pow(s, 1.3) + 6 * r, surf = 38 + 262 * (1 - Math.exp(-s * 4)) - 90 * r, n = 4 - 2.2 * s;
+  const at = f => core + (surf - core) * Math.pow(1 - f, n);
+  return { phase: t < 0.8 ? 'low_roast' : t < 0.97 ? 'rest' : 'done', core, surf, probe2: core + 4,
+    profile: Array.from({ length: 21 }, (_, i) => [i / 20, +at(i / 20).toFixed(1)]) };
+}
+if (CHICKEN) { $('len').value = 8; $('gir').value = 17; }
+
 const view = $('view');
 const v = await createRoastViewer(view, {
-  glbUrl: '../../assets/roast_retro.glb',
-  crossSectionUrl: '../../assets/roast_retro_cross_section.json',
+  ...lookFor(q.get('look')),
   twine: q.get('twine') || 'none',
   padding: { top: 30, bottom: 44 },   // HUD line, colour legend
   autoRotate: !q.has('still'),

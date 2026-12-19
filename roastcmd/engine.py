@@ -17,7 +17,7 @@ this is the roast center. profile is the fitted radial profile right now.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -26,6 +26,7 @@ from . import planner
 from .fit import NFIX, PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C, Fitter, FitResult, Obs, bin_readings, structural_sd_min, t0_prior
 from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
 from .oven import OvenSchedule, air_series
+from .profiles import fixed_carryover_f, safe_temp_f, two_spots
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in,
                       roast_geometry, simulate, temp_at)
 
@@ -64,6 +65,7 @@ class CookEngine:
         self._warm_key: tuple | None = None
         self._last_rec_sp: float | None = None
         self._last_rec_from_sp: float | None = None
+        self._peak_cache: tuple[tuple, tuple[str, float] | None] | None = None  # (inputs, result)
 
     # ------------------------------------------------------------------ inputs
     def add_reading(self, r: Reading) -> None:
@@ -166,7 +168,8 @@ class CookEngine:
                             o["oven_f"], f"Running late: put it in NOW at {o['oven_f']:.0f} F"
                             f"{' (turn the oven on now)' if plan.cold_start else ''}{ok}",
                             f"At {plan.low_oven_f:.0f} F you'd need to have started at {put:%H:%M}.",
-                            "Hotter oven = thicker gray (overcooked) band under the crust." if o["oven_f"] > plan.low_oven_f else "")
+                            "Hotter oven = thicker gray (overcooked) band under the crust."
+                            if o["oven_f"] > plan.low_oven_f and planner.shows_gray_band(plan) else "")
         return Prediction(
             computed_at=now, status=status, pull_time=pull,
             pull_time_lo=now + timedelta(minutes=q[0]), pull_time_hi=now + timedelta(minutes=q[2]),
@@ -327,7 +330,7 @@ class CookEngine:
             self._last_rec_sp, self._last_rec_from_sp = rec.oven_setpoint_f, current_sp
         elif rec is not None:
             self._last_rec_sp = None
-        if rec is not None and not rec.gray_band_note:
+        if rec is not None and not rec.gray_band_note and planner.shows_gray_band(plan):
             o = outcome(current_sp)
             rec.gray_band_note = f"Est. gray band (>{planner.GRAY_BAND_THRESHOLD_F:.0f} F) at {current_sp:.0f} F: ~{o.gray_band_in:.2f} in."
 
@@ -344,9 +347,19 @@ class CookEngine:
         i_pull = int(min(len(map_fld) - 1, round(fc.now_step + map_min * 60 / DT)))
         co, co_peak, co_t = planner.carryover_f(map_p, map_fld[i_pull], fc.rho_pull, plan.rest_min,
                                                 uncovered=plan.rest_uncovered)
-        notes.append(f"Expected carryover: +{co:.0f} F by the end of a {plan.rest_min:.0f} min "
-                     f"{'uncovered ' if plan.rest_uncovered else ''}rest "
-                     f"(peak +{co_peak:.0f} F ~{co_t:.0f} min after pull).")
+        fixed = fixed_carryover_f(self.roast.cut)
+        if fixed is None:
+            notes.append(f"Expected carryover: +{co:.0f} F by the end of a {plan.rest_min:.0f} min "
+                         f"{'uncovered ' if plan.rest_uncovered else ''}rest "
+                         f"(peak +{co_peak:.0f} F ~{co_t:.0f} min after pull).")
+        else:
+            co = fixed
+            notes.append(f"Count on about +{co:.0f} F while it rests (rule of thumb, not a prediction). "
+                         "Go by the probe.")
+        safe = safe_temp_f(self.roast.cut)
+        if safe is not None and fixed is not None and plan.pull_temp_f + fixed < safe:
+            notes.append(f"NOT SAFE: pulling at {plan.pull_temp_f:.0f} F may never reach {safe:.0f} F. "
+                         f"Raise the pull temp to at least {safe - fixed:.0f} F.")
 
         # probe sanity
         notes.extend(self._probe_notes(latest, fit))
@@ -375,6 +388,10 @@ class CookEngine:
             "oven_offset_f": round(off + float(fit.theta[3]) * 9 / 5, 1),
             "oven_setpoint_f": current_sp,
             "carryover_f": round(co, 1),
+            # nothing to add the rise to without a meat probe, or if the model never gets to pull temp;
+            # no peak for a rule-of-thumb carryover either: it is not a prediction (see _carryover_peak)
+            "peak_temp_f": (round(max(plan.pull_temp_f, coolest.temp_f) + co_peak, 1)
+                            if latest and not never[0] and fixed is None else None),
             "target_pull_time": tgt.isoformat() if tgt else None,
             "geometry": self.geom.describe(),
         }
@@ -411,6 +428,9 @@ class CookEngine:
             items = sorted(latest.values(), key=lambda r: r.temp_f)
             cool, hot = items[0], items[-1]
             if abs((hot.t - cool.t).total_seconds()) <= 20 * 60 and hot.temp_f - cool.temp_f > DISAGREE_F:
+                if two_spots(self.roast.cut):
+                    return [f"{cool.probe_id} is the slower spot ({cool.temp_f:.0f} F, {hot.probe_id} "
+                            f"{hot.temp_f:.0f} F): the pull waits for it."]
                 notes.append(f"Meat probe {hot.probe_id} reads {hot.temp_f - cool.temp_f:.0f} F hotter than "
                              f"{cool.probe_id}: likely off-center. Using {cool.probe_id} (cooler = closer to "
                              f"center) for the pull. Consider re-seating {hot.probe_id}.")
@@ -425,13 +445,17 @@ class CookEngine:
         amb = [r for r in self.readings if r.role == ProbeRole.AMBIENT and start <= r.t <= now]
         return bool(amb) and amb[-1].temp_f >= self.plan.sear_oven_f - 15
 
-    def post_pull_times(self, pull: datetime, now: datetime) -> tuple[datetime, datetime, datetime]:
+    def post_pull_times(self, pull: datetime, now: datetime) -> tuple[datetime | None, datetime | None, datetime]:
         """(preheat start, sear start, done): actual where logged, else estimated.
 
         The single source for "dinner ready" (predictions and the server's schedule). The oven
         preheats during the rest; a preheat that hasn't been logged can't start before `now`.
+        Without a sear, preheat and sear are None and dinner is ready when the rest ends.
         """
         plan = self.plan
+        if not planner.has_sear(plan):
+            return None, None, (self.phase_start(Phase.DONE)
+                                or max(pull + timedelta(minutes=plan.rest_min), now))
         pre, sear = self.phase_start(Phase.SEAR_PREHEAT), self.phase_start(Phase.SEAR)
         if pre is None:
             pre = pull if sear else max(pull, now)
@@ -441,12 +465,64 @@ class CookEngine:
         done = self.phase_start(Phase.DONE) or sear + timedelta(minutes=plan.sear_min)
         return pre, sear, done
 
+    @staticmethod
+    def _safe_note(meat: list[Reading], safe: float) -> str:
+        """Has the coolest meat probe reached the safe temperature since the pull?"""
+        peaks: dict[str, float] = {}
+        for r in meat:
+            peaks[r.probe_id] = max(r.temp_f, peaks.get(r.probe_id, r.temp_f))
+        low = min(peaks.values(), default=None)
+        if low is None or low < safe:
+            seen = "no reading since the pull" if low is None else f"peak so far {low:.0f} F"
+            return (f"NOT SAFE YET: {seen}, needs {safe:.0f} F. Check the thickest breast and thigh before "
+                    "carving; if it stalls, put it back in the oven.")
+        if len(peaks) > 1:
+            return f"Reached {safe:.0f} F at all {len(peaks)} meat probes."
+        return f"Reached {safe:.0f} F at the probe. Check the thigh too before carving."
+
+    def _carryover_peak(self, pull: datetime) -> tuple[str, float] | None:
+        """(pull probe id, predicted peak F at that probe) for a roast pulled at `pull`.
+
+        Refits the low roast from what was logged up to the pull, so it is the same after a
+        resume and is not disturbed by rest or sear readings. The peak builds on the fitted
+        temperature at the actual pull, not plan.pull_temp_f. None if there is nothing to fit, or
+        for a cut with a fixed carryover: the model's rise is far too high there, and showing a
+        peak above the safe temperature would be false reassurance.
+        """
+        if fixed_carryover_f(self.roast.cut) is not None:
+            return None
+        t_in = self.t_in
+        before = [r for r in self.readings if r.t <= pull]
+        if t_in is None or pull <= t_in or not any(r.role == ProbeRole.MEAT and r.t >= t_in for r in before):
+            return None
+        # one fit per pull: redo it only when something it depends on changed (undo, late entries, plan)
+        events = [e for e in self.events if e.t <= pull]
+        key = (pull, before, events, replace(self.plan))
+        if self._peak_cache is None or self._peak_cache[0] != key:
+            eng = CookEngine(self.roast, self.plan)
+            eng.readings, eng.events = before, events
+            fc = eng._build(pull)
+            p, fld = eng._simulate(fc, fc.fit.theta)
+            at_pull, rho = fld[round(fc.now_step)], fc.rho_pull
+            _, rise, _ = planner.carryover_f(p, at_pull, rho, self.plan.rest_min, uncovered=self.plan.rest_uncovered)
+            pid = fc.fit.probe_ids[int(np.argmin(fc.fit.rho()))]
+            self._peak_cache = key, (pid, float(c2f(temp_at(at_pull[None, :], rho)[0])) + rise)
+        return self._peak_cache[1]
+
     def _predict_post(self, now: datetime, phase: Phase) -> Prediction:
         plan = self.plan
-        pull = self.phase_start(Phase.REST) or self.phase_start(Phase.SEAR_PREHEAT) or now
+        logged_pull = self.phase_start(Phase.REST) or self.phase_start(Phase.SEAR_PREHEAT)
+        pull = logged_pull or now
         notes: list[str] = []
         _, sear, ready = self.post_pull_times(pull, now)
-        if phase == Phase.REST:
+        meat = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t >= pull and r.t <= now]
+        safe = safe_temp_f(self.roast.cut)
+        if safe is not None:
+            notes.append(self._safe_note(meat, safe))
+        if phase == Phase.REST and not planner.has_sear(plan):
+            rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
+            notes.append(f"Resting: {max(0, rest_left):.0f} min left, probe left in. Then carve and serve.")
+        elif phase == Phase.REST:
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
             if plan.rest_uncovered:
                 notes.append("Rest uncovered in a warm spot, probe left in: the peak it reaches is the final "
@@ -470,13 +546,20 @@ class CookEngine:
             # same sign convention as the low roast: + = ahead of (dinner - buffer)
             mvt = (plan.dinner_time - ready).total_seconds() / 60.0 - plan.buffer_min
             status = planner.classify(mvt, 0.0, True)
-        meat = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t >= pull and r.t <= now]
         if meat:
             peak = max(r.temp_f for r in meat)
             notes.append(f"Meat peak since pull: {peak:.0f} F.")
+        peak_f = None
+        carry = self._carryover_peak(logged_pull) if logged_pull else None
+        if carry:
+            # never below what the same probe has already read in the rest; the sear is not carryover
+            pid, peak_f = carry
+            sear_t = self.phase_start(Phase.SEAR) or self.phase_start(Phase.DONE)
+            peak_f = round(max([peak_f] + [r.temp_f for r in meat if r.probe_id == pid
+                                           and (sear_t is None or r.t < sear_t)]), 1)
         return Prediction(computed_at=now, status=status, pull_time=pull, pull_time_lo=pull, pull_time_hi=pull,
                           dinner_ready_time=ready, minutes_vs_target=None if mvt is None else round(mvt, 1),
-                          recommendation=None, fitted_params={"phase": phase.value}, notes=notes)
+                          recommendation=None, fitted_params={"phase": phase.value, "peak_temp_f": peak_f}, notes=notes)
 
 
 def _hm(minutes: float) -> str:
