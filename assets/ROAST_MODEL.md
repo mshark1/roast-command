@@ -1,4 +1,112 @@
-# Roast 3D model (reference standing rib roast)
+# 3D models
+
+| Look (`visual`) | Model | Cross-section | Script |
+|---|---|---|---|
+| `rib_roast` (default) | `roast_retro.glb` | `roast_retro_cross_section.json` | `build_roast_retro.py` |
+| `chicken` | `chicken.glb` | `chicken_cross_section.json` | `build_chicken.py` |
+| `top_loin` | `top_loin.glb` | `top_loin_cross_section.json` | `build_top_loin.py` |
+
+`web/js/looks.js` maps a look to its files. `roast.glb`, `roast_rib.glb` and `build_roast.py` are an
+earlier realistic model that the app does not load.
+
+To add a cut, start from [docs/NEW_PROFILE.md](../docs/NEW_PROFILE.md). The next two sections are the
+spec for every look; the sections after them describe each model.
+
+## What the viewer needs
+
+The viewer is `web/roast3d/roast3d.js`. `python assets/check_model.py <name>` tests everything marked
+**(checked)** on `assets/<name>.glb` and `assets/<name>_cross_section.json`.
+
+### The glb
+
+- **Nodes (checked):** a root empty `Roast` with the mesh `Roast_Meat` as its child. `Roast_FatCap` and
+  `Roast_Twine` are optional, and twine is hidden by default. The viewer ignores any other mesh, and
+  keeps only one mesh of each kind, so join the parts of the meat into one.
+- **Axes and units:** meters, real size. In Blender, X is the length, Y is across and Z is up; the export
+  makes that x, -z and y in three.js. Apply all transforms **(checked)**.
+- **Origin:** the cut is the plane x = 0, so put x = 0 through the section you want to show. Center the
+  `outer` outline on it in height. The -X half is drawn solid with its cut face toward the camera, so the
+  more recognizable end goes at -X. The +X half is a wire ghost. Three.js +z is on the left of the screen.
+- **Closed (checked):** each mesh is a closed 2-manifold with normals facing out. The cut face is filled by
+  counting front and back faces, so a hole or a flipped face fills the wrong area. A cavity wall faces
+  into the cavity.
+- **An edge ring at x = 0**, so that the cut has a clean outline.
+- **Triangles (checked):** 12,000 at most. The chicken has 3,058 and the roast 10,448. Every edge where the
+  surface bends more than 1 degree is drawn as a glowing line, so use even faces with edges of about
+  8-11 mm. Dense meshes turn into a solid glow.
+- **Style:** low-poly, flat shaded, recognizable from its outline. The viewer makes its own materials and
+  colors the surface by temperature, so vertex colors, UVs, textures and base color are not used. One
+  plain material is enough. Put detail into the shape.
+
+### The cross-section JSON
+
+`<name>_cross_section.json` describes the outline at x = 0. Points are `[u, v]` with u = Blender +Y =
+three.js -z and v = Blender +Z = three.js +y, in meters.
+
+| Key | Needed | What |
+|---|---|---|
+| `reference.length_m`, `girth_m` | yes | The measured size this model stands for. The viewer scales the model by measured / reference. `girth_m` is the perimeter of `outer` **(checked)**. `length_m` may differ from the drawn length (see the chicken). |
+| `reference.pan_level_v` | yes | The lowest point of the model, where the floor grid goes **(checked)** |
+| `reference.twine_x` | yes | x of each twine loop, or `[]` |
+| `thermal_center.u`, `v` | yes | Tip of probe 1, on the cut face: the center of the thickest part |
+| `thermal_center.max_depth_m` | yes | Distance from that tip to the nearest point of `outer` **(checked)**. Deeper points get the core temperature. |
+| `polygons.outer` | yes | The outline, counter-clockwise, last point not repeated. It must match the mesh at x = 0 **(checked)**. |
+| `polygons.meat` | yes | The same, without fat or skin. The strip between the two is drawn duller. Use `outer` moved in by about 2 mm if there is no fat cap. |
+| `view` | if the defaults don't fit | Camera and probe positions, below |
+| `units`, `point_format`, `to_threejs`, `notes`, other polygons | no | For people. The viewer does not read them. |
+
+`view` keys, with the rib roast defaults. Probe points are three.js `[y, z]` or `[y, z, x]` in
+reference-size meters:
+
+| Key | Default | What |
+|---|---|---|
+| `body_length_m` | 0.196 | Twice the length of the solid (-X) half, for framing **(checked)** |
+| `probe1_entry` | `[0.098, -u + 0.035]` | Top of the needle of probe 1, 35-45 mm above the outline |
+| `probe2_tip`, `probe2_entry` | `[0.016, -0.022]`, `[0.092, -0.05]` | Probe 2. The tip is in the meat at x <= 0 **(checked)**. |
+| `probe1_anchor`, `probe2_anchor` | 1, 0 | Side the label goes on: 0 right, 1 left |
+
+The viewer also has fixed sizes that no key changes:
+
+- `outer` must stay inside |u| < 0.105 m and |v| < 0.068 m **(checked)**: about 8.2 x 5.3 in. A larger section
+  needs a change in `roast3d.js` (`bounds`, `capGeo`, the brackets and the inspect framing).
+- The scale is limited to 0.5-2.5x in length and 0.7-1.4x in girth, so choose a reference size in the
+  middle of what people cook.
+
+## Building a model
+
+Run the script in Blender 4.x without a window. Do not run it in a Blender session that someone is
+using. Both commands start at the repo root. Windows PowerShell:
+
+```powershell
+# the Microsoft Store version; a normal install is "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe"
+$blender = "$env:LOCALAPPDATA\Microsoft\WindowsApps\blender-launcher.exe"
+$log = "import sys; sys.stdout = sys.stderr = open(r'$env:TEMP\blender.log', 'w', buffering=1)"
+$p = Start-Process $blender -Wait -PassThru -ArgumentList '--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', "`"$log`"", '--python', 'assets\build_chicken.py'
+"exit code $($p.ExitCode)"; Get-Content "$env:TEMP\blender.log"
+```
+
+macOS:
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  --python-exit-code 1 --python assets/build_chicken.py
+```
+
+- `--python-exit-code` must come before `--python`. Without it a failed script still returns 0.
+- The Store version prints nothing to the terminal, and its `blender.exe` can't be run directly ("Access is
+  denied"), so the command writes a log file and shows it.
+- `--factory-startup` keeps add-ons and personal settings out. It also starts with a cube in the scene, so
+  a script must export only its own scene, as `build_chicken.py` does.
+- A rebuild of the rib roast is identical. The chicken's JSON is too, but its glb can differ in a few of its
+  1,533 vertices, because of the booleans. Don't commit a rebuild without an intended change.
+
+Tested on Windows 11 with Blender 4.5.18 from the Store. The macOS command and a
+normal (non-Store) Windows install are untested.
+
+## Realistic rib roast (first version, not loaded by the app)
+
+Kept as a reference. Its axes, origin and scaling carried over to the current looks; its crust, bones,
+triangle count and materials did not. Don't copy it for a new look.
 
 Procedural, stylized bone-in standing rib roast (prime rib), 3 ribs, built in Blender 4.5 by
 `build_roast.py`. Everything is in meters at real-world scale.
@@ -8,7 +116,7 @@ Procedural, stylized bone-in standing rib roast (prime rib), 3 ribs, built in Bl
 `preview.png` shows a mid-length cutaway. The temperature-style gradient on the cut face was
 made with a material used only for the preview. It is **not** in the glb.
 
-## Files
+### Files
 
 | File | What |
 |---|---|
@@ -19,7 +127,7 @@ made with a material used only for the preview. It is **not** in the glb.
 | `build_roast.py` | Generator script. Run it inside Blender to rebuild. Parameters are at the top. |
 | `preview.png` | Render with a cutaway. |
 
-## Objects (glTF node and mesh names)
+### Objects (glTF node and mesh names)
 
 | Node | Material (`baseColorFactor`, linear) | Tris | Notes |
 |---|---|---|---|
@@ -32,7 +140,7 @@ made with a material used only for the preview. It is **not** in the glb.
 All materials are plain Principled BSDF values: base color and roughness, metallic 0, no textures.
 They export as standard `MeshStandardMaterial`. No vertex colors or UVs are needed.
 
-## Axes and dimensions
+### Axes and dimensions
 
 Origin: the geometric center of the meat + fat bounding box. Length runs along X, and the
 roast is symmetric in X.
@@ -63,7 +171,7 @@ The table below gives reference dimensions in three.js coordinates.
   7 lb 3-rib roast is about 7-8 in long. The model follows the length and girth, because
   those are what the front end scales by. Do not take weight from the model's volume.
 
-## Scaling to a measured roast
+### Scaling to a measured roast
 
 Set the scale on the root `Roast` node, not on the children:
 
@@ -77,7 +185,7 @@ The body is close to a prism along X. Its gentle wobble, rounded ends and fat ta
 right under non-uniform scaling from about 0.5x to 2.5x in X and 0.7x to 1.4x in girth.
 three.js corrects normals for non-uniform scale through `normalMatrix`.
 
-### Rib count (2-7)
+#### Rib count (2-7)
 
 `Roast_Bones` is the 3-rib set. For any other count N, hide `Roast_Bones` and place N copies
 of the `Roast_Rib` mesh from `roast_rib.glb` as **children of `Roast`**. Use positions in the
@@ -96,7 +204,7 @@ The 3-rib `Roast_Bones` uses the same formula. Its ribs are at x = -0.0933, 0, a
 you keep `Roast_Bones` for N = 3, you can also set `scale.x = sg/sx` on it, but only if you also
 scale its rib positions. Using the template for every N is simpler.
 
-## Cutaway / clipping notes
+### Cutaway / clipping notes
 
 - Every mesh is closed and 2-manifold: 0 boundary edges and 0 non-manifold edges, as checked
   in Blender. So the three.js stencil-capping technique (`webgl_clipping_stencil`) works per
@@ -109,7 +217,7 @@ scale its rib positions. Using the template for every N is simpler.
   inside the body, so there are thin overlaps in the cut. Draw caps in this order: meat, fat,
   crust. Alternatively, give the later ones a small `polygonOffset`.
 
-## `roast_cross_section.json`
+### `roast_cross_section.json`
 
 ```jsonc
 {
@@ -139,7 +247,7 @@ scale its rib positions. Using the template for every N is simpler.
 - **Scaling the 2D data:** multiply u and v by `sg` (the girth ratio). The section is uniform
   along X, apart from the 10 mm rounded ends and a wobble of about ±1%.
 
-## Rebuilding
+### Rebuilding
 
 Open `roast.blend`, or any Blender 4.x session. Then run:
 `OUT = r".../assets/"; exec(open(OUT + "build_roast.py").read())`. It rebuilds the objects in the
@@ -165,7 +273,17 @@ fat cap over the top and the tapering side, 6 loops of butcher's twine. `roast.g
 | `roast_retro_cross_section.json` | `outer` (meat + fat) and `meat` polygons at x = 0 (48 points each, same `(u, v)` convention as `roast_cross_section.json`; they include the teardrop and the concave bottom), thermal center, max depth, pan level, twine x positions, and the color ramp. |
 | `roast_retro.blend` | Copy of the Blender file. Scene `RoastCommand`: export objects in collection `RoastCommand` (hidden), style-test rig in `RoastCommand_Preview`. |
 | `preview_retro.png` | 1600x900 EEVEE style test: half roast cut at x = 0, removed half pulled back as wire-only ghost, probe entering the kept half to the core crosshair. |
-| `build_roast_retro.py` | Generator. Run in Blender, then `render_preview()`, `export_all()`, `save_blend_copy()` (or set `RUN_OUTPUT = True` before `exec`). |
+| `build_roast_retro.py` | Generator. In an open Blender, run it and then `render_preview()`, `export_all()`, `save_blend_copy()` (or set `RUN_OUTPUT = True` before `exec`). Without a window, see below. |
+
+This script does not export by itself, and it exports whatever else is selected, including the startup
+cube. To rebuild it without a window, replace the `--python-expr` and `--python` arguments under
+"Building a model" with one `--python-expr`. The preview image can't be made this way (it renders the
+startup scene instead); use an open Blender for that.
+
+```powershell
+$job = "import bpy; [bpy.data.objects.remove(o) for o in list(bpy.data.objects)]; OUT = 'assets/'; exec(open(OUT + 'build_roast_retro.py').read()); export_all()"
+$p = Start-Process $blender -Wait -PassThru -ArgumentList '--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', "`"$job`""
+```
 
 `roast_retro_rib.glb` was removed: the retro roast has no bones. For other rib counts, scale
 the length only (about 2.5 in per rib).
@@ -236,12 +354,13 @@ cut face is where the bands show, and it comes from the stencil cap.
 
 ## Chicken (look `chicken`)
 
-A whole bird, breast up, for the roast chicken profile. Built by `build_chicken.py` (Blender 4.x), which
-works in a temporary scene and writes both files. The same axes and scaling as the retro roast apply.
+A whole bird, breast up, for the roast chicken profile. Built by `build_chicken.py`, which works in a
+temporary scene and writes both files. It is the script to copy for a new look. The same axes and scaling
+as the retro roast apply.
 
 | File | What |
 |---|---|
-| `chicken.glb` | Root `Roast` + one mesh, `Roast_Meat`: body, legs and wings joined, with the body cavity cut out. 3,156 triangles, closed and 2-manifold. No fat cap and no twine. |
+| `chicken.glb` | Root `Roast` + one mesh, `Roast_Meat`: body, legs and wings joined, with the body cavity cut out. 3,058 triangles, closed and 2-manifold. No fat cap and no twine. |
 | `chicken_cross_section.json` | `outer`, `meat` (2 mm inside, so the skin shows as a duller rim) and `cavity` polygons at x = 0. |
 
 - Reference size: body length 0.2032 m (8 in, neck to tail, without the legs), girth 0.4318 m (17 in).
