@@ -83,6 +83,8 @@ _PLAN_FIELDS = [f.name for f in fields(CookPlan) if f.name in {g.name for g in f
 
 def get_profile(profile_id: str | None = None) -> Profile:
     """The profile with this id (default: the first one). ValueError if there is none."""
+    if profile_id is not None and not isinstance(profile_id, str):
+        raise ValueError("profile must be a profile id (text)")
     if not profile_id:
         return DEFAULT_PROFILE
     try:
@@ -97,6 +99,20 @@ def plan_for(profile_id: str | None = None, **overrides: Any) -> CookPlan:
     return CookPlan(**{**{k: getattr(p, k) for k in _PLAN_FIELDS}, "profile": p.id, **overrides})
 
 
+def check_cut(cut: Any) -> None:
+    """ValueError for a cut the app doesn't know: it would be timed as a rib roast whatever it is."""
+    if not isinstance(cut, str) or cut not in CUTS:
+        raise ValueError(f"unknown cut {cut!r} (have: {', '.join(CUTS)})")
+
+
+def is_changed(p: Profile, plan: CookPlan) -> bool:
+    """True if the cook no longer follows the method its profile names. Timing settings and oven moves
+    within the profile's range don't count: the planner suggests those during a normal cook."""
+    method = ("pull_temp_f", "cold_start", "rest_uncovered", "sear_oven_f", "sear_min")
+    return (any(getattr(plan, k) != getattr(p, k) for k in method)
+            or not p.oven_min_f <= plan.low_oven_f <= p.oven_max_f)
+
+
 def cut_name(cut: str) -> str:
     c = CUTS.get(cut)
     return c.name if c else cut.replace("_", " ")
@@ -106,7 +122,8 @@ def display_info(roast: Roast, plan: CookPlan) -> dict[str, Any]:
     """What the pages need to label and draw a cook. Works for cooks saved before profiles
     existed and for profiles that have since been removed (id / name None, standard look)."""
     p = _BY_ID.get(plan.profile or "")
-    return {"id": p.id if p else None, "name": p.name if p else None,
+    name = p.name + (" (changed)" if is_changed(p, plan) else "") if p else None
+    return {"id": p.id if p else None, "name": name,
             "cut": roast.cut, "cut_name": cut_name(roast.cut),
             "visual": p.visual if p else DEFAULT_PROFILE.visual}
 
