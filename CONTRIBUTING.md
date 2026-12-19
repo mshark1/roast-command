@@ -9,3 +9,18 @@ No hardware is needed for most work: `python -m roastcmd.server --demo --open` p
 cook, and the dashboard pages load from fixtures with `?fixture=1`.
 
 Found a problem you are not fixing? Open an issue with the steps to reproduce it.
+
+## Releasing
+
+Versions are `MAJOR.MINOR.PATCH` and follow the milestones (`v0.2 Hardening` is released as
+`0.2.0`). The number lives in `roastcmd/__init__.py`.
+
+1. Open a pull request that sets `__version__` to the new number, and merge it.
+2. Tag that commit on `master` and push the tag: `git tag -s v0.2.0 -m "v0.2.0"`, then
+   `git push origin v0.2.0`.
+3. The Release workflow runs the tests and the backtest again, then publishes a GitHub release.
+   Its notes are generated from the merged pull requests, grouped by label, so label pull
+   requests before merging them.
+
+If the tag and `__version__` disagree, or a check fails, nothing is published. Delete the tag,
+fix the problem and tag again.
