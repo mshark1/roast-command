@@ -14,7 +14,7 @@ from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roa
 from roastcmd.oven import OvenSchedule, nominal_air
 from roastcmd.physics import (c2f, default_params, estimate_cook_minutes, f2c, first_crossing,
                               simulate, simulate_cn, temp_at, with_fit)
-from roastcmd.profiles import CUTS, DEFAULT_PROFILE, PROFILES, Cut, plan_for
+from roastcmd.profiles import CUTS, DEFAULT_PROFILE, PROFILES, Cut, display_info, get_profile, plan_for
 from roastcmd.session import CookSession
 from roastcmd.sim import make_cook
 from roastcmd.store import CookStore, plan_from_dict
@@ -586,7 +586,34 @@ def test_chicken_rest_waits_for_165_on_the_coolest_probe():
     eng.add_reading(Reading(pull + timedelta(minutes=5), "m2", ProbeRole.MEAT, 162, "manual"))
     assert note(6).startswith("NOT SAFE YET: peak so far 162")
     eng.add_reading(Reading(pull + timedelta(minutes=12), "m2", ProbeRole.MEAT, 165.2, "manual"))
-    assert note(13).startswith("Reached 165")
+    assert note(13) == "Reached 165 F at all 2 meat probes."
+
+
+def test_chicken_with_one_probe_is_told_to_check_the_thigh():
+    eng = _chicken()
+    pull = T0 + timedelta(minutes=80)
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    eng.add_reading(Reading(pull + timedelta(minutes=5), "m1", ProbeRole.MEAT, 168, "manual"))
+    assert any("Reached 165" in n and "Check the thigh" in n for n in eng.predict(pull + timedelta(minutes=6)).notes)
+
+
+def test_chicken_has_no_expected_peak():
+    # the model's rise is several times the real one for a bird: a peak from it would look safe
+    eng = _chicken()
+    for m, f in ((0, 38), (15, 50), (30, 80), (45, 112), (60, 140), (75, 158)):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "m1", ProbeRole.MEAT, f, "manual"))
+    assert _peak(eng, 75) is None
+    eng.add_event(PhaseEvent(T0 + timedelta(minutes=77), Phase.REST))
+    eng.add_reading(Reading(T0 + timedelta(minutes=80), "m1", ProbeRole.MEAT, 161, "manual"))
+    assert _peak(eng, 81) is None
+
+
+def test_chicken_profile_is_experimental_and_not_changed_by_default():
+    plan = plan_for("roast-chicken")
+    assert display_info(CHICKEN, plan)["name"] == "Roast chicken"
+    plan.pull_temp_f = 150
+    assert display_info(CHICKEN, plan)["name"] == "Roast chicken (changed)"
+    assert "Experimental" in get_profile("roast-chicken").description
 
 
 def test_chicken_thigh_probe_is_not_called_off_center():

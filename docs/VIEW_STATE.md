@@ -81,7 +81,7 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
     { "phase": "rest", "start": "...", "estimated": true }
   ],
   "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "..." },
-  "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull
+  "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, and for chicken
 }
 ```
 
@@ -101,7 +101,8 @@ Notes for page builders:
   "hot" or "cold" are warnings. Pages must always show a "NOT SAFE" note, whatever else they cap.
 * `peak_temp_f` is a prediction for the coolest meat probe, in every phase: label it "expected", not
   "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
-  raised if that probe reads higher during the rest; sear readings do not count.
+  raised if that probe reads higher during the rest; sear readings do not count. It is null for cuts
+  with a fixed carryover (chicken): that is a rule of thumb, so show `profile.safe_temp_f` instead.
 * `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`.
 
 ## Commands (need the control key)

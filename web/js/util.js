@@ -52,6 +52,12 @@ export function noteLevel(n) {
   return 'info';
 }
 
+// Warn notes to show, at most `max`. "NOT SAFE" notes come first and are never dropped by the cap.
+export function warnNotes(notes, max) {
+  const warn = (notes || []).filter(n => noteLevel(n) === 'warn'), unsafe = warn.filter(n => /^NOT SAFE/i.test(n));
+  return unsafe.concat(warn.filter(n => !unsafe.includes(n)).slice(0, Math.max(0, max - unsafe.length)));
+}
+
 // How the roast rests, for use after "rest" or "resting" (plans without the field rest uncovered).
 export const restStyle = plan => plan.rest_uncovered === false ? 'tented with foil' : 'uncovered';
 

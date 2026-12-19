@@ -82,5 +82,6 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
 * `peak_temp_f` comes from the engine (`fitted_params.peak_temp_f`). Before the pull it is the
   planned pull temperature plus the predicted rise. After it, the engine refits the readings up to
   the logged pull and adds the rise to the temperature at that moment, so an early or late pull
-  counts and a resumed cook gives the same number.
+  counts and a resumed cook gives the same number. It is null for chicken, whose carryover is a
+  fixed rule of thumb (`profiles.Cut.carryover_f`) and not a prediction.
 * Example of real demo output mid-cook: `docs/examples/state_demo.json`.

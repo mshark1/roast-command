@@ -1,7 +1,7 @@
 // Phone status view (mock-up mobile.html) on the shared data layer. Read-only unless the key grants control.
 import { store } from './state.js';
 import { command } from './commands.js';
-import { MIN, T, $, esc, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { MIN, T, $, esc, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 
 const V = store.view, C = cssVar;
 $('setupLink').href = withKey('setup.html');
@@ -51,7 +51,7 @@ function render() {
   const el = $('st'); el.style.background = s[2]; el.style.borderColor = s[3];
   el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${s[4]}</svg><div><b style="color:${s[1]}">${s[0]}${m != null && (P.status === 'behind' || P.status === 'ahead') ? ' ' + m + ' min' : ''}</b><span>Dinner ready ${ampm(readyTime(st))} · target ${d.dinner != null ? ampm(d.dinner) : 'not set'}</span></div>`;
   $('core').innerHTML = f1(d.core) + '<sup>°F</sup>';
-  $('coreS').textContent = d.core != null && d.phase === 'low_roast' ? (plan.pull_temp_f - d.core).toFixed(1) + '° to ' + f0(plan.pull_temp_f) + '°F' : st.peak_temp_f != null ? 'expected peak ' + f1(st.peak_temp_f) + '°F' : 'pull at ' + f0(plan.pull_temp_f) + '°F';
+  $('coreS').textContent = d.core != null && d.phase === 'low_roast' ? (plan.pull_temp_f - d.core).toFixed(1) + '° to ' + f0(plan.pull_temp_f) + '°F' : st.peak_temp_f != null ? 'expected peak ' + f1(st.peak_temp_f) + '°F' : st.profile?.safe_temp_f && ['rest', 'done'].includes(d.phase) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' : 'pull at ' + f0(plan.pull_temp_f) + '°F';
   const s0 = roast.start_temp_f ?? 38;
   $('coreM').style.width = d.core != null ? Math.max(0, Math.min(100, (d.core - s0) / (plan.pull_temp_f - s0) * 100)).toFixed(1) + '%' : '0%';
   // slice
@@ -72,7 +72,7 @@ function render() {
     const out = p.stale && probeOutExpected(st, p);
     return `<div class="pr${p.stale && !out ? ' stale' : ''}${out ? ' dim' : ''}"><div class="n"><i style="background:${col[p.probe_id] || C('--oven')}"></i>${esc(p.label || p.probe_id)}</div><div class="t">${f1(d.lastOf(p.probe_id))}°</div><div class="x">${out ? 'out · ' : p.stale ? '<b>STALE</b> ' : ''}${age == null ? 'no data' : age < 120 ? age + 's ago' : Math.round(age / 60) + ' min ago'}</div></div>`;
   }).join('');
-  const notes = (P.notes || []).filter(n => noteLevel(n) === 'warn').slice(0, 2);
+  const notes = warnNotes(P.notes, 2);
   $('notes').innerHTML = notes.map(n => `<div class="note"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="#ffb020" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="#ffb020" stroke-width="2.4" stroke-linecap="round"/></svg><span>${esc(n)}</span></div>`).join('');
   // steps
   const t = d.pt.t, order = ['setup', 'low_roast', 'rest', 'sear_preheat', 'sear', 'done'], cur = order.indexOf(d.phase);

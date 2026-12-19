@@ -92,7 +92,8 @@ PROFILES = (
     Profile(
         id="roast-chicken",
         name="Roast chicken",
-        description="Whole bird in a hot oven, then a short rest. No sear: the skin browns as it roasts.",
+        description="Experimental: the timing has not been checked against a real bird, so go by the probe. "
+                    "Whole bird in a hot oven, then a short rest. No sear: the skin browns as it roasts.",
         pull_options=((160.0, "Rises to 165 while it rests: check before carving (recommended)"),
                       (165.0, "Already at the USDA safe minimum when it comes out")),
         pull_temp_f=160.0, low_oven_f=425.0, oven_min_f=375.0, oven_max_f=450.0,

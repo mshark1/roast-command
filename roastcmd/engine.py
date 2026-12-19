@@ -388,9 +388,10 @@ class CookEngine:
             "oven_offset_f": round(off + float(fit.theta[3]) * 9 / 5, 1),
             "oven_setpoint_f": current_sp,
             "carryover_f": round(co, 1),
-            # nothing to add the rise to without a meat probe, or if the model never gets to pull temp
+            # nothing to add the rise to without a meat probe, or if the model never gets to pull temp;
+            # no peak for a rule-of-thumb carryover either: it is not a prediction (see _carryover_peak)
             "peak_temp_f": (round(max(plan.pull_temp_f, coolest.temp_f) + co_peak, 1)
-                            if latest and not never[0] else None),
+                            if latest and not never[0] and fixed is None else None),
             "target_pull_time": tgt.isoformat() if tgt else None,
             "geometry": self.geom.describe(),
         }
@@ -475,6 +476,8 @@ class CookEngine:
             seen = "no reading since the pull" if low is None else f"peak so far {low:.0f} F"
             return (f"NOT SAFE YET: {seen}, needs {safe:.0f} F. Check the thickest breast and thigh before "
                     "carving; if it stalls, put it back in the oven.")
+        if len(peaks) > 1:
+            return f"Reached {safe:.0f} F at all {len(peaks)} meat probes."
         return f"Reached {safe:.0f} F at the probe. Check the thigh too before carving."
 
     def _carryover_peak(self, pull: datetime) -> tuple[str, float] | None:
@@ -482,8 +485,12 @@ class CookEngine:
 
         Refits the low roast from what was logged up to the pull, so it is the same after a
         resume and is not disturbed by rest or sear readings. The peak builds on the fitted
-        temperature at the actual pull, not plan.pull_temp_f. None if there is nothing to fit.
+        temperature at the actual pull, not plan.pull_temp_f. None if there is nothing to fit, or
+        for a cut with a fixed carryover: the model's rise is far too high there, and showing a
+        peak above the safe temperature would be false reassurance.
         """
+        if fixed_carryover_f(self.roast.cut) is not None:
+            return None
         t_in = self.t_in
         before = [r for r in self.readings if r.t <= pull]
         if t_in is None or pull <= t_in or not any(r.role == ProbeRole.MEAT and r.t >= t_in for r in before):

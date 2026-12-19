@@ -1,7 +1,7 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY } from './state.js';
 import { command, bindControlVisibility } from './commands.js';
-import { MIN, T, $, esc, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { MIN, T, $, esc, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
 
 const C = cssVar;
@@ -134,9 +134,9 @@ function renderAdvice(d) {
     rec.innerHTML = `<div class="a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z" fill="${keep ? '#9cc7f5' : '#ffb020'}"/><path d="M12 10v5M12 17.5v.5" stroke="#1b1300" stroke-width="2.4" stroke-linecap="round"/></svg>${esc(r.action)}</div><p title="${esc(r.reason)}">${esc(r.reason)}</p>${r.gray_band_note ? `<p class="gb" title="${esc(r.gray_band_note)}">Trade-off: ${esc(r.gray_band_note)}</p>` : ''}${btn ? `<div class="btns">${btn}</div>` : ''}`;
   } else { $('rec').hidden = true; $('rec').innerHTML = ''; }
   $('status').hidden = showRec;
-  const lines = (P.notes || []).filter(n => noteLevel(n) === 'warn').map(n => ['warn', n])
-    .concat(recentNotices().filter(n => n.level === 'warn').slice(-2).map(n => ['warn', n.text]));
-  $('notes').innerHTML = lines.slice(0, 3).map(([lv, n]) => `<div class="note ${lv}" title="${esc(n)}">${ICON[lv]}<span>${esc(n)}</span></div>`).join('');
+  const warn = warnNotes(P.notes, 3);
+  const lines = warn.concat(recentNotices().filter(n => n.level === 'warn').slice(-2).map(n => n.text)).slice(0, Math.max(3, warn.length));
+  $('notes').innerHTML = lines.map(n => `<div class="note warn" title="${esc(n)}">${ICON.warn}<span>${esc(n)}</span></div>`).join('');
 }
 
 // ------------------------------------------------------------------ roast: 3D viewer or 2D stand-in
