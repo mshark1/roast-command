@@ -34,6 +34,10 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 - **Engine changes need numbers.** If a change touches the heat model, fitter or planner, run
   the backtest before and after and put both results in the PR.
 
+## Adding a cook profile
+
+Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, and building the 3D model.
+
 ## Branches and pull requests
 
 - Work on a branch and open a PR against `master`. Do not push to `master`.

@@ -18,7 +18,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `roastcmd/profiles.py` | lead | Cook profiles: the only place a method's defaults are written down |
 | `roastcmd/physics.py`, `fit.py`, `planner.py`, `engine.py`, `store.py`, `sim.py`, `backtest.py`, `cli.py` | engine agent | Core engine + manual-entry CLI |
 | `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
-| `assets/` | blender agent | Roast 3D model (`roast.glb`, `roast.blend`, `ROAST_MODEL.md`) |
+| `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
 | `roastcmd/session.py`, `roastcmd/limits.py`, `roastcmd/server/` | server agent | Shared cook session (CLI + server), local web server, demo mode |
 | `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone pages |
@@ -30,7 +30,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 - `Reading`, `PhaseEvent`, `Roast`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
 - Cook profiles: `profiles.plan_for(profile_id, **changes)` makes a `CookPlan`. The values are copied into
   the cook, so editing a profile never changes a saved cook; only its name and 3D look are looked up by id
-  (`CookPlan.profile`). `CookPlan.sear_min` 0 means no sear (`planner.has_sear`). `CookPlan.rest_uncovered` is the rest style; don't infer it from `cold_start`.
+  (`CookPlan.profile`). To add one, follow `docs/NEW_PROFILE.md`. `CookPlan.sear_min` 0 means no sear (`planner.has_sear`). `CookPlan.rest_uncovered` is the rest style; don't infer it from `cold_start`.
 - Engine entry point (engine agent defines it, everyone else consumes it):
   `CookEngine(roast, plan)`, `.add_reading(r)`, `.add_event(e)`, `.predict(now) -> Prediction`.
 - Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.
