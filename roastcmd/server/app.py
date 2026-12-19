@@ -81,7 +81,7 @@ def schedule_for(eng: CookEngine, pred) -> list[dict[str, Any]]:
     if pull is None:
         return out
     pre, sear, done = eng.post_pull_times(pull, pred.computed_at if pred else pull)
-    put(Phase.SEAR_PREHEAT, pre)
+    put(Phase.SEAR_PREHEAT, pre)   # pre and sear are None for a cook without a sear
     put(Phase.SEAR, sear)
     put(Phase.DONE, done)
     return out

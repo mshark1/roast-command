@@ -8,6 +8,8 @@ Timeline (Alton Brown style reverse sear):
 dinner_ready = pull + max(rest, sear_preheat) + sear: the oven preheats during the rest. We aim for the low roast to finish
 ``buffer_min`` before it strictly needs to, so the target pull time is
 dinner_time - buffer - max(rest, preheat) - sear.
+
+A plan with ``sear_min`` 0 has no sear: pull, rest, serve.
 """
 from __future__ import annotations
 
@@ -30,8 +32,19 @@ HYSTERESIS_F = 10.0
 MIN_REMAINING_FOR_CHANGE_MIN = 40.0
 
 
+def has_sear(plan: CookPlan) -> bool:
+    return plan.sear_min > 0
+
+
+def shows_gray_band(plan: CookPlan) -> bool:
+    """The gray (overcooked) band only means something when the center is pulled below it."""
+    return plan.pull_temp_f < GRAY_BAND_THRESHOLD_F
+
+
 def post_pull_minutes(plan: CookPlan) -> float:
     """Pull to dinner. The oven preheats for the sear during the rest, so the longer one counts."""
+    if not has_sear(plan):
+        return plan.rest_min
     return max(plan.rest_min, plan.sear_preheat_min) + plan.sear_min
 
 
@@ -100,16 +113,20 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     tol = status_tolerance_min(remaining_min)
     hold = Recommendation(oven_setpoint_f=current_sp, action=f"Keep oven at {current_sp:.0f} F",
                           reason=_diff_text(diff) + ".")
+    sear = has_sear(plan)
+    catch_up = ("start the sear preheat as soon as you pull and shorten the rest" if sear
+                else "dinner will be a little late; don't pull early")
     ahead_tol = tol + 10.0  # finishing early is cheap: the roast can rest/hold longer
     if -tol <= diff <= ahead_tol:
         return hold
     if remaining_min < MIN_REMAINING_FOR_CHANGE_MIN:
         if diff > 0:
             hold.reason = (_diff_text(diff) + ". Too late for an oven change to matter; pull on temp "
-                           "and extend the rest (up to ~60-90 min is fine).")
+                           + ("and extend the rest (up to ~60-90 min is fine)." if sear
+                              else "and rest a little longer (up to ~30 min)."))
         else:
             hold.reason = (_diff_text(diff) + ". Too late for an oven change to help much; "
-                           "start the sear preheat as soon as you pull and shorten the rest a little.")
+                           + catch_up + (" a little." if sear else "."))
         return hold
     lo, hi = plan.oven_min_f, plan.oven_max_f
     cands = [float(s) for s in np.arange(round5(lo), round5(hi) + 0.1, 5.0) if lo <= s <= hi]
@@ -138,12 +155,13 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     if new_diff is not None:
         reason += f"; at {sp:.0f} F: {_diff_text(new_diff).lower().replace('projected ', '')}"
     if sp >= hi and diff < 0 and (new_diff or 0) < -tol:
-        reason += ". Even max oven can't fully catch up: start the sear preheat as soon as you pull and shorten the rest"
+        reason += ". Even max oven can't fully catch up: " + catch_up
     if sp <= lo and diff > 0 and (new_diff or 0) > tol:
         reason += ". Still early at the minimum: plan a longer rest"
     return Recommendation(oven_setpoint_f=sp, action=f"{verb} oven to {sp:.0f} F now",
                           reason=reason + ".",
-                          gray_band_note=gray_band_note(now_out.gray_band_in, best.gray_band_in, current_sp, sp))
+                          gray_band_note=gray_band_note(now_out.gray_band_in, best.gray_band_in, current_sp, sp)
+                          if shows_gray_band(plan) else "")
 
 
 def _diff_text(diff: float) -> str:

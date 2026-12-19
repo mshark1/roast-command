@@ -233,3 +233,25 @@ cut face is where the bands show, and it comes from the stencil cap.
   along -x, white bounding-box corner brackets, and a cyan HUD label.
 - Glow: `EffectComposer` + `RenderPass` + `UnrealBloomPass(res, 0.8, 0.4, 0.2)`. Keep the
   fill below the bloom threshold and the lines and twine above it, or use selective bloom.
+
+## Chicken (look `chicken`)
+
+A whole bird, breast up, for the roast chicken profile. Built by `build_chicken.py` (Blender 4.x), which
+works in a temporary scene and writes both files. The same axes and scaling as the retro roast apply.
+
+| File | What |
+|---|---|
+| `chicken.glb` | Root `Roast` + one mesh, `Roast_Meat`: body, legs and wings joined, with the body cavity cut out. 3,156 triangles, closed and 2-manifold. No fat cap and no twine. |
+| `chicken_cross_section.json` | `outer`, `meat` (2 mm inside, so the skin shows as a duller rim) and `cavity` polygons at x = 0. |
+
+- Reference size: body length 0.2032 m (8 in, neck to tail, without the legs), girth 0.4318 m (17 in).
+  The body is drawn 7 in long for that on purpose: at true length it looks like a tube.
+- Tail and legs at -X (the solid half in the viewer), neck and wings at +X. The cut at x = 0 goes through
+  the breast. Probe 1 is in a breast lobe on the cut face, probe 2 in the inner thigh behind it.
+- The cavity wall must face into the cavity. If it is flipped (`recalc_face_normals` does that), the
+  viewer's stencil cap fills the cavity in.
+- `max_depth_m` is the depth of the breast probe's tip, not the deepest meat. Anything deeper is drawn at the core
+  temperature, because the engine's heat model is a solid cylinder and knows nothing of the cavity.
+- `view` in the JSON tells the viewer the size to frame and where the probes go. It is optional; the
+  defaults fit the rib roast.
+- The look has its own color scale in `web/js/looks.js`: the beef scale is solid red at 160 F.

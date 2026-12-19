@@ -20,6 +20,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from .engine import CookEngine
+from .planner import has_sear
+from .profiles import safe_temp_f
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .store import CookStore
 
@@ -168,13 +170,21 @@ class CookSession:
 
     def phase_change(self, phase: Phase, t: datetime, sp: float | None = None) -> list[str]:
         with self.lock:
+            if phase in (Phase.SEAR_PREHEAT, Phase.SEAR) and not has_sear(self.eng.plan):
+                raise ValueError("this cook has no sear: after the rest, mark it done")
             if phase == Phase.LOW_ROAST and sp is None:
                 sp = self.eng.plan.low_oven_f
             if phase == Phase.SEAR_PREHEAT and sp is None:
                 sp = self.eng.plan.sear_oven_f
             self.add_event(phase, t, sp)
             out = [f"ok: {phase.value} at {fmt_t(t)}" + (f", oven {sp:.0f} F" if sp else "")]
-            if phase == Phase.REST:
+            if phase == Phase.REST and not has_sear(self.eng.plan):
+                out.append(("Rest uncovered" if self.eng.plan.rest_uncovered else "Tent loosely with foil")
+                           + f" for {self.eng.plan.rest_min:.0f} min. Keep the probe in to watch carryover.")
+                safe = safe_temp_f(self.eng.roast.cut)
+                if safe is not None:
+                    out.append(f"Check that the thickest part reads {safe:.0f} F before carving.")
+            elif phase == Phase.REST:
                 if self.eng.plan.rest_uncovered:
                     out.append("Rest UNCOVERED in a warm spot, probe left in to watch carryover. "
                                f"Heat the oven to {self.eng.plan.sear_oven_f:.0f} F during the rest, then pull "

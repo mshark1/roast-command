@@ -1,13 +1,14 @@
 // Setup page: new-cook form, live plan preview (GET /api/plan_preview), start / resume.
 import { store, KEY, FIXTURE } from './state.js';
 import { startCook, resumeCook, planPreview, getProfiles } from './commands.js';
-import { MIN, T, $, p2, esc, ampm, durHM, withKey, postPullMin } from './util.js';
+import { MIN, T, $, p2, esc, ampm, durHM, withKey, postPullMin, hasSear } from './util.js';
 
-// Example measurements. The method fields (METHOD) are filled in from the chosen cook profile.
+// Example measurements, replaced by the chosen cut's until the cook enters their own. The method fields (METHOD) are filled in from the chosen cook profile.
 const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38 };
 const METHOD = { bone: 'bone_in', pull: 'pull_temp_f', cold: 'cold_start', oven: 'low_oven_f', rest: 'rest_min', uncovered: 'rest_uncovered', searF: 'sear_oven_f', pre: 'sear_preheat_min', sear: 'sear_min', buffer: 'buffer_min', conv: 'convection' };
+const SIZE = ['weight', 'length', 'girth'], typed = new Set();   // typed: measurements the cook has entered
 const NUM = ['weight', 'length', 'girth', 'start', 'oven', 'rest', 'searF', 'pre', 'sear', 'buffer'];
-NUM.forEach(k => { $(k).value = st[k] ?? ''; $(k).addEventListener('input', () => { const v = parseFloat($(k).value); if (!isNaN(v)) { st[k] = v; changed(); } }); });
+NUM.forEach(k => { $(k).value = st[k] ?? ''; $(k).addEventListener('input', () => { const v = parseFloat($(k).value); if (!isNaN(v)) { st[k] = v; typed.add(k); changed(); } }); });
 $('dinner').addEventListener('input', changed);
 // button groups: the element id is also the st key
 const press = id => $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', parseFloat(b.dataset.v) === st[id]));
@@ -28,6 +29,12 @@ function useProfile(p) {
   prof = p;
   fillSeg('pull', p.pull_options.map(o => o[0]), '°');
   for (const [k, f] of Object.entries(METHOD)) { st[k] = Number(p[f]); if (NUM.includes(k)) $(k).value = st[k]; else press(k); }
+  SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; $(k).value = st[k]; } });
+  if (p.has_ribs && !typed.has('weight')) { st.ribs = 4; press('ribs'); }
+  $('probeHint').textContent = `Probe it before it goes in, ${p.probe_hint}`;
+  $('ovenLabel').textContent = hasSear(p) ? 'Low oven set point' : 'Oven set point';
+  document.querySelectorAll('[data-sear]').forEach(el => el.toggleAttribute('hidden', !hasSear(p)));
+  document.querySelectorAll('[data-chicken]').forEach(el => el.toggleAttribute('hidden', p.cut !== 'chicken'));
   $('profile').value = p.id; $('profileHint').textContent = p.description;
   $('oven').min = p.oven_min_f; $('oven').max = p.oven_max_f;
   $('ovenHint').textContent = `Planner may move it within ${p.oven_min_f}–${p.oven_max_f} °F`;
@@ -106,15 +113,16 @@ function render(pv, stale) {
   const { p10, p50, p90 } = pv.prior_minutes || {};
   const put = T(pv.put_in_by);
   const latest = din != null ? din - postPullMin(body().plan) * MIN : null;
+  const seared = st.sear > 0, roast = seared ? 'low roast' : 'roast';
   const verb = st.cold ? 'Into the cold oven, turn it on to' : 'Into the preheated oven at';
   if (put != null) {
     $('ans').innerHTML = `${ampm(put)} <span>at ${st.oven}°F</span>`;
-    $('ansP').innerHTML = `${verb} <b>${st.oven}°F</b> by <b>${ampm(put)}</b>. Expected low roast <b>${durHM(p50)}</b> to ${st.pull}°F; planned on the slow side so the pull lands by <b>${ampm(latest - st.buffer * MIN)}</b>, ${st.buffer} min ahead of the latest pull.`;
+    $('ansP').innerHTML = `${verb} <b>${st.oven}°F</b> by <b>${ampm(put)}</b>. Expected ${roast} <b>${durHM(p50)}</b> to ${st.pull}°F; planned on the slow side so the pull lands by <b>${ampm(latest - st.buffer * MIN)}</b>, ${st.buffer} min ahead of the latest pull.`;
   } else {
     $('ans').innerHTML = `${durHM(p50)} <span>at ${st.oven}°F</span>`;
-    $('ansP').innerHTML = `Expected low roast <b>${durHM(p50)}</b> to ${st.pull}°F. Set a dinner time to get a put-in time.`;
+    $('ansP').innerHTML = `Expected ${roast} <b>${durHM(p50)}</b> to ${st.pull}°F. Set a dinner time to get a put-in time.`;
   }
-  $('stats').innerHTML = `<div>Low roast<b>${durHM(p50)}</b></div><div>Latest pull<b>${latest != null ? ampm(latest) : '--'}</b></div><div>80% range<b>${durHM(p10).replace(/m$/, '')}–${durHM(p90)}</b></div>`;
+  $('stats').innerHTML = `<div>${seared ? 'Low roast' : 'Roast'}<b>${durHM(p50)}</b></div><div>Latest pull<b>${latest != null ? ampm(latest) : '--'}</b></div><div>80% range<b>${durHM(p10).replace(/m$/, '')}–${durHM(p90)}</b></div>`;
   const base = put ?? Date.now();
   if (p10 != null) {
     const a = base + p10 * MIN - 20 * MIN, b = Math.max(base + p90 * MIN, latest ?? 0) + 20 * MIN, x = v => ((v - a) / (b - a) * 100).toFixed(1) + '%';
@@ -124,11 +132,12 @@ function render(pv, stale) {
   $('tbl').innerHTML = (pv.table || []).map(r => `<tr data-o="${r.oven_f}" class="${r.oven_f === st.oven ? 'sel' : ''}"><td>${r.oven_f}°F</td><td>${durHM(r.p50)}</td><td>${durHM(r.p10)}–${durHM(r.p90)}</td><td>${r.put_in_by ? ampm(T(r.put_in_by)) : '--'}</td></tr>`).join('');
   if (put != null) {
     const pull = put + p50 * MIN;
-    const rows = [['key', put, 'Roast goes in', st.cold ? `Probes in, roast into the cold oven, turn it on to ${st.oven}°F` : `Oven at ${st.oven}°F, probes in, ambient probe clipped at roast height`],
+    const rows = [['key', put, seared ? 'Roast goes in' : 'Into the oven', st.cold ? `Probes in, roast into the cold oven, turn it on to ${st.oven}°F` : `Oven at ${st.oven}°F, ambient probe clipped at roast height, meat probe ${esc(prof.probe_hint)}${prof.probe2_hint ? `; second probe ${esc(prof.probe2_hint)}` : ''}`],
       ['key', pull, 'Planned pull', `Core reaches ${st.pull}°F · ${esc(doneness())}`],
-      ['', pull, `Rest, ${restStyle()}`, `${st.rest} min in a warm spot, probe left in: its peak is the final temp`],
-      ['', pull, 'Sear preheat', `Oven to ${st.searF}°F during the rest · about ${st.pre} min`],
-      ['', pull + Math.max(st.rest, st.pre) * MIN, 'Sear', `${st.sear} min at ${st.searF}°F for the crust`]];
+      ['', pull, `Rest, ${restStyle()}`, `${st.rest} min in a warm spot, probe left in: its peak is the final temp`]];
+    if (seared) rows.push(['', pull, 'Sear preheat', `Oven to ${st.searF}°F during the rest · about ${st.pre} min`],
+      ['', pull + Math.max(st.rest, st.pre) * MIN, 'Sear', `${st.sear} min at ${st.searF}°F for the crust`]);
+    else rows.push(['', pull + st.rest * MIN, 'Carve', prof.safe_temp_f ? `Only once the thickest breast and thigh read ${prof.safe_temp_f}°F` : 'After the rest']);
     if (!st.cold) rows.push(['', put - 30 * MIN, 'Preheat the oven', `Set ${st.oven}°F so the air is stable`]);
     if (latest != null) rows.push(['dl', latest, 'Latest pull for on-time dinner', 'Past this, the planner will suggest raising the oven']);
     if (din != null) rows.push(['din', din, 'Dinner', 'Carve and serve']);
@@ -149,7 +158,21 @@ function drawPic() {
   <ellipse cx="${60 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="#ffd36a" stroke-width="2.5" stroke-dasharray="6 4"/>
   <text x="${70 + L}" y="${140 - H / 2 + 24}" fill="#ffd36a" font-size="15" font-weight="600">girth ${st.girth} in</text>
   <text x="${70 + L}" y="${140 - H / 2 + 5}" fill="#eef2f6" font-size="15" font-weight="600">${st.weight} lb</text>`;
-  $('pic').innerHTML = s;
+  $('pic').innerHTML = prof && prof.cut === 'chicken' ? chickenPic(L, H) : s;
+}
+
+// whole bird from the side, breast up, neck on the right; same box and labels as the roast
+function chickenPic(L, H) {
+  const x0 = 60, y0 = 140 - H, X = f => (x0 + f * L).toFixed(1), Y = f => (y0 + f * H).toFixed(1);
+  return `<ellipse cx="${x0 + L / 2}" cy="150" rx="${L / 2 + 30}" ry="10" fill="#000" opacity=".4"/>
+  <path d="M${X(0)},${Y(.72)} C${X(.1)},${Y(.2)} ${X(.35)},${Y(0)} ${X(.66)},${Y(0)} C${X(.9)},${Y(.02)} ${X(1.04)},${Y(.3)} ${X(1)},${Y(.6)} C${X(.96)},${Y(.95)} ${X(.75)},${Y(1)} ${X(.45)},${Y(1)} C${X(.2)},${Y(1)} ${X(.03)},${Y(.95)} ${X(0)},${Y(.72)}Z" fill="#b06a35"/>
+  <path d="M${X(.5)},${Y(.52)} C${X(.56)},${Y(.86)} ${X(.3)},${Y(.98)} ${X(.18)},${Y(.74)} L${X(-.1)},${Y(.5)} q-9,2 -9,-6 q0,-7 8,-6 q1,-9 8,-6 q5,3 2,9 L${X(.22)},${Y(.46)} C${X(.34)},${Y(.34)} ${X(.46)},${Y(.36)} ${X(.5)},${Y(.52)}Z" fill="#8f4f26"/>
+  <path d="M${X(.86)},${Y(.48)} C${X(.8)},${Y(.36)} ${X(.64)},${Y(.46)} ${X(.6)},${Y(.6)} C${X(.66)},${Y(.74)} ${X(.84)},${Y(.72)} ${X(.86)},${Y(.48)}Z" fill="#9b5a2c"/>
+  <g stroke="#a3afbd" fill="#a3afbd"><line x1="${x0}" y1="${y0 - 10}" x2="${x0 + L}" y2="${y0 - 10}"/><path d="M${x0},${y0 - 10} l7,-4 v8z M${x0 + L},${y0 - 10} l-7,-4 v8z"/></g>
+  <text x="${x0 + L / 2}" y="${y0 - 18}" text-anchor="middle" fill="#eef2f6" font-size="15" font-weight="600">${st.length} in, neck to tail</text>
+  <ellipse cx="${x0 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="#ffd36a" stroke-width="2.5" stroke-dasharray="6 4"/>
+  <text x="${80 + L}" y="${140 - H / 2 + 24}" fill="#ffd36a" font-size="15" font-weight="600">girth ${st.girth} in</text>
+  <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="#eef2f6" font-size="15" font-weight="600">${st.weight} lb</text>`;
 }
 
 // ---------------------------------------------------------------- start / resume

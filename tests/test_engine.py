@@ -413,3 +413,103 @@ def test_new_cook_second_profile_without_ribs(tmp_path, monkeypatch, capsys):
     assert (roast.cut, roast.ribs, roast.bone_in) == ("tenderloin", None, False)
     out = capsys.readouterr().out
     assert "Profile: Test tenderloin" in out and " ribs" not in out
+
+
+# ---------------------------------------------------------------- roast chicken (no sear, safe temperature)
+
+CHICKEN = Roast(4.5, 8.0, 17.0, bone_in=False, start_temp_f=38, cut="chicken")
+
+
+def _chicken(**changes):
+    eng = CookEngine(CHICKEN, plan_for("roast-chicken", **changes))
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=425))
+    return eng
+
+
+def test_chicken_cook_time_is_realistic():
+    plan = plan_for("roast-chicken")
+    _, p50, _ = planner.prior_cook_minutes(CHICKEN, plan, 425.0)
+    assert 60 < p50 < 95     # typical for 4.5 lb at 425 F
+
+
+def test_no_sear_goes_from_rest_to_dinner():
+    eng = _chicken(dinner_time=T0 + timedelta(hours=2))
+    assert planner.post_pull_minutes(eng.plan) == 15
+    assert planner.target_pull_time(eng.plan) == T0 + timedelta(minutes=120 - 15 - 10)
+    pull = T0 + timedelta(minutes=80)
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    assert eng.post_pull_times(pull, pull) == (None, None, pull + timedelta(minutes=15))
+    p = eng.predict(pull + timedelta(minutes=5))
+    assert p.dinner_ready_time == pull + timedelta(minutes=15)
+    assert "sear" not in " ".join(p.notes).lower()
+    late = pull + timedelta(minutes=40)     # not served yet: ready now, not in the past
+    assert eng.predict(late).dinner_ready_time == late
+
+
+def test_chicken_low_roast_advice_has_no_beef_or_sear_text():
+    for dinner_min in (70, 100, 300):
+        eng = _chicken(dinner_time=T0 + timedelta(minutes=dinner_min))
+        for m, f in ((0, 38), (15, 50), (30, 80), (45, 112)):
+            eng.add_reading(Reading(T0 + timedelta(minutes=m), "m", ProbeRole.MEAT, f, "manual"))
+        p = eng.predict(T0 + timedelta(minutes=45))
+        text = " ".join([p.recommendation.action, p.recommendation.reason, p.recommendation.gray_band_note, *p.notes])
+        assert "sear" not in text and "gray" not in text and "60-90" not in text
+        assert "+5 F" in text and p.fitted_params["carryover_f"] == 5
+
+
+@pytest.mark.parametrize("pull_f, warned", [(150, True), (159, True), (160, False), (165, False)])
+def test_chicken_unsafe_pull_temp_is_flagged(pull_f, warned):
+    eng = _chicken(pull_temp_f=pull_f)
+    eng.add_reading(Reading(T0, "m", ProbeRole.MEAT, 38, "manual"))
+    assert any("NOT SAFE" in n for n in eng.predict(T0 + timedelta(minutes=10)).notes) is warned
+
+
+def test_chicken_rest_waits_for_165_on_the_coolest_probe():
+    eng = _chicken()
+    pull = T0 + timedelta(minutes=80)
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+
+    def note(minutes):
+        return next(n for n in eng.predict(pull + timedelta(minutes=minutes)).notes if "165" in n)
+    assert note(1).startswith("NOT SAFE YET: no reading")
+    eng.add_reading(Reading(pull + timedelta(minutes=5), "m1", ProbeRole.MEAT, 168, "manual"))
+    eng.add_reading(Reading(pull + timedelta(minutes=5), "m2", ProbeRole.MEAT, 162, "manual"))
+    assert note(6).startswith("NOT SAFE YET: peak so far 162")
+    eng.add_reading(Reading(pull + timedelta(minutes=12), "m2", ProbeRole.MEAT, 165.2, "manual"))
+    assert note(13).startswith("Reached 165")
+
+
+def test_chicken_thigh_probe_is_not_called_off_center():
+    eng = _chicken()
+    for m, breast, thigh in ((0, 38, 38), (20, 62, 55), (40, 112, 96)):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "breast", ProbeRole.MEAT, breast, "manual"))
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "thigh", ProbeRole.MEAT, thigh, "manual"))
+    notes = " ".join(eng.predict(T0 + timedelta(minutes=40)).notes)
+    assert "thigh is the slower spot" in notes and "re-seat" not in notes and "off-center" not in notes
+    eng.add_reading(Reading(T0 + timedelta(minutes=60), "breast", ProbeRole.MEAT, 163, "manual"))
+    eng.add_reading(Reading(T0 + timedelta(minutes=60), "thigh", ProbeRole.MEAT, 155, "manual"))
+    assert not any("PULL NOW" in n for n in eng.predict(T0 + timedelta(minutes=60)).notes)
+
+
+def test_chicken_phase_commands(tmp_path):
+    eng = _chicken()
+    st = CookStore(tmp_path)
+    s = Session(st, st.create(CHICKEN, eng.plan, T0, ""), eng)
+    advice = " ".join(s.core.phase_change(Phase.REST, T0 + timedelta(minutes=80)))
+    assert "165 F" in advice and "sear" not in advice
+    for ph in (Phase.SEAR_PREHEAT, Phase.SEAR):
+        with pytest.raises(ValueError, match="no sear"):
+            s.core.phase_change(ph, T0 + timedelta(minutes=85))
+    s.core.phase_change(Phase.DONE, T0 + timedelta(minutes=95))
+
+
+def test_new_chicken_cook(tmp_path, monkeypatch, capsys):
+    n = [p.id for p in PROFILES].index("roast-chicken") + 1
+    roast, plan = _new_cook(
+        tmp_path, monkeypatch, ("Profile", str(n)), ("Weight", "4.5"), ("Length", "8"), ("Girth", "17"),
+        ("Core temp", ""), ("Pull temp (F) [160.0]", ""), ("Cold oven start? (y/n) [n]", ""),
+        ("Oven set point (F) [425.0]", ""), ("Dinner", ""), ("Convection", ""), ("Rest uncovered", ""),
+        ("Rest 15 min, no sear", ""), ("Label", ""))
+    assert plan == plan_for("roast-chicken") and roast == CHICKEN
+    out = capsys.readouterr().out
+    assert "breast" in out and "no sear" in out

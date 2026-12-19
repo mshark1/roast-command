@@ -36,6 +36,7 @@
   "name": "Prime rib, cold start",
   "cut": "prime_rib",
   "cut_name": "prime rib",
+  "safe_temp_f": null,
   "visual": "rib_roast"
  },
  "events": [

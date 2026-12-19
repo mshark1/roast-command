@@ -11,7 +11,7 @@ import { LineSegmentsGeometry } from '../vendor/three/examples/jsm/lines/LineSeg
 import { LineMaterial } from '../vendor/three/examples/jsm/lines/LineMaterial.js';
 
 // ---------------------------------------------------------------- constants
-const REF_LEN_M = 0.19, REF_GIRTH_M = 0.5334, IN = 0.0254;
+const IN = 0.0254;
 const GAP = 0.13;                 // ghost pull-back (reference units, scaled with length)
 const PROFILE_N = 64;
 const BAND_F = 10;                // quantized thermal bands (°F)
@@ -29,19 +29,18 @@ const STOPS = [
   { f: 100, color: '#1aff40' }, { f: 118, color: '#fff200' }, { f: 135, color: '#ff7300' },
   { f: 160, color: '#ff0d0d' },
 ];
-const MIN_F = STOPS[0].f, MAX_F = STOPS[STOPS.length - 1].f;
 
-function rampHex(f) {
-  const c = rampColor(f);
-  return '#' + c.getHexString(THREE.SRGBColorSpace);
-}
-function rampColor(f, out = new THREE.Color()) {   // linear-space Color
-  f = Math.min(MAX_F, Math.max(MIN_F, f));
-  let i = 0;
-  while (i < STOPS.length - 2 && f > STOPS[i + 1].f) i++;
-  const a = STOPS[i], b = STOPS[i + 1], t = (f - a.f) / (b.f - a.f);
-  const ca = new THREE.Color(a.color), cb = new THREE.Color(b.color);
-  return out.copy(ca).lerp(cb, t);
+// the false-color scale for a list of stops
+function makeScale(stops) {
+  const minF = stops[0].f, maxF = stops[stops.length - 1].f;
+  const color = (f, out = new THREE.Color()) => {   // linear-space Color
+    f = Math.min(maxF, Math.max(minF, f));
+    let i = 0;
+    while (i < stops.length - 2 && f > stops[i + 1].f) i++;
+    const a = stops[i], b = stops[i + 1], t = (f - a.f) / (b.f - a.f);
+    return out.copy(new THREE.Color(a.color)).lerp(new THREE.Color(b.color), t);
+  };
+  return { stops, minF, maxF, color, hex: f => '#' + color(f).getHexString(THREE.SRGBColorSpace) };
 }
 const bandF = f => (Math.floor(f / BAND_F) + 0.5) * BAND_F;
 
@@ -78,10 +77,10 @@ function sdfTexture(outer, meat, bounds, W, H) {
   return tex;
 }
 
-function rampTexture() {
+function rampTexture(scale) {
   const N = 256, data = new Uint8Array(N * 4), c = new THREE.Color();
   for (let i = 0; i < N; i++) {
-    rampColor(MIN_F + (i + 0.5) / N * (MAX_F - MIN_F), c);
+    scale.color(scale.minF + (i + 0.5) / N * (scale.maxF - scale.minF), c);
     const s = c.clone().convertLinearToSRGB();
     data.set([s.r * 255, s.g * 255, s.b * 255, 255], i * 4);
   }
@@ -157,12 +156,18 @@ export async function createRoastViewer(container, opts = {}) {
     twine: 'none', autoRotate: true, quality: 'auto', autoScan: true,
     autoInspect: 0,          // minutes between automatic inspect moves (0 = off); also once per phase change
     padding: null,           // {top,right,bottom,left} px kept clear of the roast for page overlays
+    stops: STOPS,            // false-color scale [{ f, color }], coolest first
   }, opts);
+  const scale = makeScale(o.stops);
 
   const [gltf, xs] = await Promise.all([
     new GLTFLoader().loadAsync(o.glbUrl),
     fetch(o.crossSectionUrl).then(r => { if (!r.ok) throw new Error('cross-section ' + r.status); return r.json(); }),
   ]);
+
+  // Reference size, and where to put things. `view` is optional; the defaults fit the rib roast.
+  const REF_LEN_M = xs.reference.length_m, REF_GIRTH_M = xs.reference.girth_m;
+  const VIEW = Object.assign({ body_length_m: 0.196, probe1_anchor: 1, probe2_tip: [0.016, -0.022], probe2_entry: [0.092, -0.05], probe2_anchor: 0 }, xs.view);
 
   // ---- renderer
   const renderer = new THREE.WebGLRenderer({ antialias: false, stencil: true, powerPreference: 'high-performance' });
@@ -201,7 +206,7 @@ export async function createRoastViewer(container, opts = {}) {
     const key = /Meat/i.test(n.name) ? 'meat' : /Fat/i.test(n.name) ? 'fat' : /Twine/i.test(n.name) ? 'twine' : n.name;
     geo[key] = g;
   });
-  if (!geo.meat || !geo.fat) throw new Error('roast glb: Roast_Meat / Roast_FatCap not found');
+  if (!geo.meat) throw new Error('roast glb: Roast_Meat not found');   // Roast_FatCap and Roast_Twine are optional
 
   // ---- clipping planes (world space, recomputed each frame from local)
   // The mesh has an edge ring exactly at x = 0 plus a few edges that straddle it. Clipping the
@@ -229,6 +234,7 @@ export async function createRoastViewer(container, opts = {}) {
   const disposables = [stBase, stBack, stFront, wireMat, ghostMat, fillMat.meat, fillMat.fat];
   for (const k of ['meat', 'fat']) {
     const g = geo[k];
+    if (!g) continue;
     const edges = new THREE.EdgesGeometry(g, 1);
     disposables.push(g, edges);
     const fill = new THREE.Mesh(g, fillMat[k]); fill.renderOrder = 3;
@@ -244,7 +250,7 @@ export async function createRoastViewer(container, opts = {}) {
   const P = xs.polygons, maxDepth = xs.thermal_center.max_depth_m;
   const bounds = { u0: -0.105, u1: 0.105, v0: -0.068, v1: 0.068 };
   const sdfTex = sdfTexture(P.outer, P.meat, bounds, 160, 104);
-  const rampTex = rampTexture();
+  const rampTex = rampTexture(scale);
   const profCur = new Float32Array(PROFILE_N).fill(38), profTgt = new Float32Array(PROFILE_N).fill(38);
   const profData = new Uint16Array(PROFILE_N);
   const profTex = new THREE.DataTexture(profData, PROFILE_N, 1, THREE.RedFormat, THREE.HalfFloatType);
@@ -256,7 +262,7 @@ export async function createRoastViewer(container, opts = {}) {
   const capU = {
     uSdf: { value: sdfTex }, uRamp: { value: rampTex }, uProf: { value: profTex },
     uBounds: { value: new THREE.Vector4(bounds.u0, bounds.v0, bounds.u1 - bounds.u0, bounds.v1 - bounds.v0) },
-    uMaxDepth: { value: maxDepth }, uRange: { value: new THREE.Vector2(MIN_F, MAX_F) },
+    uMaxDepth: { value: maxDepth }, uRange: { value: new THREE.Vector2(scale.minF, scale.maxF) },
     uBand: { value: BAND_F }, uPull: { value: -1 }, uGlow: { value: 0 }, uDim: { value: 1 },
   };
   const capMat = new THREE.ShaderMaterial({
@@ -382,9 +388,9 @@ export async function createRoastViewer(container, opts = {}) {
   const needleMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(0.8), toneMapped: false });
   const gripMat = new THREE.MeshBasicMaterial({ color: 0x8a9aa0 });
   disposables.push(needleMat, gripMat);
-  const PROBE_SLOTS = [   // tip (y, z) in reference units, entry point above
-    { tip: [xs.thermal_center.v, -xs.thermal_center.u], entry: [0.098, -xs.thermal_center.u + 0.035], anchor: 1 },
-    { tip: [0.016, -0.022], entry: [0.092, -0.05], anchor: 0 },
+  const PROBE_SLOTS = [   // tip and entry point as (y, z[, x from the cut]) in reference units
+    { tip: [xs.thermal_center.v, -xs.thermal_center.u], entry: VIEW.probe1_entry || [0.098, -xs.thermal_center.u + 0.035], anchor: VIEW.probe1_anchor },
+    { tip: VIEW.probe2_tip, entry: VIEW.probe2_entry, anchor: VIEW.probe2_anchor },
   ];
   const probeObjs = PROBE_SLOTS.map(slot => {
     const g = new THREE.Group();
@@ -415,7 +421,7 @@ export async function createRoastViewer(container, opts = {}) {
   function layout() {
     keptRoot.scale.set(S.sx, S.sg, S.sg);
     ghostRoot.scale.set(S.sx, S.sg, S.sg);
-    const gap = GAP * S.sx, L = 0.196 * S.sx;
+    const gap = GAP * S.sx, L = VIEW.body_length_m * S.sx;
     keptRoot.position.x = probeRoot.position.x = -gap / 2;
     ghostRoot.position.x = gap / 2;
     const pan = xs.reference ? xs.reference.pan_level_v : -0.0609;
@@ -435,8 +441,8 @@ export async function createRoastViewer(container, opts = {}) {
     probeObjs.forEach((p, i) => {
       const s = PROBE_SLOTS[i];
       if (p.needle) { p.g.remove(p.needle); p.needle.traverse(n => n.geometry && n.geometry.dispose()); }
-      const tip = new THREE.Vector3(0, s.tip[0] * S.sg, s.tip[1] * S.sg);
-      const top = new THREE.Vector3(0, s.entry[0] * S.sg, s.entry[1] * S.sg);
+      const tip = new THREE.Vector3((s.tip[2] || 0) * S.sx, s.tip[0] * S.sg, s.tip[1] * S.sg);
+      const top = new THREE.Vector3((s.entry[2] || 0) * S.sx, s.entry[0] * S.sg, s.entry[1] * S.sg);
       const dir = top.clone().sub(tip).normalize();
       const n = new THREE.Group();
       n.add(cylinderBetween(tip, top, 0.0013, needleMat));
@@ -476,11 +482,11 @@ export async function createRoastViewer(container, opts = {}) {
     camera.updateProjectionMatrix();
   }
   function fitTo(ghost) {
-    const gap = GAP * S.sx, L = 0.196 * S.sx, pad = o.padding || {};
+    const gap = GAP * S.sx, L = VIEW.body_length_m * S.sx, pad = o.padding || {};
     const pts = [];
     for (const x of [-gap / 2 - L / 2, -gap / 2 - L / 4, -gap / 2, ...(ghost ? [gap / 2, gap / 2 + L / 4] : [])])
       for (const [u, v] of outline) pts.push([x, v * S.sg, -u * S.sg]);
-    PROBE_SLOTS.forEach(s => pts.push([-gap / 2, (s.entry[0] + 0.02) * S.sg, s.entry[1] * S.sg]));
+    PROBE_SLOTS.forEach(s => pts.push([-gap / 2 + (s.entry[2] || 0) * S.sx, (s.entry[0] + 0.02) * S.sg, s.entry[1] * S.sg]));
     const tH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect, tV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
     // NDC window left for the roast after page overlays (o.padding, px) and the label row on top
     const xl = -1 + 2 * ((pad.left || 0) + 6) / W, xh = 1 - 2 * ((pad.right || 0) + 6) / W;
@@ -648,7 +654,7 @@ export async function createRoastViewer(container, opts = {}) {
       const has = t != null && isFinite(t);
       const stale = !!d.stale || !has;
       const txt = has ? `${Math.round(t)}°F${stale ? ' STALE' : ''}` : '--°F';
-      const sw = d.color || (has ? rampHex(t) : '#555555');
+      const sw = d.color || (has ? scale.hex(t) : '#555555');
       p.label.userData.set(txt, sw, stale);
       p.xhMat.color.set(stale ? 0x666666 : 0xffffff).multiplyScalar(stale ? 1 : 0.8);   // temp color lives in the label swatch
       p.stale = stale;
@@ -734,7 +740,7 @@ export async function createRoastViewer(container, opts = {}) {
     }
     const st = S.scanT;
     const s1 = Math.min(1, st / 0.62), s2 = Math.max(0, (st - 0.62) / 0.38);
-    cutX = st < 1 ? THREE.MathUtils.lerp(0.1, 0, easeInOut(s1)) : 0;
+    cutX = st < 1 ? THREE.MathUtils.lerp(VIEW.body_length_m / 2 + 0.002, 0, easeInOut(s1)) : 0;
     ghostK = st < 1 ? easeOut(s2) : 1;
     probeK = st < 1 ? Math.max(0, (st - 0.75) / 0.25) : 1;
     const gap = GAP * S.sx;
@@ -757,7 +763,7 @@ export async function createRoastViewer(container, opts = {}) {
 
     // colors: exterior = surface temp; sear heats the rim, done settles to green
     const sf = surfaceF();
-    rampColor(bandF(sf), tmpC);
+    scale.color(bandF(sf), tmpC);
     fillMat.meat.color.copy(tmpC).multiplyScalar(0.55);
     fillMat.meat.emissive.copy(tmpC).multiplyScalar(0.22 + 0.25 * S.heat);
     const fatC = tmpC.clone().lerp(new THREE.Color(0.5, 0.45, 0.35), 0.4);
@@ -768,6 +774,8 @@ export async function createRoastViewer(container, opts = {}) {
     // inspect: the ghost and brackets would sit between the camera and the face, so fade them
     const ik = 1 - Math.min(1, insp.e * 1.6);
     ghostMat.opacity = 0.3 * ik; bracketMat.opacity = 0.9 * ik; twineTubeGhost.opacity = 0.55 * ik;
+    // a tip behind the cut would look like a point on the face: fade its crosshair too
+    probeObjs.forEach((p, i) => { if (PROBE_SLOTS[i].tip[2]) p.xhMat.opacity = probeK * ik; });
     ghostRoot.visible = ik > 0.01; brackets.visible = ik > 0.01;
 
     // idle: grid shimmer, label flicker (both off with reduced motion)
@@ -814,8 +822,8 @@ export async function createRoastViewer(container, opts = {}) {
     get _internals() { return { scene, camera, renderer, cap, keptRoot, ghostRoot, probeRoot }; },
     get stats() { return { fps: Math.round(fps), tier, bloom: !!composer }; },
     colorScale: {
-      minF: MIN_F, maxF: MAX_F, bandF: BAND_F, stops: STOPS.map(s => ({ ...s })),
-      colorAt: rampHex,
+      minF: scale.minF, maxF: scale.maxF, bandF: BAND_F, stops: scale.stops.map(s => ({ ...s })),
+      colorAt: scale.hex,
     },
     twineColor: '#' + new THREE.Color(TWINE).getHexString(),
     dispose() {
