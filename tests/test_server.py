@@ -368,3 +368,10 @@ def test_demo_advances_and_predicts(tmp_path):
         assert (datetime.fromisoformat(st["now"]) - t0).total_seconds() > 200  # virtual clock runs fast
         assert {p["probe_id"] for p in st["probes"]} == {"tp08s-1", "tp08s-2", "tp07s-1"}
         assert st["schedule"] and st["schedule"][0]["phase"] == "low_roast"
+
+
+def test_new_cook_cannot_name_cookers_yet(live):
+    c, _ = live
+    body = {**COOK, "plan": {**COOK["plan"], "cookers": {"low_roast": "smoker"}}}
+    r = c.post("/api/cook", json=body, headers={"X-Roast-Key": KEY})
+    assert r.status_code == 400 and "cookers" in r.text
