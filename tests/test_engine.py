@@ -431,6 +431,8 @@ def test_profile_is_valid(profile):
     assert profile.cut in CUTS
     assert profile.oven_min_f <= profile.low_oven_f <= profile.oven_max_f
     assert profile.pull_temp_f in [t for t, _ in profile.pull_options]
+    # a shared list must not recommend a temperature other than the one this profile selects (#34)
+    assert all(t == profile.pull_temp_f for t, label in profile.pull_options if "recommended" in label)
     plan = plan_for(profile.id, pull_temp_f=121.0, rest_uncovered=not profile.rest_uncovered)
     assert (plan.profile, plan.pull_temp_f, plan.low_oven_f) == (profile.id, 121.0, profile.low_oven_f)
     assert plan.rest_uncovered is not profile.rest_uncovered

@@ -69,7 +69,7 @@ _COLD_START = Profile(
     name="Prime rib, medium-rare",
     description="Alton Brown's method: into a cold oven, low roast, uncovered rest, hot sear.",
     pull_options=((115.0, "Rare after rest and sear"),
-                  (118.0, "Medium-rare after carryover (recommended)"),
+                  (118.0, "Medium-rare after carryover"),
                   (120.0, "Medium-rare"),
                   (125.0, "Medium-rare to medium"),
                   (130.0, "Medium")),
