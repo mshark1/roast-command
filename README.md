@@ -67,8 +67,9 @@ Roast Command is a planning aid, not a food-safety device.
 
 The software comes with no warranty; see the [license](LICENSE).
 
-It runs on your own computer. Cook data stays in the `data/` folder there, and nothing is sent
-anywhere.
+It runs on your own computer and saves cook data there, in the `data/` folder by default. It doesn't
+send cook data to any online service. While the server is running, any device on your network that
+opens the view link can see the cook; start it with `--host 127.0.0.1` to prevent that.
 
 ## Find your way around
 
