@@ -76,4 +76,4 @@ svg text{font-family:var(--font)}
 
 .bar .wake{margin-left:auto;font-family:inherit;font-weight:600;font-size:12px;line-height:1;letter-spacing:.06em;white-space:nowrap;color:var(--ink3);background:none;border:1px solid #2c3541;border-radius:99px;padding:.45em .8em}
 .bar .wake.wake-on{color:#cfe3ff;border-color:#2c4560;background:#1b2633}
-.bar .wake[hidden]{display:none}
+.bar .wake:disabled{opacity:.6;cursor:default}

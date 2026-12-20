@@ -2,7 +2,8 @@
 //   - holds a screen wake lock from the first snapshot until the cook is DONE
 //   - asks again when the page comes back into view (browsers drop the lock when the tab is hidden)
 //   - a key turns it off and on; the choice is remembered per browser
-//   - where the browser has no wake lock (or refuses it, as some do over plain HTTP), the key says so
+//   - where the browser has no wake lock (plain http on a LAN address has none) the key is greyed out and says why;
+//     where it refuses the request, the key says so and a tap tries again
 //
 //   import { initWake } from './wake.js';
 //   initWake(store, { mount: element });
@@ -10,17 +11,22 @@ const PREF = 'rc-wake';
 
 let want = true;
 try { want = localStorage.getItem(PREF) !== 'off'; } catch (e) { /* storage blocked */ }
-let lock = null, phase = null, refused = false, keyEl = null;
+let lock = null, pending = false, phase = null, refused = false, keyEl = null;
 const supported = () => typeof navigator !== 'undefined' && !!navigator.wakeLock;
 const cooking = () => phase != null && phase !== 'done';
 
 async function hold() {
-  if (!supported() || lock || !want || !cooking() || document.visibilityState !== 'visible') return;
+  if (!supported() || lock || pending || !want || !cooking() || document.visibilityState !== 'visible') return;
+  pending = true;   // state messages arrive every few seconds; don't stack requests while one is in flight
   try {
-    lock = await navigator.wakeLock.request('screen');
-    refused = false;
-    lock.addEventListener('release', () => { lock = null; render(); });
+    const l = await navigator.wakeLock.request('screen');
+    if (!want || !cooking()) { try { await l.release(); } catch (e) { /* already released */ } }   // changed while waiting
+    else {
+      lock = l; refused = false;
+      l.addEventListener('release', () => { if (lock === l) lock = null; render(); });
+    }
   } catch (e) { refused = true; }   // not allowed here (often a non-secure page), or low battery
+  finally { pending = false; }
   render();
 }
 
@@ -32,8 +38,15 @@ async function drop() {
 
 function render() {
   if (!keyEl) return;
-  keyEl.hidden = !supported();
   const on = !!lock;
+  keyEl.disabled = !supported();
+  if (!supported()) {
+    keyEl.textContent = 'AWAKE UNAVAILABLE';
+    keyEl.title = window.isSecureContext ? "This browser can't keep the screen awake."
+      : 'Browsers only allow this on a secure (https) page. This page is plain http, so the screen will sleep as usual.';
+    keyEl.setAttribute('aria-pressed', 'false');
+    return;
+  }
   keyEl.textContent = on ? 'SCREEN ON' : refused && want ? 'AWAKE BLOCKED' : 'SCREEN AUTO-OFF';
   keyEl.classList.toggle('wake-on', on);
   keyEl.setAttribute('aria-pressed', String(on));
