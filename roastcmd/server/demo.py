@@ -206,7 +206,7 @@ def replay_driver(hub, store: CookStore, src: CookStore, cid: str, speed: float 
 
 class SimRadio:
     """Stands in for `radio.RadioService` when the readings are simulated: the same `roles()`,
-    `labels()`, `start()` and `stop()`, so the hub routes each reading to the cook holding its
+    `labels()`, `start()`, `stop()` and (empty) `pending()`, so the hub routes each reading to the cook holding its
     probe exactly as it does for rtl_433. The demo driver hands readings in with `deliver`."""
 
     def __init__(self, roles: dict[str, str], labels: dict[str, str]):
@@ -229,6 +229,12 @@ class SimRadio:
 
     def check(self) -> bool:
         return self.running
+
+    def pending(self) -> list[dict]:
+        return []  # simulated transmitters never change id
+
+    def answer_relink(self, accept: bool, model=None, old_id=None, new_id=None) -> str:
+        raise LookupError("no open question about a new transmitter")
 
     def stop(self) -> None:
         self.running = False
