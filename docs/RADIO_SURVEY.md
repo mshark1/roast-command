@@ -24,8 +24,9 @@ rtl_433 -M level -M time:iso:usec -F json:capture.jsonl
 
 ## What the new kit should look like to the radio
 
-The kit is a ThermoPro TP828B (checked against the `rtl_433` source, `thermopro_tp82xb.c`). Read the model off the
-transmitter or the box to be sure, because the neighbouring model matters:
+The kit was described as a TP828B with four probes. In `rtl_433`'s source (`thermopro_tp82xb.c`) the TP828B has two probes
+and the four-probe unit is the TP829 / TP829B, so it is most likely a TP829B. Read the model off the transmitter or
+the box. The capture below says which decoder hears it.
 
 | Model | Probes | `rtl_433` decoder | `model` in the JSON | Per probe |
 |---|---|---|---|---|
@@ -41,9 +42,8 @@ Facts from the decoder:
 - The alarm targets the person sets on the unit (LO and HI) are in the line too. Roast Command ignores them.
 - The band is probably 433.92 MHz, but that is from the decoder's name, not checked against the FCC filing.
 
-**Probe count:** if the kit really is a TP828B it has two probes, so with the TP-08S (2) and TP-07S (1) the total is
-five, not seven. Seven needs a four-probe TP829B instead, or two kits. Please check which one is on hand before
-planning the setup.
+**Probe count:** a four-probe kit next to the TP-08S (2) and TP-07S (1) makes seven probes in all. If the box turns out
+to say TP828B, it has two probes and the total is five.
 
 A short capture with only the new transmitter on confirms it:
 
