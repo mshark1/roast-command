@@ -1,0 +1,3 @@
+# Only the browser smoke test (tests/browser) needs this; the main requirements.txt does not.
+# Exact version, like requirements.txt, so a browser update doesn't change the test by surprise.
+playwright==1.66.1

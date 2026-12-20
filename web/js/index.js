@@ -1,8 +1,9 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY } from './state.js';
 import { command, bindControlVisibility } from './commands.js';
-import { MIN, T, $, esc, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { MIN, T, $, esc, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
+import { initAlerts } from './alerts.js';
 
 const C = cssVar;
 const V = store.view;
@@ -36,8 +37,10 @@ function renderHeader(d) {
   const { st, roast, plan } = d;
   const label = cookLabel(st.cook_id);
   const cut = st.profile?.cut_name || 'prime rib';
-  $('mission').title = st.profile?.name || '';
+  const pieces = planPieces(st);
   $('mission').textContent = [label || 'Cook', roast.ribs ? roast.ribs + '-bone ' + cut : cut, roast.weight_lb ? roast.weight_lb + ' lb' : null].filter(Boolean).join(' · ');
+  $('mission').title = [st.profile?.name, ...pieces].filter(Boolean).join('\n');
+  $('planLine').textContent = pieces.join(' · '); $('planLine').hidden = !pieces.length;
   const sp = st.oven_setpoint_f;
   $('phaseChip').textContent = phaseName(st) + (sp != null ? ' · set ' + f0(sp) + '°' : st.phase === 'rest' ? ' · oven off' : '');
   // actual oven air from the ambient probe (it has no place in the 3D view); dimmed when stale
@@ -548,4 +551,6 @@ async function wake() { try { if (navigator.wakeLock && document.visibilityState
 document.addEventListener('visibilitychange', wake); wake();
 
 renderLegend();
+initAlerts(store, { mount: document.querySelector('header.top'), keyClass: 'tbtn' });
+$('fsBtn').before(document.querySelector('header.top .snd'));
 store.start();
