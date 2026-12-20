@@ -156,13 +156,16 @@ def test_door_and_setpoint_events_are_not_phase_changes(store):
 
 
 def test_probe_reaching_pull_temperature(store):
-    # both probes must be there; the cooler one gets to 118 at 195
-    rs = [meat(179, 109), meat(180, 119, "tp08s-2"), meat(180, 110), meat(190, 121, "tp08s-2"), meat(190, 117), meat(195, 118)]
+    # both probes must be there; the cooler one gets to 118 at 186
+    rs = [meat(179, 109), meat(180, 119, "tp08s-2"), meat(181, 110), meat(183, 121, "tp08s-2"), meat(184, 117), meat(186, 118)]
     p = db.debrief(store, save(store, readings=rs))["pull"]
-    assert p["reached"] == at(195) and p["reached_why"] is None
+    assert p["reached"] == at(186) and p["reached_why"] is None
     # one typed-in reading from early on does not hold it back
     p = db.debrief(store, save(store, readings=[meat(20, 50, "manual-meat-1", "manual"), *rs]))["pull"]
-    assert p["reached"] == at(195)
+    assert p["reached"] == at(186)
+    # a cooler probe silent for more than 3 min is not waited for, as in the engine
+    p = db.debrief(store, save(store, readings=[meat(180, 110), meat(183, 119, "tp08s-2"), meat(184, 120, "tp08s-2")]))["pull"]
+    assert p["reached"] == at(184)
     p = db.debrief(store, save(store, readings=[meat(199, 112), meat(205, 119)]))["pull"]
     assert p["reached"] is None and "118" in p["reached_why"]
 

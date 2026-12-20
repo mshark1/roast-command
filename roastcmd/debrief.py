@@ -170,7 +170,7 @@ def _pull_section(eng: CookEngine, t_in: datetime | None, pull: datetime | None)
         if r.role != ProbeRole.MEAT or t_in is None or r.t < t_in or (pull is not None and r.t > pull):
             continue
         latest[r.probe_id] = r
-        if min(x.temp_f for x in latest.values() if r.t - x.t <= RECENT) >= plan.pull_temp_f:
+        if min(x.temp_f for x in latest.values() if r.t - x.t <= STALE_AFTER) >= plan.pull_temp_f:
             out["reached"] = r.t
             break
     if out["reached"] is None:
