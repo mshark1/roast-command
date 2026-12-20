@@ -162,13 +162,16 @@ def test_restart_restores_assignments(tmp_path):
         b = start(c, LOIN, probes=["loin-1", "air-a"], share=["air-a"])
         c.post("/api/probes/assign", json={"probe_id": "rib-2", "cook_id": b, "action": "move"}, headers=H)
     lines = (tmp_path / "radio" / "assignments.jsonl").read_text(encoding="utf-8").splitlines()
-    assert len(lines) == 5 and all(set(json.loads(x)) == {"t", "probe_id", "cook_id", "on"} for x in lines)
+    recs = [json.loads(x) for x in lines]
+    assert [x["probes"] for x in recs if "probes" in x] == [["rib-1", "air-a"], ["loin-1", "air-a"]]
+    assert sum(set(x) == {"t", "probe_id", "cook_id", "on"} for x in recs) == 5 and len(recs) == 7
     hub2 = radio_hub(tmp_path)
     with TestClient(create_app(hub2, web_dir=tmp_path / "web")) as c:
         for cid in (a, b):
             assert c.post("/api/cook/resume", json={"cook_id": cid}, headers=H).json()["ok"]
         assert sorted(hub2.assignments.probes_of(a)) == ["air-a", "rib-1"]
         assert sorted(hub2.assignments.probes_of(b)) == ["air-a", "loin-1", "rib-2"]
+        assert hub2.find(b).eng.released == {}
         hear(hub2, "air-a", 255)
         hear(hub2, "rib-2", 47)
         assert temps(hub2, a) == {("air-a", 255)} and temps(hub2, b) == {("air-a", 255), ("rib-2", 47)}
@@ -265,3 +268,73 @@ def test_cli_radio_still_works(tmp_path, monkeypatch):
     finally:
         s.stop_radio()
     assert not s.radio.running
+
+
+def test_a_moved_meat_probe_stops_holding_back_the_pull(two_ovens):
+    c, hub = two_ovens
+    now = datetime.now().astimezone()
+    t0 = now - timedelta(hours=3)
+    a = start(c, RIB, probes=["rib-1", "rib-2", "air-a"])
+    b = start(c, LOIN, probes=["loin-1", "air-b"])
+    assert c.post(f"/api/cooks/{a}/command", json={"cmd": "in", "t": t0.isoformat()}, headers=H).json()["ok"]
+    for i in range(0, 171, 2):           # rib-1 passes the 118 F pull; rib-2, a colder spot, doesn't
+        t = t0 + timedelta(minutes=i)
+        hear(hub, "rib-1", round(40 + 85 * i / 170, 1), t)
+        hear(hub, "rib-2", round(40 + 60 * i / 170, 1), t)
+        hear(hub, "air-a", 250.0, t)
+    sa = hub.find(a)
+    before = sa.predict(now, log=False)
+    assert not any(n.startswith("PULL NOW") for n in before.notes)       # the pull waits for rib-2
+    assert c.post("/api/probes/assign", json={"probe_id": "rib-2", "cook_id": b}, headers=H).json()["ok"]
+    assert set(sa.eng.released) == {"rib-2"} and "rib-2" in sa.eng.meat_probe_ids()   # still in the fit
+    after = sa.predict(datetime.now().astimezone() + timedelta(minutes=5), log=False)
+    assert any(n.startswith("PULL NOW") for n in after.notes)
+    assert not any("rib-2" in n for n in after.notes)
+    assert "rib-2" not in [p["probe_id"] for p in sa.probes()]
+    # an earlier moment is still judged with the probe it had then
+    assert not any(n.startswith("PULL NOW") for n in sa.predict(now, log=False).notes)
+    hear(hub, "rib-2", 47.0)
+    assert ("rib-2", 47.0) in temps(hub, b) and ("rib-2", 47.0) not in temps(hub, a)
+
+
+def test_resume_gives_a_cook_exactly_the_probes_it_chose(tmp_path):
+    hub = radio_hub(tmp_path)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        none = start(c, RIB, probes=[])
+        some = start(c, LOIN, probes=["loin-1", "air-b"])
+        c.post("/api/probes/assign", json={"probe_id": "loin-1", "cook_id": none}, headers=H)
+    old = hub.store.create(*hub.store.load(some)[:2], datetime.now().astimezone(), "old")   # no assignment lines
+    for cid, want in ((none, ["loin-1"]), (some, ["air-b"]), (old, sorted(p["probe_id"] for p in SIX["probes"]))):
+        hub2 = radio_hub(tmp_path)
+        with TestClient(create_app(hub2, web_dir=tmp_path / "web")) as c:
+            assert c.post("/api/cook/resume", json={"cook_id": cid}, headers=H).json()["ok"]
+            assert sorted(hub2.assignments.probes_of(cid)) == want, cid
+            assert sorted(p["probe_id"] for p in hub2.state(cook_id=cid)["probes"]) == want
+        if cid == some:
+            assert set(hub2.find(cid).eng.released) == {"loin-1"}
+
+
+def test_an_empty_choice_is_remembered(tmp_path):
+    hub = radio_hub(tmp_path)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        cid = start(c, RIB, probes=[])
+    hub2 = radio_hub(tmp_path)
+    with TestClient(create_app(hub2, web_dir=tmp_path / "web")) as c:
+        assert c.post("/api/cook/resume", json={"cook_id": cid}, headers=H).json()["ok"]
+        assert hub2.assignments.probes_of(cid) == [] and hub2.state(cook_id=cid)["probes"] == []
+
+
+def test_a_probe_map_with_a_name_used_twice_keeps_the_radio_off(tmp_path):
+    """Two transmitters both saved as rib-1 would mix two roasts in one line: refuse the map, loudly."""
+    bad = {"version": 1, "probes": [dict(p) for p in SIX["probes"]]}
+    bad["probes"][2]["probe_id"] = "rib-1"
+    hub = radio_hub(tmp_path, bad)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        with c.websocket_connect("/ws") as ws:
+            ws.receive_json()
+            r = c.post("/api/cook", json=RIB, headers=H).json()
+            n = next(m for m in iter(ws.receive_json, None) if m["type"] == "notice" and m["level"] == "alarm")
+        assert "'rib-1' is used twice" in n["text"]
+        assert r["ok"] and r["probe_ids"] == []
+        ov = c.get("/api/overview").json()
+        assert ov["radio"]["running"] is False and ov["probes"] == []

@@ -225,7 +225,12 @@ class Hub:
         with self._mx:
             now = self.now()
             for cid, sl in list(self.slots.items()):
-                if cid == s.cid or sl.session.eng.phase_at(now) == Phase.DONE:
+                if cid == s.cid:
+                    self._drop(cid)
+                elif sl.session.eng.phase_at(now) == Phase.DONE:
+                    # its pages lose the cook: say why before they are sent to the list of cooks
+                    self._cook_notice(sl, f"{sl.name} is done and was closed because another cook started. "
+                                          "Resume it to see it again.")
                     self._drop(cid)
             sl = Slot(s)
             s.add_listener(lambda ev, sl=sl: self._on_event(sl, ev))  # before readings can be routed to it
@@ -235,11 +240,20 @@ class Hub:
             self.start_radio()
             self._refresh_probes(s.cid)
 
-    def _drop(self, cid: str) -> None:
+    def _drop(self, cid: str) -> CookSession | None:
+        """Take a cook out of the hub (call with `_mx` held). Since the radio moved to the hub, a
+        session has nothing of its own to stop; the radio is stopped only at shutdown."""
         sl = self.slots.pop(cid, None)
-        if sl is not None:
-            sl.session.listeners.clear()
-            self._roster_changed = True
+        if sl is None:
+            return None
+        sl.session.listeners.clear()
+        self._roster_changed = True
+        return sl.session
+
+    def _cook_notice(self, sl: Slot, text: str, level: str = "info") -> None:
+        with self._mx:
+            self._notices.append({"type": "notice", "id": f"{sl.cid}/h{time.monotonic_ns()}", "level": level,
+                                  "text": text, "t": self.now(), "cook_id": sl.cid, "cook_name": sl.name})
 
     def close(self, cid: str) -> str:
         """Stop holding a cook. Its files stay, and it can be resumed."""
@@ -304,7 +318,8 @@ class Hub:
             return
         roles = self.radio.roles()
         held = {p: roles[p] for p in roles if p in set(self.assignments.probes_of(cid))}
-        s.expect_probes(held, self.radio.labels(), self.now() if self.radio.running else None)
+        s.expect_probes(held, self.radio.labels(), self.now() if self.radio.running else None,
+                        self.assignments.released(cid))
 
     def _active_others(self, cid: str | None = None) -> set[str]:
         """Active cooks other than `cid` that are not done (a done cook is closed when one starts)."""
@@ -533,12 +548,19 @@ class Hub:
         """Tell a socket which cooks there are, then close it."""
         m = dumps({"type": "cooks", "cook_ids": self.cook_ids(), "message": text})
         self.clients.pop(ws, None)
-        for item in (m, None):  # None: the sender closes the socket
-            try:
-                c.q.put_nowait(item)
-            except asyncio.QueueFull:
-                pass
         c.close_code = code
+        try:
+            c.q.put_nowait(m)
+            c.q.put_nowait(None)  # None: the sender closes the socket
+        except asyncio.QueueFull:  # a stuck client: close it now rather than leave it open, silent
+            asyncio.get_running_loop().create_task(self._close_ws(ws, code))
+
+    @staticmethod
+    async def _close_ws(ws, code: int) -> None:
+        try:
+            await ws.close(code=code)
+        except Exception:  # already gone
+            pass
 
     def _settle_roster(self) -> None:
         """After cooks were added or closed: sockets of a closed cook, and bare sockets once two
@@ -639,6 +661,8 @@ class Hub:
     def command(self, cmd: str, args: dict, t: datetime | None, cook_id: str | None = None) -> str:
         cid = self.resolve(cook_id)
         s = self.find(cid) if cid else None
+        if s is None and cid is not None:  # closed between the two lookups
+            raise CookLookupError(f"no active cook {cid!r}", self.cook_ids(), 404)
         if s is None:
             raise ValueError("no active cook (start one on the setup page)")
         now = s.now()
@@ -686,6 +710,8 @@ class Hub:
             claims = self._probe_claims(body)
             cid = self.store.create(roast, plan, now, str(body.get("label") or ""))
             lost = [c for pid, how in claims for c in self._give(pid, cid, how, now)]
+            if self.radio is not None:
+                self.assignments.choose(cid, [pid for pid, _ in claims], now)
         # Outside the hub lock: it takes cooks' locks, and a cook's lock is never held while waiting for it.
         self.add_session(CookSession(self.store, cid, eng, clock=self.clock))
         for c in set(lost):
@@ -693,7 +719,8 @@ class Hub:
         return cid
 
     def resume(self, cid: str | None) -> str:
-        """Make a saved cook active again, alongside any others (reloaded if it already is)."""
+        """Make a saved cook active again, alongside any others. A cook that is already active is left
+        as it is: a second session would write to the same folder."""
         cooks = self.store.list_cooks()
         cid = cid or next(reversed(own_cooks(self.store)), None)
         if not cid:
@@ -702,10 +729,13 @@ class Hub:
             # The id arrives in a request body. Joined to the store root unchecked, "../x" or an
             # absolute path would load, and then log readings into, a directory outside it.
             raise FileNotFoundError(f"No cook {cid!r} in {self.store.root}")
+        if self.find(cid) is not None:
+            return cid
         eng = self.store.load_engine(cid)
         with self._mx:
             if self.radio is not None and not self.assignments.ever_assigned(cid) and not self._active_others(cid):
-                # a cook from before probes were assigned, resumed on its own: it gets every probe
+                # a cook from before probes were assigned, resumed on its own: it gets every probe.
+                # Any other cook gets back exactly the probes it holds in the log, even none.
                 for pid in self.radio.roles():
                     self._give(pid, cid, "take", self.now())
         self.add_session(CookSession(self.store, cid, eng, clock=self.clock))

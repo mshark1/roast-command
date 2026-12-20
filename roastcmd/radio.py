@@ -8,7 +8,10 @@ the raw log under `data/radio/`, and hands every mapped reading to one callback,
 `data/radio/assignments.jsonl`, one line per change, so a probe can move during a cook without
 rewriting history and the assignments come back after a restart:
 
-    {"t": iso, "probe_id": "tp07s-1", "cook_id": "20261224-1340-rib", "on": true}
+    {"t": iso, "cook_id": "20261224-1340-rib", "probes": ["tp08s-1", "tp07s-1"]}   # the cook's choice at start
+    {"t": iso, "probe_id": "tp07s-1", "cook_id": "20261224-1340-rib", "on": true}  # a change
+
+A cook with no line at all is from before assignments existed.
 
 Files under `data/radio/` (gitignored):
     assignments.jsonl          probe -> cook changes
@@ -78,7 +81,12 @@ class ProbeAssignments:
             for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
                 try:
                     d = json.loads(line)
-                    self._apply(str(d["probe_id"]), str(d["cook_id"]), bool(d["on"]))
+                    if "probes" in d:
+                        if not isinstance(d["probes"], list):
+                            continue
+                        str(d["cook_id"])
+                    else:
+                        self._apply(str(d["probe_id"]), str(d["cook_id"]), bool(d["on"]))
                     self.records.append(d)
                 except (ValueError, KeyError, TypeError):
                     continue  # a half-written last line after a crash
@@ -90,16 +98,35 @@ class ProbeAssignments:
         hs.append(cid) if on else hs.remove(cid)
         return True
 
+    def _write(self, d: dict[str, Any]) -> None:
+        self.records.append(d)
+        if self.path is not None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(d) + "\n")
+
     def set(self, pid: str, cid: str, on: bool, t: datetime) -> None:
         with self.lock:
-            if not self._apply(pid, cid, on):
-                return
-            d = {"t": t.isoformat(), "probe_id": pid, "cook_id": cid, "on": on}
-            self.records.append(d)
-            if self.path is not None:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                with open(self.path, "a", encoding="utf-8") as f:
-                    f.write(json.dumps(d) + "\n")
+            if self._apply(pid, cid, on):
+                self._write({"t": t.isoformat(), "probe_id": pid, "cook_id": cid, "on": on})
+
+    def choose(self, cid: str, probes: list[str], t: datetime) -> None:
+        """Record the probes a new cook chose, even none, so a resume knows it is not an old cook."""
+        with self.lock:
+            self._write({"t": t.isoformat(), "cook_id": cid, "probes": list(probes)})
+
+    def released(self, cid: str) -> dict[str, datetime]:
+        """Probes `cid` held and then lost, with when it lost them."""
+        out: dict[str, datetime] = {}
+        with self.lock:
+            for d in self.records:
+                if "probe_id" in d and d["cook_id"] == cid:
+                    t = _dt(d["t"])
+                    if d["on"]:
+                        out.pop(d["probe_id"], None)
+                    elif t is not None:
+                        out[d["probe_id"]] = t
+        return out
 
     def holders(self, pid: str) -> list[str]:
         with self.lock:
@@ -117,7 +144,7 @@ class ProbeAssignments:
         """When `cid` last got `pid`."""
         with self.lock:
             for d in reversed(self.records):
-                if d["probe_id"] == pid and d["cook_id"] == cid and d["on"]:
+                if d.get("probe_id") == pid and d["cook_id"] == cid and d["on"]:
                     return _dt(d["t"])
         return None
 

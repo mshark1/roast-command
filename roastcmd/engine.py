@@ -72,6 +72,9 @@ class CookEngine:
         self._last_rec_sp: float | None = None
         self._last_rec_from_sp: float | None = None
         self._peak_cache: tuple[tuple, tuple[str, float] | None] | None = None  # (inputs, result)
+        # probe_id -> when the probe left this cook (moved to another one). Its readings stay in the
+        # fit and the chart, but from then on the pull no longer waits for it or warns about it.
+        self.released: dict[str, datetime] = {}
 
     # ------------------------------------------------------------------ inputs
     def add_reading(self, r: Reading) -> None:
@@ -301,7 +304,8 @@ class CookEngine:
         meat_now = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t <= now and r.t >= t_in]
         latest: dict[str, Reading] = {}
         for r in meat_now:
-            latest[r.probe_id] = r
+            if not (r.probe_id in self.released and self.released[r.probe_id] <= now):
+                latest[r.probe_id] = r
         latest, silent = self._split_silent(latest)
         pull_now = False
         if latest:

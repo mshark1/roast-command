@@ -43,8 +43,9 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   rtl_433, `"dbm"` for a future Bluetooth LE source. Manual and simulated readings leave it `None`.
 - Radio: one `rtl_433` per process, owned by the server's `Hub` (or the CLI), not by a cook: `radio.RadioService`
   wraps `Rtl433Source`, `ProbeMap` and `AutoRelinker`. Each reading goes to the cook(s) holding its probe
-  (`radio.ProbeAssignments`, an append-only log in `data/radio/assignments.jsonl`: probe -> cooks, each from
-  a time). An oven air probe may be held by several cooks; a meat probe by one. Readings from a mapped probe no
+  (`radio.ProbeAssignments`, an append-only log in `data/radio/assignments.jsonl`: each cook's chosen probes,
+  then probe -> cooks changes, each from a time). A probe that leaves a cook is passed to its engine as
+  `CookEngine.released[probe_id] = time`: its readings stay in the fit, but the pull stops waiting for it then. An oven air probe may be held by several cooks; a meat probe by one. Readings from a mapped probe no
   active cook holds go to `data/radio/unassigned.jsonl` and never into a cook. `data/probes.json` keeps its format.
 - Radio readings pass `spikes.SpikeFilter` in `CookSession.ingest_reading`: a jump waits for the probe's next
   reading, so one bad packet never reaches the engine, the log or the pages. `CookStore.load` applies it to old logs.
