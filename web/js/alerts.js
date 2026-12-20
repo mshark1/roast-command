@@ -50,15 +50,26 @@ function tone(freq, at, dur, gain = 0.25) {
 export function chime() { tone(880, 0, 0.35); tone(1175, 0.18, 0.5); }
 function alarmBurst() { [0, 0.28, 0.56].forEach((at, i) => tone(i === 2 ? 1320 : 990, at, 0.22, 0.35)); }
 
+// Compact icon key: a speaker whose mark says the state (waves = on, cross = off, "!" = tap to enable), so the
+// state isn't carried by colour alone and the key stays small in a crowded header.
+const ICON = {
+  on: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/>',
+  off: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/>',
+  ask: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M18 8v5M18 16.5v.5"/>',
+};
+
 function render() {
   if (!keyEl) return;
   const on = want && ready();
-  keyEl.textContent = !want ? 'SOUND OFF' : on ? 'SOUND ON' : 'ENABLE SOUND';
+  const state = !want ? 'off' : on ? 'on' : 'ask';
+  const label = !want ? 'Sound off. Alerts are silent. Tap to turn sound on.'
+    : on ? 'Sound on. Alerts play a sound. Tap to turn sound off.' : 'Sound not enabled yet. Tap once so this screen can play alert sounds.';
+  keyEl.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[state]}</svg>`;
   keyEl.classList.toggle('snd-on', on);
   keyEl.classList.toggle('snd-ask', want && !on);
   keyEl.setAttribute('aria-pressed', String(on));
-  keyEl.title = !want ? 'Alerts are silent. Tap to turn sound on.'
-    : on ? 'Alerts play a sound. Tap to turn sound off.' : 'Tap once so this screen can play alert sounds.';
+  keyEl.setAttribute('aria-label', label);
+  keyEl.title = label;
 }
 
 function setWant(v) {
@@ -116,9 +127,16 @@ export function initAlerts(store, { mount, keyClass = '' } = {}) {
   bannerEl.hidden = true;
   document.body.append(bannerEl);
   // any first tap on the page unlocks audio if sound is wanted
-  const unlock = () => { if (want) { audio(); setTimeout(render, 60); } };
-  document.addEventListener('pointerdown', unlock, { once: true, capture: true });
-  document.addEventListener('keydown', unlock, { once: true, capture: true });
+  // The key handles its own press: if this ran first for a press on the key, the audio would already be
+  // running by the time the key's click handler looked, and the click would turn sound off.
+  const unlock = (e) => {
+    if (keyEl && keyEl.contains(e.target)) return;
+    document.removeEventListener('pointerdown', unlock, true);
+    document.removeEventListener('keydown', unlock, true);
+    if (want) { audio(); setTimeout(render, 60); }
+  };
+  document.addEventListener('pointerdown', unlock, true);
+  document.addEventListener('keydown', unlock, true);
   // notices already on screen when the page loads are not new
   store.subscribe((view, why) => {
     if (why === 'notice') onNotice(view);
