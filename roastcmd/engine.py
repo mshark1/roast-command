@@ -175,7 +175,7 @@ class CookEngine:
                             f"{' (turn the oven on now)' if plan.cold_start else ''}{ok}",
                             f"At {plan.low_oven_f:.0f} F you'd need to have started at {put:%H:%M}.",
                             "Hotter oven = thicker gray (overcooked) band under the crust."
-                            if o["oven_f"] > plan.low_oven_f and planner.shows_gray_band(plan) else "")
+                            if o["oven_f"] > plan.low_oven_f and planner.shows_gray_band(plan, self.roast.cut) else "")
         return Prediction(
             computed_at=now, status=status, pull_time=pull,
             pull_time_lo=now + timedelta(minutes=q[0]), pull_time_hi=now + timedelta(minutes=q[2]),
@@ -336,12 +336,12 @@ class CookEngine:
             self._last_rec_sp = None  # user changed the oven: start fresh
         outcome = self._outcome_fn(fc, now, median_shift)
         rec = None if pull_now else planner.recommend(plan, now, current_sp, pull, float(p50), outcome,
-                                                      self._last_rec_sp, settled)
+                                                      self._last_rec_sp, settled, cut=self.roast.cut)
         if rec is not None and rec.oven_setpoint_f != current_sp:
             self._last_rec_sp, self._last_rec_from_sp = rec.oven_setpoint_f, current_sp
         elif rec is not None:
             self._last_rec_sp = None
-        if rec is not None and not rec.gray_band_note and planner.shows_gray_band(plan):
+        if rec is not None and not rec.gray_band_note and planner.shows_gray_band(plan, self.roast.cut):
             o = outcome(current_sp)
             rec.gray_band_note = f"Est. gray band (>{planner.GRAY_BAND_THRESHOLD_F:.0f} F) at {current_sp:.0f} F: ~{o.gray_band_in:.2f} in."
 

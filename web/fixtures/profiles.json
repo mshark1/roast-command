@@ -326,11 +326,11 @@
    "pull_options": [
     [
      140.0,
-     "Ends about 150 to 160 after the rest and sear: check that it passed 145 before carving"
+     "Simulated to end about 155 to 165 after the rest and sear, not yet checked on a real roast. Check that it passed 145 before carving"
     ],
     [
      145.0,
-     "Already at the USDA safe minimum when it comes out. Firmer: ends about 155 to 165"
+     "Already at the USDA safe minimum when it comes out. Simulated to end about 160 to 170"
     ]
    ],
    "pull_temp_f": 140.0,

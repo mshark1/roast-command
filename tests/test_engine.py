@@ -849,6 +849,38 @@ def test_pork_rest_waits_for_145_then_sears():
     assert eng.predict(pull + timedelta(minutes=13)).dinner_ready_time == pull + timedelta(minutes=38)
 
 
+def test_safe_cuts_rest_long_enough():
+    # USDA's 3 min rest after 145 F (pork) is not timed by the app: the profile's rest has to cover it
+    for p in PROFILES:
+        if CUTS[p.cut].safe_temp_f is not None:
+            assert p.rest_min >= 3, p.id
+
+
+@pytest.mark.parametrize("cut, pull_f, shown", [
+    ("prime_rib", 118, True), ("prime_rib", 150, False), ("top_loin", 120, True),
+    ("pork_rib_roast", 140, False), ("chicken", 140, False)])
+def test_gray_band_goes_by_the_cut_not_the_profile_id(cut, pull_f, shown):
+    # a cook saved without a profile id still has its cut, and the pages decide by the cut too
+    for profile in (None, "prime-rib-cold-start"):
+        assert planner.shows_gray_band(plan_for(pull_temp_f=pull_f, profile=profile), cut) is shown
+
+
+def test_pork_safe_reading_during_the_sear_clears_not_safe():
+    # the probe comes out for the sear, so the first reading at 145 can come late, from a hand check
+    eng = _pork()
+    pull = T0 + timedelta(minutes=170)
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    eng.add_reading(Reading(pull + timedelta(minutes=10), "m", ProbeRole.MEAT, 143, "manual"))
+    eng.add_event(PhaseEvent(pull + timedelta(minutes=15), Phase.SEAR_PREHEAT, oven_setpoint_f=500))
+    eng.add_event(PhaseEvent(pull + timedelta(minutes=30), Phase.SEAR))
+    sear = " ".join(eng.predict(pull + timedelta(minutes=33)).notes)
+    assert "NOT SAFE YET: peak so far 143 F" in sear and "Searing" in sear
+    eng.add_reading(Reading(pull + timedelta(minutes=36), "m", ProbeRole.MEAT, 146, "manual"))
+    eng.add_event(PhaseEvent(pull + timedelta(minutes=38), Phase.DONE))
+    done = " ".join(eng.predict(pull + timedelta(minutes=39)).notes)
+    assert "Reached 145 F at the probe." in done and "NOT SAFE" not in done
+
+
 def test_new_pork_rib_roast_cook(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("roastcmd.cli.PROFILES", (get_profile("pork-rib-roast"),))
     roast, plan = _new_cook(
