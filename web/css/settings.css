@@ -10,7 +10,7 @@ header.top .cog{width:max(34px,calc(var(--u)*2.2));padding:0}
 .set-head h2{margin:0;font-size:20px}
 .set-panel h3{margin:18px 0 4px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink3)}
 .set-note{margin:6px 0;color:var(--ink3);font-size:13px}
-.set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.set-row{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
 .set-l{display:flex;flex-direction:column;flex:1 1 auto}
 .set-l small{color:var(--ink3);font-size:13px;line-height:1.3}
 .set-ctl{display:flex;align-items:center;gap:12px}
@@ -23,7 +23,7 @@ header.top .cog{width:max(34px,calc(var(--u)*2.2));padding:0}
 /* the header keys keep their size; the cook name and the status chips give way when the screen is narrow */
 header.top .tbtn,header.top .cog,header.top .snd{flex-shrink:0}
 .set-test{min-width:72px}
-/* on a 1280 px screen the annunciator chips go: the keys matter more (#84 is the fuller fix for this header) */
-@media (max-width:1360px){header.top .ann{display:none}}
+/* on a 1280 px screen the all-is-well chips go: the keys matter more. Warning and alarm chips (stale probe, radio stop) stay. */
+@media (max-width:1360px){header.top .ann span:not(.w):not(.a){display:none}}
 /* with a wider font the chips can still crowd the keys; they clip instead of pushing the keys off screen */
 header.top .ann{flex:0 1 auto;overflow:hidden;white-space:nowrap}
