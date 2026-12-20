@@ -1,7 +1,7 @@
 # Trying a new probe set on the radio
 
 Use this before a cook with a new kind of probe, a new place for the receiver, or more probes than
-before (for example a four-probe kit next to the TP-08S and TP-07S, seven probes in all). It
+before (for example the TP828B next to the TP-08S and TP-07S). It
 answers three questions with numbers: is the new set heard, how strong and steady is its signal,
 and does it disturb the probes we already use?
 
@@ -22,21 +22,39 @@ rtl_433 -M level -M time:iso:usec -F json:capture.jsonl
   them the survey says it skipped the lines.
 - Press Ctrl+C to stop. Each capture is a file; name them for what they show.
 
-## Find out what the new kit is first
+## What the new kit should look like to the radio
 
-The kit's model number is on the transmitter or the box. `rtl_433` knows several ThermoPro four-probe
-units (for example `-R 259`, "TP829B 4 probes with temp only"), but a name like "TempSync Plus" does
-not tell us which. A short capture with only the new transmitter on shows what it is called and
-whether `rtl_433` decodes it:
+The kit is a ThermoPro TP828B (checked against the `rtl_433` source, `thermopro_tp82xb.c`). Read the model off the
+transmitter or the box to be sure, because the neighbouring model matters:
 
-1. Switch on only the new transmitter, with all four probes plugged in, at room temperature.
+| Model | Probes | `rtl_433` decoder | `model` in the JSON | Per probe |
+|---|---|---|---|---|
+| TP828B | **2** | `-R 267` | `ThermoPro-TP828b` | `temperature_N_C`, plus the alarm targets `temperature_N_LO_C` and `temperature_N_HI_C` |
+| TP829 / TP829B | **4** | `-R 259` | `ThermoPro-TP829b` (name not checked) | `temperature_N_C` only |
+
+Facts from the decoder:
+
+- The transmitter sends an 8-bit id, its display unit (C or F) and a checksum. It is not the same radio format as
+  the TP-08S and TP-07S, so it needs its own decoder entry in Roast Command. Nothing in the app reads it yet.
+- A jack with no probe in it is left out of the line, not sent as 320 C. The survey lists such a probe as having
+  no reading.
+- The alarm targets the person sets on the unit (LO and HI) are in the line too. Roast Command ignores them.
+- The band is probably 433.92 MHz, but that is from the decoder's name, not checked against the FCC filing.
+
+**Probe count:** if the kit really is a TP828B it has two probes, so with the TP-08S (2) and TP-07S (1) the total is
+five, not seven. Seven needs a four-probe TP829B instead, or two kits. Please check which one is on hand before
+planning the setup.
+
+A short capture with only the new transmitter on confirms it:
+
+1. Switch on only the new transmitter, with its probes plugged in, at room temperature.
 2. Record 5 minutes: `rtl_433 -M level -M time:iso:usec -F json:new-alone.jsonl`.
-3. Run `python -m roastcmd.radio_survey new-alone.jsonl`. If it says "No packets found", the unit is
-   not decoded, or it is a 2.4 GHz or Bluetooth unit that this dongle cannot hear at all. Then stop
-   here and tell us the model number.
+3. Run `python -m roastcmd.radio_survey new-alone.jsonl`. If it says "No packets found", the unit is not
+   decoded, or it is not a 433 MHz unit this dongle can hear. Stop there and tell us what the label says.
 
-Roast Command also needs a decoder entry for the model (its field names and the number of probes)
-before it can use the probes in a cook. That is a small change once we have this capture.
+Roast Command needs a decoder entry for the model before it can use these probes in a cook. That is a small
+change once we have the capture: add the model to `THERMOPRO_MODELS` with its probe count, and widen the
+`-R 84 -R 97` list that Roast Command starts `rtl_433` with.
 
 ## The four captures
 
@@ -45,8 +63,8 @@ All with the transmitters where they will be on the day, and the same distance t
 | Capture | What is on | Minutes | Why |
 |---|---|---|---|
 | `baseline.jsonl` | the TP-08S and TP-07S only, as in a cook | 20 | what "normal" is today |
-| `new-alone.jsonl` | the new transmitter only | 10 | its own signal and timing |
-| `all.jsonl` | all of them together | 30 | the seven-probe setup |
+| `new-alone.jsonl` | the new transmitter only | 10 | its own signal and timing (the 5-minute check above can be the first part of this) |
+| `all.jsonl` | all of them together | 30 | the full set as it will be used |
 | `all-oven.jsonl` | all of them with the probes and the TP-07S in the closed oven, door shut | 30 | what it will be like in a cook |
 
 Then:
@@ -67,7 +85,7 @@ python -m roastcmd.radio_survey new-alone.jsonl
   other, not with a number from another receiver. A higher snr is better. The weakest tenth shows
   the dips. Watch the TP-07S in the oven: it is known to drop out behind a closed door (docs/SERVER.md).
 - **Overlaps.** Two transmitters sending within half a second may have collided on the air. A few are
-  normal with seven transmitters. A pair that overlaps often and loses packets is the sign to move one.
+  normal with several transmitters. A pair that overlaps often and loses packets is the sign to move one.
 - **Comparison.** Each transmitter heard in both captures is checked. `CHECK` appears when its packets
   per minute fell by more than 10%, its median snr fell by more than 3 dB, or its lost packets rose a lot.
   These limits are guesses; no one has measured what a real disturbance looks like. If everything
