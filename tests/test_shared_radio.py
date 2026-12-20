@@ -352,7 +352,15 @@ def test_a_shared_air_probe_tells_both_cooks_the_oven_is_ready(two_ovens):
         m = k * 0.2
         f = 70 + 17 * m if m < 130 / 17 else 200 + 14 * math.sin(2 * math.pi * (m - 130 / 17) / 14)
         hear(hub, "air-a", round(f, 1), now - timedelta(minutes=40 - m))
-    for cid in (a, b):
-        hub.find(cid).predict(now, log=False)
-    ready = [n for n in hub._notices if n["text"].startswith("Oven ready")]
-    assert sorted(n["cook_id"] for n in ready) == sorted([a, b])
+    with c.websocket_connect(f"/ws?cook={a}") as ws:   # notices from every cook reach every socket
+        ws.receive_json()
+        for cid in (a, b):
+            hub.find(cid).predict(now, log=False)
+        heard = set()
+        for _ in range(400):
+            m = ws.receive_json()
+            if m["type"] == "notice" and m["text"].startswith("Oven ready"):
+                heard.add(m["cook_id"])
+                if heard == {a, b}:
+                    break
+    assert heard == {a, b}
