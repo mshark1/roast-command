@@ -202,7 +202,7 @@ src.stop()
 | No ThermoPro lines | Is the transmitter on? Check that the receiver shows temps. Try running without `-R` (all decoders); this is a known workaround in issue #1941. Try `-Y classic`. Try `-f 915M` in case your unit is a 915 MHz variant. |
 | Lots of missed packets with the transmitter right beside the dongle | Move it 1-3 m away. Use a USB extension cable. Collapse the antenna. |
 | Temperature jumps to "unplugged" | The probe jack is loose, or a cable got pinched in the oven door. The parser drops these values. |
-| Readings stop after a battery change | The id changed. Re-run `discover`. |
+| Readings stop after a battery change | The id changed. The cook tool usually follows it (section 9); if it warns instead, re-run `discover`. |
 | TP-07S never decodes | See section 8. |
 
 ## 8. Verifying TP-07S (and anything else uncertain) once the dongle arrives
@@ -245,6 +245,17 @@ python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --
   * the old id has been silent for 2 min (or was never heard since startup);
   * the new one has sent at least 2 separate transmissions;
   * it is the only unknown transmitter of that model on the air;
-  * if the old id was heard recently, its temperatures carry on where the old ones left off.
+  * if the old id was heard in the last 30 min, its temperatures carry on where the old ones
+    left off: within 20 F for a meat probe, 80 F for an oven probe.
 
   Otherwise the tool warns and you re-run `discover` (hot-water test).
+* **Several transmitters of one model** (say two TP-08S and two TP-07S) work too. If only one of
+  them is silent, the new id is matched to that one by the rules above. If two or more are
+  silent at once, the new id is adopted only when its temperatures carry on from exactly one
+  of them and clearly not from the others: every other one must miss the 20 F / 80 F limit,
+  and miss it by at least half that limit more (10 F meat, 40 F oven) than the best match.
+  If the silent ones were reading close together, or one of them hasn't been heard in the
+  last 30 min, the tool warns once and waits for `discover`. It decides on the new id's
+  first readings and doesn't change its mind later, because the silent probes' last readings
+  get older while the roast keeps cooking. Change one transmitter's batteries at a time and
+  this case doesn't come up. Not yet tested with real hardware (#99).

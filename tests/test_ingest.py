@@ -476,6 +476,114 @@ def test_one_burst_counts_as_one_transmission():
     assert events == []
 
 
+# ---------------------------------------------------- several transmitters of one model (#99)
+
+def _six_probe_map():
+    """Two TP-08S (two meat probes each) and two TP-07S (one air probe each)."""
+    return _PM.from_dict({"version": 1, "probes": [
+        {"model": "Thermopro-TP12", "id": 53, "probe": 1, "probe_id": "rib-1", "role": "meat"},
+        {"model": "Thermopro-TP12", "id": 53, "probe": 2, "probe_id": "rib-2", "role": "meat"},
+        {"model": "Thermopro-TP12", "id": 54, "probe": 1, "probe_id": "loin-1", "role": "meat"},
+        {"model": "Thermopro-TP12", "id": 54, "probe": 2, "probe_id": "loin-2", "role": "meat"},
+        {"model": "Thermopro-TP11", "id": 1912, "probe": 1, "probe_id": "oven-a", "role": "ambient"},
+        {"model": "Thermopro-TP11", "id": 1913, "probe": 1, "probe_id": "oven-b", "role": "ambient"},
+    ]})
+
+
+def _ids(pm, model):
+    return {a.probe_id: a.id for a in pm.assignments if a.model == model}
+
+
+def test_two_tp08s_one_swaps_batteries_mid_cook(tmp_path):
+    pm = _six_probe_map()
+    lines = []
+    for i in range(10):  # both roasts on the air: rib about 40 C, loin about 50 C
+        lines.append(_tp12(T0 + _td(seconds=12 * i), 53, 40.0, 41.0))
+        lines.append(_tp12(T0 + _td(seconds=12 * i + 5), 54, 50.0, 51.0))
+    # the rib's transmitter goes quiet for new batteries; the loin's keeps transmitting
+    for i in range(10, 35):
+        lines.append(_tp12(T0 + _td(seconds=12 * i + 5), 54, 50.5, 51.5))
+        if i >= 25:  # back after about 3 min under a new id, carrying on from 40/41 C
+            lines.append(_tp12(T0 + _td(seconds=12 * i), 118, 40.5, 41.5))
+    readings, events = _run(lines, pm, tmp_path)
+    assert events == [("Thermopro-TP12", "53", "118")]
+    assert _ids(pm, "Thermopro-TP12") == {"rib-1": "118", "rib-2": "118", "loin-1": "54", "loin-2": "54"}
+    assert sum(r.probe_id == "rib-1" and r.temp_f > 104.5 for r in readings) >= 8
+    saved = _json.loads((tmp_path / "probes.json").read_text())
+    assert {p["probe_id"]: p["id"] for p in saved["probes"]} == {
+        "rib-1": 118, "rib-2": 118, "loin-1": 54, "loin-2": 54, "oven-a": 1912, "oven-b": 1913}
+
+
+def test_two_tp08s_both_silent_and_newcomer_fits_either_is_not_adopted():
+    pm = _six_probe_map()
+    warnings = []
+    lines = []
+    for i in range(10):  # two roasts only 5 F apart
+        lines.append(_tp12(T0 + _td(seconds=12 * i), 53, 40.0, 41.0))
+        lines.append(_tp12(T0 + _td(seconds=12 * i + 5), 54, 43.0, 44.0))
+    # both go quiet; a new id fits either roast
+    lines += [_tp12(T0 + _td(minutes=5, seconds=12 * i), 118, 41.5, 42.5) for i in range(15)]
+    readings, events = _run(lines, pm, on_warning=warnings.append)
+    assert events == []
+    assert len(warnings) == 1 and "118" in warnings[0] and "not guessing" in warnings[0]
+    assert _ids(pm, "Thermopro-TP12")["rib-1"] == "53"
+    assert all(r.t < T0.astimezone() + _td(minutes=5) for r in readings)
+
+
+def test_two_tp08s_both_silent_adopted_only_onto_the_clear_fit():
+    pm = _six_probe_map()
+    lines = []
+    for i in range(10):  # rib about 40 C (104 F), loin about 55 C (131 F)
+        lines.append(_tp12(T0 + _td(seconds=12 * i), 53, 40.0, 41.0))
+        lines.append(_tp12(T0 + _td(seconds=12 * i + 5), 54, 55.0, 56.0))
+    lines += [_tp12(T0 + _td(minutes=5, seconds=12 * i), 118, 55.5, 56.0) for i in range(5)]
+    readings, events = _run(lines, pm)
+    assert events == [("Thermopro-TP12", "54", "118")]
+    assert _ids(pm, "Thermopro-TP12") == {"rib-1": "53", "rib-2": "53", "loin-1": "118", "loin-2": "118"}
+
+
+def test_two_silent_one_without_recent_readings_is_not_guessed():
+    pm = _six_probe_map()
+    warnings = []
+    # only the rib's transmitter was ever heard; the loin's never since startup
+    lines = [_tp12(T0 + _td(seconds=12 * i), 53, 40.0, 41.0) for i in range(5)]
+    lines += [_tp12(T0 + _td(minutes=5, seconds=12 * i), 118, 40.5, 41.5) for i in range(5)]
+    readings, events = _run(lines, pm, on_warning=warnings.append)
+    assert events == []
+    assert len(warnings) == 1 and "no recent readings" in warnings[0]
+
+
+def test_neighbours_tp08s_not_adopted_while_both_of_ours_are_on_the_air():
+    pm = _six_probe_map()
+    lines = []
+    for i in range(20):
+        lines.append(_tp12(T0 + _td(seconds=12 * i), 53, 40.0, 41.0))
+        lines.append(_tp12(T0 + _td(seconds=12 * i + 4), 54, 50.0, 51.0))
+        lines.append(_tp12(T0 + _td(seconds=12 * i + 8), 200, 40.2, 41.2))  # neighbour, similar temps
+    readings, events = _run(lines, pm)
+    assert events == []
+    assert _ids(pm, "Thermopro-TP12") == {"rib-1": "53", "rib-2": "53", "loin-1": "54", "loin-2": "54"}
+    assert len(readings) == 20 * 4
+
+
+def test_one_of_two_tp07s_air_probes_swaps_batteries(tmp_path):
+    pm = _six_probe_map()
+    lines = []
+    for i in range(10):  # oven A at 225 F (107.2 C), oven B at 450 F (232.2 C)
+        lines.append(_tp11(T0 + _td(seconds=12 * i), 1912, 107.2))
+        lines.append(_tp11(T0 + _td(seconds=12 * i + 6), 1913, 232.2))
+    for i in range(10, 35):
+        lines.append(_tp11(T0 + _td(seconds=12 * i + 6), 1913, 230.0))
+        if i >= 25:  # oven A's probe is back under a new id; the door was opened (about 50 F lower)
+            lines.append(_tp11(T0 + _td(seconds=12 * i), 3001, 80.0))
+    readings, events = _run(lines, pm, tmp_path)
+    assert events == [("Thermopro-TP11", "1912", "3001")]
+    assert _ids(pm, "Thermopro-TP11") == {"oven-a": "3001", "oven-b": "1913"}
+    saved = _json.loads((tmp_path / "probes.json").read_text())
+    assert {p["probe_id"]: p["id"] for p in saved["probes"] if p["model"] == "Thermopro-TP11"} == {
+        "oven-a": 3001, "oven-b": 1913}
+
+
 # --------------------------------------------------------------------------------------
 # Signal level (-M level, #48)
 # --------------------------------------------------------------------------------------
