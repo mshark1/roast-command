@@ -2,6 +2,7 @@
 import { store } from './state.js';
 import { command } from './commands.js';
 import { initWake } from './wake.js';
+import { initAlerts } from './alerts.js';
 import { MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 
 const V = store.view, C = cssVar;
@@ -153,4 +154,5 @@ store.subscribe(() => { if (pend) return; pend = true; requestAnimationFrame(() 
 setInterval(tick, 500);
 new ResizeObserver(() => { if (V.state && V.state.cook_id) draw(derive()); }).observe($('chart'));
 initWake(store, { mount: document.querySelectorAll('.ph .bar')[1] });
+initAlerts(store, { mount: document.querySelectorAll('.ph .bar')[1], group: true });
 store.start();

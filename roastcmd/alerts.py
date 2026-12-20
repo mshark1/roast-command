@@ -1,0 +1,54 @@
+"""Cook alerts: which moments in a cook deserve a sound on every screen (#51).
+
+Pure functions, so they are easy to test. The session calls `pull_alerts` after each
+prediction and raises a notice for each alert it returns; the pages play a sound for
+notices of level "warn" (once) and "alarm" (until silenced).
+
+Probe and radio problems are already raised as notices by the session's radio watchdog;
+this module covers the pull.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+
+from .models import Phase, Prediction
+
+PULL_WARN_MIN = (15, 5)  # minutes before the forecast pull
+REARM_MIN = 10           # a warning fires again if the forecast moves this far past its threshold
+
+
+def _hm(t: datetime) -> str:
+    return t.strftime("%I:%M %p").lstrip("0")
+
+
+def pull_alerts(p: Prediction, phase: Phase, fired: set[str]) -> list[tuple[str, str]]:
+    """(level, text) for each pull alert that is due now. Updates ``fired`` in place.
+
+    Only during the low roast. Each alert fires once; a warning is re-armed if the forecast
+    later slips well past its threshold, so a stalled roast warns again when it gets close.
+    """
+    if phase != Phase.LOW_ROAST:
+        return []
+    out: list[tuple[str, str]] = []
+    pull_now = next((n for n in p.notes if n.startswith("PULL NOW")), None)
+    if pull_now is not None:
+        if "pull-now" not in fired:
+            fired.add("pull-now")
+            fired.update(f"pull-{m}" for m in PULL_WARN_MIN)  # nothing left to warn about
+            why = pull_now.removeprefix("PULL NOW: ").rstrip(".")
+            out.append(("alarm", f"Pull the roast now. The {why}. Check it with a thermometer you trust."))
+        return out
+    if p.pull_time is None:
+        return out
+    left = (p.pull_time - p.computed_at).total_seconds() / 60
+    if left > min(PULL_WARN_MIN) + REARM_MIN:
+        fired.discard("pull-now")  # e.g. a probe that touched the pull temp and fell back
+    for m in sorted(PULL_WARN_MIN, reverse=True):
+        key = f"pull-{m}"
+        if left > m + REARM_MIN:
+            fired.discard(key)
+        elif left <= m and key not in fired:
+            fired.update(f"pull-{x}" for x in PULL_WARN_MIN if x >= m)  # don't play the 15 after the 5
+            out = [("warn", f"About {max(1, round(left))} min to the pull (forecast {_hm(p.pull_time)}). "
+                            "Get ready to take the roast out.")]
+    return out
