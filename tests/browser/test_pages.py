@@ -177,7 +177,11 @@ def test_banners_stack_dismiss_and_stay_on_screen(browser, site, page_name, w, h
 
 
 def test_complete_banner_facts_come_only_from_the_cook(browser, site):
-    page, _ = _open(browser, site, "index.html", 1512, 860)
+    # times show in the browser's zone, and CI runs in UTC, so pin the zone the test data is written in
+    ctx = browser.new_context(viewport={"width": 1512, "height": 860}, timezone_id="America/Los_Angeles")
+    page = ctx.new_page()
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(1500)
     facts = page.evaluate("""async () => {
       const { completeFacts } = await import('/js/banners.js');
       const t = (h, m) => `2026-12-24T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00-08:00`;
