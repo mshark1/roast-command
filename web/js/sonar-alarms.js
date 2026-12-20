@@ -118,4 +118,26 @@ export const ALARMS = [
       osc(ctx, out, { type: 'sawtooth', f: 240, f2: 124, at: at + 0.45, dur: 0.35, gain: 0.14, attack: 0.004, lp: 900 });
     }),
   },
+  // Second round: cut-down versions of sounds above.
+  {
+    id: 'currentnohorn', name: 'Current alarm, no horn', trim: 1.2,
+    note: 'the current Sonar alarm with the harsh final note removed: just the quickening pings',
+    play: (ctx, out) => {
+      let t = 0, gap = 0.55;
+      while (t < 1.9) { ping(ctx, out, 1400, t, 0.22); t += gap; gap = Math.max(0.14, gap * 0.78); }
+    },
+  },
+  {
+    id: 'sweepthree', name: 'Active sweep, three pulses', trim: -7.8,
+    note: 'number 4 without the fast triple at the end',
+    play: (ctx, out) => [0, 0.7, 1.4].forEach(at => {
+      rise(ctx, out, { f: 800, f2: 1700, at, dur: 0.3, gain: 0.28 });
+      rise(ctx, out, { f: 800, f2: 1700, at: at + 0.36, dur: 0.3, gain: 0.07 });
+    }),
+  },
+  {
+    id: 'bellonly', name: "Ship's bell, no ping", trim: -2.8,
+    note: 'number 3 without the high note after each group of strikes',
+    play: (ctx, out) => [0, 1.5].forEach(at => [0, 0.2, 0.4, 0.6].forEach(d => bell(ctx, out, at + d))),
+  },
 ];
