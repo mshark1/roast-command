@@ -192,6 +192,7 @@ class RadioService:
         self.started: datetime | None = None
         self.last_packet: datetime | None = None
         self._stop = threading.Event()
+        self._starting = threading.Lock()  # one rtl_433 per dongle, however many callers start it
 
     def now(self) -> datetime:
         return self.clock.now() if self.clock else datetime.now().astimezone()
@@ -227,7 +228,14 @@ class RadioService:
     def start(self, on_reading: Callable[[Reading], None], on_watch: Callable[[], None] | None = None,
               watch_every_s: float = 20.0) -> list[tuple[str, str]]:
         """Start rtl_433. Returns [(probe_id, role)]; raises RadioError with a user-facing text.
-        `on_watch` runs every `watch_every_s` while the radio runs (dropout checks)."""
+        `on_watch` runs every `watch_every_s` while the radio runs (dropout checks). A second call
+        while it runs (say a cook started during server startup) starts nothing."""
+        with self._starting:
+            if self.running and self.check():
+                return [(a.probe_id, a.role.value) for a in self.probe_map.assignments]
+            return self._start(on_reading, on_watch, watch_every_s)
+
+    def _start(self, on_reading, on_watch, watch_every_s: float) -> list[tuple[str, str]]:
         from .ingest.rtl433 import DEFAULT_ARGS, AutoRelinker, Rtl433Source
         pm = self.load_map()
 

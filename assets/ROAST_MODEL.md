@@ -5,6 +5,7 @@
 | `rib_roast` (default) | `roast_retro.glb` | `roast_retro_cross_section.json` | `build_roast_retro.py` |
 | `chicken` | `chicken.glb` | `chicken_cross_section.json` | `build_chicken.py` |
 | `top_loin` | `top_loin.glb` | `top_loin_cross_section.json` | `build_top_loin.py` |
+| `pork_rack` | `pork_rack.glb` | `pork_rack_cross_section.json` | `build_pork_rack.py` |
 
 `web/js/looks.js` maps a look to its files. `roast.glb`, `roast_rib.glb` and `build_roast.py` are an
 earlier realistic model that the app does not load.
@@ -393,3 +394,26 @@ scaling as the retro roast apply.
   cut face, 45 mm apart.
 - The surface lumps are one wave along X plus one along Y. A wave that mixes the two twists the quads, and
   the viewer then draws their diagonals as a messy wire.
+
+## Pork rack (look `pork_rack`)
+
+A frenched bone-in pork rib roast, crust up, for the pork rib roast profile. Built by `build_pork_rack.py`
+(Blender 4.x), which works in a temporary scene and writes both files. The same axes and scaling as the retro
+roast apply.
+
+| File | What |
+|---|---|
+| `pork_rack.glb` | Root `Roast` + one mesh, `Roast_Meat`: the loin with eight rib bones joined on. 4,536 triangles, closed and 2-manifold. No fat cap mesh and no twine. |
+| `pork_rack_cross_section.json` | `outer` and `meat` polygons at x = 0. `meat` is 6 mm inside the top, so the crust shows as a duller rim. |
+
+- Reference size: length 0.2032 m (8 in), girth 0.3937 m (15.5 in): a 5 lb center-cut roast. The girth is around the
+  meat at the cut, without the bare bone tips.
+- The section is that of a rib chop: the round eye of the loin, a square corner at the backbone, and a tail that runs
+  up the bone. Change the outline in `CHOP`.
+- The ribs are on the Blender +Y side, on the right in the viewer. They run up the side of the meat and curve out
+  past the tail. There is one per inch. The cut at x = 0 lies just in front of one, so the face looks like a chop with
+  its bone, but no bone crosses it. The number of ribs does not follow the cook's roast: a longer one is stretched.
+- The ribs are outside `outer`, so the viewer colors them as surface. `outer` is also what it frames: the bones fit
+  because the tops of the probes reach about as high.
+- Both probes go in from the top and the loin side, away from the ribs.
+- The look has its own color scale in `web/js/looks.js`, with yellow at the 140 F pull.

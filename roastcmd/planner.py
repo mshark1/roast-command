@@ -24,6 +24,7 @@ from .physics import (H_REST_TENTED, H_REST_UNCOVERED, c2f, default_params, f2c,
 from .fit import PRIOR_SD_LOG_H, PRIOR_SD_LOG_R, structural_sd_min
 from .physics import with_fit
 from .oven import OvenSchedule, nominal_air
+from .profiles import safe_temp_f
 
 GRAY_BAND_THRESHOLD_F = 145.0
 MIN_CHANGE_F = 10.0
@@ -35,9 +36,11 @@ def has_sear(plan: CookPlan) -> bool:
     return plan.sear_min > 0
 
 
-def shows_gray_band(plan: CookPlan) -> bool:
-    """The gray (overcooked) band only means something when the center is pulled below it."""
-    return plan.pull_temp_f < GRAY_BAND_THRESHOLD_F
+def shows_gray_band(plan: CookPlan, cut: str) -> bool:
+    """The gray (overcooked) band is a beef idea: it only means something when the center is pulled below it.
+    A cut with a safe temperature (pork, poultry) has to get about that hot all through. Decided by the roast's
+    cut, as the pages do (`profile.safe_temp_f`), so that a cook saved without a profile id gets the same answer."""
+    return plan.pull_temp_f < GRAY_BAND_THRESHOLD_F and safe_temp_f(cut) is None
 
 
 def post_pull_minutes(plan: CookPlan) -> float:
@@ -98,7 +101,7 @@ class SetpointOutcome:
 
 def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: datetime | None,
               remaining_min: float, outcome_for: Callable[[float], SetpointOutcome],
-              last_rec_sp: float | None, enough_data: bool) -> Recommendation | None:
+              last_rec_sp: float | None, enough_data: bool, cut: str = "prime_rib") -> Recommendation | None:
     """Recommend an oven set point (or holding) to hit dinner_time - buffer.
 
     Hysteresis: changes < MIN_CHANGE_F are not recommended, set points are rounded to 5 F,
@@ -160,7 +163,7 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     return Recommendation(oven_setpoint_f=sp, action=f"{verb} oven to {sp:.0f} F now",
                           reason=reason + ".",
                           gray_band_note=gray_band_note(now_out.gray_band_in, best.gray_band_in, current_sp, sp)
-                          if shows_gray_band(plan) else "")
+                          if shows_gray_band(plan, cut) else "")
 
 
 def _diff_text(diff: float) -> str:
