@@ -25,6 +25,7 @@ r = simulate(8, 235, SMOKERS["kamado"])
 r.hours_to(203), r.stall(1.05), r.bark_in[-1]           # finish, (stall temperature, F/h), bark depth
 simulate(8, 235, SMOKERS["kamado"], wrap=(6, "foil")).hours_to(203)
 forecast(8, 235, SMOKERS["kamado"], [(2, 72), (4, 115), (6, 138)], target_f=203)
+simulate(8, 235, SMOKERS["kamado"], elevation_ft=5280).hours_to(195)   # the same cook in Denver
 ```
 
 ## Why there is a stall, and why it ends
@@ -73,6 +74,40 @@ Other smokers at 235 F, to 203 F: bullet 18.4 h, kettle and electric 19 h, pelle
 bullet and pellet heat transfer are calibrated. The rest are estimates, and radiation matters a lot: with the
 pellet's calibrated emissivity (about 0.6) instead of the assumed 0.9, the kamado takes 23.7 h.
 
+## Elevation
+
+`simulate`, `forecast` and `wet_surface_f` take `elevation_ft` (default 0, up to 10,000 ft). The pressure comes
+from the standard atmosphere; weather moves it by 1-2%. Thinner air changes three things:
+
+1. **Water boils cooler** and evaporates more easily at a given temperature, so the surface runs cooler.
+2. **Vapour diffuses faster** through the bark (diffusion in a gas goes as 1 / pressure).
+3. **Air carries less heat.** The smoker values are taken as sea level. Convection is scaled by
+   (pressure ratio)^0.5, which holds for natural convection and for a gentle breeze, and the air drawn through
+   the pit and held in it by the pressure ratio, since vents and fans move about the same volume.
+   Radiation does not change. `thinner_air` does this. A forecast also fits the convection to the readings,
+   which can absorb part of a wrong guess here.
+
+8 lb, kamado, 235 F:
+
+| Elevation | Pressure | Water boils | Slowest | To 195 F | To 203 F | Water lost | Foiled at 6 h, to 203 F |
+|---|---|---|---|---|---|---|---|
+| Sea level | 101.3 kPa | 210.7 F | 159 F, 3.6 F/h | 16.9 h | 19.1 h | 38% | 13.2 h |
+| 2,000 ft | 94.2 kPa | 207.1 F | 159 F, 3.4 F/h | 17.4 h | 19.7 h | 39% | 13.5 h |
+| 5,280 ft | 83.4 kPa | 201.3 F | 157 F, 3.2 F/h | 18.3 h | *21.2 h* | 41% | *14.0 h* |
+| 8,000 ft | 75.3 kPa | 196.4 F | 157 F, 3.1 F/h | 19.3 h | *23.7 h* | 43% | *14.5 h* |
+| 10,000 ft | 69.7 kPa | 192.8 F | 157 F, 2.9 F/h | *20.6 h* | *26.2 h* | 46% | *14.9 h* |
+
+The model's vapour pressure formula puts boiling about 1 F under the true value (212 F at sea level, 202.4 F in
+Denver). Leaving it alone keeps every sea-level result exactly as it was.
+
+*Italic: the target is above boiling.* Nothing boils inside the meat in this model, so the center keeps
+climbing past the boiling point, more and more slowly. Whether real meat does is untested: no cook here was
+logged at elevation, and at sea level no target comes near boiling. `forecast` warns when the target is at or
+above boiling at the given elevation.
+
+The published cooks did not give their elevation, so all are treated as sea level. If one was cooked at 5,000 ft, the
+model run at sea level would reach 195 F about 1.3 h before that cook did.
+
 ## Accuracy
 
 Every cook here was published by someone else; none was logged with Roast Command. Two sources have continuous
@@ -118,7 +153,7 @@ raw and cooked weight, length x width x height, and start temperature. One weigh
 directly how much water leaves during the stall. See "Picking this up" for how to add it.
 
 Not modelled: butcher paper (a `Wrap` can be passed, but there is nothing to calibrate it on), bone, fat cap,
-spritzing, uneven shape, pits over 350 F.
+spritzing, uneven shape, pits over 350 F, boiling inside the meat, weather changes in air pressure.
 
 ## Picking this up
 
@@ -139,10 +174,11 @@ Already tried, so there is no need to repeat it:
 
 To add a logged cook:
 
-1. Write down the model's prediction first, and compare before refitting anything.
+1. Write down the model's prediction first, and compare before refitting anything. Note the cook's elevation
+   and pass it as `elevation_ft`.
 2. Add a `Trace` to `TRACES` in `shoulder_check.py`. `simulate_cook` treats every `Trace` as a pellet smoker and
    `curve` picks the fitted probe depth by weight, so a kamado cook needs both of those extended.
 3. Run `shoulder_check --fit --loo`, then copy any new constants into `PORK`, `SMOKERS` and `WRAPS` by hand.
-4. Update the tables here. The PDF is a snapshot and does not update itself.
+4. Update the tables here. The PDF is a snapshot and does not update itself; it predates the elevation input.
 
 Synthetic cook logs are not evidence. Use only real cooks to fit or score the model.

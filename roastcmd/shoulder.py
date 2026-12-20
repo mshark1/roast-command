@@ -12,18 +12,20 @@ at the surface goes into evaporating water, so this model follows the water too:
   diffuse out through the bark, which also conducts heat poorly and seals up as it sets.
 * Wrapping in foil cuts the heat and vapour exchange.
 * Shrinkage as water leaves, and pit humidity from a water balance on the pit air.
+* Elevation: thinner air boils water cooler, lets vapour diffuse faster and carries less heat.
 
 At 225-250 F the center slows to a crawl near 155-165 F and then speeds up again, as real shoulders do.
 At 275 F a real shoulder stalled too, and the model only slows down. It is calibrated on few cooks, none on a kamado. See docs/STALL.md.
 
 Limits: one spherical piece per model (several equal pieces may share the pit), no bone or fat
-cap, no spritzing, pit up to 350 F. Not a food-safety tool.
+cap, no spritzing, pit up to 350 F, elevation up to 10,000 ft. Not a food-safety tool.
 
 Internal units are SI / deg C; the public functions take and return deg F and pounds.
 """
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass, field, replace
 from typing import Sequence
 
@@ -32,7 +34,8 @@ from scipy.linalg import solve_banded
 from scipy.optimize import least_squares
 
 LB = 0.45359237
-P_ATM = 101325.0
+P_ATM = 101325.0         # Pa at sea level, where the Smoker values below apply
+MAX_ELEVATION_FT = 10000.0
 MAX_PIT_F = 350.0        # hotter than this the fixed time step loses track of the heat
 CW = 4180.0              # J/kg K, water
 CP_AIR = 1010.0
@@ -57,6 +60,23 @@ class Smoker:
     pan_water_kg_h: float = 0.0  # evaporation from a water pan
     emissivity: float = 0.9     # effective, meat to walls
     air_hold_kg: float = 0.12   # air in the pit
+
+
+def pressure_pa(elevation_ft: float) -> float:
+    """Air pressure at elevation_ft in the standard atmosphere. Weather moves it by 1-2%."""
+    if not -1500.0 <= elevation_ft <= MAX_ELEVATION_FT:
+        raise ValueError(f"elevation must be between -1500 and {MAX_ELEVATION_FT:,.0f} ft")
+    return P_ATM * (1 - 2.25577e-5 * elevation_ft * 0.3048) ** 5.25588
+
+
+def thinner_air(smoker: Smoker, p: float) -> Smoker:
+    """The same cooker at air pressure p. Its values are for sea level. Convection, natural or a
+    laminar breeze, goes as the air density to the power 0.5 (h ~ Gr^1/4 or Re^1/2). Vents and fans
+    move about the same volume, so the mass of air through the pit and in it goes as the density.
+    Radiation and the fuel's water do not change."""
+    r = p / P_ATM
+    return replace(smoker, h_conv=smoker.h_conv * r ** 0.5, air_kg_h=smoker.air_kg_h * r,
+                   air_hold_kg=smoker.air_hold_kg * r)
 
 
 SMOKERS = {s.id: s for s in (
@@ -150,13 +170,20 @@ def p_sat(T):
     return 610.94 * math.exp(17.625 * T / (T + 243.04))
 
 
-def humidity_ratio(dew_f: float) -> float:
+def boiling_f(elevation_ft: float = 0.0) -> float:
+    """Where water boils at elevation_ft, by this model's vapour pressure formula (210.7 F at sea
+    level, about 1 F under the true value). Juicy meat cannot get much hotter than this."""
+    g = math.log(pressure_pa(elevation_ft) / 610.94)
+    return c2f(243.04 * g / (17.625 - g))
+
+
+def humidity_ratio(dew_f: float, p_air: float = P_ATM) -> float:
     p = p_sat(f2c(dew_f))
-    return 0.622 * p / (P_ATM - p)
+    return 0.622 * p / (p_air - p)
 
 
-def dew_point_f(w: float) -> float:
-    g = math.log(max(P_ATM * w / (0.622 + w), 1.0) / 610.94)
+def dew_point_f(w: float, p_air: float = P_ATM) -> float:
+    g = math.log(max(p_air * w / (0.622 + w), 1.0) / 610.94)
     return c2f(243.04 * g / (17.625 - g))
 
 
@@ -165,13 +192,15 @@ def wetness(x, aw=0.08):
     return x / (x + aw)
 
 
-def surface_flux(smoker: Smoker, pit_c: float, w: float, ts: float, wet: float) -> tuple[float, float]:
-    """(heat in W/m2, water evaporated kg/m2s) at a surface at ts. Negative water = condensation."""
+def surface_flux(smoker: Smoker, pit_c: float, w: float, ts: float, wet: float,
+                 p_air: float = P_ATM) -> tuple[float, float]:
+    """(heat in W/m2, water evaporated kg/m2s) at a surface at ts. Negative water = condensation.
+    smoker is already at air pressure p_air (see thinner_air)."""
     ta, tk = pit_c + 273.15, ts + 273.15
     h_rad = smoker.emissivity * SIGMA * (ta * ta + tk * tk) * (ta + tk)
     film_k = (ta + tk) / 2
-    h_m = smoker.h_conv / (P_ATM / (287.0 * film_k) * CP_AIR) * LEWIS
-    pv = P_ATM * w / (0.622 + w)
+    h_m = smoker.h_conv / (p_air / (287.0 * film_k) * CP_AIR) * LEWIS
+    pv = p_air * w / (0.622 + w)
     rho_s = p_sat(ts) / (461.5 * film_k)
     rho_a = pv / (461.5 * film_k)
     ev = h_m * (wet * rho_s - rho_a)
@@ -180,13 +209,15 @@ def surface_flux(smoker: Smoker, pit_c: float, w: float, ts: float, wet: float) 
     return (smoker.h_conv + h_rad) * (pit_c - ts), ev
 
 
-def wet_surface_f(smoker: Smoker, pit_f: float, dew_f: float, wet: float = 1.0) -> float:
+def wet_surface_f(smoker: Smoker, pit_f: float, dew_f: float, wet: float = 1.0, elevation_ft: float = 0.0) -> float:
     """Temperature at which evaporation takes all the incoming heat (the surface's 'stall')."""
-    w, pit = humidity_ratio(dew_f), f2c(pit_f)
+    p_air = pressure_pa(elevation_ft)
+    smoker = thinner_air(smoker, p_air)
+    w, pit = humidity_ratio(dew_f, p_air), f2c(pit_f)
     lo, hi = -5.0, pit
     for _ in range(50):
         m = (lo + hi) / 2
-        q, ev = surface_flux(smoker, pit, w, m, wet)
+        q, ev = surface_flux(smoker, pit, w, m, wet, p_air)
         lo, hi = (m, hi) if q > latent_heat(m) * ev else (lo, m)
     return c2f((lo + hi) / 2)
 
@@ -253,7 +284,7 @@ def radius_m(weight_lb: float, meat: Meat = PORK) -> float:
     return meat.shape * (3 * weight_lb * LB / meat.rho / (4 * math.pi)) ** (1 / 3)
 
 
-def _cell(T, X, meat: Meat, cooked, seal):
+def _cell(T, X, meat: Meat, cooked, seal, p_air: float = P_ATM):
     """Properties of meat at temperature(s) T and moisture X, stacked: what the fluxes need."""
     moist = X / (X + 0.25)                                     # 0 bone dry, 0.92 raw
     k = meat.k_bark + (meat.k - meat.k_bark) * np.minimum(moist / 0.9, 1.0)
@@ -263,9 +294,11 @@ def _cell(T, X, meat: Meat, cooked, seal):
     ps = 610.94 * np.exp(17.625 * T / (T + 243.04))
     pv = wetness(X, meat.aw) * ps
     tk = T + 273.15
-    # vapour drifts as well as diffuses once it is a large share of the gas (Stefan flow)
+    # vapour drifts as well as diffuses once it is a large share of the gas (Stefan flow);
+    # diffusion through a gas goes as 1 / pressure
     open_ = np.maximum(1 - X / meat.bark_x, 0.0) ** 1.5
-    dv = meat.bark_pores * 2.1e-5 * (tk / 273.15) ** 1.8 * open_ / np.maximum(1 - pv / P_ATM, 0.05)
+    dv = (meat.bark_pores * 2.1e-5 * (tk / 273.15) ** 1.8 * (P_ATM / p_air) * open_
+          / np.maximum(1 - pv / p_air, 0.05))
     dv = dv / (1 + seal)
     return np.stack((T, X, k, squeeze, mob, pv / (461.5 * tk), dv))
 
@@ -283,12 +316,15 @@ def _face(a, b, d, wick):
 def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smoker: Smoker,
              *, pieces: int = 1, start_f: float = 40.0, stop_f: float = 203.0, room_dew_f: float = 50.0,
              wrap: tuple[float, str | Wrap] | None = None, meat: Meat = PORK, max_h: float = 40.0, n: int = 24,
-             dt: float = 300.0) -> Smoke:
+             dt: float = 300.0, elevation_ft: float = 0.0) -> Smoke:
     """Cook a shoulder of weight_lb until its center reaches stop_f.
 
     pit_f: constant, or (hour, deg F) points joined by straight lines.
     pieces: equal shoulders sharing the pit (they share its humidity).
     wrap: (hour, "foil" or a Wrap), or None for an unwrapped cook.
+    elevation_ft: where the cook is. smoker holds sea-level values; thinner_air adjusts them.
+    Nothing boils inside the meat in this model, so the center can climb past boiling_f(elevation_ft).
+    That only happens up high (at sea level boiling is above any target) and is untested.
 
     Numerics: shells that carry their own dry meat and shrink, 0.1-0.2 mm thick at the surface so the bark
     is resolved. Temperature and water are solved together (backward Euler, Newton), so evaporation
@@ -303,6 +339,8 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
     steps = int(math.ceil(max_h * 3600 / dt))
     pit = np.interp((np.arange(steps) + 1) * dt, [a * 3600 for a, _ in pts], [f2c(b) for _, b in pts])
     wrap_s, wrapped = (wrap[0] * 3600, WRAPS.get(wrap[1], wrap[1])) if wrap else (math.inf, BARE)
+    p_air = pressure_pa(elevation_ft)
+    smoker = thinner_air(smoker, p_air)
 
     edge = radius_m(weight_lb, meat) * (1 - (1 - np.linspace(0, 1, n + 1)) ** 2)  # thin at the surface
     V0 = (edge[1:] ** 3 - edge[:-1] ** 3) / 3                  # per steradian
@@ -311,7 +349,7 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
     X0 = C_RAW / (1 - C_RAW)
     m0 = meat.rho * V0.sum()
     to_pit = pieces * weight_lb * LB / m0                      # this model sphere -> everything in the pit
-    w_room = humidity_ratio(room_dew_f)
+    w_room = humidity_ratio(room_dew_f, p_air)
     air = smoker.air_kg_h / 3600
     w_src = (smoker.fuel_water_kg_h + smoker.pan_water_kg_h) / 3600
     fixed_cap = V0 * meat.rho * ((1 - meat.lean) * FAT_CP + meat.lean * (1 - C_RAW) * SOLID_CP)
@@ -335,15 +373,15 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
     def skin(t, x, p, w, cover, film):
         """Per m2 of surface: (steam from the meat itself, drip, heat leaving, pit heat in, all steam,
         film left at the end of the step, dew)."""
-        q, ev = surface_flux(smoker, p, w, t, wetness(x, meat.aw))
+        q, ev = surface_flux(smoker, p, w, t, wetness(x, meat.aw), p_air)
         # (near boiling the steam blows itself off a bare surface; through a wrap it only seeps)
         if cover is BARE:
-            ev /= max(1 - wetness(x, meat.aw) * p_sat(t) / P_ATM, 0.05)
+            ev /= max(1 - wetness(x, meat.aw) * p_sat(t) / p_air, 0.05)
         q, ev = q * cover.heat, max(ev, 0.0) * cover.vapor
         # patches wet with juice evaporate like open water, the rest through the bark
-        wet_ev = surface_flux(smoker, p, w, t, 1.0)[1] * cover.vapor
+        wet_ev = surface_flux(smoker, p, w, t, 1.0, p_air)[1] * cover.vapor
         if cover is BARE:
-            wet_ev /= max(1 - p_sat(t) / P_ATM, 0.05)
+            wet_ev /= max(1 - p_sat(t) / p_air, 0.05)
         dew, wet_ev = min(wet_ev, 0.0), max(wet_ev, 0.0)       # dew warms cold meat, then runs off
         b = meat.film - film + dt * wet_ev                     # film at the end of the step, solved exactly
         left = (math.sqrt(b * b + 4 * film * meat.film) - b) / 2
@@ -372,7 +410,7 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
         film_heat += float((seep * CW * T).sum()) - shed
         film += (seep.sum() - lost) / As
         for _ in range(12):
-            c = _cell(np.stack((T, T + eT, T)), np.stack((X, X, X + eX)), meat, cooked, seal)
+            c = _cell(np.stack((T, T + eT, T)), np.stack((X, X, X + eX)), meat, cooked, seal, p_air)
             base, dT, dX = c[:, 0], c[:, 1], c[:, 2]
             # each face: as is, then nudging T and X on its inner and outer side
             L = np.stack((base, dT, dX, base, base), 1)[..., :-1]
@@ -430,7 +468,7 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
     t, nodes, e, dr, hum, bark = zip(*out)
     nodes = c2f(np.array(nodes))
     return Smoke(np.array(t) / 3600, nodes[:, 0], nodes[:, -1], np.array(e) / m0, np.array(dr) / m0,
-                 np.array([dew_point_f(v) for v in hum]), reached, nodes, float(((dry * X).sum() + film * As) / m0),
+                 np.array([dew_point_f(v, p_air) for v in hum]), reached, nodes, float(((dry * X).sum() + film * As) / m0),
                  (heat_in - heat_out - (float(stored(T, X).sum()) + film_heat - heat0)) / heat_in, np.array(bark) / 0.0254)
 
 
@@ -459,7 +497,7 @@ class Forecast:
 def forecast(weight_lb: float, pit_f, smoker: Smoker, readings: Sequence[tuple[float, float]] = (), *,
              target_f: float = 203.0, meat: Meat = PORK, reading_sd_f: float = 4.0,
              pit_sd_f: float = PIT_SD_F, samples: int = 40,
-             max_h: float = 40.0, **cook) -> Forecast:
+             max_h: float = 40.0, elevation_ft: float = 0.0, **cook) -> Forecast:
     """When will it be done, given core readings (hour, deg F) so far?
 
     Adjusts the meat's size and how fast its juice flows, the pit's convection and emissivity, and a constant
@@ -468,7 +506,13 @@ def forecast(weight_lb: float, pit_f, smoker: Smoker, readings: Sequence[tuple[f
     probe placement and model error as well as noise.
     Readings closer than an hour apart share one hour's weight, because the model's errors drift
     slowly: a probe logging every minute is not 60 times the evidence.
+    elevation_ft: where the cook is; the smoker returned in the Forecast still holds sea-level values.
+    Warns if target_f is at or above the boiling point there, which the model has not been tested to.
     """
+    if target_f >= boiling_f(elevation_ft):
+        warnings.warn(f"target {target_f:g} F is at or above where water boils at {elevation_ft:,.0f} ft "
+                      f"({boiling_f(elevation_ft):.0f} F in this model); the forecast is untested there",
+                      stacklevel=2)
     prior = np.append(PRIOR_SD, pit_sd_f)
     pit = [(0.0, float(pit_f))] if np.ndim(pit_f) == 0 else pit_f
     obs = np.array(sorted(readings), float).reshape(-1, 2)
@@ -484,7 +528,7 @@ def forecast(weight_lb: float, pit_f, smoker: Smoker, readings: Sequence[tuple[f
     def run(z, stop_f, until):
         m, s = tuned(z)
         shifted = [(h, min(f + prior[4] * z[4], MAX_PIT_F)) for h, f in pit]
-        return simulate(weight_lb, shifted, s, meat=m, stop_f=stop_f, max_h=until, **cook)
+        return simulate(weight_lb, shifted, s, meat=m, stop_f=stop_f, max_h=until, elevation_ft=elevation_ft, **cook)
 
     def resid(z):
         if not len(obs):

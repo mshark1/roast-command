@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 
 from roastcmd import shoulder_check
-from roastcmd.shoulder import (C_RAW, PORK, SMOKERS, dew_point_f, forecast, held_water, humidity_ratio,
-                               simulate, wet_surface_f)
+from roastcmd.shoulder import (C_RAW, P_ATM, PORK, SMOKERS, boiling_f, dew_point_f, forecast, held_water,
+                               humidity_ratio, pressure_pa, simulate, wet_surface_f)
 
 KAMADO = SMOKERS["kamado"]
 
@@ -160,3 +160,35 @@ def test_forecast_allows_for_a_wrong_pit_reading():
     unsure = forecast(8, 235, KAMADO, target_f=195)
     assert unsure.late_h - unsure.early_h > sure.late_h - sure.early_h
     assert f.late_h - f.early_h < unsure.late_h - unsure.early_h
+
+
+def test_air_pressure_and_boiling_point_fall_with_elevation():
+    assert pressure_pa(0) == P_ATM
+    assert pressure_pa(5280) == pytest.approx(83.4e3, rel=0.005)       # Denver, standard atmosphere
+    assert boiling_f(0) - boiling_f(5280) == pytest.approx(9.6, abs=0.5)  # 212 F -> 202.4 F
+    for bad in (-2000, 12000):
+        with pytest.raises(ValueError):
+            simulate(8, 235, KAMADO, elevation_ft=bad)
+
+
+def test_thin_air_holds_more_water_per_dew_point():
+    p = pressure_pa(8000)
+    assert humidity_ratio(60, p) > 1.2 * humidity_ratio(60)
+    assert dew_point_f(humidity_ratio(60, p), p) == pytest.approx(60, abs=1e-6)
+    assert wet_surface_f(KAMADO, 225, 60, elevation_ft=8000) < wet_surface_f(KAMADO, 225, 60) - 4
+
+
+def test_sea_level_is_the_default(cook):
+    assert np.array_equal(simulate(8, 235, KAMADO, elevation_ft=0).core_f, cook.core_f)
+
+
+def test_higher_is_slower_and_drier(cook):
+    denver, high = (simulate(8, 235, KAMADO, elevation_ft=a) for a in (5280, 8000))
+    assert cook.hours_to(195) + 0.5 < denver.hours_to(195) < high.hours_to(195)
+    assert cook.water_loss < denver.water_loss < high.water_loss
+    assert denver.stall(1.05)
+
+
+def test_forecast_warns_past_boiling():
+    with pytest.warns(UserWarning, match="boils"):
+        forecast(8, 235, KAMADO, target_f=203, elevation_ft=8000, samples=4)
