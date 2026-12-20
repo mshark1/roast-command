@@ -39,9 +39,11 @@ IMPORTED = "imported.json"   # in an imported cook's folder only
 REQUIRED = ("roast.json", "plan.json")
 LOGS = ("readings.jsonl", "events.jsonl", "predictions.jsonl")
 RAW = "rtl433_raw.jsonl"
+NOTES = "notes.txt"          # debrief.NOTES_FILE: the notes typed on the past cooks page, plain text
 # Every name a zip may hold, with its largest uncompressed size. A long cook logs a few MB.
 MAX_FILE = {MANIFEST: MB // 16, "roast.json": MB // 16, "plan.json": MB // 16,
-            "readings.jsonl": 32 * MB, "events.jsonl": 4 * MB, "predictions.jsonl": 32 * MB, RAW: 64 * MB}
+            "readings.jsonl": 32 * MB, "events.jsonl": 4 * MB, "predictions.jsonl": 32 * MB, RAW: 64 * MB,
+            NOTES: MB // 16}
 MAX_TOTAL = 96 * MB
 MAX_ZIP = 32 * MB
 
@@ -166,7 +168,7 @@ def export_cook(store: CookStore, cid: str, raw: bool = False, now: datetime | N
     if cid not in store.list_cooks():   # also keeps "../x" and absolute paths inside the store
         raise FileNotFoundError(f"no cook {cid!r}")
     d = store.path(cid)
-    names = [n for n in LOGS + ((RAW,) if raw else ()) if (d / n).exists()]
+    names = [n for n in LOGS + (NOTES,) + ((RAW,) if raw else ()) if (d / n).exists()]
     size = sum((d / n).stat().st_size for n in names)
     for n in names:
         if (d / n).stat().st_size > MAX_FILE[n] or size > MAX_TOTAL:
@@ -175,7 +177,8 @@ def export_cook(store: CookStore, cid: str, raw: bool = False, now: datetime | N
         files = {n: _read_object(d / n) for n in REQUIRED}
         files |= {n: (d / n).read_bytes() for n in names}
     for n in names:
-        files[n] = _clean_log(n, files[n])
+        # notes are text, not a log; one edited by hand may not be UTF-8, which the import requires
+        files[n] = _clean_log(n, files[n]) if n != NOTES else files[n].decode("utf-8", errors="replace").encode("utf-8")
     now = now or datetime.now().astimezone()
     files[MANIFEST] = json.dumps({"cook_id": _portable_id(cid), "exported_at": now.isoformat()}, indent=2).encode()
     buf = io.BytesIO()
@@ -366,7 +369,7 @@ def import_cook(store: CookStore, data: bytes, now: datetime | None = None) -> I
     try:
         cook = tmp / "cook"
         cook.mkdir(parents=True)
-        for name in (*REQUIRED, *LOGS, RAW, IMPORTED):
+        for name in (*REQUIRED, *LOGS, RAW, NOTES, IMPORTED):
             if name in files or name in LOGS:
                 (cook / name).write_bytes(files.get(name, b""))
         return Imported(_move_into_place(store, cook, original or store.new_cook_id(began, "imported")), original)
