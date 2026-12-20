@@ -5,7 +5,7 @@
 // per page load; turning it on plays a test chime. The choice is remembered per browser.
 //
 //   import { initAlerts } from './alerts.js';
-//   initAlerts(store, { mount: element, keyClass: 'tbtn' });
+//   initAlerts(store, { mount: element, keyClass: 'tbtn' });   // group: true puts the key in the shared .keys container
 import { esc } from './util.js';
 
 const PREF = 'rc-sound';
@@ -109,7 +109,14 @@ function onNotice(view) {
   }
 }
 
-export function initAlerts(store, { mount, keyClass = '' } = {}) {
+// On the phone the keys of several features share one container, so they wrap together as a pair.
+function keyGroup(mount) {
+  let g = mount.querySelector(':scope > .keys');
+  if (!g) { g = document.createElement('span'); g.className = 'keys'; mount.append(g); }
+  return g;
+}
+
+export function initAlerts(store, { mount, keyClass = '', group = false } = {}) {
   keyEl = document.createElement('button');
   keyEl.type = 'button';
   keyEl.className = (keyClass + ' snd').trim();
@@ -120,7 +127,7 @@ export function initAlerts(store, { mount, keyClass = '' } = {}) {
     // resume() is async; play the test chime once the context is running
     setTimeout(() => { if (ready()) chime(); render(); }, 60);
   };
-  if (mount) mount.append(keyEl);
+  if (mount) (group ? keyGroup(mount) : mount).append(keyEl);
   bannerEl = document.createElement('div');
   bannerEl.className = 'snd-banner';
   bannerEl.setAttribute('role', 'alert');
