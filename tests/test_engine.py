@@ -152,6 +152,46 @@ def test_pull_now_when_probe_at_temp():
     assert any("PULL NOW" in n for n in p.notes)
 
 
+def _readings(eng, probe, points, source="rtl_433"):
+    for m, f in points:
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), probe, ProbeRole.MEAT, f, source))
+
+
+def _notes(eng, minute):
+    return eng.predict(T0 + timedelta(minutes=minute)).notes
+
+
+def test_old_typed_reading_does_not_hold_back_the_pull():   # #80
+    eng = _engine()
+    _readings(eng, "m1", [(20, 45)], "manual")
+    _readings(eng, "tp08s-1", [(m, 40 + 60 * m / 180) for m in range(0, 180, 5)])
+    assert not any("m1" in n for n in _notes(eng, 175))   # one check by hand: nothing to nag about
+    _readings(eng, "tp08s-1", [(180, 120)])
+    p = eng.predict(T0 + timedelta(minutes=180))
+    assert p.notes[0].startswith("PULL NOW: coolest meat probe reads 120 F")
+    assert p.pull_time == T0 + timedelta(minutes=180)
+    assert p.notes[1].startswith("m1 last read 45 F 160 min ago") and "colder" in p.notes[1]
+
+
+@pytest.mark.parametrize("age,pulls", [(3, False), (3.5, True)])
+def test_pull_waits_three_minutes_for_a_silent_cooler_probe(age, pulls):
+    eng = _engine()
+    _readings(eng, "tp08s-1", [(0, 40), (100, 80), (200, 119)])
+    _readings(eng, "tp08s-2", [(0, 40), (100, 75), (200 - age, 112)])
+    notes = _notes(eng, 200)
+    assert any(n.startswith("PULL NOW") for n in notes) == pulls
+    assert any(n.startswith("tp08s-2 last read 112 F") and "colder" in n for n in notes) == pulls
+    _readings(eng, "tp08s-2", [(201, 113)])   # heard again: it decides again
+    assert not any("PULL NOW" in n or "last read" in n for n in _notes(eng, 201))
+
+
+def test_alarm_stays_on_when_every_probe_goes_silent():
+    eng = _engine()
+    _readings(eng, "tp08s-1", [(0, 40), (199, 119)])
+    _readings(eng, "tp08s-2", [(0, 40), (200, 120)])
+    assert _notes(eng, 230)[0].startswith("PULL NOW: coolest meat probe reads 119 F")
+
+
 def test_phases_after_pull():
     eng = _engine()
     pull = T0 + timedelta(hours=4)
