@@ -324,6 +324,7 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
     eT, eX = 1e-4, 1e-6
     cooked, seal = np.zeros(n), np.zeros(n)                    # share of protein set; how sealed the bark is
     film = film_heat = 0.0                                     # juice on the surface, kg/m2
+    As = edge[-1] ** 2                                         # skin area per steradian
     ab = np.zeros((7, 2 * n))                                  # unknowns T0 X0 T1 X1 ..., 3 bands each side
 
     def stored(T, X):
@@ -357,7 +358,7 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
         V = V0 * (1 - meat.shrink * solid * (X0 - X) / 1000.0)
         r = np.cbrt(3 * np.concatenate(([0.0], np.cumsum(V))))
         A, d = r[1:-1] ** 2, np.diff((r[1:] + r[:-1]) / 2)
-        film *= As / r[-1] ** 2 if s else 1.0                  # shrinking skin, same juice
+        film *= As / r[-1] ** 2                                # shrinking skin, same juice
         As = r[-1] ** 2
         cooked = 1 - (1 - cooked) * np.exp(-dt / 3600 * np.exp(np.minimum((T - meat.set_c) / meat.set_z, 20.0)))
         # juice set free runs out along the seams to the surface, part of it straight off the meat
