@@ -90,3 +90,5 @@ svg text{font-family:var(--font)}
 .bar .snd{margin-left:auto;width:36px;min-height:36px;padding:0;color:var(--ink2);background:var(--panel2);border:1px solid var(--line);border-radius:99px;cursor:pointer}
 
 .ph .bar:nth-of-type(2){flex-wrap:wrap;row-gap:6px}
+/* two keys in the row (sound here, screen in #65): the second sits next to the first instead of pushing itself right */
+.bar .wake ~ .snd,.bar .snd ~ .wake{margin-left:0}
