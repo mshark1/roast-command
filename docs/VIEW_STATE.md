@@ -14,7 +14,7 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 | `/` | Command center. This is mock-up A (`mockups/command-center.html`), wired to live data. |
 | `/setup.html` | New-cook setup and planner (mock-up `setup.html`). |
 | `/phone.html` | Phone status view (mock-up `mobile.html`). |
-| `/cooks.html` | Overview of every cook (`GET /api/overview`): cards with links to each cook's pages, cooks that can be resumed, which cook holds each probe, close a cook, move or share a probe. |
+| `/cooks.html` | Overview of every cook (`GET /api/overview`): cards with links to each cook's pages, cooks that can be resumed, which cook holds each probe, close a cook, move or share a probe. It polls the overview and has no WebSocket, so it shows no notices and plays no alarm sound: alarms sound on each cook's dashboard and phone pages. |
 | `/roast3d/demo.html` | Standalone 3D viewer demo (3D agent). |
 | `/assets/*` | The repository's `assets/` folder (glb and cross-section JSON). |
 

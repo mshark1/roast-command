@@ -284,6 +284,9 @@ def test_overview_in_fixture_mode(browser, site, w, h):
     assert "85.7°F" in first and "245°F" in first and "On track" in first and "pull at 118°F" in first
     assert cards.nth(0).locator("a", has_text="Dashboard").get_attribute("href") == "/?cook=2026-12-24_1340_xmas&fixture=1"
     assert cards.nth(1).locator("a", has_text="Phone").get_attribute("href") == "/phone.html?cook=2026-12-24_1455_loin&fixture=1"
+    # the links name their cook for screen readers
+    assert cards.nth(1).get_by_role("link", name="Phone page for Top loin, low and slow").count() == 1
+    assert cards.nth(0).get_by_role("link", name="Dashboard for Prime rib, medium-rare").count() == 1
     assert page.locator("#res li").count() == 1 and page.locator("#res button", has_text="Resume").count() == 1
     assert page.locator("#probes .probe").count() == 7
     assert page.locator("#probes .probe.free").inner_text().count("Not in any cook") == 1
@@ -578,5 +581,85 @@ def test_setup_with_one_ovens_probes_gives_the_first_cook_every_probe(browser, l
     a = page.url.split("cook=")[1]
     assert "probes" not in bodies[-1]                                        # the request names none, as before
     assert sorted(hub.assignments.probes_of(a)) == ["air-a", "rib-1", "rib-2"]
+    assert not problems, problems
+    page.close()
+
+
+def _cook_posts(page) -> list[dict]:
+    bodies: list[dict] = []
+    page.on("request", lambda r: bodies.append(json.loads(r.post_data)) if r.url.endswith("/api/cook") and r.method == "POST" else None)
+    return bodies
+
+
+def test_setup_unticks_a_probe_another_cook_took_meanwhile(browser, live_one_oven):
+    """Ticks the user has not touched follow the server: Start never moves another cook's probe unasked."""
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    bodies = _cook_posts(page)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#picker input[data-pick]")
+    assert page.locator("#picker input[data-pick]:checked").count() == 3     # one oven, no cook: all of them
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]  # someone else starts a cook now
+    page.click("#startBtn")                                                   # Start looks again before sending
+    page.wait_for_function("document.querySelector('#msg').textContent.includes('probes changed')")
+    assert bodies == []
+    ticked = page.eval_on_selector_all("#picker input[data-pick]:checked", "es => es.map(e => e.dataset.pick)")
+    assert ticked == ["rib-2"]
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*", timeout=15000)
+    assert bodies[-1] == {**bodies[-1], "probes": ["rib-2"], "move": [], "share": []}
+    assert hub.assignments.holders("rib-1") == [a] and hub.assignments.holders("air-a") == [a]
+    assert not problems, problems
+    page.close()
+
+
+def test_setup_unticks_a_probe_the_user_ticked_when_another_cook_takes_it(browser, live):
+    base, hub, post = live
+    page, problems = _live_page(browser, 1280, 1000)
+    bodies = _cook_posts(page)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#picker input[data-pick]")
+    # keyboard: ticking keeps focus on the box (the rows are not rebuilt)
+    page.focus('#picker input[data-pick="rib-1"]')
+    page.keyboard.press("Space")
+    assert page.evaluate("document.activeElement.dataset.pick") == "rib-1" and page.is_checked('#picker input[data-pick="rib-1"]')
+    page.keyboard.press("Tab")
+    page.keyboard.press("Space")
+    assert page.evaluate("document.activeElement.dataset.pick") == "rib-2"
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    page.click("#startBtn")
+    page.wait_for_function("document.querySelector('#msg').textContent.includes('no longer ticked')")
+    assert "rib center is now in Prime rib, medium-rare" in page.inner_text("#msg") and bodies == []
+    assert not page.is_checked('#picker input[data-pick="rib-1"]') and page.is_checked('#picker input[data-pick="rib-2"]')
+    # ticked again on purpose: it moves
+    page.check('#picker input[data-pick="rib-1"]')
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*", timeout=15000)
+    b = page.url.split("cook=")[1]
+    # with a cook running, the free probes the user left alone became ticked (the rule for a second cook)
+    assert bodies[-1]["probes"] == ["rib-1", "rib-2", "loin-1", "loin-2", "air-b"] and bodies[-1]["move"] == ["rib-1"]
+    assert hub.assignments.holders("rib-1") == [b] and hub.assignments.holders("air-a") == [a]
+    assert not problems, problems
+    page.close()
+
+
+def test_overview_refresh_keeps_focus_on_the_close_confirm(browser, live):
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
+    post("/api/cook", {**LOIN, "probes": ["loin-1", "air-b"]})
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/cooks.html?key={LIVE_KEY}")
+    page.wait_for_function("document.querySelectorAll('article.card').length === 2")
+    page.locator(f'article[data-cook="{a}"] button', has_text="Close").click()
+    focused = lambda: page.evaluate("[document.activeElement.dataset.act, document.activeElement.dataset.id]")   # noqa: E731
+    assert focused() == ["close-no", a]
+    page.wait_for_timeout(6000)                       # a refresh with nothing new: nothing is redrawn
+    assert focused() == ["close-no", a]
+    post(f"/api/cooks/{a}/command", {"cmd": "setpoint", "args": {"setpoint_f": 275}})
+    page.wait_for_function("document.querySelector('article.card').textContent.includes('set 275')", timeout=10000)
+    assert focused() == ["close-no", a]               # redrawn with the new set point, focus kept
+    page.keyboard.press("Enter")                      # Cancel: back on the card's Close button
+    assert focused() == ["close", a]
     assert not problems, problems
     page.close()

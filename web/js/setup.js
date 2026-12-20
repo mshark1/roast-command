@@ -184,19 +184,32 @@ function chickenPic(L, H) {
 // is ticked and, left that way, the request names none: the cook gets every probe, as before. With more
 // than one oven air probe nothing starts ticked, so a first cook can't take the other oven's probes by
 // default. Start then waits until a probe is ticked or "no radio probes" is chosen.
-let ov = null, noProbes = false;
-const pick = {};   // probe_id -> {on, how: 'share' | 'move'}
+let ov = null, noProbes = false, pickerSig = '';
+// probe_id -> {on, how: 'share' | 'move', touched: the user set it, heldAt: who held it then}
+const pick = {};
 const ovens = () => (ov?.probes || []).filter(p => p.role === 'ambient').length;
 // a probe is ticked, or the cook says it takes typed readings (or there is no picker at all)
 const probesChosen = () => !(ov?.probes || []).length || noProbes || (ov.probes || []).some(p => pick[p.probe_id]?.on);
 const running = () => (ov?.cooks || []).filter(c => c.phase !== 'done');
 const cookName = id => { const c = (ov?.cooks || []).find(x => x.cook_id === id); return c ? c.name || cookLabel(id) || id : cookLabel(id) || id; };
 const heldBy = p => (p.cook_ids || []).filter(id => running().some(c => c.cook_id === id));
+const defaultOn = p => (running().length ? !heldBy(p).length : ovens() <= 1);
+// Ticks follow the server until the user sets them: a probe that another cook took meanwhile is unticked,
+// so Start never moves it without asking. A probe the user ticked while it was free, and that another cook
+// took since, is unticked too, with a message.
 async function loadOverview() {
   try { ov = await getOverview(); } catch (e) { return; }   // older server or offline: no picker
+  const taken = [];
   for (const p of ov.probes || []) {
-    if (!pick[p.probe_id]) pick[p.probe_id] = { on: running().length ? !heldBy(p).length : ovens() <= 1, how: 'move' };
+    const k = pick[p.probe_id], held = heldBy(p);
+    if (!k) pick[p.probe_id] = { on: defaultOn(p), how: 'move', touched: false, heldAt: [] };
+    else if (!k.touched) k.on = defaultOn(p);
+    else if (k.on && held.some(c => !k.heldAt.includes(c))) {
+      Object.assign(k, { on: false, touched: false, heldAt: held });
+      taken.push(`${p.label || p.probe_id} is now in ${held.map(cookName).join(' and ')}`);
+    }
   }
+  if (taken.length) msg(`${taken.join('; ')}, so it is no longer ticked here. Tick it again to move it to this cook.`, true);
   renderPicker(); gate(); header();
 }
 function renderPicker() {
@@ -208,32 +221,54 @@ function renderPicker() {
     ? `${others.map(c => c.name || c.cook_id).join(' and ')} ${others.length > 1 ? 'are' : 'is'} running. Tick the probes in this roast and its oven. A probe in another cook moves here when you tick it; an oven air probe can be shared when both roasts are in the same oven.`
     : ovens() > 1 ? 'The probe map has probes for more than one oven. Tick this roast\'s meat probes and its oven\'s air probe; leave the others free for the next cook.'
     : 'No other cook is running, so this cook gets every probe. Untick any you are not using.';
+  // Rebuild the rows only when the probes or who holds them changed; otherwise update them in place,
+  // so keyboard focus and an open menu stay where they are.
+  const sig = JSON.stringify(ps.map(p => [p.probe_id, p.role, p.label, heldBy(p).map(cookName)]));
+  if (sig !== pickerSig) {
+    const focus = document.activeElement?.closest?.('#picker') ? document.activeElement.id : '';
+    pickerSig = sig;
+    const row = (p, kind) => {
+      const held = heldBy(p), id = 'pk-' + p.probe_id;
+      const where = held.length ? `in ${held.map(cookName).join(' and ')}` : 'free';
+      let extra = '';
+      if (held.length && kind === 'ambient') {
+        extra = `<select id="how-${esc(p.probe_id)}" data-how="${esc(p.probe_id)}" aria-label="How to use ${esc(p.label || p.probe_id)}">
+          <option value="move">Move it here from ${esc(cookName(held[0]))}</option>
+          <option value="share">Shared with ${esc(cookName(held[0]))} (same oven)</option></select>`;
+      } else if (held.length) extra = `<span class="mv" data-mv="${esc(p.probe_id)}">Moves here from ${esc(cookName(held[0]))}</span>`;
+      return `<div class="pk${held.length ? ' held' : ''}"><input type="checkbox" id="${esc(id)}" data-pick="${esc(p.probe_id)}">
+        <label for="${esc(id)}"><b>${esc(p.label || p.probe_id)}</b><small>${esc(p.probe_id)} · <span data-temp="${esc(p.probe_id)}"></span> · ${esc(where)}</small></label>${extra}</div>`;
+    };
+    const meat = ps.filter(p => p.role !== 'ambient'), air = ps.filter(p => p.role === 'ambient');
+    $('picker').innerHTML = `<h3>Meat probes</h3>${meat.map(p => row(p, 'meat')).join('') || '<p class="sub">None mapped</p>'}
+      <h3>Oven air</h3>${air.map(p => row(p, 'ambient')).join('') || '<p class="sub">None mapped</p>'}
+      <div class="pk none"><input type="checkbox" id="pk-none" data-none><label for="pk-none"><b>No radio probes</b><small>I'll type the readings in</small></label></div>`;
+    if (focus && $(focus)) $(focus).focus();
+  }
+  syncPicker();
+}
+// Ticks, menus and temperatures from `pick` and the overview, without replacing any element.
+function syncPicker() {
+  for (const p of ov?.probes || []) {
+    const k = pick[p.probe_id], q = a => $('picker').querySelector(`[${a}="${CSS.escape(p.probe_id)}"]`);
+    const box = q('data-pick'), how = q('data-how'), mv = q('data-mv'), temp = q('data-temp');
+    if (box) box.checked = k.on;
+    if (how) { how.disabled = !k.on; how.value = k.how; }
+    if (mv) mv.hidden = !k.on;
+    if (temp) temp.textContent = p.last_temp_f != null ? `${Math.round(p.last_temp_f)}°F` : 'not heard yet';
+  }
+  if ($('pk-none')) $('pk-none').checked = noProbes;
   $('probeNeed').hidden = probesChosen();
-  if (document.activeElement?.closest?.('#picker')) return;   // don't redraw under a tap
-  const row = (p, kind) => {
-    const k = pick[p.probe_id], held = heldBy(p), id = 'pk-' + p.probe_id;
-    const temp = p.last_temp_f != null ? `${Math.round(p.last_temp_f)}°F` : 'not heard yet';
-    const where = held.length ? `in ${held.map(cookName).join(' and ')}` : 'free';
-    let extra = '';
-    if (held.length && kind === 'ambient') {
-      extra = `<select data-how="${esc(p.probe_id)}" aria-label="How to use ${esc(p.label || p.probe_id)}"${k.on ? '' : ' disabled'}>
-        <option value="move"${k.how === 'move' ? ' selected' : ''}>Move it here from ${esc(cookName(held[0]))}</option>
-        <option value="share"${k.how === 'share' ? ' selected' : ''}>Shared with ${esc(cookName(held[0]))} (same oven)</option></select>`;
-    } else if (held.length && k.on) extra = `<span class="mv">Moves here from ${esc(cookName(held[0]))}</span>`;
-    return `<div class="pk${held.length ? ' held' : ''}"><input type="checkbox" id="${esc(id)}" data-pick="${esc(p.probe_id)}"${k.on ? ' checked' : ''}>
-      <label for="${esc(id)}"><b>${esc(p.label || p.probe_id)}</b><small>${esc(p.probe_id)} · ${temp} · ${esc(where)}</small></label>${extra}</div>`;
-  };
-  const meat = ps.filter(p => p.role !== 'ambient'), air = ps.filter(p => p.role === 'ambient');
-  $('picker').innerHTML = `<h3>Meat probes</h3>${meat.map(p => row(p, 'meat')).join('') || '<p class="sub">None mapped</p>'}
-    <h3>Oven air</h3>${air.map(p => row(p, 'ambient')).join('') || '<p class="sub">None mapped</p>'}
-    <div class="pk none"><input type="checkbox" id="pk-none" data-none${noProbes ? ' checked' : ''}><label for="pk-none"><b>No radio probes</b><small>I'll type the readings in</small></label></div>`;
 }
 $('picker').addEventListener('change', e => {
-  const t = e.target;
-  if (t.dataset.pick) { pick[t.dataset.pick].on = t.checked; if (t.checked) noProbes = false; }
-  if (t.dataset.how) pick[t.dataset.how].how = t.value;
-  if (t.matches('[data-none]')) { noProbes = t.checked; if (noProbes) Object.values(pick).forEach(k => { k.on = false; }); }
-  t.blur(); renderPicker(); gate();
+  const t = e.target, set = id => { Object.assign(pick[id], { touched: true, heldAt: heldBy((ov.probes || []).find(p => p.probe_id === id) || {}) }); };
+  if (t.dataset.pick) { set(t.dataset.pick); pick[t.dataset.pick].on = t.checked; if (t.checked) noProbes = false; }
+  if (t.dataset.how) { set(t.dataset.how); pick[t.dataset.how].how = t.value; }
+  if (t.matches('[data-none]')) {
+    noProbes = t.checked;
+    if (noProbes) for (const id of Object.keys(pick)) { set(id); pick[id].on = false; }
+  }
+  syncPicker(); gate();
 });
 // {probes, move, share} for POST /api/cook, or {} for "every probe" (no other cook, all ticked)
 function probeBody() {
@@ -274,6 +309,14 @@ function body() {
 const cookPage = id => withKey('./?cook=' + encodeURIComponent(id));
 $('startBtn').addEventListener('click', async () => {
   $('startBtn').textContent = 'Starting…'; $('startBtn').disabled = true;
+  // check the probes against the server once more: another cook may have taken some since the last look
+  const before = JSON.stringify(probeBody());
+  await loadOverview();
+  if (JSON.stringify(probeBody()) !== before) {
+    $('startBtn').textContent = 'Start cook'; gate();
+    if (!$('msg').textContent) msg('The probes changed since this page last looked (another cook started or moved one). Check the ticks, then press Start again.', true);
+    return;
+  }
   const r = await startCook(body());
   if (r.ok && !FIXTURE) { location.href = cookPage(r.cook_id); return; }
   $('startBtn').textContent = 'Start cook'; gate();
