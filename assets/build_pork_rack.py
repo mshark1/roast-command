@@ -9,39 +9,74 @@ from mathutils import Vector
 OUT = os.path.dirname(os.path.abspath(__file__))
 SCENE = "RoastCommand_PorkRack"
 LENGTH = 8.0 * 0.0254          # a 5 lb center-cut roast
-GIRTH = 15.5 * 0.0254          # around the meat at the cut (x = 0), which lies between two ribs
-N = 40                         # points per body ring (~10 mm edges)
-HALF_W, TOP, BOT = 0.0720, 0.0585, 0.0530
+GIRTH = 15.5 * 0.0254          # around the meat at the cut (x = 0), which lies just in front of a rib
+N = 44                         # points per body ring (~9 mm edges)
+# The section of a rib chop, (y, z) counter-clockwise from the bottom: the square corner at the backbone, the side
+# against the ribs, the tail that runs up the bone, then the fat side and the round eye of the loin.
+CHOP = [(-.004, -.0560), (0.022, -.0545), (0.043, -.0500), (0.053, -.0400), (0.0525, -.0220), (0.0535, -.0030),
+        (0.0585, 0.0150), (0.0665, 0.0300), (0.0750, 0.0420), (0.0735, 0.0495), (0.0620, 0.0490), (0.045, 0.0480),
+        (0.024, 0.0520), (0.000, 0.0570), (-.026, 0.0545), (-.049, 0.0410), (-.064, 0.0180), (-.0665, -.0080),
+        (-.056, -.0330), (-.033, -.0500)]
 END_R = 0.012                  # rounding of the two cut ends
 CRUST = 0.006                  # browned fat and crumbs over the top: drawn as a duller rim on the cut face
-RIBS = 8                       # one per inch, none at x = 0
+RIBS = 8                       # one per inch
+RIB_X = -0.0110                # the rib nearest the cut lies just behind it, like the bone of a chop
 # one rib from the backbone end up the side of the meat and out to the bare tip: (y, z, radius)
-RIB = [(0.040, -0.0470, .0065), (0.047, -0.0430, .0100), (0.058, -0.0290, .0100), (0.0645, -0.0100, .0090),
-       (0.0660, 0.0100, .0095), (0.0680, 0.0300, .0100), (0.0750, 0.0460, .0090), (0.0860, 0.0590, .0072),
-       (0.0990, 0.0690, .0066), (0.1100, 0.0760, .0078), (0.1180, 0.0805, .0082), (0.1215, 0.0822, .0055)]
-FLAT = 0.62                    # a rib is a blade: thickness / width, with the width along X
+RIB = [(0.030, -0.0450, .0060), (0.040, -0.0430, .0090), (0.0510, -0.0320, .0095), (0.0555, -0.0150, .0090),
+       (0.0575, 0.0020, .0088), (0.0635, 0.0190, .0086), (0.0730, 0.0345, .0080), (0.0850, 0.0485, .0070),
+       (0.0985, 0.0610, .0062), (0.1125, 0.0715, .0060), (0.1260, 0.0800, .0066), (0.1350, 0.0850, .0068), (0.1390, 0.0870, .0045)]
+FLAT = 0.70                    # a rib is a blade: thickness / width, with the width along X
 
 
-def sgnpow(v, p):
-    return math.copysign(abs(v) ** p, v)
+def spline(pts, m=24):
+    """A smooth closed curve through pts (Catmull-Rom)."""
+    out, n = [], len(pts)
+    for i in range(n):
+        a, b, c, d = (pts[(i + k) % n] for k in (-1, 0, 1, 2))
+        for j in range(m):
+            t = j / m
+            out.append(tuple(0.5 * (2 * q + (r - p) * t + (2 * p - 5 * q + 4 * r - w) * t * t + (3 * q - p - 3 * r + w) * t ** 3)
+                             for p, q, r, w in zip(a, b, c, d)))
+    return out
+
+
+def evenly(curve, n):
+    """n points evenly spaced around a closed curve."""
+    at = [0.0]
+    for a, b in zip(curve, curve[1:] + curve[:1]):
+        at.append(at[-1] + math.dist(a, b))
+    out, j = [], 0
+    for i in range(n):
+        s = at[-1] * i / n
+        while at[j + 1] < s:
+            j += 1
+        f, a, b = (s - at[j]) / (at[j + 1] - at[j]), curve[j], curve[(j + 1) % len(curve)]
+        out.append((a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])))
+    return out
+
+
+BASE = evenly(spline(CHOP), N)
+
+
+def offset(poly, d):
+    """Each point moved inward by d(point)."""
+    out = []
+    for i, p in enumerate(poly):
+        a, b = poly[i - 1], poly[(i + 1) % len(poly)]
+        n, m = math.dist(a, b), d(p)
+        out.append((p[0] - (b[1] - a[1]) / n * m, p[1] + (b[0] - a[0]) / n * m))
+    return out
 
 
 def ring(x, cut=0.0):
-    """Outline (y, z) of the meat at x, pulled in by `cut`: counter-clockwise from the bottom center."""
+    """Outline (y, z) of the meat at x, pulled in by `cut`, with a slow wobble and a lumpy crust."""
     pts = []
-    for k in range(N):
-        t = -math.pi / 2 + 2 * math.pi * k / N
-        c, s = math.cos(t), math.sin(t)
-        ny = 2.6 if c > 0 else 2.1                            # flat against the ribs, round on the loin side
-        nz = 2.1 if s > 0 else 2.7                            # domed top, flatter bottom
-        n = (ny + nz) / 2
-        y = (HALF_W * (1 + 0.010 * math.sin(60 * x + 0.8)) - cut) * sgnpow(c, 2 / n)
-        z = ((TOP if s > 0 else BOT) - cut) * sgnpow(s, 2 / n)
-        if s > 0:                                             # lower toward the ribs, and a lumpy crust
-            z *= 1 - 0.10 * y / HALF_W
-            z += s * (0.0012 * math.sin(85 * x + 0.5) + 0.0010 * math.sin(115 * y + 1.0))
+    for y, z in BASE:
+        y *= 1 + 0.010 * math.sin(60 * x + 0.8)
+        if z > 0:
+            z += min(1.0, z / 0.03) * (0.0012 * math.sin(85 * x + 0.5) + 0.0010 * math.sin(115 * y + 1.0))
         pts.append((y, z))
-    return pts
+    return offset(pts, lambda p: cut) if cut else pts
 
 
 def perimeter(p):
@@ -102,11 +137,11 @@ def build_meat(bm):
 
 
 def build_rib(bm, i, n=8):
-    x = (i - (RIBS - 1) / 2) * LENGTH / RIBS
-    reach = 1 + 0.07 * math.sin(2.3 * i + 0.6)                # bare tips of slightly different lengths
+    x = RIB_X + (i + 1 - RIBS / 2) * LENGTH / RIBS
+    reach = 0.97 + 0.04 * math.sin(2.3 * i + 0.6)                # bare tips of slightly different lengths
     pts = []
     for y, z, r in RIB:
-        out = max(0.0, (z - 0.030) / 0.052)                   # 0 in the meat, 1 at the tip
+        out = max(0.0, (z - 0.030) / 0.057)                   # 0 in the meat, 1 at the tip
         y, z = 0.068 + (y - 0.068) * (1 + (reach - 1) * out), 0.030 + (z - 0.030) * (1 + (reach - 1) * out)
         pts.append((Vector((x + 0.004 * out * math.sin(1.7 * i), *YZ(y, z))), r * S))
     rings = []
@@ -186,18 +221,13 @@ def depth(y, z, poly):
     return best
 
 
-def inset(poly):
-    """The outline under the crust: CRUST deep over the top, 1.5 mm elsewhere."""
-    out = []
-    for i, p in enumerate(poly):
-        a, b = poly[i - 1], poly[(i + 1) % len(poly)]
-        n = math.dist(a, b)
-        d = 0.0015 + (CRUST - 0.0015) * min(1.0, max(0.0, p[1] / 0.03))
-        out.append((p[0] - (b[1] - a[1]) / n * d, p[1] + (b[0] - a[0]) / n * d))
-    return out
+def crust(p):
+    """Depth of the crust: CRUST over the top, thinner on the tail, 1.5 mm elsewhere."""
+    top = min(1.0, max(0.0, p[1] / 0.03)) * min(1.0, max(0.25, (0.070 - p[0]) / 0.03))
+    return 0.0015 + (CRUST - 0.0015) * top
 
 
-TIP = max(((y / 1000, z / 1000) for y in range(-20, 21) for z in range(-20, 21)), key=lambda p: depth(*p, OUTER))
+TIP = max(((y / 1000, z / 1000) for y in range(-35, 21) for z in range(-20, 21)), key=lambda p: depth(*p, OUTER))
 DMAX = depth(*TIP, OUTER)
 assert NONMANIFOLD == 0
 assert 1.73e-3 < VOLUME < 2.59e-3, f"wrong volume for 5 lb: {VOLUME * 1000:.2f} L"
@@ -217,8 +247,8 @@ data = {
              "probe1_entry": [0.096, round(-TIP[0] + 0.046, 5)], "probe1_anchor": 1,
              "probe2_tip": [round(TIP[1] - 0.004, 5), round(-TIP[0] + 0.026, 5)],
              "probe2_entry": [0.036, 0.108], "probe2_anchor": 1},
-    "polygons": {"outer": r2(OUTER), "meat": r2(inset(OUTER))},
-    "notes": "Section at x = 0, between two ribs. 'meat' is the outline under the crust. The ribs are outside 'outer'.",
+    "polygons": {"outer": r2(OUTER), "meat": r2(offset(OUTER, crust))},
+    "notes": "Section at x = 0, just in front of a rib. 'meat' is the outline under the crust. The ribs are outside 'outer'.",
 }
 with open(os.path.join(OUT, "pork_rack_cross_section.json"), "w", newline="\n") as f:
     json.dump(data, f, indent=1)

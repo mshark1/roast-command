@@ -403,14 +403,16 @@ roast apply.
 
 | File | What |
 |---|---|
-| `pork_rack.glb` | Root `Roast` + one mesh, `Roast_Meat`: the loin with eight rib bones joined on. 4,200 triangles, closed and 2-manifold. No fat cap mesh and no twine. |
+| `pork_rack.glb` | Root `Roast` + one mesh, `Roast_Meat`: the loin with eight rib bones joined on. 4,536 triangles, closed and 2-manifold. No fat cap mesh and no twine. |
 | `pork_rack_cross_section.json` | `outer` and `meat` polygons at x = 0. `meat` is 6 mm inside the top, so the crust shows as a duller rim. |
 
 - Reference size: length 0.2032 m (8 in), girth 0.3937 m (15.5 in): a 5 lb center-cut roast. The girth is around the
   meat at the cut, without the bare bone tips.
+- The section is that of a rib chop: the round eye of the loin, a square corner at the backbone, and a tail that runs
+  up the bone. Change the outline in `CHOP`.
 - The ribs are on the Blender +Y side, on the right in the viewer. They run up the side of the meat and curve out
-  past it. There is one per inch, and the cut at x = 0 lies between two of them, so no bone crosses the cut face.
-  The number of ribs does not follow the cook's roast: a longer one is stretched.
+  past the tail. There is one per inch. The cut at x = 0 lies just in front of one, so the face looks like a chop with
+  its bone, but no bone crosses it. The number of ribs does not follow the cook's roast: a longer one is stretched.
 - The ribs are outside `outer`, so the viewer colors them as surface. `outer` is also what it frames: the bones fit
   because the tops of the probes reach about as high.
 - Both probes go in from the top and the loin side, away from the ribs.
