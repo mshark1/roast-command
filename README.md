@@ -47,10 +47,25 @@ A radial heat-conduction model of the roast, paired with an oven air model, is r
 probe readings as they arrive. Each forecast gives a pull time with an 80% window, and the planner
 compares it with your dinner target, allowing for the rest and the sear.
 
-**Accuracy so far is from simulation only.** On 40 synthetic cooks, made by a separate 2D
+**Most accuracy figures are from simulation.** On 40 synthetic cooks, made by a separate 2D
 simulator, 91% of predictions from the halfway point on were within 10 minutes of the true pull
 time. Early predictions are much looser: in the first quarter the average miss was 34 minutes.
 Reproduce it with `python -m roastcmd.backtest`.
+
+**One real cook so far, which is not proof.** It was a 4.8 lb boneless top loin, started in a cold
+oven and logged with radio probes. Replayed with the current code, which was changed after that cook
+and partly because of it:
+
+| Part of the cook | Average miss, real cook | Average miss, 40 synthetic cooks |
+|---|---|---|
+| First quarter | 36 min, always too early | 34 min |
+| Second quarter | 7 min | 13 min |
+| Third quarter | 4 min | 6 min |
+| Last quarter | 2 min | 2 min |
+
+In the first quarter, the 80% window held the true pull time in only 4 of 9 forecasts. Score your own
+cook with `python -m roastcmd.backtest --cook <cook_id>`, and compare what the model learned from
+several with `--fitted <cook_id> <cook_id> ...`.
 
 ## Safety: roast at your own risk
 

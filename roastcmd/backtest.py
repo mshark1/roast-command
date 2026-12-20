@@ -4,6 +4,9 @@
     python -m roastcmd.backtest --n 100 --seed 1000
     python -m roastcmd.backtest --cook <cook_id> # a recorded cook from data/cooks
 
+    python -m roastcmd.backtest --fitted <cook_id> [<cook_id> ...]
+                                                # what the fitter learned in recorded cooks, side by side
+
     python -m roastcmd.backtest --radio         # 40 synthetic cooks with radio probes
 
 A prediction is made at every reading time (the manual-entry cadence), or every 5 minutes for
@@ -125,6 +128,70 @@ def summarize(rows: list[Row]) -> str:
     return "\n".join(out)
 
 
+def fitted_values(roast, plan, events: list[PhaseEvent], readings: list[Reading], truth: datetime) -> dict:
+    """The fit at the pull, from every reading up to it, with the current code.
+
+    The saved ``predictions.jsonl`` holds the values as they were on the day. These are refitted, so
+    cooks recorded with different versions can be compared.
+    """
+    eng = CookEngine(roast, plan)
+    for e in events:
+        if e.phase == Phase.LOW_ROAST:
+            eng.add_event(e)
+    for r in readings:
+        if r.t <= truth:
+            eng.add_reading(r)
+    fp = eng.predict(truth).fitted_params
+    return {**fp, "h_start": eng.base.h}
+
+
+# (row label, how to print it). Each row says what the model assumed before the cook, where it has a fixed value.
+FITTED_ROWS = [
+    ("cut", lambda c: c["roast"].cut),
+    ("weight, lb", lambda c: f"{c['roast'].weight_lb:g}"),
+    ("oven at the start", lambda c: "cold" if c["plan"].cold_start else "preheated"),
+    ("time to pull, min", lambda c: f"{c['minutes']:.0f}"),
+    ("radius multiplier (1)", lambda c: f"{c['fit']['radius_mult']:.2f}"),
+    ("surface h, W/m2K", lambda c: f"{c['fit']['h_w_m2k']:.1f} ({c['fit']['h_w_m2k'] / c['fit']['h_start'] - 1:+.0%})"),
+    ("start temp, F", lambda c: f"{c['fit']['start_temp_f']:.0f}"
+     + (f" (entered {c['roast'].start_temp_f:.0f})" if c["roast"].start_temp_f is not None else "")),
+    ("oven offset, F (0)", lambda c: f"{c['fit']['oven_offset_f']:+.0f}"),
+    ("probe depth (1 = center)", lambda c: ", ".join(f"{d:.2f}" for d in c["fit"]["probe_depth_frac"].values()) or "--"),
+    ("misfit, chi2 (about 1)", lambda c: f"{c['fit']['chi2_red']:.1f}"),
+]
+
+
+def fitted_table(cooks: dict[str, dict]) -> str:
+    """One column per cook. ``cooks`` maps a cook id to its roast, plan, minutes to pull and fitted values."""
+    table = [["", *cooks]] + [[label, *(show(c) for c in cooks.values())] for label, show in FITTED_ROWS]
+    wide = [max(len(row[i]) for row in table) for i in range(len(table[0]))]
+    return "\n".join("  ".join(v.ljust(w) for v, w in zip(row, wide)).rstrip() for row in table)
+
+
+def print_fitted(store, ids: list[str]) -> int:
+    cooks = {}
+    for cid in ids:
+        try:
+            roast, plan, readings, events = store.load(cid)
+        except FileNotFoundError:
+            print(f"{cid}: no such cook")
+            continue
+        truth = recorded_truth(readings, events, plan.pull_temp_f)
+        t_in = next((e.t for e in events if e.phase == Phase.LOW_ROAST and not e.note), None)
+        if truth is None or t_in is None or not any(r.role == ProbeRole.MEAT and t_in <= r.t <= truth for r in readings):
+            print(f"{cid}: skipped, it has no pull time or no meat readings before it")
+            continue
+        cooks[cid] = {"roast": roast, "plan": plan, "minutes": (truth - t_in).total_seconds() / 60,
+                      "fit": fitted_values(roast, plan, events, readings, truth)}
+    if not cooks:
+        return 1
+    print(fitted_table(cooks))
+    print("In brackets: the model's value before the cook, or the change from it.")
+    if len(cooks) < 3:
+        print("Fewer than 3 cooks: too few to move a default (#54).")
+    return 0
+
+
 def run_synthetic(n: int, seed: int, verbose: bool = False, **kw) -> list[Row]:
     rows: list[Row] = []
     for k in range(n):
@@ -151,6 +218,8 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=100)
     ap.add_argument("--oven", type=float, default=200.0)
     ap.add_argument("--cook", help="replay a recorded cook id from data/cooks")
+    ap.add_argument("--fitted", nargs="+", metavar="COOK",
+                    help="print the values fitted at the pull of these recorded cooks, side by side")
     ap.add_argument("--data", help="cooks directory")
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--wet", action="store_true",
@@ -158,6 +227,9 @@ def main(argv=None) -> int:
     ap.add_argument("--radio", action="store_true",
                     help="synthetic cooks with radio probes (meat and oven air every 12 s)")
     a = ap.parse_args(argv)
+    if a.fitted:
+        from .store import CookStore
+        return print_fitted(CookStore(a.data), a.fitted)
     if a.cook:
         from .store import CookStore
         st = CookStore(a.data)
