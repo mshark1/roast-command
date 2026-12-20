@@ -62,7 +62,8 @@ closed. A page that gets either should let the person pick a cook (the overview)
 // Overview
 {
   "now": "...", "speed": 1, "mode": "live", "can_control": false,
-  "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "..." },  // the one radio
+  "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "...",  // the one radio
+             "relink": [] },          // every open battery-change question (see the cook State)
   "probes": [                         // every probe in data/probes.json; [] without --radio
     { "probe_id": "tp07s-1", "role": "ambient", "label": "oven air",
       "cook_ids": ["20261224-1340-rib"],   // active cooks holding it; [] = unassigned: its readings
@@ -103,9 +104,19 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     and a repeating alarm for `alarm` (`web/js/alerts.js`); `level` is the contract for that.
     Notices from **every** cook go to **every** socket, so an alarm for one cook shows on the
     other's pages: `cook_id` and `cook_name` say which cook it is about (null: about none, e.g.
-    the server, or the radio: a relink or a stopped radio). A quiet probe is a notice of the cook that
-    holds it. The text does not name the cook; with several cooks, pages should show
+    the server, or the radio: a stopped radio). A quiet probe is a notice of the cook that
+    holds it, and so is a radio notice about probes (the battery-change question and its answer):
+    it goes once to each active cook holding one of those probes, so a shared air probe's question
+    comes twice, once per cook; with no cook holding them it has a null `cook_id`. The text does not name the cook; with several cooks, pages should show
     `cook_name` with it. `id` is unique across cooks.
+    After a battery change the radio never switches a probe to a new transmitter on its own: it
+    asks with an `alarm` notice that also has `"relink": {"model": str, "old_id": str, "new_id": str}`.
+    Pages with the control key show **Accept** / **Not mine** on it, which call
+    `POST /api/radio/relink` (below); the CLI answers with `relink yes` / `relink no`. The open
+    questions are also in State (`radio.relink`), and pages show the question and its buttons from
+    there: a page opened or reloaded after the notice still has it, and a question sent to two cooks
+    shows once. An unanswered question is raised again (a new notice) every 20 min while the new
+    transmitter is on the air, and withdrawn once it has gone quiet.
   `readings` and `state` go only to sockets of their cook, and to bare sockets while it is the
   only active cook.
 * Clients keep the reading history themselves: the snapshot, then appended `readings`
@@ -158,7 +169,11 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "schedule": [                      // planned phase starts; from the engine/plan
     { "phase": "rest", "start": "...", "estimated": true }
   ],
-  "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "..." },
+  "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "...",
+             "relink": [             // open battery-change questions about this cook's probes, or probes
+                                     // no active cook holds (no cook: all of them); [] when none
+               { "model": "Thermopro-TP12", "old_id": "53", "new_id": "118",
+                 "probe_ids": ["tp08s-1", "tp08s-2"], "text": "tp08s-1 and tp08s-2 have been silent 12 min, ..." } ] },
                                      // enabled/running/gain: the server's one radio. last_packet: the last
                                      // radio reading from a probe this cook holds (no cook: from any probe)
   "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, and for chicken and pork
@@ -253,6 +268,13 @@ Other endpoints:
   `{ok, message, cook_id, original_id}`. `cook_id` differs from `original_id` when that id was taken;
   `original_id` is null if the zip does not name one. It does not change the live cook or push a `state`.
   Needs the control key. Errors are `{ok, message}`: 400 for a bad zip, 413 over 32 MB or if its files are too big.
+* `POST /api/radio/relink` with `{"model": str, "old_id": str, "new_id": str, "accept": bool}` answers
+  the radio's question after a battery change (the `relink` notice). `accept: true` switches the old id's
+  probes to the new id, saves the probe map and adds the readings held while asking; `false` drops them and
+  ignores the new id until the server stops. Returns `{ok, message}`; needs the control key (403). 400 for a
+  bad body; 404 when the radio is off or there is no such open question (answered already, or the old id
+  came back). The radio is the server's, not a cook's, so no cook id is needed. The answer is a notice to
+  the cooks holding those probes, and the question leaves `radio.relink` in the next `state`.
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:
   `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}]}`.

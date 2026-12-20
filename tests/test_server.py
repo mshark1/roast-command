@@ -32,7 +32,8 @@ def check_state(st, readings=True):
         assert isinstance(st[k], TOP[k]), (k, st[k])
     datetime.fromisoformat(st["now"])
     assert st["mode"] in ("live", "demo", "replay") and st["phase"] in PHASES
-    assert set(st["radio"]) == {"enabled", "running", "gain", "last_packet"}
+    assert set(st["radio"]) == {"enabled", "running", "gain", "last_packet", "relink"}
+    assert isinstance(st["radio"]["relink"], list)
     for p in st["probes"]:
         assert set(p) == {"probe_id", "role", "label", "source", "last_seen", "last_temp_f", "stale", "signal"}
         assert p["role"] in ("meat", "ambient") and isinstance(p["stale"], bool)
@@ -380,3 +381,14 @@ def test_new_cook_cannot_name_cookers_yet(live, cookers):
     r = c.post("/api/cook", json=body, headers={"X-Roast-Key": KEY})
     assert r.status_code == 400 and "cookers cannot be set yet" in r.text
     assert set(hub.store.root.iterdir()) == before  # no half-written cook for resume to pick up
+
+
+def test_radio_relink_needs_the_key_and_a_radio(live):
+    """The hub's radio answers it: tests/test_shared_radio.py has the question and its answers."""
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    body = {"model": "Thermopro-TP12", "old_id": "53", "new_id": "118", "accept": True}
+    assert c.post("/api/radio/relink", json=body).status_code == 403
+    assert c.post("/api/radio/relink", json=body, headers=h).status_code == 404  # no radio
+    assert c.post("/api/radio/relink", json={**body, "accept": "yes"}, headers=h).status_code == 400
+    assert c.post("/api/radio/relink", json={**body, "new_id": ""}, headers=h).status_code == 400

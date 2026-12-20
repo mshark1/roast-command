@@ -496,3 +496,153 @@ def test_a_radio_that_failed_to_start_starts_with_the_next_cook(tmp_path):
         assert hub.radio.running and hub.assignments.probes_of(cid) == ["loin-1", "air-b"]
         hear(hub, "loin-1", 44.0)
         assert ("loin-1", 44.0) in temps(hub, cid)
+
+
+# ------------------------------------- the battery-change question on the hub's radio (#102)
+
+def _tp11(t, dev_id, c):
+    return json.dumps({"time": t.isoformat(), "model": "Thermopro-TP11", "id": dev_id,
+                       "temperature_C": c, "mic": "CRC"})
+
+
+def _air_battery_change(base):
+    """air-a (TP11 3508) goes quiet after 48 s; a new TP11 4000 reads on from 240 s. air-b (3509)
+    keeps transmitting, so only 3508 can be the one replaced. Asked at 648 s (10 min silent)."""
+    lines = [(base + timedelta(seconds=s), 3508, 115.0) for s in range(0, 60, 12)]
+    lines += [(base + timedelta(seconds=s), 3509, 120.0) for s in range(0, 960, 12)]
+    lines += [(base + timedelta(seconds=240 + 12 * i), 4000, 116.0) for i in range(60)]
+    return [_tp11(t, i, c) for t, i, c in sorted(lines)]
+
+
+def _feed_hub(hub, lines):
+    """Replay rtl_433 lines through the hub's radio, at their own times (live rtl_433 stamps
+    packets with the time they arrive, which a test can't spread over 16 minutes)."""
+    import io
+
+    from roastcmd.ingest.rtl433 import Rtl433Source
+    pm = hub.radio.probe_map
+    for r in Rtl433Source(pm, input_stream=io.StringIO("\n".join(lines) + "\n"), relinker=hub.radio.relinker):
+        hub._on_radio_reading(r)
+
+
+def test_a_shared_air_probe_s_new_transmitter_is_asked_about_once_per_cook(two_ovens):
+    """The hub's radio raises the question, each cook holding the probe gets it once, nothing from
+    the new id reaches a cook before Accept, and Accept through the hub releases the held readings."""
+    c, hub = two_ovens
+    a = start(c, RIB, probes=["rib-1", "rib-2", "air-a"])
+    b = start(c, LOIN, probes=["loin-1", "loin-2", "air-a"], share=["air-a"])
+    hub.radio.relinker = hub.radio.make_relinker(hub.radio.probe_map)   # the same relinker _start builds
+    base = datetime.now().astimezone().replace(microsecond=0) - timedelta(minutes=30)
+    with c.websocket_connect(f"/ws?cook={a}") as ws:   # notices from every cook reach every socket
+        ws.receive_json()
+        _feed_hub(hub, _air_battery_change(base))
+        asked = []
+        while {m["cook_id"] for m in asked} != {a, b}:
+            asked.append(wait_notice(ws, lambda m: bool(m.get("relink"))))
+        q = asked[0]
+        assert q["level"] == "alarm" and q["relink"] == {"model": "Thermopro-TP11", "old_id": "3508", "new_id": "4000"}
+        assert "air-a was 239 F, new id 4000 reads 241 F" in q["text"] and "Is it yours?" in q["text"]
+        for cid in (a, b):   # held, not shown: nothing from the new id in either cook
+            assert ("air-a", 239.0) in temps(hub, cid) and not any(f == 240.8 for _, f in temps(hub, cid))
+            (sq,) = c.get(f"/api/cooks/{cid}/state").json()["radio"]["relink"]
+            assert sq["new_id"] == "4000" and sq["probe_ids"] == ["air-a"] and sq["text"] == q["text"]
+        assert len(c.get("/api/overview").json()["radio"]["relink"]) == 1
+        body = {**q["relink"], "accept": True}
+        r = c.post("/api/radio/relink", json=body, headers=H)
+        assert r.status_code == 200 and "id 4000 now reads air-a" in r.json()["message"]
+        assert c.post("/api/radio/relink", json=body, headers=H).status_code == 404   # answered for all
+        told = set()
+        while told != {a, b}:
+            m = wait_notice(ws, lambda m: bool(m.get("relink")) or "now reads air-a" in m["text"])
+            asked += [m] if m.get("relink") else []
+            told |= {m["cook_id"]} if "now reads air-a" in m["text"] else set()
+        assert sorted(m["cook_id"] for m in asked) == sorted([a, b])   # once per cook
+    later = base + timedelta(seconds=960)
+    _feed_hub(hub, [_tp11(later, 4000, 116.0)])   # held readings come out before the next packet
+    for cid in (a, b):
+        got = sorted(r.t for r in hub.store.load(cid)[2] if r.temp_f == 240.8)
+        assert got[0] == base + timedelta(seconds=648) and got[-1] == later
+        assert c.get(f"/api/cooks/{cid}/state").json()["radio"]["relink"] == []
+    assert json.loads(Path(hub.radio_cfg["probes"]).read_text(encoding="utf-8"))["probes"][4]["id"] == 4000
+
+
+def test_a_question_about_probes_no_cook_holds_is_the_overview_s(two_ovens):
+    c, hub = two_ovens
+    a = start(c, RIB, probes=["rib-1", "air-a"])
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()
+        hub._radio_notice("air-b ... Is it yours?", "alarm", probe_ids=["air-b"],
+                          relink={"model": "Thermopro-TP11", "old_id": "3509", "new_id": "77"})
+        m = wait_notice(ws, lambda m: bool(m.get("relink")))
+    assert m["cook_id"] is None and m["cook_name"] is None
+
+
+def _relinker_radio(probes, ask_s=1200.0):
+    """A RadioService whose relinker is fed by hand (no rtl_433)."""
+    import io
+
+    from roastcmd.ingest.rtl433 import AutoRelinker, ProbeMap, Rtl433Source
+    from roastcmd.radio import RadioService
+    told = []
+    rs = RadioService("rtl_433", "unused.json", notice=lambda text, level, **kw: told.append((text, level, kw)))
+    pm = ProbeMap.from_dict(probes)
+    rs.relinker = AutoRelinker(pm, on_propose=rs._proposed, on_warning=lambda t: rs.notice(t, "warn"), ask_s=ask_s)
+    rs.running = True
+
+    def feed(lines):
+        return list(Rtl433Source(pm, input_stream=io.StringIO("\n".join(lines) + "\n"), relinker=rs.relinker))
+    return rs, pm, told, feed
+
+
+def test_an_unanswered_question_is_raised_again_while_the_new_id_is_on_the_air(tmp_path):
+    rs, pm, told, feed = _relinker_radio(SIX)
+    base = datetime(2030, 1, 1, 12, 0, tzinfo=datetime.now().astimezone().tzinfo)
+    lines = [(base + timedelta(seconds=s), 3508, 115.0) for s in range(0, 60, 12)]
+    lines += [(base + timedelta(seconds=s), 3509, 120.0) for s in range(0, 2400, 12)]
+    lines += [(base + timedelta(seconds=240 + 12 * i), 4000, 116.0 + i / 100) for i in range(180)]
+    got = feed([_tp11(t, i, c) for t, i, c in sorted(lines)])
+    asks = [(text, kw) for text, level, kw in told if kw.get("relink")]
+    assert len(asks) == 2 and all(level == "alarm" for _, level, kw in told if kw.get("relink"))
+    assert "silent 10 min" in asks[0][0] and "silent 30 min" in asks[1][0]   # raised again at 648 + 1200 s
+    assert asks[1][1]["probe_ids"] == ["air-a"]
+    assert not any(r.probe_id == "air-a" and r.temp_f > 239.5 for r in got)    # still held
+    (p,) = rs.pending()
+    assert p["new_id"] == "4000" and "reads 243 F" in p["text"]               # its latest reading
+    assert rs.answer_relink(True).startswith("confirmed: id 4000 now reads air-a; 146 held readings added")  # 648 s to 2388 s
+
+
+def test_an_unanswered_question_is_withdrawn_once_the_new_id_is_quiet(tmp_path):
+    """A neighbour's transmitter is asked about and nobody answers; it leaves. The question is
+    withdrawn, so the real new transmitter can be asked about."""
+    rs, pm, told, feed = _relinker_radio(SIX, ask_s=300)
+    base = datetime(2030, 1, 1, 12, 0, tzinfo=datetime.now().astimezone().tzinfo)
+    lines = [(base + timedelta(seconds=s), 3508, 115.0) for s in range(0, 60, 12)]
+    lines += [(base + timedelta(seconds=s), 3509, 120.0) for s in range(0, 1500, 12)]
+    lines += [(base + timedelta(seconds=240 + 12 * i), 4000, 116.0) for i in range(40)]       # until 708 s
+    lines += [(base + timedelta(seconds=1150 + 12 * i), 4001, 115.5) for i in range(10)]
+    feed([_tp11(t, i, c) for t, i, c in sorted(lines)])
+    asks = [kw["relink"]["new_id"] for _, _, kw in told if kw.get("relink")]
+    assert asks == ["4000", "4000", "4001"]   # asked at 648 s, again at 948 s, withdrawn at 1248 s
+    assert any("id 4000 has gone quiet: the question is withdrawn" in text for text, _, _ in told)
+    assert [p["new_id"] for p in rs.pending()] == ["4001"]
+
+
+def test_the_radio_answers_no_and_says_so(tmp_path):
+    from collections import deque
+
+    from roastcmd.ingest.rtl433 import RelinkProposal
+    rs, pm, told, _ = _relinker_radio(SIX)
+    with pytest.raises(LookupError):
+        rs.answer_relink(True)   # nothing asked
+    for new in ("3001", "3002"):
+        rs.relinker.proposals[("Thermopro-TP11", new)] = RelinkProposal(
+            "Thermopro-TP11", "3508", new, {"probe_ids": ["air-a"], "last_f": {"air-a": 240.0}}, deque())
+    with pytest.raises(ValueError, match="several open questions"):
+        rs.answer_relink(False)
+    assert rs.answer_relink(False, new_id="3001") == "id 3001 ignored as not yours; still waiting for id 3508 on air-a."
+    assert told[-1][2] == {"probe_ids": ["air-a"]}
+    assert ("Thermopro-TP11", "3001") in rs.relinker.ignored and pm.assignments[4].id == "3508"
+    assert "air-a was 240 F" in rs.pending()[0]["text"] and "no readings yet" not in rs.pending()[0]["text"]
+    rs.running = False
+    with pytest.raises(LookupError, match="radio is off"):
+        rs.answer_relink(True, new_id="3002")

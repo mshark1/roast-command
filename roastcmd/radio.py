@@ -34,7 +34,29 @@ ASSIGNMENTS = "assignments.jsonl"
 UNASSIGNED = "unassigned.jsonl"
 RAW_PREFIX = "rtl433_raw-"
 
-Notice = Callable[[str, str], None]  # (text, level)
+# notice(text, level, probe_ids=None, relink=None): `probe_ids` names the probes a notice is
+# about (the server shows it to the cooks holding them); `relink` marks the battery-change question.
+Notice = Callable[..., None]
+
+
+def _and(items: list[str]) -> str:
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+
+
+def relink_question(model: str, old: str, new: str, detail: dict[str, Any]) -> str:
+    """The question after a battery change, with each probe's last reading and the new id's."""
+    names = detail.get("probe_ids") or [f"{model} id {old}"]
+    silent = detail.get("silent_s")
+    last_f, new_f = detail.get("last_f") or {}, detail.get("new_f") or {}
+    pairs = []
+    for pid in detail.get("probe_ids") or []:
+        was = f"{pid} was {last_f[pid]:.0f} F" if pid in last_f else f"{pid} had no reading"
+        pairs.append(f"{was}, new id {new} reads {new_f[pid]:.0f} F" if pid in new_f else was)
+    return (f"{_and(names)} {'has' if len(names) == 1 else 'have'} been silent "
+            f"{'since startup' if silent is None else f'{silent // 60} min'}, and a new transmitter, "
+            f"id {new}, is on the air: {'; '.join(pairs) or 'no readings yet'}. Is it yours? "
+            f"(It would replace {model} id {old}.) Answer relink yes or relink no.")
 
 
 class RadioError(RuntimeError):
@@ -182,12 +204,13 @@ class RadioService:
                  notice: Notice | None = None, clock=None, args: list[str] | None = None,
                  max_restarts: int | None = None):
         self.exe, self.probes_path, self.folder = exe, probes_path, folder
-        self.notice = notice or (lambda text, level: None)
+        self.notice = notice or (lambda text, level, **_: None)
         self.clock = clock
         self._args, self._max_restarts = args, max_restarts
         self.gain = gain
         self.probe_map = None
         self.source = None
+        self.relinker = None  # ingest.rtl433.AutoRelinker while the radio runs
         self.running = False
         self.started: datetime | None = None
         self.last_packet: datetime | None = None
@@ -235,16 +258,66 @@ class RadioService:
                 return [(a.probe_id, a.role.value) for a in self.probe_map.assignments]
             return self._start(on_reading, on_watch, watch_every_s)
 
+    # A new transmitter id after a battery change is only followed when the person says so
+    # (decided by mshark1 on #102): AutoRelinker proposes, the person answers.
+    def _proposed(self, model: str, old: str, new: str, detail: dict[str, Any]) -> None:
+        self.notice(relink_question(model, old, new, detail), "alarm", probe_ids=list(detail.get("probe_ids") or []),
+                    relink={"model": model, "old_id": old, "new_id": new})
+
+    def pending(self) -> list[dict[str, Any]]:
+        """Open battery-change questions: [{model, old_id, new_id, probe_ids, text}], oldest first."""
+        if self.relinker is None:
+            return []
+        return [{"model": p["model"], "old_id": p["old_id"], "new_id": p["new_id"],
+                 "probe_ids": list(p["detail"].get("probe_ids") or []),
+                 "text": relink_question(p["model"], p["old_id"], p["new_id"], p["detail"])}
+                for p in self.relinker.pending()]
+
+    def answer_relink(self, accept: bool, model: str | None = None, old_id: str | None = None,
+                      new_id: str | None = None) -> str:
+        """Answer the question after a battery change. With no ids, the only open question.
+        Raises LookupError when there is nothing to answer, ValueError when it is ambiguous."""
+        relinker = self.relinker
+        if relinker is None or not self.running:
+            raise LookupError("the radio is off")
+        open_ = [p for p in relinker.pending()
+                 if (model is None or p["model"] == model) and (old_id is None or p["old_id"] == str(old_id))
+                 and (new_id is None or p["new_id"] == str(new_id))]
+        if not open_:
+            raise LookupError("no open question about a new transmitter")
+        if len(open_) > 1:
+            raise ValueError("several open questions; name the new id: "
+                             + ", ".join(f"{p['new_id']} (replacing {p['old_id']})" for p in open_))
+        p = open_[0]
+        pids = list(p["detail"].get("probe_ids") or [])
+        names = _and(pids)
+        try:
+            if accept:
+                n = relinker.accept(p["model"], p["old_id"], p["new_id"])
+                return f"confirmed: id {p['new_id']} now reads {names}; {n} held readings added."
+            n = relinker.reject(p["model"], p["old_id"], p["new_id"])
+        except KeyError as e:  # answered from another page, or the old id came back meanwhile
+            raise LookupError(str(e.args[0]) if e.args else "question no longer open") from e
+        self.notice(f"Id {p['new_id']} ignored as not yours; {n} of its readings dropped. "
+                    f"Still waiting for id {p['old_id']} on {names}.", "info", probe_ids=pids)
+        return f"id {p['new_id']} ignored as not yours; still waiting for id {p['old_id']} on {names}."
+
+    def _relinked(self, model: str, old: str, new: str) -> None:
+        pids = [a.probe_id for a in self.probe_map.assignments if a.model == model and a.id == new]
+        self.notice(f"{model} id {new} now reads {_and(pids) or f'the probes of id {old}'}, as you "
+                    f"confirmed; probe map updated. If id {old} comes back, its probes go back to it.",
+                    "info", probe_ids=pids)
+
+    def make_relinker(self, pm):
+        """The battery-change relinker for `pm`, asking through `notice`."""
+        from .ingest.rtl433 import AutoRelinker
+        return AutoRelinker(pm, save_path=self.probes_path, on_relink=self._relinked,
+                            on_warning=lambda t: self.notice(t, "warn"), on_propose=self._proposed)
+
     def _start(self, on_reading, on_watch, watch_every_s: float) -> list[tuple[str, str]]:
-        from .ingest.rtl433 import DEFAULT_ARGS, AutoRelinker, Rtl433Source
+        from .ingest.rtl433 import DEFAULT_ARGS, Rtl433Source
         pm = self.load_map()
-
-        def relinked(model: str, old: str, new: str) -> None:
-            self.notice(f"{model} changed id {old} -> {new} (new batteries?). Following it; "
-                        "probe map updated.", "info")
-
-        relinker = AutoRelinker(pm, save_path=self.probes_path, on_relink=relinked,
-                                on_warning=lambda t: self.notice(t, "warn"))
+        relinker = self.relinker = self.make_relinker(pm)
         if self._args is not None:
             args = list(self._args)
         else:
