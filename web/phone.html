@@ -8,12 +8,13 @@
 <title>Roast Command phone</title>
 <link rel="stylesheet" href="css/phone.css">
 <link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/plan.css">
 </head>
 <body>
 <div class="ph">
   <div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#338ced" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" fill="#c42a3a"/><circle cx="12" cy="12" r="2" fill="#eef2f6"/></svg>Roast Command<span class="sp"></span><span class="live" id="live"><i></i><span id="upd">connecting…</span></span></div>
   <div class="bar" style="font-weight:400;margin-top:-4px"><span class="ph1" id="chip">--</span><span style="color:var(--ink3);font-size:14px" id="met"></span></div>
-  <div class="planline" id="plan" hidden></div>
+  <button type="button" class="planline" id="plan" aria-haspopup="dialog" hidden></button>
   <div class="lost" id="lost" hidden>CONNECTION LOST · RECONNECTING</div>
   <section class="card nocook" id="nocook" hidden><div class="lbl">No active cook</div><p style="color:var(--ink2)">Start or resume a cook on the setup screen.</p><a id="setupLink" href="setup.html">Open setup</a></section>
 
@@ -56,6 +57,7 @@
   </div>
   <p class="foot" id="foot">Live over WebSocket</p>
 </div>
+<script type="module" src="js/plan.js"></script>
 <script type="module" src="js/phone.js"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // Alert sound sets, synthesised in Web Audio (no audio files) (#60).
-//   sonar   - the default: a ping, its echo, quickening proximity pings and a low horn
+//   sonar   - the default: a ping, its echo, and a ship's bell alarm
 //   command - a harder hybrid: computer chirps and a whoosh over a low thump and firm pulses
 //   plain   - the original triangle tones from #58
 // Each set has info(ctx, out), warn(ctx, out) and alarm(ctx, out); `out` is the node to feed. Sets are
@@ -58,6 +58,12 @@ function chirps(ctx, out, notes, at = 0, step = 0.07, gain = 0.09) {
   notes.forEach((f, i) => osc(ctx, out, { type: 'square', f, f2: f * 1.06, at: at + i * step, dur: step * 0.8, gain, attack: 0.003 }));
 }
 
+// struck bell: inharmonic partials as [ratio, level, seconds]
+function bell(ctx, out, at, f = 620, gain = 0.16) {
+  [[1, 1, 0.9], [2.0, 0.5, 0.6], [2.76, 0.4, 0.4], [5.4, 0.12, 0.15]]
+    .forEach(([ratio, level, dur]) => osc(ctx, out, { f: f * ratio, at, dur, gain: gain * level, attack: 0.002 }));
+}
+
 export const SETS = {
   plain: {
     name: 'Plain',
@@ -75,12 +81,8 @@ export const SETS = {
       osc(ctx, out, { f: 1100, at: 0.9, dur: 1.0, gain: 0.1, attack: 0.01 });
       osc(ctx, out, { f: 1100, at: 1.6, dur: 0.8, gain: 0.04, attack: 0.02 });
     },
-    // proximity: pings that quicken, ending in a low steady horn
-    alarm: (ctx, out) => {
-      let t = 0, gap = 0.55;
-      while (t < 1.9) { osc(ctx, out, { f: 1400, at: t, dur: 0.22, gain: 0.26, attack: 0.003 }); t += gap; gap = Math.max(0.14, gap * 0.78); }
-      osc(ctx, out, { type: 'sawtooth', f: 146, at: t + 0.1, dur: 1.2, gain: 0.2, attack: 0.05, lp: 700 });
-    },
+    // a ship's bell: two groups of four quick strikes on inharmonic partials, the high ones dying first
+    alarm: (ctx, out) => [0, 1.5].forEach(at => [0, 0.2, 0.4, 0.6].forEach(d => bell(ctx, out, at + d))),
   },
   command: {
     name: 'Command',
@@ -120,7 +122,7 @@ export function chooseSet(k) { try { localStorage.setItem(PREF, k); } catch (e) 
 const buses = new WeakMap();
 // Per-set trim in dB for [info, warn, alarm], measured with audio-mcp so every set lands near
 // -32 / -26 / -25 LUFS (the Plain set's levels) and switching sets doesn't change how loud an alarm is.
-const TRIM_DB = { sonar: [-1.2, 1.5, 1.3], command: [3.6, 2.2, 4.5] };   // plain is the reference
+const TRIM_DB = { sonar: [-1.2, -1.5, -2.8], command: [3.6, 2.2, 4.5] };   // plain is the reference
 const bursts = new WeakMap();   // ctx -> the gain nodes of bursts that may still be sounding
 // Plays one phrase and returns its gain node. Every sound of the phrase goes through that node, so stopAll can fade it out.
 export function play(ctx, level, set = currentSet()) {

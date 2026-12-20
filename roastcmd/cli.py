@@ -29,6 +29,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import planner
+from .archive import own_cooks
 from .limits import check_when
 from .engine import CookEngine
 from .models import Phase, Prediction, ProbeRole, Reading, Roast, Status
@@ -459,11 +460,11 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
     except Exception:
         pass
-    cooks = store.list_cooks()
     if a.cmd == "list":
-        for c in cooks:
+        for c in store.list_cooks():
             print(c)
         return 0
+    cooks = own_cooks(store)
     if a.cmd == "resume" or (a.cmd == "" and cooks and
                              input(f"Resume most recent cook {cooks[-1]}? (y/n) [n]: ").strip().lower().startswith("y")):
         cid = a.cook_id or (cooks[-1] if cooks else None)
