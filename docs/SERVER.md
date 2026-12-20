@@ -18,9 +18,10 @@ path), `--probes` (`data/probes.json`), `--data` (cooks directory; replay reads 
 writes to a temp dir unless given).
 
 Live mode without `--resume` starts with no cook (`cook_id: null`); start one from the setup
-page (`POST /api/cook`). The radio starts with the cook, and readings go to
-`data/cooks/<id>/` exactly as with the CLI. If rtl_433 fails, the server keeps running: you get
-a notice, `radio.running` turns false, and manual readings still work.
+page (`POST /api/cook`). With `--radio`, rtl_433 starts with the server, and each probe's readings
+go to `data/cooks/<id>/` of the cook that holds the probe (below). If rtl_433 fails, the server
+keeps running: you get a notice, `radio.running` turns false, and manual readings still work. Starting
+or resuming a cook tries the radio again.
 
 ## Several cooks at once
 
@@ -33,9 +34,32 @@ holding one without changing its files.
 Today's pages do not take a cook id yet. They work as before while one cook is active. With two,
 their requests get a 409 listing the cook ids, and the pages show nothing until one cook is closed.
 
-**Radio, for now:** one rtl_433 per server, run by the first cook started with `--radio`. Later cooks
-get a notice and take manual readings until that cook is closed; the radio does not move to
-them. Sharing the radio between cooks and assigning probes to them is #98.
+### One radio, probes assigned to cooks
+
+The server runs one rtl_433 for every cook. `data/probes.json` says which transmitter is which
+probe (unchanged); the server says which cook holds each probe:
+
+* `POST /api/cook` takes the cook's probe ids: `{"probes": ["rib-1", "rib-2", "air-a"], ...}`.
+  If it names none and no other cook is running, the cook gets every probe in the map, as before.
+  With another cook running it must name them (`[]` for none).
+* A probe another running cook holds is refused (409) unless the request says `"move": [id]`, or,
+  for an oven air probe in an oven both cooks share, `"share": [id]`. A meat probe is in one cook only.
+* `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`
+  changes one during a cook. Readings already logged stay with the cook that had the probe then.
+* `GET /api/overview` lists every probe with the cooks holding it and its last reading.
+
+Each cook warns about its own probes going quiet; a stopped radio is one notice for everyone.
+
+Files in `data/radio/` (gitignored, next to `data/cooks/`):
+
+| File | What |
+|---|---|
+| `assignments.jsonl` | Every change of which cook holds which probe, with its time. Read at startup, so a restart (then `--resume`) gives each cook its probes back. |
+| `unassigned.jsonl` | Readings from probes in the map that no running cook holds. They never enter a cook. |
+| `rtl433_raw-YYYY-MM-DD.jsonl` | Everything rtl_433 printed, one file a day. Cooks from before keep theirs in their own folder. |
+
+The CLI (`python -m roastcmd.cli ... --radio`) runs the same radio for its one cook, which gets
+every probe, and also writes its raw log to `data/radio/`.
 
 After a restart, `--resume A B` (or `--ask-resume`, which offers every unfinished cook from the last
 24 h) brings back several cooks.
@@ -45,8 +69,8 @@ if from the radio (`tp08s-1`, `tp08s-2`, `tp07s-1`, source `sim`), and the phase
 their own: `in` 3 min after start, `pull` when the simulated probe hits 118 F, `preheat` 2 min
 later, `sear` when both the rest and the preheat are over, then `done`. After that the demo
 holds, or with `--loop` it starts a new cook. Replay does the same with
-`data/cooks/<id>/readings.jsonl` and `events.jsonl` (and `rtl433_raw.jsonl` when the readings file
-has no radio readings), into a temp copy.
+`data/cooks/<id>/readings.jsonl` and `events.jsonl` (and the cook folder's `rtl433_raw.jsonl`, for old
+cooks whose readings file has no radio readings), into a temp copy.
 
 ## Copying a cook to another machine
 
@@ -59,7 +83,8 @@ The server does the same with `GET /api/cooks/{id}/export` and `POST /api/cooks/
 control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 
 * The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it can hold a neighbour's
-  thermometer ids. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
+  thermometer ids. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
+  reading or event to 5 min after its last), or from the cook's folder for a cook from before. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
 * An import never replaces or merges with a cook. If the id is taken, the cook gets a new one (`...-2`).
 * An imported cook has an `imported.json` in its folder, with its original id and the import time. "Resume
   the latest cook" (`--resume`, `--ask-resume`, the API and the CLI) skips it; replay it, or resume it by id.

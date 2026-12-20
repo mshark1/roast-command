@@ -239,7 +239,12 @@ python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --
   3 min, you get a warning.
 * Put the meat probes in the roast before starting: meat readings before `in` count as the
   starting temperature.
-* The raw radio data is saved to `data/cooks/<id>/rtl433_raw.jsonl`.
+* The raw radio data is saved to `data/radio/rtl433_raw-YYYY-MM-DD.jsonl`, one file a day for
+  every cook (older cooks have theirs in `data/cooks/<id>/rtl433_raw.jsonl`). `python -m
+  roastcmd.archive export COOK_ID --raw` cuts it to one cook.
+* With the web server, one radio serves several cooks, and each probe belongs to a cook (two ovens:
+  each its own meat probes and air probe; one oven: the air probe shared). See `docs/SERVER.md`,
+  "One radio, probes assigned to cooks".
 * **Battery changes are picked up automatically.** A ThermoPro under a new id is adopted, and
   `data/probes.json` rewritten, when all of these hold:
   * the old id has been silent for 2 min (or was never heard since startup);

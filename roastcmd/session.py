@@ -1,4 +1,4 @@
-"""UI-agnostic cook session: engine + cook store + undo + radio + probe health.
+"""UI-agnostic cook session: engine + cook store + undo + probe health.
 
 Shared by the CLI (`roastcmd.cli.Session`) and the web server (`roastcmd.server`). No printing:
 everything a UI needs to show is returned as text or sent to listeners as events:
@@ -25,6 +25,7 @@ from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .planner import has_sear
 from .profiles import safe_temp_f
+from .radio import RadioError  # noqa: F401  (was defined here; the radio itself is in radio.py)
 from .spikes import SpikeFilter
 from .store import CookStore, _dt, signal_to_dict
 
@@ -69,10 +70,6 @@ class VirtualClock:
         return seconds / self.speed
 
 
-class RadioError(RuntimeError):
-    pass
-
-
 class CookSession:
     def __init__(self, store: CookStore, cid: str, eng: CookEngine, clock=None):
         self.store, self.cid, self.eng = store, cid, eng
@@ -83,16 +80,13 @@ class CookSession:
         self._ids = itertools.count(1)
         # probe health, from every reading (radio, manual, sim)
         self.probe_last: dict[str, Reading] = {}
-        # radio
-        self.radio = None  # Rtl433Source
-        self.radio_started: datetime | None = None
-        self.radio_gain: float | None = None
-        self.radio_running = False
+        # the radio probes this cook holds; the radio itself belongs to the hub or CLI (radio.py)
+        self.radio_started: datetime | None = None  # listening for this cook's probes since
         self.radio_last_packet: datetime | None = None
-        self.radio_expected: dict[str, str] = {}  # probe_id -> role, from the probe map
+        self.radio_expected: dict[str, str] = {}  # probe_id -> role
         self.radio_labels: dict[str, str] = {}
         self.radio_dropped: set[str] = set()
-        self._stop = threading.Event()
+        self.radio_released: set[str] = set()  # moved to another cook: not shown any more
         # predictions
         self.prediction: Prediction | None = None
         self.prediction_history: list[dict[str, Any]] = []
@@ -324,7 +318,8 @@ class CookSession:
     def probes(self, now: datetime | None = None) -> list[dict[str, Any]]:
         with self.lock:
             now = now or self.now()
-            ids = list(self.radio_expected) + [p for p in self.probe_last if p not in self.radio_expected]
+            ids = list(self.radio_expected) + [p for p in self.probe_last
+                                               if p not in self.radio_expected and p not in self.radio_released]
             out, n_role = [], {"meat": 0, "ambient": 0}
             for pid in ids:
                 last = self.probe_last.get(pid)
@@ -344,73 +339,34 @@ class CookSession:
                             "signal": signal_to_dict(last.signal) if last and last.signal else None})
             return out
 
-    # ------------------------------------------------------------------ radio
-    def start_radio(self, exe: str, probes_path: str, gain: float | None = None,
-                    watch_every_s: float = 20.0) -> list[tuple[str, str]]:
-        """Start rtl_433. Returns [(probe_id, role)]; raises RadioError with a user-facing text."""
-        from .ingest.rtl433 import DEFAULT_ARGS, AutoRelinker, ProbeMap, Rtl433Source
-        try:
-            pm = ProbeMap.load(probes_path)
-        except (OSError, ValueError, KeyError) as e:
-            raise RadioError(f"can't load probe map {probes_path}: {e}\n"
-                             "    run: python -m roastcmd.ingest.rtl433 discover --exe C:\\rtl_433\\rtl_433.exe") from e
-        if not len(pm):
-            raise RadioError(f"{probes_path} has no probes; run discover first")
+    # ------------------------------------------------------------------ radio probes
+    def expect_probes(self, expected: dict[str, str], labels: dict[str, str],
+                      since: datetime | None) -> None:
+        """The radio probes this cook holds (probe_id -> role), listened for since `since` (None:
+        the radio is not running). A probe it no longer holds stops being shown."""
         with self.lock:
-            self.radio_expected = {a.probe_id: a.role.value for a in pm.assignments}
-            self.radio_labels = {a.probe_id: a.label for a in pm.assignments if a.label}
+            self.radio_released |= set(self.radio_expected) - set(expected)
+            self.radio_released -= set(expected)
+            self.radio_expected = dict(expected)
+            self.radio_labels = {p: labels[p] for p in expected if p in labels}
+            self.radio_started = since
+            self.radio_dropped &= set(expected)
+        self.changed("probe")
 
-        def relinked(model: str, old: str, new: str) -> None:
-            self.notice(f"{model} changed id {old} -> {new} (new batteries?). Following it; "
-                        f"probe map updated.")
-
-        relinker = AutoRelinker(pm, save_path=probes_path, on_relink=relinked,
-                                on_warning=lambda t: self.notice(t, "warn"))
-        args = list(DEFAULT_ARGS)
-        if gain is not None:
-            args[args.index("-g") + 1] = f"{gain:g}"
-        self.radio_gain = gain if gain is not None else float(args[args.index("-g") + 1])
-        self.radio = Rtl433Source(pm, exe=exe, args=args, relinker=relinker,
-                                  raw_log_path=self.store.path(self.cid) / "rtl433_raw.jsonl",
-                                  on_unmapped=None)
-        self.radio_started = self.now()
-        self._stop.clear()
-        self.radio.start(self.ingest_reading)
-        self.radio_running = True
-        threading.Thread(target=self._radio_watch, args=(watch_every_s,), daemon=True,
-                         name="radio-watch").start()
-        self.changed("radio")
-        return list(self.radio_expected.items())
-
-    def _radio_watch(self, every_s: float) -> None:
-        while not self._stop.wait(every_s):
-            if not self.check_radio():
-                return
-
-    def check_radio(self) -> bool:
-        """Dropout / crash check. Returns False once the radio has stopped."""
-        now = self.now()
-        thread = getattr(self.radio, "_thread", None)
-        if thread is not None and not thread.is_alive():
-            self.radio_running = False
-            self.notice("radio stopped (rtl_433 missing or crashed?). Manual entry still works.", "alarm")
-            self.changed("radio")
-            return False
-        for pid in self.radio_expected:
-            last = self.probe_last.get(pid)
-            since = last.t if last else self.radio_started
-            if since and (now - since) > STALE_AFTER and pid not in self.radio_dropped:
-                self.radio_dropped.add(pid)
-                self.notice(f"nothing from {pid} for {int((now - since).total_seconds()) // 60} min "
-                            "(out of range, probe unplugged, or batteries?). "
-                            "New batteries are picked up automatically.", "warn")
-                self.changed("probe")
-        return True
-
-    def stop_radio(self) -> None:
-        self._stop.set()
-        if self.radio is not None:
-            self.radio.stop(timeout=2)
-        self.radio_running = False
-
-    stop = stop_radio
+    def check_probes(self, now: datetime | None = None) -> None:
+        """Warn once about each of this cook's radio probes that has gone quiet."""
+        now = now or self.now()
+        with self.lock:
+            quiet = []
+            for pid in self.radio_expected:
+                last = self.probe_last.get(pid)
+                since = last.t if last else self.radio_started
+                if since and (now - since) > STALE_AFTER and pid not in self.radio_dropped:
+                    self.radio_dropped.add(pid)
+                    quiet.append((pid, since))
+        for pid, since in quiet:
+            self.notice(f"nothing from {pid} for {int((now - since).total_seconds()) // 60} min "
+                        "(out of range, probe unplugged, or batteries?). "
+                        "New batteries are picked up automatically.", "warn")
+        if quiet:
+            self.changed("probe")

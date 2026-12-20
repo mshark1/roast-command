@@ -290,26 +290,3 @@ def test_demo_keeps_one_cook_and_lets_another_start(tmp_path):
         assert hub.cook_ids() == demo + [other]
         assert c.get(f"/api/cooks/{demo[0]}/state").json()["mode"] == "demo"
 
-
-def test_only_the_first_cook_runs_the_radio(tmp_path, monkeypatch):
-    """Until #98 shares the radio: one rtl_433, owned by the first cook started with it."""
-    from roastcmd.session import CookSession
-    started = []
-
-    def fake_start(self, exe, probes, gain=None):
-        started.append(self.cid)
-        self.radio, self.radio_running = object(), True
-        return []
-    monkeypatch.setattr(CookSession, "start_radio", fake_start)
-    monkeypatch.setattr(CookSession, "stop", lambda self: setattr(self, "radio_running", False))
-    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key=KEY, radio={"exe": "x", "probes": "p"})
-    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
-        a = start(c, RIB)
-        with c.websocket_connect(f"/ws?cook={a}") as ws:
-            ws.receive_json()
-            b = start(c, LOIN)
-            n = wait_for(ws, lambda m: m["type"] == "notice" and m["cook_id"] == b)
-            assert "reading probes for cook " + a in n["text"] and n["level"] == "warn"
-        assert started == [a]
-        assert [x["radio"] for x in c.get("/api/overview").json()["cooks"]] == [True, False]
-        assert c.get(f"/api/cooks/{b}/state").json()["radio"]["running"] is False

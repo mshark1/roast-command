@@ -1,0 +1,267 @@
+"""One radio for every cook (#98): each reading goes to the cooks holding its probe."""
+import io
+import json
+import sys
+import time
+import zipfile
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from roastcmd import archive
+from roastcmd.models import Phase, ProbeRole, Reading
+from roastcmd.radio import ProbeAssignments, raw_lines_between, raw_log_path
+from roastcmd.server.app import Hub, create_app
+from roastcmd.store import CookStore
+
+FIX = Path(__file__).parent / "fixtures"
+KEY = "k3y"
+H = {"X-Roast-Key": KEY}
+RIB = {"roast": {"weight_lb": 9, "length_in": 9, "girth_in": 19, "ribs": 4, "start_temp_f": 38},
+       "plan": {"dinner_time": "2030-01-01T18:30:00-08:00"}, "label": "rib"}
+LOIN = {"roast": {"weight_lb": 4, "length_in": 10, "girth_in": 13, "start_temp_f": 40},
+        "plan": {"profile": "top-loin-low-slow", "dinner_time": "2030-01-01T19:00:00-08:00"}, "label": "loin"}
+# Two ovens: a TP-08S (two meat probes) and a TP-07S (oven air) in each.
+SIX = {"version": 1, "probes": [
+    {"model": "Thermopro-TP12", "id": 56, "probe": 1, "probe_id": "rib-1", "role": "meat", "label": "rib center"},
+    {"model": "Thermopro-TP12", "id": 56, "probe": 2, "probe_id": "rib-2", "role": "meat"},
+    {"model": "Thermopro-TP12", "id": 57, "probe": 1, "probe_id": "loin-1", "role": "meat"},
+    {"model": "Thermopro-TP12", "id": 57, "probe": 2, "probe_id": "loin-2", "role": "meat"},
+    {"model": "Thermopro-TP11", "id": 3508, "probe": 1, "probe_id": "air-a", "role": "ambient", "label": "oven A"},
+    {"model": "Thermopro-TP11", "id": 3509, "probe": 1, "probe_id": "air-b", "role": "ambient", "label": "oven B"}]}
+QUIET = [sys.executable, "-c", "import time; time.sleep(60)"]   # an rtl_433 that hears nothing
+
+
+def radio_hub(tmp_path, probes=SIX, argv=QUIET):
+    pfile = tmp_path / "probes.json"
+    pfile.write_text(json.dumps(probes), encoding="utf-8")
+    cfg = {"exe": argv[0], "probes": str(pfile), "args": argv[1:], "max_restarts": 0}
+    return Hub(CookStore(tmp_path / "cooks"), mode="live", key=KEY, radio=cfg)
+
+
+@pytest.fixture
+def two_ovens(tmp_path):
+    hub = radio_hub(tmp_path)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        yield c, hub
+
+
+def start(c, body, **probes):
+    r = c.post("/api/cook", json={**body, **probes}, headers=H)
+    assert r.status_code == 200, r.json()
+    return r.json()["cook_id"]
+
+
+def hear(hub, pid, temp, t=None):
+    role = ProbeRole.AMBIENT if pid.startswith("air") else ProbeRole.MEAT
+    hub._on_radio_reading(Reading(t or datetime.now().astimezone(), pid, role, temp, "rtl_433"))
+
+
+def temps(hub, cid):
+    return {(r.probe_id, r.temp_f) for r in hub.store.load(cid)[2]}
+
+
+def test_two_cooks_in_two_ovens_get_only_their_probes(two_ovens):
+    c, hub = two_ovens
+    a = start(c, RIB, probes=["rib-1", "rib-2", "air-a"])
+    b = start(c, LOIN, probes=["loin-1", "loin-2", "air-b"])
+    for pid, f in (("rib-1", 41), ("rib-2", 42), ("air-a", 240), ("loin-1", 43), ("loin-2", 44), ("air-b", 260)):
+        hear(hub, pid, f)
+    assert temps(hub, a) == {("rib-1", 41), ("rib-2", 42), ("air-a", 240)}
+    assert temps(hub, b) == {("loin-1", 43), ("loin-2", 44), ("air-b", 260)}
+    sa, sb = (c.get(f"/api/cooks/{x}/state").json() for x in (a, b))
+    assert [p["probe_id"] for p in sa["probes"]] == ["rib-1", "rib-2", "air-a"]
+    assert [p["label"] for p in sa["probes"]] == ["rib center", "probe 2", "oven A"]
+    assert [p["probe_id"] for p in sb["probes"]] == ["loin-1", "loin-2", "air-b"]
+    assert sa["radio"]["running"] and sa["radio"]["enabled"]
+    ov = c.get("/api/overview").json()
+    assert {p["probe_id"]: p["cook_ids"] for p in ov["probes"]} == {
+        "rib-1": [a], "rib-2": [a], "loin-1": [b], "loin-2": [b], "air-a": [a], "air-b": [b]}
+    assert [x["probe_ids"] for x in ov["cooks"]] == [["rib-1", "rib-2", "air-a"], ["loin-1", "loin-2", "air-b"]]
+
+
+def test_a_shared_air_probe_reaches_both_cooks(two_ovens):
+    c, hub = two_ovens
+    a = start(c, RIB, probes=["rib-1", "air-a"])
+    r = c.post("/api/cook", json={**LOIN, "probes": ["loin-1", "air-a"]}, headers=H)
+    assert r.status_code == 409 and "air-a" in r.json()["message"]       # held: never taken silently
+    assert len(hub.store.list_cooks()) == 1
+    b = start(c, LOIN, probes=["loin-1", "air-a"], share=["air-a"])
+    hear(hub, "air-a", 250)
+    hear(hub, "rib-1", 50)
+    assert temps(hub, a) == {("air-a", 250), ("rib-1", 50)} and temps(hub, b) == {("air-a", 250)}
+    assert c.get("/api/overview").json()["probes"][4] | {"last_seen": None} == {
+        "probe_id": "air-a", "role": "ambient", "label": "oven A", "cook_ids": [a, b], "last_seen": None,
+        "last_temp_f": 250}
+    # a meat probe can't be shared
+    r = c.post("/api/cook", json={**RIB, "label": "x", "probes": ["rib-1"], "share": ["rib-1"]}, headers=H)
+    assert r.status_code == 400 and "meat probe" in r.json()["message"]
+    r = c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": b, "action": "share"}, headers=H)
+    assert r.status_code == 400 and "meat probe" in r.json()["message"]
+
+
+def test_moving_a_probe_mid_cook(two_ovens):
+    c, hub = two_ovens
+    a = start(c, RIB, probes=["rib-1", "rib-2", "air-a"])
+    b = start(c, LOIN, probes=["loin-1", "air-b"])
+    hear(hub, "rib-2", 60)
+    r = c.post("/api/probes/assign", json={"probe_id": "rib-2", "cook_id": b, "action": "move"}, headers=H).json()
+    assert r == {"ok": True, "message": f"rib-2 now in {b}", "cook_ids": [b]}
+    hear(hub, "rib-2", 45)
+    assert ("rib-2", 60) in temps(hub, a) and ("rib-2", 45) not in temps(hub, a)   # history stays
+    assert ("rib-2", 45) in temps(hub, b) and ("rib-2", 60) not in temps(hub, b)
+    assert "rib-2" not in [p["probe_id"] for p in c.get(f"/api/cooks/{a}/state").json()["probes"]]
+    assert "rib-2" in [p["probe_id"] for p in c.get(f"/api/cooks/{b}/state").json()["probes"]]
+    # a second cook must name its probes, and the first cook's are refused unless moved
+    r = c.post("/api/cook", json={**RIB, "label": "c"}, headers=H)
+    assert r.status_code == 400 and "name this cook's probes" in r.json()["message"]
+    r = c.post("/api/cook", json={**RIB, "label": "c", "probes": ["rib-1"]}, headers=H)
+    assert r.status_code == 409
+    cid = start(c, RIB, label="c", probes=["rib-1"], move=["rib-1"])
+    assert hub.assignments.holders("rib-1") == [cid]
+    # remove, and the API's refusals
+    r = c.post("/api/probes/assign", json={"probe_id": "air-b", "cook_id": b, "action": "remove"}, headers=H).json()
+    assert r["message"] == "air-b is unassigned"
+    for body, status in (({"probe_id": "nope", "cook_id": a}, 400),
+                         ({"probe_id": "air-b", "cook_id": "20300101-0000-x"}, 404),
+                         ({"probe_id": "air-b", "cook_id": a, "action": "steal"}, 400),
+                         ({"probe_id": 5, "cook_id": a}, 400)):
+        assert c.post("/api/probes/assign", json=body, headers=H).status_code == status, body
+    assert c.post("/api/probes/assign", json={"probe_id": "air-b", "cook_id": a}).status_code == 403
+
+
+def test_unassigned_readings_are_logged_and_never_enter_a_cook(two_ovens):
+    c, hub = two_ovens
+    hear(hub, "air-b", 70)                                     # before any cook
+    a = start(c, RIB, probes=["rib-1", "air-a"])
+    hear(hub, "loin-1", 41)
+    hear(hub, "rib-1", 42)
+    assert temps(hub, a) == {("rib-1", 42)}
+    lines = [json.loads(x) for x in (hub.radio_dir / "unassigned.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [(x["probe_id"], x["temp_f"]) for x in lines] == [("air-b", 70), ("loin-1", 41)]
+    ov = {p["probe_id"]: p for p in c.get("/api/overview").json()["probes"]}
+    assert ov["loin-1"]["cook_ids"] == [] and ov["loin-1"]["last_temp_f"] == 41
+    assert ov["rib-2"]["cook_ids"] == [] and ov["rib-2"]["last_seen"] is None
+
+
+def test_first_cook_gets_every_probe(two_ovens):
+    c, hub = two_ovens
+    a = start(c, RIB)
+    assert sorted(hub.assignments.probes_of(a)) == sorted(p["probe_id"] for p in SIX["probes"])
+    assert c.post("/api/cook", json={**RIB, "label": "x", "probes": ["nope"]}, headers=H).status_code == 400
+    assert c.post("/api/cook", json={**RIB, "label": "x", "probes": "rib-1"}, headers=H).status_code == 400
+    assert hub.store.list_cooks() == [a]                       # nothing left on disk by a refusal
+
+
+def test_restart_restores_assignments(tmp_path):
+    hub = radio_hub(tmp_path)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        a = start(c, RIB, probes=["rib-1", "air-a"])
+        b = start(c, LOIN, probes=["loin-1", "air-a"], share=["air-a"])
+        c.post("/api/probes/assign", json={"probe_id": "rib-2", "cook_id": b, "action": "move"}, headers=H)
+    lines = (tmp_path / "radio" / "assignments.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 5 and all(set(json.loads(x)) == {"t", "probe_id", "cook_id", "on"} for x in lines)
+    hub2 = radio_hub(tmp_path)
+    with TestClient(create_app(hub2, web_dir=tmp_path / "web")) as c:
+        for cid in (a, b):
+            assert c.post("/api/cook/resume", json={"cook_id": cid}, headers=H).json()["ok"]
+        assert sorted(hub2.assignments.probes_of(a)) == ["air-a", "rib-1"]
+        assert sorted(hub2.assignments.probes_of(b)) == ["air-a", "loin-1", "rib-2"]
+        hear(hub2, "air-a", 255)
+        hear(hub2, "rib-2", 47)
+        assert temps(hub2, a) == {("air-a", 255)} and temps(hub2, b) == {("air-a", 255), ("rib-2", 47)}
+
+
+def test_assignment_log_skips_a_half_written_line(tmp_path):
+    p = tmp_path / "assignments.jsonl"
+    t = datetime(2026, 12, 24, 13, 0).astimezone()
+    pa = ProbeAssignments(p)
+    pa.set("air-a", "x", True, t)
+    pa.set("air-a", "y", True, t)
+    pa.set("air-a", "x", False, t + timedelta(hours=1))
+    pa.set("air-a", "y", True, t)                              # no change: not logged
+    with open(p, "a", encoding="utf-8") as f:
+        f.write('{"t": "2026-12-24T15:00')
+    again = ProbeAssignments(p)
+    assert again.holders("air-a") == ["y"] and len(again.records) == 3
+    assert again.since("air-a", "y") == t
+
+
+def test_readings_from_a_replayed_radio_session_are_routed(tmp_path):
+    """rtl_433 stand-in: waits until both cooks exist, then prints tests/fixtures/rtl433_session.jsonl."""
+    code = "import sys, time; time.sleep(1.0); sys.stdout.write(open(sys.argv[1], encoding='utf-8').read())"
+    probes = json.loads((FIX / "probes.json").read_text(encoding="utf-8"))
+    hub = radio_hub(tmp_path, probes, [sys.executable, "-c", code, str(FIX / "rtl433_session.jsonl")])
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        a = start(c, RIB, probes=["tp08s-1", "tp07s-1"])
+        b = start(c, LOIN, probes=["tp07s-1"], share=["tp07s-1"])
+        end = time.monotonic() + 15
+        while time.monotonic() < end and not (hub.radio_dir / "unassigned.jsonl").exists():
+            time.sleep(0.1)
+        time.sleep(0.3)
+        ra, rb = hub.store.load(a)[2], hub.store.load(b)[2]
+        assert {r.probe_id for r in ra} == {"tp08s-1", "tp07s-1"} and {r.probe_id for r in rb} == {"tp07s-1"}
+        assert [r.temp_f for r in ra if r.probe_id == "tp07s-1"] == [r.temp_f for r in rb]
+        assert all(r.source == "rtl_433" for r in ra + rb)
+        un = (hub.radio_dir / "unassigned.jsonl").read_text(encoding="utf-8")
+        assert '"tp08s-2"' in un and '"201"' not in un            # a neighbour's TP12 is not a probe of ours
+        raw = list(hub.radio_dir.glob("rtl433_raw-*.jsonl"))
+        assert len(raw) == 1 and len(raw[0].read_text(encoding="utf-8").splitlines()) == 12
+        assert not (hub.store.path(a) / archive.RAW).exists()   # the raw log is no longer in the cook folder
+
+
+def test_raw_export_takes_the_cooks_time_span_from_the_radio_log(tmp_path):
+    store = CookStore(tmp_path / "cooks")
+    t0 = datetime(2026, 12, 24, 13, 0).astimezone()
+    hub = Hub(store, key=KEY)
+    cid = hub.new_cook(RIB)
+    s = hub.find(cid)
+    s.ingest_reading(Reading(t0, "rib-1", ProbeRole.MEAT, 40.0, "rtl_433"))
+    s.add_event(Phase.REST, t0 + timedelta(hours=3))
+
+    def line(t, i):
+        return json.dumps({"time": t.replace(tzinfo=None).isoformat(sep=" "), "model": "Thermopro-TP12", "id": i})
+    folder = tmp_path / "radio"
+    folder.mkdir()
+    before, inside, after = t0 - timedelta(hours=2), t0 + timedelta(hours=1), t0 + timedelta(hours=5)
+    raw_log_path(folder, t0.date()).write_text("\n".join(line(x, i) for i, x in enumerate((before, inside, after)))
+                                               + "\nnot json\n", encoding="utf-8")
+    assert [json.loads(x)["id"] for x in raw_lines_between(folder, t0, t0 + timedelta(hours=3))] == [1]
+    z = zipfile.ZipFile(io.BytesIO(archive.export_cook(store, cid, raw=True)))
+    assert [json.loads(x)["id"] for x in z.read(archive.RAW).decode().splitlines()] == [1]
+    assert archive.RAW not in zipfile.ZipFile(io.BytesIO(archive.export_cook(store, cid))).namelist()
+    # a cook from before keeps its own raw log
+    (store.path(cid) / archive.RAW).write_text(line(before, 9) + "\n", encoding="utf-8")
+    z = zipfile.ZipFile(io.BytesIO(archive.export_cook(store, cid, raw=True)))
+    assert [json.loads(x)["id"] for x in z.read(archive.RAW).decode().splitlines()] == [9]
+
+
+def test_cli_radio_still_works(tmp_path, monkeypatch):
+    """The CLI runs the same radio for its one cook, which holds every probe."""
+    from roastcmd.cli import Session
+    from roastcmd.engine import CookEngine
+    from roastcmd.ingest import rtl433
+    from roastcmd.models import Roast
+    from roastcmd.profiles import plan_for
+    code = ("import sys, time; sys.stdout.write(open(sys.argv[1], encoding='utf-8').read()); "
+            "sys.stdout.flush(); time.sleep(30)")
+    monkeypatch.setattr(rtl433, "DEFAULT_ARGS", ("-c", code, str(FIX / "rtl433_session.jsonl"), "-g", "30"))
+    pfile = tmp_path / "probes.json"
+    pfile.write_text((FIX / "probes.json").read_text(encoding="utf-8"), encoding="utf-8")
+    store = CookStore(tmp_path / "cooks")
+    roast, plan = Roast(9, 9, 19, ribs=4, start_temp_f=38), plan_for()
+    s = Session(store, store.create(roast, plan, datetime.now().astimezone()), CookEngine(roast, plan))
+    try:
+        assert s.start_radio(sys.executable, str(pfile), refresh_min=0)
+        end = time.monotonic() + 15
+        while time.monotonic() < end and len({r.probe_id for r in s.eng.readings}) < 3:
+            time.sleep(0.1)
+        assert {r.probe_id for r in s.eng.readings} == {"tp08s-1", "tp08s-2", "tp07s-1"}
+        assert s.radio.running and s.radio.gain == 30
+        assert list(s.core.radio_expected) == ["tp08s-1", "tp08s-2", "tp07s-1"]
+        assert list((tmp_path / "radio").glob("rtl433_raw-*.jsonl"))
+    finally:
+        s.stop_radio()
+    assert not s.radio.running

@@ -62,6 +62,13 @@ closed. A page that gets either should let the person pick a cook (the overview)
 // Overview
 {
   "now": "...", "speed": 1, "mode": "live", "can_control": false,
+  "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "..." },  // the one radio
+  "probes": [                         // every probe in data/probes.json; [] without --radio
+    { "probe_id": "tp07s-1", "role": "ambient", "label": "oven air",
+      "cook_ids": ["20261224-1340-rib"],   // active cooks holding it; [] = unassigned: its readings
+                                           // go to data/radio/unassigned.jsonl, not into a cook
+      "last_seen": "...", "last_temp_f": 251.0 }   // last radio reading, assigned or not; or null
+  ],
   "cooks": [                          // active cooks, in the order they were started
     { "cook_id": "20261224-1340-rib", "name": "Prime rib, medium-rare",  // name: as State.cook_name
       "phase": "low_roast",           // null only while the cook has been busy since it started
@@ -71,7 +78,7 @@ closed. A page that gets either should let the person pick a cook (the overview)
       "oven_setpoint_f": 250, "pull_temp_f": 118,
       "status": "on_track",           // prediction.status, or null before the first prediction
       "pull_time": "...", "dinner_ready_time": "...",   // from the prediction, or null
-      "radio": true }                 // this cook is reading probes from the radio
+      "probe_ids": ["tp08s-1", "tp08s-2", "tp07s-1"] }   // radio probes this cook holds
   ],
   "resumable": ["20261223-1700-loin"] // unfinished cooks from the last 24 h that are not active
 }
@@ -96,7 +103,8 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     and a repeating alarm for `alarm` (`web/js/alerts.js`); `level` is the contract for that.
     Notices from **every** cook go to **every** socket, so an alarm for one cook shows on the
     other's pages: `cook_id` and `cook_name` say which cook it is about (null: about none, e.g.
-    the server). The text does not name the cook; with several cooks, pages should show
+    the server, or the radio: a relink or a stopped radio). A quiet probe is a notice of the cook that
+    holds it. The text does not name the cook; with several cooks, pages should show
     `cook_name` with it. `id` is unique across cooks.
   `readings` and `state` go only to sockets of their cook, and to bare sockets while it is the
   only active cook.
@@ -150,6 +158,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
     { "phase": "rest", "start": "...", "estimated": true }
   ],
   "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "..." },
+                                     // enabled/running/gain: the server's one radio. last_packet: the last
+                                     // radio reading from a probe this cook holds (no cook: from any probe)
   "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, and for chicken
 }
 ```
@@ -201,8 +211,19 @@ pushed `state` update.
 | `undo` | `{}` | `undo` |
 
 Other endpoints:
-* `POST /api/cook` starts a new cook from `{roast: {...}, plan: {...}, label?}`, alongside any active
-  cooks (it closes the ones already `done`), and returns `{ok, message, cook_id}`. `plan.profile` is the
+* `POST /api/cook` starts a new cook from `{roast: {...}, plan: {...}, label?, probes?, move?, share?}`,
+  alongside any active cooks (it closes the ones already `done`), and returns `{ok, message, cook_id, probe_ids}`.
+  `probes` is the list of radio probe ids the cook holds. Left out: with no other cook running, every probe
+  in the map (as before); with one running, a 400 asking for them (`[]`: none). A probe another running cook
+  holds is a 409 unless it is also in `move` (the other cook loses it) or, for an `ambient` probe, `share`
+  (both cooks get its readings: one oven). A meat probe can't be shared (400). Without `--radio`, naming
+  probes is a 400.
+* `POST /api/probes/assign` (control key) with `{"probe_id": str, "cook_id": str | null, "action": "move" |
+  "share" | "remove"}` changes one probe during a cook. `move` (the default) gives it to that cook only,
+  `share` adds that cook (`ambient` probes only, while another cook holds it), `remove` takes it from that cook
+  (`cook_id` null: from every cook). Readings already logged stay with the cook that had the probe then.
+  Returns `{ok, message, cook_ids}`, the active cooks holding it now. 400 for an unknown probe or action, 404
+  for a cook that is not active. `plan.profile` is the
   profile id (default: the first profile); its defaults, from `roastcmd/profiles.py`, fill in any plan
   field left out, plus `roast.cut` and `roast.bone_in`. An unknown id is a 400.
 * `GET /api/profiles` returns `profiles.catalog()`: `{default: id, profiles: [...]}`. Each profile has
