@@ -19,6 +19,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
+from .alerts import pull_alerts
 from .engine import CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
@@ -95,6 +96,7 @@ class CookSession:
         # predictions
         self.prediction: Prediction | None = None
         self.prediction_history: list[dict[str, Any]] = []
+        self.alerts_fired: set[str] = set()  # pull alerts already raised (alerts.pull_alerts)
         self._restore_history()
         for r in eng.readings:
             self.probe_last[r.probe_id] = r
@@ -275,7 +277,10 @@ class CookSession:
                 except OSError:
                     pass
             self._add_history(vars(p))
+            due = pull_alerts(p, self.eng.phase_at(now), self.alerts_fired)
         self.changed("prediction")
+        for level, text in due:
+            self.notice(text, level)
         return p
 
     def _add_history(self, p: dict[str, Any]) -> None:

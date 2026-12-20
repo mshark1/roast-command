@@ -155,3 +155,19 @@ def test_a_hand_edited_signal_does_not_lose_the_reading(tmp_path):
         assert r.temp_f == 40.0
     assert reading_from_dict({**base, "signal": "loud"}).signal is None
     assert reading_from_dict({**base, "signal": {"scale": "dbfs", "rssi_db": "x"}}).signal.rssi_db is None
+
+
+def test_pull_alerts_reach_listeners_once(cook):
+    from roastcmd.models import PhaseEvent
+    store, cid, clock = cook
+    eng = CookEngine(ROAST, plan_for(None))
+    s = CookSession(store, cid, eng, clock=clock)
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    got = []
+    s.listeners.append(lambda ev: got.append(ev) if ev["type"] == "notice" else None)
+    for m in range(0, 5):
+        s.ingest_reading(Reading(at(10 + m), "tp08s-1", ProbeRole.MEAT, 117.0 + m, "rtl_433"))
+    s.predict(at(15))
+    s.predict(at(16))
+    alarms = [e for e in got if e["level"] == "alarm"]
+    assert len(alarms) == 1 and alarms[0]["text"].startswith("Pull the roast now.")
