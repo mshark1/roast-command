@@ -190,4 +190,15 @@ def test_complete_banner_facts_come_only_from_the_cook(browser, site):
     assert full[0].startswith("In the oven at 1:40") and "Pulled at 4:04" in full[1] and "target 118" in full[1]
     assert "8 min before the 7:00" in full[2]
     assert len(sparse) == 1 and sparse[0].startswith("Served at 6:52")   # no pull or start event: nothing is invented
+
+
+def test_header_keys_stay_on_screen_with_a_wider_font(browser, site):
+    """CI has no Bahnschrift, so its header text is wider than on the developer machines."""
+    page = browser.new_page(viewport={"width": 1512, "height": 860})
+    page.goto(f"{site}/index.html?fixture=1")
+    page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
+    page.wait_for_timeout(1500)
+    box = page.locator(".cog").bounding_box()
+    assert box["x"] + box["width"] <= 1512
+    assert page.evaluate("document.querySelector('header.top').scrollWidth <= document.querySelector('header.top').clientWidth")
     page.close()

@@ -25,3 +25,5 @@ header.top .tbtn,header.top .cog,header.top .snd{flex-shrink:0}
 .set-test{min-width:72px}
 /* on a 1280 px screen the annunciator chips go: the keys matter more (#84 is the fuller fix for this header) */
 @media (max-width:1360px){header.top .ann{display:none}}
+/* with a wider font the chips can still crowd the keys; they clip instead of pushing the keys off screen */
+header.top .ann{flex:0 1 auto;overflow:hidden;white-space:nowrap}
