@@ -111,7 +111,7 @@ export const SETS = {
 const PREF = 'rc-soundset';
 const DEFAULT_SET = 'sonar';
 export function currentSet() {
-  try { return SETS[localStorage.getItem(PREF)] ? localStorage.getItem(PREF) : DEFAULT_SET; } catch (e) { return DEFAULT_SET; }
+  try { const v = localStorage.getItem(PREF); return Object.hasOwn(SETS, v) ? v : DEFAULT_SET; } catch (e) { return DEFAULT_SET; }
 }
 export function chooseSet(k) { try { localStorage.setItem(PREF, k); } catch (e) { /* storage blocked */ } }
 
@@ -119,11 +119,28 @@ const buses = new WeakMap();
 // Per-set trim in dB for [info, warn, alarm], measured with audio-mcp so every set lands near
 // -32 / -26 / -25 LUFS (the Plain set's levels) and switching sets doesn't change how loud an alarm is.
 const TRIM_DB = { sonar: [-1.2, 1.5, 1.3], command: [3.6, 2.2, 4.5] };   // plain is the reference
+const bursts = new WeakMap();   // ctx -> the gain nodes of bursts that may still be sounding
+// Plays one phrase and returns its gain node. Every sound of the phrase goes through that node, so stopAll can fade it out.
 export function play(ctx, level, set = currentSet()) {
   const s = SETS[set] || SETS.plain;
   let out = ctx.destination;
   if (set !== 'plain') { if (!buses.has(ctx)) buses.set(ctx, echoBus(ctx)); out = buses.get(ctx); }
   const trim = (TRIM_DB[set] || [0, 0, 0])[['info', 'warn', 'alarm'].indexOf(level)] || 0;
-  if (trim) { const g = ctx.createGain(); g.gain.value = 10 ** (trim / 20); g.connect(out); out = g; }
-  s[level](ctx, out);
+  const g = ctx.createGain(); g.gain.value = 10 ** (trim / 20); g.connect(out);
+  if (!bursts.has(ctx)) bursts.set(ctx, new Set());
+  const live = bursts.get(ctx); live.add(g);
+  setTimeout(() => live.delete(g), 5000);   // longest phrase plus its echo
+  s[level](ctx, g);
+  return g;
+}
+
+// Stop what is playing now (SILENCE, or sound turned off): fade the bursts in 40 ms and cut the echo tail,
+// so notes scheduled for later in a phrase and the echo don't carry on.
+export function stopAll(ctx) {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  for (const g of bursts.get(ctx) || []) { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + 0.04); }
+  bursts.delete(ctx);
+  const bus = buses.get(ctx);
+  if (bus) { buses.delete(ctx); setTimeout(() => { try { bus.disconnect(); } catch (e) { /* already gone */ } }, 80); }
 }

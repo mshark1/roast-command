@@ -8,7 +8,7 @@
 //   import { initAlerts } from './alerts.js';
 //   initAlerts(store, { mount: element, keyClass: 'tbtn' });   // group: true puts the key in the shared .keys container
 import { esc } from './util.js';
-import { play } from './soundsets.js';
+import { play, stopAll } from './soundsets.js';
 
 const PREF = 'rc-sound';
 const ALARM_EVERY_MS = 6000;
@@ -82,6 +82,7 @@ function startAlarm(text) {
 }
 
 export function silence() {
+  stopAll(ctx);
   clearInterval(alarmTimer);
   alarmTimer = null;
   if (bannerEl) bannerEl.hidden = true;
