@@ -253,8 +253,8 @@ python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --
   them is silent, the new id is matched to that one by the rules above. If two or more are
   silent at once, the new id is adopted only when its temperatures carry on from exactly one
   of them and clearly not from the others: every other one must miss the 20 F / 80 F limit,
-  and miss it by at least half that limit more (10 F meat, 40 F oven) than the best match.
-  If the silent ones were reading close together, or one of them hasn't been heard in the
+  and miss it by at least a quarter of that limit more (5 F meat, 20 F oven) than the best
+  match. If the silent ones were reading close together, or one of them hasn't been heard in the
   last 30 min, the tool warns once and waits for `discover`. It decides on the new id's
   first readings and doesn't change its mind later, because the silent probes' last readings
   get older while the roast keeps cooking. Change one transmitter's batteries at a time and

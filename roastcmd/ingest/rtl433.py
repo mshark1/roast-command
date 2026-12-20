@@ -473,7 +473,7 @@ class AutoRelinker:
         min_packet_gap_s: float = 5.0,
         recent_s: float = 1800.0,
         continuity_f: dict[ProbeRole, float] | None = None,
-        match_margin: float = 0.5,
+        match_margin: float = 0.25,
         save_path: str | Path | None = None,
         on_relink: Callable[[str, str, str], None] | None = None,
         on_warning: Callable[[str], None] | None = None,
@@ -486,7 +486,7 @@ class AutoRelinker:
         self.recent_s = recent_s
         self.continuity_f = continuity_f or {ProbeRole.MEAT: 20.0, ProbeRole.AMBIENT: 80.0}
         # With several silent transmitters, the runner-up must miss by at least this many
-        # continuity tolerances more than the best fit (0.5: 10 F meat, 40 F air by default).
+        # continuity tolerances more than the best fit (0.25: 5 F meat, 20 F air by default).
         self.match_margin = match_margin
         self.save_path = None if save_path is None else Path(save_path)
         self.on_relink = on_relink

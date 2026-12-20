@@ -518,7 +518,7 @@ def test_two_tp08s_both_silent_and_newcomer_fits_either_is_not_adopted():
     pm = _six_probe_map()
     warnings = []
     lines = []
-    for i in range(10):  # two roasts only 5 F apart
+    for i in range(10):  # two roasts only 5 F apart: the newcomer fits both, at any margin
         lines.append(_tp12(T0 + _td(seconds=12 * i), 53, 40.0, 41.0))
         lines.append(_tp12(T0 + _td(seconds=12 * i + 5), 54, 43.0, 44.0))
     # both go quiet; a new id fits either roast
@@ -530,16 +530,40 @@ def test_two_tp08s_both_silent_and_newcomer_fits_either_is_not_adopted():
     assert all(r.t < T0.astimezone() + _td(minutes=5) for r in readings)
 
 
-def test_two_tp08s_both_silent_adopted_only_onto_the_clear_fit():
+def _both_silent(loin_c, newcomer_c, **kw):
+    """Rib's transmitter last read 40 C (104 F), loin's ``loin_c``; both go quiet, then a new id
+    reads ``newcomer_c`` on both probes. Returns (events, warnings, probe map)."""
     pm = _six_probe_map()
+    warnings = []
     lines = []
-    for i in range(10):  # rib about 40 C (104 F), loin about 55 C (131 F)
-        lines.append(_tp12(T0 + _td(seconds=12 * i), 53, 40.0, 41.0))
-        lines.append(_tp12(T0 + _td(seconds=12 * i + 5), 54, 55.0, 56.0))
-    lines += [_tp12(T0 + _td(minutes=5, seconds=12 * i), 118, 55.5, 56.0) for i in range(5)]
-    readings, events = _run(lines, pm)
-    assert events == [("Thermopro-TP12", "54", "118")]
+    for i in range(10):
+        lines.append(_tp12(T0 + _td(seconds=12 * i), 53, 40.0, 40.0))
+        lines.append(_tp12(T0 + _td(seconds=12 * i + 5), 54, loin_c, loin_c))
+    lines += [_tp12(T0 + _td(minutes=5, seconds=12 * i), 118, newcomer_c, newcomer_c) for i in range(5)]
+    _, events = _run(lines, pm, on_warning=warnings.append, **kw)
+    return events, warnings, pm
+
+
+def test_two_tp08s_both_silent_adopted_only_onto_the_clear_fit():
+    # newcomer 125.6 F: 14.0 F from the loin (fits), 21.6 F from the rib (misses the 20 F limit
+    # by 1.6 F, 7.6 F more than the loin's miss). Clear at the 5 F margin, not at a 10 F one.
+    events, warnings, pm = _both_silent(44.2, 52.0)
+    assert events == [("Thermopro-TP12", "54", "118")] and warnings == []
     assert _ids(pm, "Thermopro-TP12") == {"rib-1": "53", "rib-2": "53", "loin-1": "118", "loin-2": "118"}
+    events, warnings, pm = _both_silent(44.2, 52.0, match_margin=0.5)
+    assert events == [] and len(warnings) == 1
+
+
+@pytest.mark.parametrize("loin_c, adopted", [
+    (43.0, True),   # loin 16.2 F away, rib 21.6 F: the rib misses by 5.4 F more (just inside 5 F)
+    (42.6, False),  # loin 16.9 F away, rib 21.6 F: the rib misses by 4.7 F more (just outside 5 F)
+])
+def test_both_silent_meat_margin_is_5_f(loin_c, adopted):
+    events, warnings, _ = _both_silent(loin_c, 52.0)
+    if adopted:
+        assert events == [("Thermopro-TP12", "54", "118")] and warnings == []
+    else:
+        assert events == [] and len(warnings) == 1 and "too close to call" in warnings[0]
 
 
 def test_two_silent_one_without_recent_readings_is_not_guessed():
