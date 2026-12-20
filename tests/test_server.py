@@ -33,8 +33,9 @@ def check_state(st, readings=True):
     assert st["mode"] in ("live", "demo", "replay") and st["phase"] in PHASES
     assert set(st["radio"]) == {"enabled", "running", "gain", "last_packet"}
     for p in st["probes"]:
-        assert set(p) == {"probe_id", "role", "label", "source", "last_seen", "last_temp_f", "stale"}
+        assert set(p) == {"probe_id", "role", "label", "source", "last_seen", "last_temp_f", "stale", "signal"}
         assert p["role"] in ("meat", "ambient") and isinstance(p["stale"], bool)
+        assert p["signal"] is None or isinstance(p["signal"].get("scale"), str)
     for s in st["schedule"]:
         assert set(s) == {"phase", "start", "estimated"} and s["phase"] in PHASES
         datetime.fromisoformat(s["start"])

@@ -20,21 +20,20 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from .alerts import pull_alerts
-from .engine import CookEngine
+from .engine import STALE_AFTER, CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .oven import oven_check, oven_ready_notice
 from .planner import has_sear
 from .profiles import safe_temp_f
 from .spikes import SpikeFilter
-from .store import CookStore, _dt
+from .store import CookStore, _dt, signal_to_dict
 
 PROBES = {
     "m": ("manual-meat-1", ProbeRole.MEAT), "m1": ("manual-meat-1", ProbeRole.MEAT),
     "m2": ("manual-meat-2", ProbeRole.MEAT),
     "o": ("manual-ambient-1", ProbeRole.AMBIENT), "a": ("manual-ambient-1", ProbeRole.AMBIENT),
 }
-STALE_AFTER = timedelta(minutes=3)
 HISTORY_EVERY = timedelta(minutes=5)
 HISTORY_KEYS = ("computed_at", "pull_time", "pull_time_lo", "pull_time_hi", "dinner_ready_time")
 
@@ -346,7 +345,8 @@ class CookSession:
                 out.append({"probe_id": pid, "role": role, "label": label,
                             "source": last.source if last else ("rtl_433" if pid in self.radio_expected else None),
                             "last_seen": last.t if last else None,
-                            "last_temp_f": last.temp_f if last else None, "stale": stale})
+                            "last_temp_f": last.temp_f if last else None, "stale": stale,
+                            "signal": signal_to_dict(last.signal) if last and last.signal else None})
             return out
 
     # ------------------------------------------------------------------ radio

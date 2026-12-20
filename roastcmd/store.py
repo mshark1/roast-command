@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast
+from .models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Signal
 from .spikes import drop_spikes
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent / "data" / "cooks"
@@ -46,14 +46,30 @@ def plan_from_dict(d: dict[str, Any]) -> CookPlan:
     return CookPlan(**d)
 
 
+def signal_to_dict(s: Signal) -> dict[str, Any]:
+    return {k: v for k, v in asdict(s).items() if v is not None}
+
+
+def signal_from_dict(d: dict[str, Any] | None) -> Signal | None:
+    if not isinstance(d, dict) or not isinstance(d.get("scale"), str):
+        return None  # missing or hand-edited: the reading is still good without it
+    num = {k: float(d[k]) for k in ("rssi_db", "snr_db", "noise_db")
+           if isinstance(d.get(k), (int, float)) and not isinstance(d.get(k), bool)}
+    return Signal(scale=d["scale"], **num)
+
+
 def reading_to_dict(r: Reading) -> dict[str, Any]:
-    return {"t": r.t.isoformat(), "probe_id": r.probe_id, "role": r.role.value,
-            "temp_f": r.temp_f, "source": r.source}
+    d = {"t": r.t.isoformat(), "probe_id": r.probe_id, "role": r.role.value,
+         "temp_f": r.temp_f, "source": r.source}
+    if r.signal is not None:  # left out otherwise, so readings without one are saved as before
+        d["signal"] = signal_to_dict(r.signal)
+    return d
 
 
 def reading_from_dict(d: dict[str, Any]) -> Reading:
     return Reading(t=datetime.fromisoformat(d["t"]), probe_id=d["probe_id"], role=ProbeRole(d["role"]),
-                   temp_f=float(d["temp_f"]), source=d.get("source", "manual"))
+                   temp_f=float(d["temp_f"]), source=d.get("source", "manual"),
+                   signal=signal_from_dict(d.get("signal")))
 
 
 def event_to_dict(e: PhaseEvent) -> dict[str, Any]:

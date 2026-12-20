@@ -70,7 +70,9 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
     "visual": "rib_roast"            // 3D look, see web/js/looks.js; unknown = standard roast
   },
   "events": [ { "t": "...", "phase": "low_roast", "oven_setpoint_f": 250, "note": "" } ],
-  "readings": [ { "t": "...", "probe_id": "tp08s-1", "role": "meat", "temp_f": 92.7, "source": "rtl_433" } ],
+  "readings": [ { "t": "...", "probe_id": "tp08s-1", "role": "meat", "temp_f": 92.7, "source": "rtl_433",
+                  "signal": { "scale": "dbfs", "rssi_db": -9.1, "snr_db": 22.4, "noise_db": -31.5 } } ],
+                                     // signal: only when the source reports it (see probes)
   "prediction": { /* models.Prediction.to_dict(), or null before the first prediction */ },
   "prediction_history": [            // at most 1 point per 5 min, oldest first
     { "computed_at": "...", "pull_time": "...", "pull_time_lo": "...", "pull_time_hi": "...",
@@ -78,7 +80,11 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   ],
   "probes": [
     { "probe_id": "tp08s-1", "role": "meat", "label": "probe 1", "source": "rtl_433",
-      "last_seen": "...", "last_temp_f": 92.7, "stale": false }   // stale = silent > 3 min
+      "last_seen": "...", "last_temp_f": 92.7, "stale": false,   // stale = silent > 3 min
+      "signal": { "scale": "dbfs", "rssi_db": -9.1, "snr_db": 22.4, "noise_db": -31.5 } }
+      // signal: of the last reading, or null (manual, sim, or a source without levels).
+      // Compare values only within one scale: "dbfs" = rtl_433, relative to the receiver's
+      // full scale; "dbm" = Bluetooth LE. Any of the three numbers may be missing.
   ],
   "schedule": [                      // planned phase starts; from the engine/plan
     { "phase": "rest", "start": "...", "estimated": true }
@@ -104,6 +110,9 @@ Notes for page builders:
 * `prediction.notes` are plain strings. A note starting with "PULL NOW" is an alarm. Notes
   starting with "NOT SAFE" (poultry below its safe temperature) and ones that mention "off-center",
   "hot" or "cold" are warnings. Pages must always show a "NOT SAFE" note, whatever else they cap.
+* The coolest meat probe decides "PULL NOW", but only among probes heard within 3 minutes of the newest
+  meat reading, the same limit as `probes[].stale`, or within 10 minutes
+  for a typed-in reading. A note (a warning, with "colder" in it) names a probe left out.
 * `peak_temp_f` is a prediction for the coolest meat probe, in every phase: label it "expected", not
   "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   raised if that probe reads higher during the rest; sear readings do not count. It is null for cuts
