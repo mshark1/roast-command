@@ -27,7 +27,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 
 ## Key interfaces
 
-- `Reading`, `PhaseEvent`, `Roast`, `Cooker`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
+- `Reading`, `Signal`, `PhaseEvent`, `Roast`, `Cooker`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
 - Cook profiles: `profiles.plan_for(profile_id, **changes)` makes a `CookPlan`. The values are copied into
   the cook, so editing a profile never changes a saved cook; only its name and 3D look are looked up by id
   (`CookPlan.profile`). To add one, follow `docs/NEW_PROFILE.md`. `CookPlan.sear_min` 0 means no sear (`planner.has_sear`). `CookPlan.rest_uncovered` is the rest style; don't infer it from `cold_start`.
@@ -38,6 +38,9 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 - Engine entry point (engine agent defines it, everyone else consumes it):
   `CookEngine(roast, plan)`, `.add_reading(r)`, `.add_event(e)`, `.predict(now) -> Prediction`.
 - Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.
+  A source that knows how strongly a packet was received sets `Reading.signal` (`Signal`: scale, rssi,
+  snr, noise). The scale names the units, so values are compared only within one source: `"dbfs"` for
+  rtl_433, `"dbm"` for a future Bluetooth LE source. Manual and simulated readings leave it `None`.
 - Radio readings pass `spikes.SpikeFilter` in `CookSession.ingest_reading`: a jump waits for the probe's next
   reading, so one bad packet never reaches the engine, the log or the pages. `CookStore.load` applies it to old logs.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,

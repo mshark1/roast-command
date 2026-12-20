@@ -26,7 +26,7 @@ from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .planner import has_sear
 from .profiles import safe_temp_f
 from .spikes import SpikeFilter
-from .store import CookStore, _dt
+from .store import CookStore, _dt, signal_to_dict
 
 PROBES = {
     "m": ("manual-meat-1", ProbeRole.MEAT), "m1": ("manual-meat-1", ProbeRole.MEAT),
@@ -341,7 +341,8 @@ class CookSession:
                 out.append({"probe_id": pid, "role": role, "label": label,
                             "source": last.source if last else ("rtl_433" if pid in self.radio_expected else None),
                             "last_seen": last.t if last else None,
-                            "last_temp_f": last.temp_f if last else None, "stale": stale})
+                            "last_temp_f": last.temp_f if last else None, "stale": stale,
+                            "signal": signal_to_dict(last.signal) if last and last.signal else None})
             return out
 
     # ------------------------------------------------------------------ radio
