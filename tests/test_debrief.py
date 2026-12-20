@@ -187,7 +187,9 @@ def test_peak_cut_short_by_the_sear_says_so(store):
 
 
 def test_probe_without_readings_around_the_pull_or_in_the_rest(store):
-    rs = [meat(150, 100), meat(210, 122), meat(199, 119, "tp08s-2"), meat(235, 180, "tp08s-2")]
+    # typed in: radio readings this far apart and this different would be dropped as spikes (spikes.py)
+    rs = [meat(150, 100, "manual-meat-1", "manual"), meat(210, 122, "manual-meat-1", "manual"),
+          meat(199, 119, "manual-meat-2", "manual"), meat(235, 180, "manual-meat-2", "manual")]
     a, b = db.debrief(store, save(store, readings=rs))["temps"]["probes"]
     assert a["at_pull_f"] is None and a["carryover_f"] is None and a["peak_f"] == 122 and a["why"]
     assert b["at_pull_f"] == 119 and b["peak_f"] is None and b["carryover_f"] is None and b["why"]
@@ -235,7 +237,8 @@ def test_cold_start_heat_up_time(store):
 
 @pytest.mark.parametrize("rs, why", [
     ([], "No oven probe"), ([oven(m, 200) for m in range(0, 190)], "never read"),
-    ([oven(90, 250)], "while it heated"), ([oven(2, 80), oven(90, 250)], "while it heated"),
+    # the reading at 91 confirms the jump at 90, which spikes.py would otherwise drop
+    ([oven(90, 250)], "while it heated"), ([oven(2, 80), oven(90, 250), oven(91, 251)], "while it heated"),
     ([oven(-1, 250), oven(0, 250)], "already hot")])
 def test_cold_start_without_the_readings_to_tell(store, rs, why):
     o = db.debrief(store, save(store, readings=rs))["oven"]
@@ -254,6 +257,17 @@ def test_probe_gaps(store):
     assert d["manual_readings"] == 2 and d["radio_probes"] == 2
 
 
+def test_gap_after_a_jump_ends_at_the_first_good_reading(store):
+    # CookStore.load drops radio spikes (spikes.py). After a silence the meat may really have moved on:
+    # the first reading back is kept once the next one confirms it, so the gap still ends there.
+    rs = [meat(m, 60 + m / 2) for m in range(0, 51)] + [meat(m, 90 + m / 2) for m in range(60, 100)]
+    assert db.debrief(store, save(store, readings=rs))["gaps"][0]["end"] == at(60)
+    # a bad packet as the first reading back is dropped: the silence lasted until the next good one
+    rs = [meat(m, 60 + m / 2) for m in range(0, 51)] + [meat(60, 400)] + [meat(m, 60 + m / 2) for m in range(61, 100)]
+    (g,) = db.debrief(store, save(store, readings=rs))["gaps"][:1]
+    assert (g["start"], g["end"]) == (at(50), at(61))
+
+
 # ------------------------------------------------------------------ incomplete cooks
 
 def test_empty_cook(store):
@@ -266,7 +280,8 @@ def test_empty_cook(store):
 
 def test_abandoned_cook(store):
     # opened again two days later: the server forecasts again, and that must not stretch the chart
-    cid = save(store, events=EVENTS[:1], readings=[meat(0, 40), meat(80, 70)],
+    # the reading at 81 confirms the jump at 80, which spikes.py would otherwise drop
+    cid = save(store, events=EVENTS[:1], readings=[meat(0, 40), meat(80, 70), meat(81, 70.2)],
                predictions=[forecast(0, 180), forecast(80, 190), forecast(2900, 3000)])
     d = db.debrief(store, cid)
     assert [p["computed_at"] for p in d["forecast"]["points"]] == [at(0), at(80)]
