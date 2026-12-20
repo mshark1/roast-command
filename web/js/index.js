@@ -1,6 +1,6 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY } from './state.js';
-import { command, bindControlVisibility } from './commands.js';
+import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
 import { MIN, T, $, esc, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
 import { initAlerts } from './alerts.js';
@@ -120,8 +120,10 @@ function recentNotices() { return V.notices.filter(n => Date.now() - n.rx < 15 *
 // and warn/alarm notes as one-line annunciators; info notes only go to the log ticker
 function renderAdvice(d) {
   const { P, st } = d;
-  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(esc).concat(recentNotices().filter(n => n.level === 'alarm').map(n => esc(n.text)));
-  $('alarm').innerHTML = alarms.length ? `<div class="alarmcard">${alarms.map(a => `<b>${a}</b>`).join('')}</div>` : '';
+  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(a => `<b>${esc(a)}</b>`)
+    .concat(recentNotices().filter(n => n.level === 'alarm' && !n.relink).map(n => `<b>${esc(n.text)}</b>`))
+    .concat(relinkQuestions(st).map(q => `<b class="ask">${esc(q.text)}${relinkButtons(q, st.can_control)}</b>`));
+  $('alarm').innerHTML = alarms.length ? `<div class="alarmcard">${alarms.join('')}</div>` : '';
   const r = P.recommendation;
   const recKey = r ? r.action + '|' + r.oven_setpoint_f : '';
   const showRec = !!r && recKey !== dismissedRec;
@@ -552,5 +554,6 @@ document.addEventListener('visibilitychange', wake); wake();
 
 renderLegend();
 initAlerts(store, { mount: document.querySelector('header.top'), keyClass: 'tbtn' });
+bindRelinkButtons($('alarm'));
 $('fsBtn').before(document.querySelector('header.top .snd'));
 store.start();

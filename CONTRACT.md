@@ -47,6 +47,11 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   then probe -> cooks changes, each from a time). A probe that leaves a cook is passed to its engine as
   `CookEngine.released[probe_id] = time`: its readings stay in the fit, but the pull stops waiting for it then. An oven air probe may be held by several cooks; a meat probe by one. Readings from a mapped probe no
   active cook holds go to `data/radio/unassigned.jsonl` and never into a cook. `data/probes.json` keeps its format.
+  After a battery change the radio asks before following a new transmitter id (#102): the question
+  (`RadioService.pending()`, State `radio.relink`, a notice with `relink`) goes to the cooks holding
+  those probes and is answered once, for all, at `POST /api/radio/relink`; until then the new id's
+  readings are held and reach no cook. Unanswered, it is raised again after 20 min while the new id is
+  on the air, or withdrawn once it is quiet (`AutoRelinker(ask_s=)`).
 - Radio readings pass `spikes.SpikeFilter` in `CookSession.ingest_reading`: a jump waits for the probe's next
   reading, so one bad packet never reaches the engine, the log or the pages. `CookStore.load` applies it to old logs.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,

@@ -111,9 +111,9 @@ class CookSession:
             except Exception:  # a broken UI must not break the cook
                 pass
 
-    def notice(self, text: str, level: str = "info") -> None:
+    def notice(self, text: str, level: str = "info", **extra: Any) -> None:
         self.emit({"type": "notice", "id": f"n{next(self._ids)}", "level": level, "text": text,
-                   "t": self.now()})
+                   "t": self.now(), **extra})
 
     def changed(self, reason: str) -> None:
         self.emit({"type": "state", "reason": reason})
@@ -374,6 +374,6 @@ class CookSession:
         for pid, since in quiet:
             self.notice(f"nothing from {pid} for {int((now - since).total_seconds()) // 60} min "
                         "(out of range, probe unplugged, or batteries?). "
-                        "New batteries are picked up automatically.", "warn")
+                        "After new batteries you'll be asked about the new transmitter.", "warn")
         if quiet:
             self.changed("probe")

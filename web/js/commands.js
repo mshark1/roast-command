@@ -1,5 +1,7 @@
 // Commands: POST /api/command etc. with X-Roast-Key (docs/VIEW_STATE.md "Commands").
 import { KEY, FIXTURE, store, localNotice } from './state.js';
+import { esc } from './util.js';
+import { silence } from './alerts.js';
 
 async function post(path, body) {
   if (FIXTURE) {
@@ -34,6 +36,28 @@ export function command(cmd, args = {}, t = null) {
   return post('/api/command', { cmd, args, t: iso });
 }
 export const startCook = body => post('/api/cook', body);
+
+// After a battery change the radio asks before following a new transmitter id: an alarm notice
+// with `relink` {model, old_id, new_id}, and the open question in State `radio.relink`
+// (docs/VIEW_STATE.md). Pages show the questions from State, so a reloaded page still has them
+// and two cooks' pages show one question once; these add its two answer buttons.
+export function relinkQuestions(st) { return (st && st.radio && st.radio.relink) || []; }
+export function relinkButtons(q, canControl) {
+  if (!canControl) return '';
+  const b = (ok, label) => `<button type="button" class="relink-btn" data-model="${esc(q.model)}" data-old="${esc(q.old_id)}" data-new="${esc(q.new_id)}" data-ok="${ok}">${label}</button>`;
+  return `<span class="relink">${b(1, 'Accept')}${b(0, 'Not mine')}</span>`;
+}
+export function bindRelinkButtons(el) {
+  el.addEventListener('click', async e => {
+    const btn = e.target.closest('.relink-btn');
+    if (!btn) return;
+    const { model, old: old_id, new: new_id } = btn.dataset;
+    el.querySelectorAll('.relink-btn').forEach(x => { if (x.dataset.new === new_id && x.dataset.model === model) x.disabled = true; });
+    const j = await post('/api/radio/relink', { model, old_id, new_id, accept: btn.dataset.ok === '1' });
+    if (j.ok) silence();
+    localNotice(j.ok ? 'info' : 'warn', j.message || (j.ok ? 'answered' : 'not answered'));
+  });
+}
 export const resumeCook = cookId => post('/api/cook/resume', cookId ? { cook_id: cookId } : {});
 
 // Cook profiles and their defaults: {default, profiles: [...]} (roastcmd/profiles.py catalog()).
