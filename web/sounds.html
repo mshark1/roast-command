@@ -27,7 +27,7 @@ import { SETS, play, currentSet, chooseSet } from './js/soundsets.js';
 let ctx = null;
 const audio = () => { ctx ||= new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); return ctx; };
 const NOTES = {
-  sonar: 'submarine: a ping and its echo, quickening proximity pings, a low horn',
+  sonar: 'submarine: a ping and its echo, a ship\'s bell alarm',
   command: 'command deck: computer chirps and a whoosh over a low thump and firm pulses',
   plain: 'the original plain tones',
 };
