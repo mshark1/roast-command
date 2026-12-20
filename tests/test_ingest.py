@@ -93,7 +93,7 @@ def test_parse_time_none(value):
     assert parse_time(value) is None
 
 
-@pytest.mark.parametrize("sentinel", [-20.0, 389.5, -40.0, 500.0])
+@pytest.mark.parametrize("sentinel", [-20.0, 320.0, 389.5, -40.0, 500.0])
 def test_unplugged_probe_dropped(pm, sentinel):
     line = json.dumps({"time": "2026-12-24 14:00:01", "model": "Thermopro-TP12", "id": 56,
                        "temperature_1_C": 50.0, "temperature_2_C": sentinel, "mic": "CRC"})
@@ -474,3 +474,45 @@ def test_one_burst_counts_as_one_transmission():
     lines = [_tp11(T0, 1912, 21.0)] + [_tp11(t, 701, 21.0)] * 3  # one burst, 3 events
     readings, events = _run(lines, pm)
     assert events == []
+
+
+# --------------------------------------------------------------------------------------
+# Signal level (-M level, #48)
+# --------------------------------------------------------------------------------------
+
+def _tp12_line(**extra):
+    return {"time": "2026-12-24T14:00:00.000000-08:00", "model": "Thermopro-TP12", "id": 35,
+            "temperature_1_C": 21.0, "temperature_2_C": 22.5, **extra}
+
+
+def test_default_args_ask_for_signal_level():
+    args = list(rtl433.DEFAULT_ARGS)
+    assert any(a == "-M" and b == "level" for a, b in zip(args, args[1:]))
+
+
+def test_signal_level_is_parsed_when_present():
+    msg = parse_message(_tp12_line(rssi=-9.1, snr=22.4, noise=-31.5, mod="ASK"))
+    assert msg.signal == rtl433.Signal(scale="dbfs", rssi_db=-9.1, snr_db=22.4, noise_db=-31.5)
+
+
+@pytest.mark.parametrize("extra", [{}, {"rssi": "strong"}, {"rssi": True}, {"rssi": float("nan")}])
+def test_no_usable_signal_level_means_none(extra):
+    msg = parse_message(_tp12_line(**extra))
+    assert msg is not None and msg.signal is None
+
+
+def test_partial_signal_level_keeps_what_is_there():
+    assert parse_message(_tp12_line(snr=12)).signal == rtl433.Signal(scale="dbfs", snr_db=12.0)
+
+
+def test_readings_carry_the_signal_and_dedupe_ignores_it():
+    pm = ProbeMap([ProbeAssignment("Thermopro-TP12", "35", 1, "tp08s-1", ProbeRole.MEAT),
+                   ProbeAssignment("Thermopro-TP12", "35", 2, "tp08s-2", ProbeRole.MEAT)])
+    t = datetime(2026, 12, 24, 22, tzinfo=timezone.utc)
+    msg = parse_message(_tp12_line(rssi=-9.1, snr=22.4, noise=-31.5))
+    rs = rtl433.message_to_readings(msg, pm, t)
+    assert [r.signal.rssi_db for r in rs] == [-9.1, -9.1]
+    d = Deduper()
+    assert not d.is_duplicate(msg, t)
+    weaker = parse_message(_tp12_line(rssi=-20.0, snr=8.0, noise=-28.0))
+    assert d.is_duplicate(weaker, t + timedelta(seconds=1))  # same payload, other levels

@@ -70,7 +70,9 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
     "visual": "rib_roast"            // 3D look, see web/js/looks.js; unknown = standard roast
   },
   "events": [ { "t": "...", "phase": "low_roast", "oven_setpoint_f": 250, "note": "" } ],
-  "readings": [ { "t": "...", "probe_id": "tp08s-1", "role": "meat", "temp_f": 92.7, "source": "rtl_433" } ],
+  "readings": [ { "t": "...", "probe_id": "tp08s-1", "role": "meat", "temp_f": 92.7, "source": "rtl_433",
+                  "signal": { "scale": "dbfs", "rssi_db": -9.1, "snr_db": 22.4, "noise_db": -31.5 } } ],
+                                     // signal: only when the source reports it (see probes)
   "prediction": { /* models.Prediction.to_dict(), or null before the first prediction */ },
   "prediction_history": [            // at most 1 point per 5 min, oldest first
     { "computed_at": "...", "pull_time": "...", "pull_time_lo": "...", "pull_time_hi": "...",
@@ -78,7 +80,11 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   ],
   "probes": [
     { "probe_id": "tp08s-1", "role": "meat", "label": "probe 1", "source": "rtl_433",
-      "last_seen": "...", "last_temp_f": 92.7, "stale": false }   // stale = silent > 3 min
+      "last_seen": "...", "last_temp_f": 92.7, "stale": false,   // stale = silent > 3 min
+      "signal": { "scale": "dbfs", "rssi_db": -9.1, "snr_db": 22.4, "noise_db": -31.5 } }
+      // signal: of the last reading, or null (manual, sim, or a source without levels).
+      // Compare values only within one scale: "dbfs" = rtl_433, relative to the receiver's
+      // full scale; "dbm" = Bluetooth LE. Any of the three numbers may be missing.
   ],
   "schedule": [                      // planned phase starts; from the engine/plan
     { "phase": "rest", "start": "...", "estimated": true }
@@ -104,11 +110,16 @@ Notes for page builders:
 * `prediction.notes` are plain strings. A note starting with "PULL NOW" is an alarm. Notes
   starting with "NOT SAFE" (poultry below its safe temperature) and ones that mention "off-center",
   "hot" or "cold" are warnings. Pages must always show a "NOT SAFE" note, whatever else they cap.
+* The coolest meat probe decides "PULL NOW", but only among probes heard within 3 minutes of the newest
+  meat reading, the same limit as `probes[].stale`, or within 10 minutes
+  for a typed-in reading. A note (a warning, with "colder" in it) names a probe left out.
 * `peak_temp_f` is a prediction for the coolest meat probe, in every phase: label it "expected", not
   "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   raised if that probe reads higher during the rest; sear readings do not count. It is null for cuts
   with a fixed carryover (chicken): that is a rule of thumb, so show `profile.safe_temp_f` instead.
-* `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`.
+* `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`. It stays `insufficient_data`, with no
+  `recommendation`, until the coolest meat probe is a fifth of the way from its start to the pull temp;
+  a note says at what temperature advice starts.
 
 ## Commands (need the control key)
 
@@ -137,7 +148,15 @@ Other endpoints:
   `safe_temp_f`, `probe_hint`, `probe2_hint` (null, or the other muscle for a second probe), `example: [weight_lb, length_in, girth_in]`,
   `pull_options: [[temp_f, text], ...]` and the default for each `CookPlan` field it sets. No key needed.
   Fixture mode reads the same object from `web/fixtures/profiles.json`.
-* `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook; the default is the most recent.
+* `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook; the default is the most recent one
+  recorded on this machine. An imported cook is resumed only by its id.
+* `GET /api/cooks/{cook_id}/export` returns the cook as a zip (`application/zip`). `?raw=1` adds the raw radio
+  log, which can hold neighbours' thermometer ids. Needs the control key. Errors are `{ok, message}`: 404 for an
+  unknown cook, 413 if it is too big.
+* `POST /api/cooks/import` takes such a zip as the raw request body (not a form) and returns
+  `{ok, message, cook_id, original_id}`. `cook_id` differs from `original_id` when that id was taken;
+  `original_id` is null if the zip does not name one. It does not change the live cook or push a `state`.
+  Needs the control key. Errors are `{ok, message}`: 400 for a bad zip, 413 over 32 MB or if its files are too big.
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:
   `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}]}`.

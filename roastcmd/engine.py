@@ -34,8 +34,14 @@ DT = 60.0
 HORIZON_MIN = 14 * 60
 ENSEMBLE = 40
 DISAGREE_F = 5.0
+# No ahead/behind call or oven advice until the coolest probe is this far from its start to the pull
+# temp. Before that the forecast is mostly the prior: in 40 simulated radio cooks 60 of 355 oven
+# changes advised earlier pointed the wrong way, against 1 of 559 later.
+SETTLED_RISE = 0.2
 NOWCAST_W = 0.5
 NOWCAST_GAP_F = 25.0
+STALE_AFTER = timedelta(minutes=3)   # a probe silent for longer is stale: shown as such, and the pull stops waiting for it
+MANUAL_STALE_AFTER = timedelta(minutes=10)   # a hand check is made once, so the pull waits for it longer
 
 
 def _note_kind(e: PhaseEvent) -> str:
@@ -296,6 +302,7 @@ class CookEngine:
         latest: dict[str, Reading] = {}
         for r in meat_now:
             latest[r.probe_id] = r
+        latest, silent = self._split_silent(latest)
         pull_now = False
         if latest:
             coolest = min(latest.values(), key=lambda r: r.temp_f)
@@ -304,6 +311,7 @@ class CookEngine:
                 p10 = p50 = p90 = 0.0
                 notes.append(f"PULL NOW: coolest meat probe reads {coolest.temp_f:.0f} F "
                              f"(target {plan.pull_temp_f:.0f} F).")
+        notes.extend(self._silent_notes(silent, now, pull_now))
         if not pull_now and latest and NOWCAST_W > 0:
             shift = self._nowcast_shift(meat_now, min(latest.values(), key=lambda r: r.temp_f), now, float(p50))
             p10, p50, p90 = (max(0.0, float(x) + shift) for x in (p10, p50, p90))
@@ -315,9 +323,12 @@ class CookEngine:
         hi = now + timedelta(minutes=float(p90))
         n_bins = fit.n_points
         enough = n_bins >= 2 and elapsed_min >= 20 and len(meat_now) >= 2
+        start_f = float(c2f(float(fit.theta[2])))
+        settle_f = start_f + SETTLED_RISE * (plan.pull_temp_f - start_f)
+        settled = enough and (pull_now or coolest.temp_f >= settle_f)
         tgt = planner.target_pull_time(plan)
         mvt = (tgt - pull).total_seconds() / 60.0 if tgt else None
-        status = planner.classify(mvt, float(p50), enough)
+        status = planner.classify(mvt, float(p50), settled)
 
         # recommendation
         current_sp = fc.sched.setpoint_at(now)
@@ -325,7 +336,7 @@ class CookEngine:
             self._last_rec_sp = None  # user changed the oven: start fresh
         outcome = self._outcome_fn(fc, now, median_shift)
         rec = None if pull_now else planner.recommend(plan, now, current_sp, pull, float(p50), outcome,
-                                                      self._last_rec_sp, enough)
+                                                      self._last_rec_sp, settled)
         if rec is not None and rec.oven_setpoint_f != current_sp:
             self._last_rec_sp, self._last_rec_from_sp = rec.oven_setpoint_f, current_sp
         elif rec is not None:
@@ -366,6 +377,9 @@ class CookEngine:
         if not enough:
             notes.append("Early: estimate is mostly from the roast's measurements; it firms up after "
                          "a few readings and ~30-60 min of cooking.")
+        elif not settled:
+            notes.append(f"Still learning how fast this roast heats. Oven advice starts when the coolest "
+                         f"meat probe reaches about {settle_f:.0f} F.")
         if fit.chi2_red > 6 and fit.n_points >= 4:
             notes.append("Readings fit the model poorly (probe moved? oven changed without telling me?).")
         if self.base.h and np.exp(fit.theta[1]) > 2.2:
@@ -421,6 +435,28 @@ class CookEngine:
         gap = pull_f - coolest.temp_f
         w = NOWCAST_W * float(np.clip(1 - gap / NOWCAST_GAP_F, 0.0, 1.0))
         return w * (t_lin - p50)
+
+    @staticmethod
+    def _split_silent(latest: dict[str, Reading]) -> tuple[dict[str, Reading], list[Reading]]:
+        """(the readings that decide the pull, the ones too old to).
+
+        An old reading is lower than the meat is now, so as "the coolest probe" it would hold back
+        PULL NOW for good. Age counts from the newest meat reading, not from now: typed-in cooks have
+        long gaps, and when every probe goes silent their last readings must still count, or the alarm
+        would stop just then. A hand check of a colder spot isn't repeated every few seconds like a radio
+        reading, so it counts for longer.
+        """
+        newest = max((r.t for r in latest.values()), default=None)
+        fresh = {pid: r for pid, r in latest.items()
+                 if newest - r.t <= (MANUAL_STALE_AFTER if r.source == "manual" else STALE_AFTER)}
+        return fresh, [r for pid, r in latest.items() if pid not in fresh]
+
+    def _silent_notes(self, silent: list[Reading], now: datetime, pull_now: bool) -> list[str]:
+        """Name the probes the pull no longer waits for. A typed-in reading is a single check and not
+        expected to repeat, so it is only mentioned when it could have held back the pull."""
+        return [f"{r.probe_id} last read {r.temp_f:.0f} F {(now - r.t).total_seconds() / 60:.0f} min ago, so the pull "
+                "no longer waits for it. That spot may be colder: check it by hand before you pull."
+                for r in silent if r.source != "manual" or (pull_now and r.temp_f < self.plan.pull_temp_f)]
 
     def _probe_notes(self, latest: dict[str, Reading], fit: FitResult) -> list[str]:
         notes = []
