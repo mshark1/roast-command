@@ -115,7 +115,34 @@ against 7.4 F). The rules themselves were chosen with all these cooks in view, s
 
 One unwrapped kamado cook, logging: center probe, a second probe about half an inch deep, grate-level air probe,
 raw and cooked weight, length x width x height, and start temperature. One weighing partway through would say
-directly how much water leaves during the stall. Add it to `TRACES` in `shoulder_check.py` and run `--fit --loo`.
+directly how much water leaves during the stall. See "Picking this up" for how to add it.
 
 Not modelled: butcher paper (a `Wrap` can be passed, but there is nothing to calibrate it on), bone, fat cap,
 spritzing, uneven shape, pits over 350 F.
+
+## Picking this up
+
+State on 2026-12-20: PR #89, a draft held until after the next test cook. Issue #88 is the checklist for that
+cook. The app does not import the model.
+
+Already tried, so there is no need to repeat it:
+
+* **Bark alone**, and **bark with proteins that set over time**: neither makes an 8 lb center speed up again.
+  Seam flow was needed.
+* **Forcing a flatter 275 F stall through the constants**: needs about 100 times the permeability and makes the
+  other cooks worse. The fix is probably a missing rule, not a better fit.
+* **An explicit surface film**: it broke the heat and water balance and went unstable. It is now solved exactly at
+  the end of each step; keep it that way.
+* **Boosting evaporation near boiling under foil**: it made foiled cooks slower than bare ones. The boost now
+  applies to bare meat only.
+* **A butcher paper preset**: removed, because there was nothing to calibrate it on.
+
+To add a logged cook:
+
+1. Write down the model's prediction first, and compare before refitting anything.
+2. Add a `Trace` to `TRACES` in `shoulder_check.py`. `simulate_cook` treats every `Trace` as a pellet smoker and
+   `curve` picks the fitted probe depth by weight, so a kamado cook needs both of those extended.
+3. Run `shoulder_check --fit --loo`, then copy any new constants into `PORK`, `SMOKERS` and `WRAPS` by hand.
+4. Update the tables here. The PDF is a snapshot and does not update itself.
+
+Synthetic cook logs are not evidence. Use only real cooks to fit or score the model.
