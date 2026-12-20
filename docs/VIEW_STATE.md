@@ -121,8 +121,10 @@ Notes for page builders:
   `recommendation`, until the coolest meat probe is a fifth of the way from its start to the pull temp;
   a note says at what temperature advice starts.
 * In the `setup` phase the last note compares the oven probe with the start the plan assumes (`oven.oven_check`). It
-  is a warning when a cold-start oven is already hot, or a preheated one is holding away from its set point. When a
-  preheated oven becomes ready, the server also sends one `warn` notice, so the pages chime.
+  is a warning when a cold-start oven is already hot, or a preheated one is holding away from its set point (and has
+  stopped climbing or cooling). A preheated oven whose air has held near the set point for 5 min gets a note that the
+  air is up to temperature and the walls need about 10 min more; at 15 min it is ready, and the server also sends one
+  `warn` notice, so the pages chime.
 
 ## Commands (need the control key)
 

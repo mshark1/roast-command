@@ -13,6 +13,7 @@ All temperatures here are deg F.
 """
 from __future__ import annotations
 
+import math
 from bisect import bisect_left
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -38,6 +39,15 @@ WALL_SHARE = 0.45
 # oven crosses this band in about 3 min, and one that stays in it for 5 is holding.
 READY_BAND_F = 25.0
 READY_HOLD_MIN = 5.0
+# The forecast for a preheated oven assumes the walls are hot too (nominal_air), and they heat far more slowly
+# than the air (WALL_TAU_MIN). So after the air has held for READY_HOLD_MIN the check says the air is up to
+# temperature and to give the walls longer, and only calls the oven ready (and chimes) once the air has held this
+# long. Reasoned from the model and common preheat advice, not measured: the next real preheat should check it.
+WALLS_HOLD_MIN = 15.0
+# Holding also means it has stopped moving: a slow climb (a lagging probe, a slow oven) or a slow cool can sit in a
+# 25 F span for 10 min. The drift is fitted over 20 min so that thermostat cycles (5 to 20 min) mostly average out.
+HOLDING_SLOPE_F_PER_MIN = 0.75
+HOLDING_SLOPE_WINDOW_MIN = 20.0
 COLD_MAX_F = 100.0               # a cold start from warmer than this heats the roast sooner than forecast
 OFF_TARGET_MIN = 10.0            # holding this long outside the band: it will not get there by waiting
 CHECK_STALE_MIN = {"manual": 10.0}   # a typed-in reading counts for longer than a radio one
@@ -178,8 +188,9 @@ def air_series(s: OvenSchedule, steps: int, dt_s: float = 60.0, now: datetime | 
 def oven_check(plan: CookPlan, readings: list[Reading], now: datetime) -> tuple[str, str]:
     """(state, sentence) comparing the oven probe with the start the plan assumes, before the roast goes in.
 
-    States: "unknown" (no recent reading), "cold" and "warm" for a cold start; "heating", "ready" and
-    "off_target" (holding, but not at the set point) for a preheated one. ``readings`` is sorted by time.
+    States: "unknown" (no recent reading), "cold" and "warm" for a cold start; "heating", "warming" (the air
+    is up to temperature, the walls not yet), "ready" and "off_target" (holding, but not at the set point) for
+    a preheated one. ``readings`` is sorted by time.
     The pages show a note with the word "hot" or "colder" as a warning (docs/VIEW_STATE.md), so only the
     states that need action use those words.
     """
@@ -187,7 +198,7 @@ def oven_check(plan: CookPlan, readings: list[Reading], now: datetime) -> tuple[
     amb = [r for r in readings if r.role == ProbeRole.AMBIENT and r.t <= now]
     last = amb[-1] if amb else None
     if last is None or _min(now - last.t) > CHECK_STALE_MIN.get(last.source, CHECK_STALE_DEFAULT_MIN):
-        want = "is off and cool" if plan.cold_start else f"has held {sp:.0f} F for a few minutes"
+        want = "is off and cool" if plan.cold_start else f"has held {sp:.0f} F for {WALLS_HOLD_MIN:.0f} min or so"
         return "unknown", f"No recent oven probe reading. Check by hand that the oven {want} before the roast goes in."
     if plan.cold_start:
         if last.temp_f <= COLD_MAX_F:
@@ -198,22 +209,30 @@ def oven_check(plan: CookPlan, readings: list[Reading], now: datetime) -> tuple[
                         "mark it as in the oven.")
     recent = [r for r in amb if _min(last.t - r.t) <= OFF_TARGET_MIN]
     held = last
-    for r in reversed(recent):
+    for r in reversed(amb):
         if abs(r.temp_f - sp) > READY_BAND_F:
             break
         held = r
-    if abs(last.temp_f - sp) <= READY_BAND_F and _min(last.t - held.t) >= READY_HOLD_MIN:
-        return "ready", f"Oven ready: the air has held near {sp:.0f} F for {READY_HOLD_MIN:.0f} min (now {last.temp_f:.0f} F)."
+    held_min = _min(last.t - held.t)
+    if abs(last.temp_f - sp) <= READY_BAND_F and held_min >= WALLS_HOLD_MIN:
+        return "ready", f"Oven ready: the air has held near {sp:.0f} F for {held_min:.0f} min (now {last.temp_f:.0f} F)."
+    if abs(last.temp_f - sp) <= READY_BAND_F and held_min >= READY_HOLD_MIN:
+        wait = max(1.0, math.ceil(WALLS_HOLD_MIN - held_min))
+        return "warming", (f"Oven air is up to temperature: it has held near {sp:.0f} F for {held_min:.0f} min "
+                           f"(now {last.temp_f:.0f} F). The walls heat more slowly, so give them about {wait:.0f} "
+                           "more min before the roast goes in.")
     temps = [r.temp_f for r in recent]
-    steady = _min(last.t - recent[0].t) >= 0.8 * OFF_TARGET_MIN and max(temps) - min(temps) <= READY_BAND_F
+    steady = (_min(last.t - recent[0].t) >= 0.8 * OFF_TARGET_MIN and max(temps) - min(temps) <= READY_BAND_F
+              and abs(_slope([r for r in amb if _min(last.t - r.t) <= HOLDING_SLOPE_WINDOW_MIN])) < HOLDING_SLOPE_F_PER_MIN)
     side = {t > sp for t in temps}
     if steady and len(side) == 1 and min(abs(t - sp) for t in temps) > READY_BAND_F and last.temp_f > COLD_MAX_F:
         mean = float(np.mean(temps))
         return "off_target", (f"The oven is holding about {mean:.0f} F, {abs(mean - sp):.0f} F "
                               f"{'hotter' if mean > sp else 'colder'} than the {sp:.0f} F set point. Check the dial, and "
-                              "that the probe is at roast height and not touching metal.")
+                              "that the probe is at roast height and not touching metal. If you turned the dial on "
+                              "purpose, set the new set point in the app too.")
     return "heating", (f"Oven air is {last.temp_f:.0f} F, set for {sp:.0f} F. The forecast assumes it holds near "
-                       f"{sp:.0f} F for a few minutes before the roast goes in.")
+                       f"{sp:.0f} F for {WALLS_HOLD_MIN:.0f} min or so before the roast goes in, so the walls heat up too.")
 
 
 def oven_ready_notice(state: str, text: str, fired: set[str]) -> str | None:
@@ -225,6 +244,16 @@ def oven_ready_notice(state: str, text: str, fired: set[str]) -> str | None:
         fired.add("oven-ready")
         return text
     return None
+
+
+def _slope(rs: list[Reading]) -> float:
+    """Least-squares drift of the readings, F per minute (0 for fewer than two)."""
+    if len(rs) < 2:
+        return 0.0
+    m = np.array([_min(r.t - rs[0].t) for r in rs])
+    if np.ptp(m) == 0:
+        return 0.0
+    return float(np.polyfit(m, [r.temp_f for r in rs], 1)[0])
 
 
 def _min(d: timedelta) -> float:
