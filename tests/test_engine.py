@@ -11,7 +11,7 @@ from roastcmd import planner, profiles
 from roastcmd.cli import Session, create_interactive, parse_clock, split_when
 from roastcmd.engine import CookEngine
 from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast, Status
-from roastcmd.oven import OvenSchedule, nominal_air
+from roastcmd.oven import OvenSchedule, ambient_offset, nominal_air
 from roastcmd.physics import (c2f, default_params, estimate_cook_minutes, f2c, first_crossing,
                               simulate, simulate_cn, temp_at, with_fit)
 from roastcmd.profiles import CUTS, DEFAULT_PROFILE, PROFILES, Cut, display_info, get_profile, plan_for
@@ -694,3 +694,40 @@ def test_new_chicken_cook(tmp_path, monkeypatch, capsys):
     assert plan == plan_for("roast-chicken") and roast == CHICKEN
     out = capsys.readouterr().out
     assert "breast" in out and "no sear" in out
+
+
+# ---------------------------------------------------------------- oven offset with radio probes
+
+def _cycling_oven(every_min, end_min=120, offset=-5.0):  # stays clear of the -30 F door filter
+    amb = []
+    for i in range(int(end_min / every_min) + 1):
+        m = i * every_min
+        amb.append((T0 + timedelta(minutes=m), 200 + offset + 18 * np.sin(2 * np.pi * m / 14)))
+    return amb
+
+
+def test_radio_offset_is_the_mean_of_the_thermostat_cycle():
+    """Ten radio packets cover two minutes: the offset used to swing with the thermostat."""
+    amb, seen = _cycling_oven(0.2), []
+    for m in range(60, 120, 2):
+        s = OvenSchedule(T0, [(T0, 200.0)], ambient=[a for a in amb if a[0] <= T0 + timedelta(minutes=m)])
+        seen.append(ambient_offset(s, np.full(200, 200.0)))
+    # 45 min is not a whole number of cycles, so a little of the +/-18 F swing is left
+    assert max(abs(x + 5) for x in seen) < 9
+    short = [ambient_offset(OvenSchedule(T0, [(T0, 200.0)], ambient=amb[:m * 5]), np.full(200, 200.0), window_min=0)
+             for m in range(60, 120, 2)]
+    assert max(short) - min(short) > 25  # what it did before
+
+
+def test_sparse_manual_offset_still_uses_the_last_ten_readings():
+    amb = _cycling_oven(20, end_min=400)
+    s = OvenSchedule(T0, [(T0, 200.0)], ambient=amb)
+    want = float(np.median([f - 200 for _, f in amb[-10:]]))
+    assert ambient_offset(s, np.full(500, 200.0)) == pytest.approx(want)
+
+
+def test_radio_readings_do_not_change_the_simulated_cook():
+    a, b = make_cook(101), make_cook(101, radio=True)
+    assert (a.truth_pull, a.roast, a.plan) == (b.truth_pull, b.roast, b.plan)
+    amb = [r.t for r in b.readings if r.role == ProbeRole.AMBIENT]
+    assert max(y - x for x, y in zip(amb, amb[1:])) <= timedelta(seconds=13)
