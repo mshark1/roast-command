@@ -131,9 +131,12 @@ PROFILES = (
         name="Bone-in pork rib roast",
         description="Experimental: the timing has not been checked against a real pork rib roast, so go by the probe. "
                     "Rack of pork in a preheated 250-degree oven, a tented rest, then a short hot sear to brown it.",
-        pull_options=((140.0, "Ends about 150 to 160 after the rest and sear: check that it passed 145 before carving"),
-                      (145.0, "Already at the USDA safe minimum when it comes out. Firmer: ends about 155 to 165")),
+        # The "ends about" figures are profile_check's, at 3.5 to 8 lb; no real cook has checked them yet.
+        pull_options=((140.0, "Simulated to end about 155 to 165 after the rest and sear, not yet checked on a real "
+                              "roast. Check that it passed 145 before carving"),
+                      (145.0, "Already at the USDA safe minimum when it comes out. Simulated to end about 160 to 170")),
         pull_temp_f=140.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=300.0,
+        # USDA asks for 145 F and then a 3 min rest. The app checks only the temperature; this rest covers the 3 min.
         rest_min=30.0, rest_uncovered=False, sear_oven_f=500.0, sear_preheat_min=15.0, sear_min=8.0,
         cut="pork_rib_roast", visual="pork_rack"),
     # The same oven as the pork rib roast, so both can cook together. A shorter rest than the rack: the loin is thinner.
@@ -193,11 +196,6 @@ def cut_name(cut: str) -> str:
 def safe_temp_f(cut: str) -> float | None:
     c = CUTS.get(cut)
     return c.safe_temp_f if c else None
-
-
-def profile_has_safe_temp(profile_id: str | None) -> bool:
-    p = _BY_ID.get(profile_id or "")
-    return p is not None and safe_temp_f(p.cut) is not None
 
 
 def safe_spot(cut: str) -> str:

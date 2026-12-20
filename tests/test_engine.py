@@ -152,6 +152,59 @@ def test_pull_now_when_probe_at_temp():
     assert any("PULL NOW" in n for n in p.notes)
 
 
+def _readings(eng, probe, points, source="rtl_433"):
+    for m, f in points:
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), probe, ProbeRole.MEAT, f, source))
+
+
+def _notes(eng, minute):
+    return eng.predict(T0 + timedelta(minutes=minute)).notes
+
+
+def test_old_typed_reading_does_not_hold_back_the_pull():   # #80
+    eng = _engine()
+    _readings(eng, "m1", [(20, 45)], "manual")
+    _readings(eng, "tp08s-1", [(m, 40 + 60 * m / 180) for m in range(0, 180, 5)])
+    assert not any("m1" in n for n in _notes(eng, 175))   # one check by hand: nothing to nag about
+    _readings(eng, "tp08s-1", [(180, 120)])
+    p = eng.predict(T0 + timedelta(minutes=180))
+    assert p.notes[0].startswith("PULL NOW: coolest meat probe reads 120 F")
+    assert p.pull_time == T0 + timedelta(minutes=180)
+    assert p.notes[1].startswith("m1 last read 45 F 160 min ago") and "colder" in p.notes[1]
+
+
+@pytest.mark.parametrize("age,pulls", [(3, False), (3.5, True)])
+def test_pull_waits_three_minutes_for_a_silent_cooler_probe(age, pulls):
+    eng = _engine()
+    _readings(eng, "tp08s-1", [(0, 40), (100, 80), (200, 119)])
+    _readings(eng, "tp08s-2", [(0, 40), (100, 75), (200 - age, 112)])
+    notes = _notes(eng, 200)
+    assert any(n.startswith("PULL NOW") for n in notes) == pulls
+    assert any(n.startswith("tp08s-2 last read 112 F") and "colder" in n for n in notes) == pulls
+    _readings(eng, "tp08s-2", [(201, 113)])   # heard again: it decides again
+    assert not any("PULL NOW" in n or "last read" in n for n in _notes(eng, 201))
+
+
+@pytest.mark.parametrize("age,pulls", [(3.5, False), (10, False), (10.5, True)])
+def test_pull_waits_ten_minutes_for_a_hand_check(age, pulls):
+    """A radio probe reports every 12 s, so a hand check of a colder spot must outlast the radio limit."""
+    eng = _engine()
+    _readings(eng, "tp08s-1", [(0, 40), (100, 80), (200, 119)])
+    _readings(eng, "manual-meat-1", [(200 - age, 110)], "manual")
+    notes = _notes(eng, 200)
+    assert any(n.startswith("PULL NOW") for n in notes) == pulls
+    assert any(n.startswith("manual-meat-1 last read 110 F") for n in notes) == pulls
+    _readings(eng, "manual-meat-1", [(201, 118)], "manual")   # checked again at temperature: pull
+    assert _notes(eng, 201)[0].startswith("PULL NOW")
+
+
+def test_alarm_stays_on_when_every_probe_goes_silent():
+    eng = _engine()
+    _readings(eng, "tp08s-1", [(0, 40), (199, 119)])
+    _readings(eng, "tp08s-2", [(0, 40), (200, 120)])
+    assert _notes(eng, 230)[0].startswith("PULL NOW: coolest meat probe reads 119 F")
+
+
 def test_phases_after_pull():
     eng = _engine()
     pull = T0 + timedelta(hours=4)
@@ -794,6 +847,38 @@ def test_pork_rest_waits_for_145_then_sears():
     assert "Reached 145 F at the probe." in text and "NOT SAFE" not in text and "sear ~8 min" in text
     assert not any(w in text for w in ("breast", "thigh"))
     assert eng.predict(pull + timedelta(minutes=13)).dinner_ready_time == pull + timedelta(minutes=38)
+
+
+def test_safe_cuts_rest_long_enough():
+    # USDA's 3 min rest after 145 F (pork) is not timed by the app: the profile's rest has to cover it
+    for p in PROFILES:
+        if CUTS[p.cut].safe_temp_f is not None:
+            assert p.rest_min >= 3, p.id
+
+
+@pytest.mark.parametrize("cut, pull_f, shown", [
+    ("prime_rib", 118, True), ("prime_rib", 150, False), ("top_loin", 120, True),
+    ("pork_rib_roast", 140, False), ("chicken", 140, False)])
+def test_gray_band_goes_by_the_cut_not_the_profile_id(cut, pull_f, shown):
+    # a cook saved without a profile id still has its cut, and the pages decide by the cut too
+    for profile in (None, "prime-rib-cold-start"):
+        assert planner.shows_gray_band(plan_for(pull_temp_f=pull_f, profile=profile), cut) is shown
+
+
+def test_pork_safe_reading_during_the_sear_clears_not_safe():
+    # the probe comes out for the sear, so the first reading at 145 can come late, from a hand check
+    eng = _pork()
+    pull = T0 + timedelta(minutes=170)
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    eng.add_reading(Reading(pull + timedelta(minutes=10), "m", ProbeRole.MEAT, 143, "manual"))
+    eng.add_event(PhaseEvent(pull + timedelta(minutes=15), Phase.SEAR_PREHEAT, oven_setpoint_f=500))
+    eng.add_event(PhaseEvent(pull + timedelta(minutes=30), Phase.SEAR))
+    sear = " ".join(eng.predict(pull + timedelta(minutes=33)).notes)
+    assert "NOT SAFE YET: peak so far 143 F" in sear and "Searing" in sear
+    eng.add_reading(Reading(pull + timedelta(minutes=36), "m", ProbeRole.MEAT, 146, "manual"))
+    eng.add_event(PhaseEvent(pull + timedelta(minutes=38), Phase.DONE))
+    done = " ".join(eng.predict(pull + timedelta(minutes=39)).notes)
+    assert "Reached 145 F at the probe." in done and "NOT SAFE" not in done
 
 
 def test_new_pork_rib_roast_cook(tmp_path, monkeypatch, capsys):

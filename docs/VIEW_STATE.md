@@ -111,6 +111,9 @@ Notes for page builders:
 * `prediction.notes` are plain strings. A note starting with "PULL NOW" is an alarm. Notes
   starting with "NOT SAFE" (poultry or pork below its safe temperature) and ones that mention "off-center",
   "hot" or "cold" are warnings. Pages must always show a "NOT SAFE" note, whatever else they cap.
+* The coolest meat probe decides "PULL NOW", but only among probes heard within 3 minutes of the newest
+  meat reading, the same limit as `probes[].stale`, or within 10 minutes
+  for a typed-in reading. A note (a warning, with "colder" in it) names a probe left out.
 * `peak_temp_f` is a prediction for the coolest meat probe, in every phase: label it "expected", not
   "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   raised if that probe reads higher during the rest; sear readings do not count. It is null for cuts
