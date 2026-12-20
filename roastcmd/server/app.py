@@ -1,4 +1,4 @@
-"""FastAPI app + Hub: one CookSession, browsers over HTTP/WebSocket (docs/VIEW_STATE.md)."""
+"""FastAPI app + Hub: a CookSession per active cook, browsers over HTTP/WebSocket (docs/VIEW_STATE.md)."""
 from __future__ import annotations
 
 import asyncio
@@ -27,6 +27,7 @@ from ..models import CookPlan, Phase, Roast
 from ..session import PROBES, CookSession, RadioError, RealClock
 from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
 from .archive_routes import add_archive_routes
+from .launch import unfinished_cooks
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB_DIR = ROOT / "web"
@@ -93,8 +94,52 @@ def schedule_for(eng: CookEngine, pred) -> list[dict[str, Any]]:
     return out
 
 
+class CookLookupError(LookupError):
+    """A request named no cook, or a cook that is not active. `status` is the HTTP status."""
+
+    def __init__(self, message: str, cook_ids: list[str], status: int):
+        super().__init__(message)
+        self.message, self.cook_ids, self.status = message, cook_ids, status
+
+
+class Slot:
+    """One active cook in the hub: its session and its own push and forecast schedule, so a slow
+    forecast for one cook never holds up another."""
+
+    def __init__(self, session: CookSession):
+        self.session = session
+        self.cid = session.cid
+        self.name = cook_name(session)
+        self.readings: list = []
+        self.dirty = True
+        self.predict_now = True
+        self.predicting = False
+        self.pushing = False
+        self.last_pred_real = 0.0
+        self.last_pred_virtual: datetime | None = None
+        self.last_state = 0.0
+        self.last_readings = 0.0
+        self.headline: dict[str, Any] | None = None  # last overview entry, used while the cook is busy
+
+
+def cook_name(s: CookSession) -> str:
+    """A short name for notices and the overview: the profile's name, else the cut's, else the id."""
+    info = profiles.display_info(s.eng.roast, s.eng.plan)
+    name = info.get("name") or info.get("cut_name") or s.cid
+    return name.removesuffix(" (changed)")
+
+
+class Client:
+    """A browser socket. `cook` is the cook id it asked for, or None for a bare /ws."""
+
+    def __init__(self, ctl: bool, cook: str | None):
+        self.q: asyncio.Queue = asyncio.Queue(maxsize=1000)
+        self.ctl, self.cook = ctl, cook
+        self.close_code = 1000
+
+
 class Hub:
-    """Owns the active CookSession and fans its events out to browsers."""
+    """Holds a CookSession per active cook and fans their events out to browsers."""
 
     def __init__(self, store: CookStore, mode: str = "live", key: str | None = None, clock=None,
                  radio: dict | None = None):
@@ -103,90 +148,178 @@ class Hub:
         self.key = key or secrets.token_urlsafe(9)
         self.clock = clock or RealClock()
         self.radio_cfg = radio  # {"exe", "probes", "gain"} or None
-        self.session: CookSession | None = None
+        self.slots: dict[str, Slot] = {}  # cook id -> Slot, in the order they were started
         self.driver = None  # demo / replay driver (has .stop())
-        self._mx = threading.Lock()
-        self._readings: list = []
+        self._mx = threading.RLock()
         self._notices: list[dict] = []
-        self._dirty = True
-        self._predict_now = False
-        self._last_pred_real = 0.0
-        self._last_pred_virtual: datetime | None = None
-        self._last_state = 0.0
-        self._predicting = False
-        self.clients: dict[Any, tuple[asyncio.Queue, bool]] = {}
-        self.radio_notice: dict | None = None
+        self._roster_changed = True  # cooks added or closed: settle the sockets in the push loop
+        self._empty_state = 0.0
+        self.clients: dict[Any, Client] = {}
 
-    # ------------------------------------------------------------------ session
+    # ------------------------------------------------------------------ sessions
     def now(self) -> datetime:
-        return (self.session.clock if self.session else self.clock).now()
+        return self.clock.now()
 
     @property
     def speed(self) -> float:
-        return float((self.session.clock if self.session else self.clock).speed)
+        return float(self.clock.speed)
+
+    @property
+    def sessions(self) -> list[CookSession]:
+        with self._mx:
+            return [sl.session for sl in self.slots.values()]
+
+    def cook_ids(self) -> list[str]:
+        with self._mx:
+            return list(self.slots)
+
+    @property
+    def session(self) -> CookSession | None:
+        """The active cook's session when there is exactly one, else None."""
+        with self._mx:
+            return next(iter(self.slots.values())).session if len(self.slots) == 1 else None
+
+    def find(self, cid: str) -> CookSession | None:
+        with self._mx:
+            sl = self.slots.get(cid)
+            return sl.session if sl else None
+
+    def resolve(self, cid: str | None) -> str | None:
+        """The cook a request means: `cid` if it is active; with no id, the only active cook (None
+        when there is none). Never guesses between several."""
+        with self._mx:
+            ids = list(self.slots)
+        if cid is None:
+            if len(ids) > 1:
+                raise CookLookupError(f"{len(ids)} cooks are active: name one ({', '.join(ids)})", ids, 409)
+            return ids[0] if ids else None
+        if cid not in ids:
+            raise CookLookupError(f"no active cook {cid!r}", ids, 404)
+        return cid
+
+    def add_session(self, s: CookSession) -> None:
+        """Make `s` an active cook. It replaces a session of the same cook, and cooks already
+        done are closed, as starting a new cook did when the server held one."""
+        with self._mx:
+            now = self.now()
+            dropped = []
+            for cid, sl in list(self.slots.items()):
+                if cid == s.cid:
+                    dropped.append(self._drop(cid))
+                elif sl.session.eng.phase_at(now) == Phase.DONE:
+                    # its pages lose the cook: say why before they are sent to the list of cooks
+                    self._cook_notice(sl, f"{sl.name} is done and was closed because another cook started. "
+                                          "Resume it to see it again.")
+                    dropped.append(self._drop(cid))
+            sl = Slot(s)
+            self.slots[s.cid] = sl
+            radio_owner = next((x.cid for x in self.slots.values() if x.session.radio is not None), None)
+            self._roster_changed = True
+        self._stop_all(dropped)
+        s.add_listener(lambda ev, sl=sl: self._on_event(sl, ev))
+        if self.radio_cfg:
+            if radio_owner is not None:
+                # One rtl_433 per server, owned by the first cook that started it (#98 shares it).
+                s.notice(f"the radio is reading probes for cook {radio_owner}; enter this cook's "
+                         "readings by hand", "warn")
+                return
+            try:
+                s.start_radio(self.radio_cfg["exe"], self.radio_cfg["probes"], self.radio_cfg.get("gain"))
+            except (RadioError, OSError) as e:
+                s.notice(f"radio: {e}", "alarm")
+
+    def _drop(self, cid: str) -> CookSession | None:
+        """Take a cook out of the hub (call with `_mx` held). The caller stops the session after
+        releasing `_mx`: stopping a radio can take seconds, and the push loop needs `_mx`."""
+        sl = self.slots.pop(cid, None)
+        if sl is None:
+            return None
+        sl.session.listeners.clear()
+        self._roster_changed = True
+        return sl.session
+
+    @staticmethod
+    def _stop_all(sessions: list[CookSession | None]) -> None:
+        for s in sessions:
+            if s is not None:
+                s.stop()
+
+    def _cook_notice(self, sl: Slot, text: str, level: str = "info") -> None:
+        with self._mx:
+            self._notices.append({"type": "notice", "id": f"{sl.cid}/h{time.monotonic_ns()}", "level": level,
+                                  "text": text, "t": self.now(), "cook_id": sl.cid, "cook_name": sl.name})
+
+    def close(self, cid: str) -> str:
+        """Stop holding a cook. Its files stay, and it can be resumed."""
+        with self._mx:
+            if cid not in self.slots:
+                raise CookLookupError(f"no active cook {cid!r}", list(self.slots), 404)
+            dropped = self._drop(cid)
+        self._stop_all([dropped])
+        return f"closed {cid}"
 
     def set_session(self, s: CookSession | None) -> None:
-        old, self.session = self.session, s
-        if old is not None:
-            old.listeners.clear()
-            old.stop()
+        """Close every cook, then hold `s` alone (None: no cook)."""
         with self._mx:
-            self._readings.clear()
+            dropped = [self._drop(cid) for cid in list(self.slots)]
+            self._roster_changed = True
+        self._stop_all(dropped)
         if s is not None:
-            s.add_listener(self._on_event)
-            self._last_pred_virtual = None
-            if self.radio_cfg:
-                try:
-                    s.start_radio(self.radio_cfg["exe"], self.radio_cfg["probes"], self.radio_cfg.get("gain"))
-                except (RadioError, OSError) as e:
-                    s.notice(f"radio: {e}", "alarm")
-        self._predict_now = s is not None
-        self._dirty = True
+            self.add_session(s)
 
-    def _on_event(self, ev: dict) -> None:
+    def _on_event(self, sl: Slot, ev: dict) -> None:
         with self._mx:
             if ev["type"] == "readings":
-                self._readings.extend(ev["readings"])
+                sl.readings.extend(ev["readings"])
             elif ev["type"] == "notice":
-                self._notices.append({k: ev[k] for k in ("type", "id", "level", "text", "t")})
+                self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
+                                      "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name})
             else:
-                self._dirty = True
+                sl.dirty = True
                 if ev.get("reason") in ("event", "plan", "undo"):
-                    self._predict_now = True
+                    sl.predict_now = True
 
-    def notice(self, text: str, level: str = "info") -> None:
-        if self.session:
-            self.session.notice(text, level)
-        else:
-            self._on_event({"type": "notice", "id": f"h{time.monotonic_ns()}", "level": level,
-                            "text": text, "t": self.now()})
+    def notice(self, text: str, level: str = "info", cook_id: str | None = None) -> None:
+        s = self.find(cook_id) if cook_id else None
+        if s is not None:
+            s.notice(text, level)
+            return
+        with self._mx:
+            self._notices.append({"type": "notice", "id": f"h{time.monotonic_ns()}", "level": level,
+                                  "text": text, "t": self.now(), "cook_id": None, "cook_name": None})
 
     # ------------------------------------------------------------------ state
-    def state(self, include_readings: bool = True) -> dict[str, Any]:
-        s = self.session
+    def _base_state(self, include_readings: bool) -> dict[str, Any]:
         radio = {"enabled": bool(self.radio_cfg), "running": False,
                  "gain": self.radio_cfg.get("gain") if self.radio_cfg else None, "last_packet": None}
         base = {"now": self.now(), "speed": self.speed, "mode": self.mode, "can_control": False,
-                "cook_id": None, "phase": Phase.SETUP.value, "oven_setpoint_f": None, "roast": None,
-                "plan": None, "profile": None, "events": [], "prediction": None, "prediction_history": [],
-                "probes": [], "schedule": [], "radio": radio, "peak_temp_f": None}
+                "cook_id": None, "cook_name": None, "phase": Phase.SETUP.value, "oven_setpoint_f": None,
+                "roast": None, "plan": None, "profile": None, "events": [], "prediction": None,
+                "prediction_history": [], "probes": [], "schedule": [], "radio": radio, "peak_temp_f": None}
         if include_readings:
             base["readings"] = []
-        if s is None:
-            return base
+        return base
+
+    def state(self, include_readings: bool = True, cook_id: str | None = None) -> dict[str, Any]:
+        """A cook's State. With no id: the only active cook's, or the no-cook State when there is
+        none; CookLookupError with two or more."""
+        cid = self.resolve(cook_id)
+        with self._mx:
+            sl = self.slots.get(cid) if cid else None
+        base = self._base_state(include_readings)
+        if sl is None:
+            return jsonable(base)
+        s, radio = sl.session, base["radio"]
         with s.lock:
             now = s.now()
             eng = s.eng
             phase = eng.phase_at(now)
-            sp = eng.plan.low_oven_f if phase == Phase.SETUP else None
-            for e in eng.events:
-                if e.t <= now and e.oven_setpoint_f is not None:
-                    sp = e.oven_setpoint_f
             pred = s.prediction
             radio.update(running=bool(s.radio_running), last_packet=s.radio_last_packet,
                          gain=s.radio_gain if s.radio_gain is not None else radio["gain"])
             base.update(
-                now=now, cook_id=s.cid, phase=phase.value, oven_setpoint_f=sp,
+                now=now, cook_id=s.cid, cook_name=sl.name, phase=phase.value,
+                oven_setpoint_f=self._setpoint(eng, now, phase),
                 roast=asdict(eng.roast), plan=plan_to_dict(eng.plan),
                 profile=profiles.display_info(eng.roast, eng.plan),
                 events=[event_to_dict(e) for e in eng.events],
@@ -198,73 +331,187 @@ class Hub:
                 base["readings"] = [reading_to_dict(r) for r in eng.readings]
         return jsonable(base)
 
-    # ------------------------------------------------------------------ push loop
-    async def broadcast(self, payload_by_ctl: dict[bool, str]) -> None:
-        for ws, (q, ctl) in list(self.clients.items()):
-            try:
-                q.put_nowait(payload_by_ctl[ctl])
-            except asyncio.QueueFull:
-                self.clients.pop(ws, None)
+    @staticmethod
+    def _setpoint(eng: CookEngine, now: datetime, phase: Phase) -> float | None:
+        sp = eng.plan.low_oven_f if phase == Phase.SETUP else None
+        for e in eng.events:
+            if e.t <= now and e.oven_setpoint_f is not None:
+                sp = e.oven_setpoint_f
+        return sp
 
-    async def push_state(self) -> None:
-        self._dirty = False
-        self._last_state = time.monotonic()
-        st = await asyncio.to_thread(self.state, False)
+    def _headline(self, sl: Slot) -> dict[str, Any]:
+        s = sl.session
+        with s.lock:
+            now = s.now()
+            eng, pred = s.eng, s.prediction
+            phase = eng.phase_at(now)
+            probes = s.probes(now)
+            meat = [p["last_temp_f"] for p in probes if p["role"] == "meat" and not p["stale"]
+                    and p["last_temp_f"] is not None]
+            oven = [p["last_temp_f"] for p in probes if p["role"] == "ambient" and not p["stale"]
+                    and p["last_temp_f"] is not None]
+            return jsonable({
+                "cook_id": s.cid, "name": sl.name, "phase": phase.value,
+                "profile": profiles.display_info(eng.roast, eng.plan),
+                "meat_f": min(meat) if meat else None, "oven_f": oven[-1] if oven else None,
+                "oven_setpoint_f": self._setpoint(eng, now, phase), "pull_temp_f": eng.plan.pull_temp_f,
+                "status": pred.status if pred else None,
+                "pull_time": pred.pull_time if pred else None,
+                "dinner_ready_time": pred.dinner_ready_time if pred else None,
+                "radio": bool(s.radio_running)})
+
+    def overview(self, busy_wait_s: float = 0.5) -> dict[str, Any]:
+        """Active cooks with their headline numbers, and unfinished cooks that could be resumed.
+        A cook busy forecasting for longer than `busy_wait_s` shows its last numbers."""
+        with self._mx:
+            slots = list(self.slots.values())
+        cooks = []
+        for sl in slots:
+            if sl.session.lock.acquire(timeout=busy_wait_s):
+                try:
+                    sl.headline = self._headline(sl)
+                finally:
+                    sl.session.lock.release()
+            cooks.append(sl.headline or {  # busy since it started: nothing measured to show yet
+                "cook_id": sl.cid, "name": sl.name, "phase": None, "profile": None, "meat_f": None,
+                "oven_f": None, "oven_setpoint_f": None, "pull_temp_f": None, "status": None,
+                "pull_time": None, "dinner_ready_time": None, "radio": False})
+        active = {sl.cid for sl in slots}
+        return jsonable({"now": self.now(), "speed": self.speed, "mode": self.mode, "can_control": False,
+                         "cooks": cooks,
+                         "resumable": [c for c in unfinished_cooks(self.store, self.now()) if c not in active]})
+
+    # ------------------------------------------------------------------ push loop
+    def broadcast(self, payload_by_ctl: dict[bool, str], cook: str | None = None, everyone: bool = False) -> None:
+        """Queue a message for the sockets of `cook` (plus bare sockets while it is the only cook);
+        with `everyone`, for every socket; with neither, for bare sockets."""
+        single = len(self.slots) == 1 and cook in self.slots
+        for ws, c in list(self.clients.items()):
+            if everyone or c.cook == cook or (c.cook is None and single):
+                try:
+                    c.q.put_nowait(payload_by_ctl[c.ctl])
+                except asyncio.QueueFull:
+                    self.clients.pop(ws, None)
+
+    def _send_away(self, c: Client, ws, text: str, code: int) -> None:
+        """Tell a socket which cooks there are, then close it."""
+        m = dumps({"type": "cooks", "cook_ids": self.cook_ids(), "message": text})
+        self.clients.pop(ws, None)
+        c.close_code = code
+        try:
+            c.q.put_nowait(m)
+            c.q.put_nowait(None)  # None: the sender closes the socket
+        except asyncio.QueueFull:  # a stuck client: close it now rather than leave it open, silent
+            asyncio.get_running_loop().create_task(self._close_ws(ws, code))
+
+    @staticmethod
+    async def _close_ws(ws, code: int) -> None:
+        try:
+            await ws.close(code=code)
+        except Exception:  # already gone
+            pass
+
+    def _settle_roster(self) -> None:
+        """After cooks were added or closed: sockets of a closed cook, and bare sockets once two
+        or more cooks are active, get the list of cooks and are closed."""
+        with self._mx:
+            self._roster_changed = False
+            ids = set(self.slots)
+        for ws, c in list(self.clients.items()):
+            if c.cook is None and len(ids) > 1:
+                self._send_away(c, ws, f"{len(ids)} cooks are active: open one", 4409)
+            elif c.cook is not None and c.cook not in ids:
+                self._send_away(c, ws, f"cook {c.cook} is no longer active", 4404)
+        if not ids:
+            self._empty_state = 0.0  # push the no-cook State to bare sockets now
+
+    async def _push_state(self, sl: Slot) -> None:
+        try:
+            sl.dirty = False
+            sl.last_state = time.monotonic()
+            st = await asyncio.to_thread(self.state, False, sl.cid)
+            if self.slots.get(sl.cid) is not sl:
+                return
+            out = {}
+            for ctl in (False, True):
+                st["can_control"] = ctl
+                out[ctl] = dumps({"type": "state", "state": st})
+            self.broadcast(out, cook=sl.cid)
+        except CookLookupError:
+            pass
+        finally:
+            sl.pushing = False
+
+    def _push_empty(self) -> None:
+        self._empty_state = time.monotonic()
+        st = self._base_state(False)
         out = {}
         for ctl in (False, True):
             st["can_control"] = ctl
             out[ctl] = dumps({"type": "state", "state": st})
-        await self.broadcast(out)
+        self.broadcast(out)
 
-    def _predict_due(self) -> bool:
-        s = self.session
-        if s is None or self._predicting:
+    def _predict_due(self, sl: Slot) -> bool:
+        s = sl.session
+        if sl.predicting:
             return False
-        if self._predict_now:
+        if sl.predict_now:
             return True
         if s.eng.phase_at(s.now()) == Phase.DONE:
             return False
         if self.mode == "live":
-            return time.monotonic() - self._last_pred_real >= LIVE_PREDICT_EVERY_S
-        return self._last_pred_virtual is None or s.now() - self._last_pred_virtual >= VIRTUAL_PREDICT_EVERY
+            return time.monotonic() - sl.last_pred_real >= LIVE_PREDICT_EVERY_S
+        return sl.last_pred_virtual is None or s.now() - sl.last_pred_virtual >= VIRTUAL_PREDICT_EVERY
 
-    async def _predict(self, s: CookSession) -> None:
+    async def _predict(self, sl: Slot) -> None:
         try:
-            await asyncio.to_thread(s.predict)
+            await asyncio.to_thread(sl.session.predict)
         except Exception as e:  # engine trouble must not kill the server
-            self.notice(f"prediction failed: {type(e).__name__}: {e}", "warn")
+            self.notice(f"prediction failed: {type(e).__name__}: {e}", "warn", sl.cid)
         finally:
-            self._predicting = False
+            sl.predicting = False
+
+    def _tick(self) -> None:
+        with self._mx:
+            notices, self._notices = self._notices, []
+            roster = self._roster_changed
+            slots = list(self.slots.values())
+        for n in notices:
+            m = dumps(n)
+            self.broadcast({False: m, True: m}, everyone=True)
+        if roster:
+            self._settle_roster()
+        if not slots and time.monotonic() - self._empty_state >= STATE_HEARTBEAT_S:
+            self._push_empty()
+        for sl in slots:
+            if sl.readings and time.monotonic() - sl.last_readings >= READINGS_EVERY_S:
+                sl.last_readings = time.monotonic()
+                with self._mx:
+                    rs, sl.readings = sl.readings, []
+                m = dumps({"type": "readings", "readings": [reading_to_dict(r) for r in rs]})
+                self.broadcast({False: m, True: m}, cook=sl.cid)
+            if self._predict_due(sl):
+                sl.predicting, sl.predict_now = True, False
+                sl.last_pred_real, sl.last_pred_virtual = time.monotonic(), sl.session.now()
+                asyncio.create_task(self._predict(sl))
+            if not sl.pushing and (sl.dirty or time.monotonic() - sl.last_state >= STATE_HEARTBEAT_S):
+                sl.pushing = True
+                asyncio.create_task(self._push_state(sl))
 
     async def run(self) -> None:
-        last_readings = 0.0
         while True:
             await asyncio.sleep(TICK_S)
             try:
-                with self._mx:
-                    notices, self._notices = self._notices, []
-                for n in notices:
-                    m = dumps(n)
-                    await self.broadcast({False: m, True: m})
-                if self._readings and time.monotonic() - last_readings >= READINGS_EVERY_S:
-                    last_readings = time.monotonic()
-                    with self._mx:
-                        rs, self._readings = self._readings, []
-                    m = dumps({"type": "readings", "readings": [reading_to_dict(r) for r in rs]})
-                    await self.broadcast({False: m, True: m})
-                if self._predict_due():
-                    s = self.session
-                    self._predicting, self._predict_now = True, False
-                    self._last_pred_real, self._last_pred_virtual = time.monotonic(), s.now()
-                    asyncio.create_task(self._predict(s))
-                if self._dirty or time.monotonic() - self._last_state >= STATE_HEARTBEAT_S:
-                    await self.push_state()
+                self._tick()
             except Exception as e:  # keep pushing whatever happens
                 print(f"  ! push loop: {type(e).__name__}: {e}")
 
     # ------------------------------------------------------------------ commands
-    def command(self, cmd: str, args: dict, t: datetime | None) -> str:
-        s = self.session
+    def command(self, cmd: str, args: dict, t: datetime | None, cook_id: str | None = None) -> str:
+        cid = self.resolve(cook_id)
+        s = self.find(cid) if cid else None
+        if s is None and cid is not None:  # closed between the two lookups
+            raise CookLookupError(f"no active cook {cid!r}", self.cook_ids(), 404)
         if s is None:
             raise ValueError("no active cook (start one on the setup page)")
         now = s.now()
@@ -300,6 +547,7 @@ class Hub:
         raise ValueError(f"unknown command {cmd!r}")
 
     def new_cook(self, body: dict) -> str:
+        """Start a cook alongside any already active."""
         now = self.now()
         plan = plan_from_body(body.get("plan") or {}, now)
         p = profiles.get_profile(plan.profile)
@@ -308,10 +556,12 @@ class Hub:
         check_cook(roast, plan)
         eng = CookEngine(roast, plan)  # rejects a bad roast, so build it before anything is on disk
         cid = self.store.create(roast, plan, now, str(body.get("label") or ""))
-        self.set_session(CookSession(self.store, cid, eng, clock=self.clock))
+        self.add_session(CookSession(self.store, cid, eng, clock=self.clock))
         return cid
 
     def resume(self, cid: str | None) -> str:
+        """Make a saved cook active again, alongside any others. A cook that is already active is left
+        as it is: a second session would write to the same folder."""
         cooks = self.store.list_cooks()
         cid = cid or next(reversed(own_cooks(self.store)), None)
         if not cid:
@@ -320,15 +570,17 @@ class Hub:
             # The id arrives in a request body. Joined to the store root unchecked, "../x" or an
             # absolute path would load, and then log readings into, a directory outside it.
             raise FileNotFoundError(f"No cook {cid!r} in {self.store.root}")
+        if self.find(cid) is not None:
+            return cid
         eng = self.store.load_engine(cid)
-        self.set_session(CookSession(self.store, cid, eng, clock=self.clock))
+        self.add_session(CookSession(self.store, cid, eng, clock=self.clock))
         return cid
 
     def shutdown(self) -> None:
         if self.driver is not None:
             self.driver.stop()
-        if self.session is not None:
-            self.session.stop()
+        for s in self.sessions:
+            s.stop()
 
 
 def plan_from_body(d: dict, now: datetime) -> CookPlan:
@@ -429,11 +681,30 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
     def j(obj: Any, status: int = 200) -> Response:
         return Response(dumps(obj), status_code=status, media_type="application/json")
 
-    @app.get("/api/state")
-    async def get_state(request: Request):
-        st = await asyncio.to_thread(hub.state, True)
+    def not_found(e: CookLookupError) -> Response:
+        return j({"ok": False, "message": e.message, "cook_ids": e.cook_ids}, e.status)
+
+    async def state_response(request: Request, cook_id: str | None) -> Response:
+        try:
+            st = await asyncio.to_thread(hub.state, True, cook_id)
+        except CookLookupError as e:
+            return not_found(e)
         st["can_control"] = has_key(key_of(request))
         return j(st)
+
+    @app.get("/api/state")
+    async def get_state(request: Request):
+        return await state_response(request, None)
+
+    @app.get("/api/cooks/{cook_id}/state")
+    async def get_cook_state(request: Request, cook_id: str):
+        return await state_response(request, cook_id)
+
+    @app.get("/api/overview")
+    async def get_overview(request: Request):
+        ov = await asyncio.to_thread(hub.overview)
+        ov["can_control"] = has_key(key_of(request))
+        return j(ov)
 
     async def body_of(request: Request) -> dict:
         try:
@@ -442,19 +713,42 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
         except Exception:
             return {}
 
-    @app.post("/api/command")
-    async def post_command(request: Request):
+    async def command_response(request: Request, cook_id: str | None) -> Response:
         if not has_key(key_of(request)):
             return j({"ok": False, "message": "control key required"}, 403)
+        try:
+            cook_id = hub.resolve(cook_id)
+        except CookLookupError as e:
+            return not_found(e)
         b = await body_of(request)
         cmd = str(b.get("cmd", "")).strip().lower()
         try:
             t = datetime.fromisoformat(b["t"]) if b.get("t") else None
-            msg = await asyncio.to_thread(hub.command, cmd, b.get("args") or {}, t)
+            msg = await asyncio.to_thread(hub.command, cmd, b.get("args") or {}, t, cook_id)
+        except CookLookupError as e:  # closed while the command waited
+            return not_found(e)
         except (ValueError, KeyError, TypeError) as e:
             text = f"{cmd}: {e}"
-            hub.notice(f"command failed: {text}", "warn")
+            hub.notice(f"command failed: {text}", "warn", cook_id)
             return j({"ok": False, "message": text})
+        return j({"ok": True, "message": msg})
+
+    @app.post("/api/command")
+    async def post_command(request: Request):
+        return await command_response(request, None)
+
+    @app.post("/api/cooks/{cook_id}/command")
+    async def post_cook_command(request: Request, cook_id: str):
+        return await command_response(request, cook_id)
+
+    @app.post("/api/cooks/{cook_id}/close")
+    async def post_close(request: Request, cook_id: str):
+        if not has_key(key_of(request)):
+            return j({"ok": False, "message": "control key required"}, 403)
+        try:
+            msg = await asyncio.to_thread(hub.close, cook_id)
+        except CookLookupError as e:
+            return not_found(e)
         return j({"ok": True, "message": msg})
 
     @app.post("/api/cook")
@@ -496,15 +790,26 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
     async def ws_endpoint(ws: WebSocket):
         await ws.accept()
         ctl = has_key(ws.query_params.get("key"))
-        q: asyncio.Queue = asyncio.Queue(maxsize=1000)
-        st = await asyncio.to_thread(hub.state, True)
+        cook = ws.query_params.get("cook") or None
+        try:
+            st = await asyncio.to_thread(hub.state, True, cook)
+        except CookLookupError as e:
+            await ws.send_text(dumps({"type": "cooks", "cook_ids": e.cook_ids, "message": e.message}))
+            await ws.close(code=4409 if e.status == 409 else 4404)
+            return
         st["can_control"] = ctl
         await ws.send_text(dumps({"type": "snapshot", "state": st}))
-        hub.clients[ws] = (q, ctl)
+        c = Client(ctl, cook)
+        hub.clients[ws] = c
+        hub._roster_changed = True  # a cook may have started or closed since the snapshot
 
         async def sender():
             while True:
-                await ws.send_text(await q.get())
+                m = await c.q.get()
+                if m is None:
+                    await ws.close(code=c.close_code)
+                    return
+                await ws.send_text(m)
 
         async def receiver():
             while True:

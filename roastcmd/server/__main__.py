@@ -9,7 +9,7 @@ import tempfile
 from ..cli import DEFAULT_RTL433_EXE
 from ..store import CookStore
 from .app import Hub, create_app
-from .launch import keep_awake, open_when_ready, port_in_use, unfinished_cook
+from .launch import keep_awake, open_when_ready, port_in_use, unfinished_cooks
 
 
 def lan_ip() -> str:
@@ -34,10 +34,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--speed", type=float, default=60.0, help="demo/replay time multiplier")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--loop", action="store_true", help="demo/replay: start over after done")
-    ap.add_argument("--resume", nargs="?", const="", metavar="COOK_ID",
-                    help="resume a cook (default: most recent)")
+    ap.add_argument("--resume", nargs="*", metavar="COOK_ID",
+                    help="resume these cooks (default: the most recent one)")
     ap.add_argument("--ask-resume", action="store_true",
-                    help="offer to resume an unfinished cook from the last 24 h")
+                    help="offer to resume the unfinished cooks from the last 24 h")
     ap.add_argument("--open", action="store_true", help="open the control page in the browser")
     ap.add_argument("--allow-sleep", action="store_true",
                     help="live mode: don't keep the PC and its display awake")
@@ -68,14 +68,16 @@ def main(argv: list[str] | None = None) -> int:
     else:
         store = CookStore(a.data)
         if a.ask_resume and a.resume is None:
-            cid = unfinished_cook(store)
-            if cid and not input(f"Resume unfinished cook {cid}? (y/n) [y]: ").strip().lower().startswith("n"):
-                a.resume = cid
+            cids = unfinished_cooks(store)
+            if cids and not input(f"Resume unfinished cook{'s' if len(cids) > 1 else ''} {', '.join(cids)}? "
+                                  "(y/n) [y]: ").strip().lower().startswith("n"):
+                a.resume = cids
         radio = {"exe": a.exe, "probes": a.probes, "gain": a.gain} if a.radio else None
         hub = Hub(store, mode="live", key=a.key, radio=radio)
         if a.resume is not None:
             try:
-                hub.resume(a.resume or None)
+                for cid in a.resume or [None]:
+                    hub.resume(cid)
             except (ValueError, FileNotFoundError) as e:
                 print(f"  ! resume: {e}")
                 return 1
@@ -86,8 +88,8 @@ def main(argv: list[str] | None = None) -> int:
           f"  cooks in {store.root}")
     print(f"  view:    {base}")
     print(f"  control: {base}?key={hub.key}")
-    if hub.session:
-        print(f"  cook:    {hub.session.cid}")
+    for cid in hub.cook_ids():
+        print(f"  cook:    {cid}")
     print("  Ctrl+C to stop.", flush=True)
     if a.open:
         local = "localhost" if a.host in ("0.0.0.0", "::") else a.host

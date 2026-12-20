@@ -4,6 +4,7 @@
  "mode": "demo",
  "can_control": true,
  "cook_id": "2026-12-24_1340_xmas",
+ "cook_name": "Prime rib, medium-rare",
  "phase": "low_roast",
  "oven_setpoint_f": 250.0,
  "roast": {

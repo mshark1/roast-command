@@ -17,6 +17,7 @@ from roastcmd.store import CookStore
 
 KEY = "k3y"
 TOP = {"now": str, "speed": (int, float), "mode": str, "can_control": bool, "cook_id": (str, type(None)),
+       "cook_name": (str, type(None)),
        "phase": str, "oven_setpoint_f": (int, float, type(None)), "roast": (dict, type(None)),
        "plan": (dict, type(None)), "profile": (dict, type(None)), "events": list, "readings": list, "prediction": (dict, type(None)),
        "prediction_history": list, "probes": list, "schedule": list, "radio": dict,
