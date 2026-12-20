@@ -105,7 +105,9 @@ Notes for page builders:
   "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   raised if that probe reads higher during the rest; sear readings do not count. It is null for cuts
   with a fixed carryover (chicken): that is a rule of thumb, so show `profile.safe_temp_f` instead.
-* `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`.
+* `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`. It stays `insufficient_data`, with no
+  `recommendation`, until the coolest meat probe is a fifth of the way from its start to the pull temp;
+  a note says at what temperature advice starts.
 
 ## Commands (need the control key)
 

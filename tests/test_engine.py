@@ -290,9 +290,9 @@ def test_sear_preheat_overlaps_rest():
 def test_recommendation_raises_when_behind_and_respects_limits():
     cen, truth = _truth_curve(r_mult=1.1, h_mult=0.8, oven=195)
     eng = _engine(dinner_h=4.0)  # tight dinner -> behind
-    for m in range(0, 100, 20):
+    for m in range(0, 140, 20):
         eng.add_reading(Reading(T0 + timedelta(minutes=m), "m1", ProbeRole.MEAT, round(cen[m]), "manual"))
-    p = eng.predict(T0 + timedelta(minutes=80))
+    p = eng.predict(T0 + timedelta(minutes=120))
     assert p.status == Status.BEHIND
     r = p.recommendation
     assert r is not None and r.oven_setpoint_f > 200
@@ -300,8 +300,38 @@ def test_recommendation_raises_when_behind_and_respects_limits():
     assert r.oven_setpoint_f % 5 == 0
     assert "gray" in r.gray_band_note.lower()
     # hysteresis: same state again -> same recommendation
-    p2 = eng.predict(T0 + timedelta(minutes=81))
+    p2 = eng.predict(T0 + timedelta(minutes=121))
     assert p2.recommendation.oven_setpoint_f == r.oven_setpoint_f
+
+
+def test_no_oven_advice_until_the_forecast_settles():
+    """On the first real cook the app said "lower to 170 F" 20 min in, then took it back."""
+    cen, _ = _truth_curve(r_mult=1.1, h_mult=0.8, oven=195)
+    eng = _engine(dinner_h=4.0)  # tight dinner: there is advice to give
+    advised = []
+    for m in range(0, 150, 5):
+        t = T0 + timedelta(minutes=m)
+        eng.add_reading(Reading(t, "m1", ProbeRole.MEAT, round(cen[m], 1), "manual"))
+        p = eng.predict(t)
+        waiting = any("Oven advice starts when" in n for n in p.notes)
+        if cen[m] < 40 + 0.15 * 78:
+            assert p.recommendation is None and p.status == Status.INSUFFICIENT_DATA, m
+            assert waiting == (m >= 20), m
+        if cen[m] > 40 + 0.25 * 78:
+            assert p.status != Status.INSUFFICIENT_DATA and not waiting, m
+            advised.append(p.recommendation.oven_setpoint_f)
+    assert max(advised) > 200
+
+
+def test_settling_waits_for_the_coolest_probe():
+    cen, _ = _truth_curve()
+    eng = _engine()
+    for m in range(0, 61, 10):
+        for pid, f in (("m1", cen[m]), ("m2", cen[m] + m * 0.5)):
+            eng.add_reading(Reading(T0 + timedelta(minutes=m), pid, ProbeRole.MEAT, float(f), "manual"))
+    settle = 40 + 0.2 * 78
+    assert cen[60] < settle - 3 and cen[60] + 30 > settle + 3
+    assert eng.predict(T0 + timedelta(minutes=60)).recommendation is None
 
 
 def test_status_classification():
