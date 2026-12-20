@@ -1,0 +1,27 @@
+/* settings panel (#60, web/js/settings.js). Shared by the dashboard and the phone. */
+.cog{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer}
+.cog svg{width:20px;height:20px}
+.bar .cog{width:36px;min-height:36px;padding:0;color:var(--ink2);background:var(--panel2);border:1px solid var(--line);border-radius:99px}
+header.top .cog{width:max(34px,calc(var(--u)*2.2));padding:0}
+.set-wrap{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:#000a;padding:12px}
+.set-wrap[hidden]{display:none}
+.set-panel{width:min(520px,100%);max-height:100%;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:18px 20px;font:16px/1.4 var(--font)}
+.set-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.set-head h2{margin:0;font-size:20px}
+.set-panel h3{margin:18px 0 4px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink3)}
+.set-note{margin:6px 0;color:var(--ink3);font-size:13px}
+.set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.set-l{display:flex;flex-direction:column;flex:1 1 auto}
+.set-l small{color:var(--ink3);font-size:13px;line-height:1.3}
+.set-ctl{display:flex;align-items:center;gap:12px}
+.set-vol{display:flex;align-items:center;gap:10px;flex:0 0 52%}
+.set-vol input{flex:1}
+.set-vol output{min-width:3.2em;text-align:right;color:var(--ink2)}
+.set-panel input[type=checkbox],.set-panel input[type=radio]{width:22px;height:22px;accent-color:var(--p1)}
+.set-panel button{font:inherit;min-height:40px;padding:0 14px;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.set-panel button:focus-visible,.cog:focus-visible{outline:2px solid var(--p1);outline-offset:2px}
+/* the header keys keep their size; the cook name and the status chips give way when the screen is narrow */
+header.top .tbtn,header.top .cog,header.top .snd{flex-shrink:0}
+.set-test{min-width:72px}
+/* on a 1280 px screen the annunciator chips go: the keys matter more (#84 is the fuller fix for this header) */
+@media (max-width:1360px){header.top .ann{display:none}}

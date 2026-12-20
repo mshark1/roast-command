@@ -109,3 +109,45 @@ def test_phone_shows_the_cook(browser, site):
     # nothing may push the page wider than the phone
     assert page.evaluate("document.documentElement.scrollWidth") <= 390 + 1
     page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("index.html", 1280, 800), ("phone.html", 390, 844)])
+def test_settings_panel_opens_saves_and_closes(browser, site, page_name, w, h):
+    page, problems = _open(browser, site, page_name, w, h)
+    assert page.is_hidden(".set-wrap")
+    # the key is on screen, not pushed off the header
+    assert page.locator(".cog").bounding_box()["x"] + page.locator(".cog").bounding_box()["width"] <= w
+    page.click(".cog")
+    assert page.is_visible(".set-wrap")
+    # the panel fits the screen on a phone
+    box = page.locator(".set-panel").bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= w
+    # a choice is saved in this browser and survives a reload
+    page.locator("input[aria-label='Info makes a sound']").check()
+    page.locator("input[aria-label='Volume']").fill("40")
+    page.keyboard.press("Escape")
+    assert page.is_hidden(".set-wrap")
+    saved = page.evaluate("JSON.parse(localStorage.getItem('rc-settings'))")
+    assert saved["levels"]["info"] is True and saved["volume"] == 40
+    page.reload()
+    page.wait_for_timeout(1500)
+    page.click(".cog")
+    assert page.locator("input[aria-label='Info makes a sound']").is_checked()
+    # the keys in the header still fit on a phone
+    if w == 390:
+        assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_settings_ignore_a_hand_edited_value(browser, site):
+    page = browser.new_page(viewport={"width": 1512, "height": 860})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    page.add_init_script("localStorage.setItem('rc-settings', '{\"volume\":\"loud\",\"levels\":5,\"vibrate\":\"yes\"}')")
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(1500)
+    page.click(".cog")
+    assert page.locator("input[aria-label='Volume']").input_value() == "80"   # the default
+    page.close()
+    assert not problems, "\n".join(problems)

@@ -108,6 +108,8 @@ export const SETS = {
   },
 };
 
+import { gain } from './prefs.js';
+
 const PREF = 'rc-soundset';
 const DEFAULT_SET = 'sonar';
 export function currentSet() {
@@ -126,7 +128,7 @@ export function play(ctx, level, set = currentSet()) {
   let out = ctx.destination;
   if (set !== 'plain') { if (!buses.has(ctx)) buses.set(ctx, echoBus(ctx)); out = buses.get(ctx); }
   const trim = (TRIM_DB[set] || [0, 0, 0])[['info', 'warn', 'alarm'].indexOf(level)] || 0;
-  const g = ctx.createGain(); g.gain.value = 10 ** (trim / 20); g.connect(out);
+  const g = ctx.createGain(); g.gain.value = 10 ** (trim / 20) * gain(); g.connect(out);
   if (!bursts.has(ctx)) bursts.set(ctx, new Set());
   const live = bursts.get(ctx); live.add(g);
   setTimeout(() => live.delete(g), 5000);   // longest phrase plus its echo

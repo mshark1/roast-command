@@ -7,7 +7,8 @@
 //
 //   import { initAlerts } from './alerts.js';
 //   initAlerts(store, { mount: element, keyClass: 'tbtn' });   // group: true puts the key in the shared .keys container
-import { esc } from './util.js';
+import { esc, keyGroup } from './util.js';
+import { prefs } from './prefs.js';
 import { play, stopAll } from './soundsets.js';
 
 const PREF = 'rc-sound';
@@ -36,7 +37,7 @@ function audio() {
 const ready = () => !!ctx && ctx.state === 'running';
 
 export function chime() { const a = audio(); if (a) play(a, 'warn'); }
-function alarmBurst() { const a = audio(); if (a) play(a, 'alarm'); }
+function alarmBurst() { const a = audio(); if (a && prefs.levels.alarm) play(a, 'alarm'); }
 
 // Compact icon key: a speaker whose mark says the state (waves = on, cross = off, "!" = tap to enable), so the
 // state isn't carried by colour alone and the key stays small in a crowded header.
@@ -71,15 +72,22 @@ function startAlarm(text) {
   bannerEl.hidden = false;
   bannerEl.querySelector('button').onclick = silence;
   alarmUntil = Date.now() + ALARM_FOR_MS;
-  if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
+  if (prefs.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
   if (want && ready()) alarmBurst();
   clearInterval(alarmTimer);
   alarmTimer = setInterval(() => {
     if (Date.now() > alarmUntil) { clearInterval(alarmTimer); alarmTimer = null; return; }
     if (want && ready()) alarmBurst();
-    if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+    if (prefs.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300]);
   }, ALARM_EVERY_MS);
 }
+
+// What the settings panel needs from here: the on/off state, and a way to hear a level.
+export const soundApi = {
+  isOn: () => want,
+  set: v => { if (!v) { setWant(false); render(); return; } setWant(true); audio(); setTimeout(() => { if (ready()) chime(); render(); }, 60); },
+  preview: (level, set) => { const a = audio(); if (a && ready()) play(a, level, set); else if (a) setTimeout(() => { if (ready()) play(a, level, set); }, 80); },
+};
 
 export function silence() {
   stopAll(ctx);
@@ -94,28 +102,16 @@ function onNotice(view) {
     heard.add(nid(n));
     if (String(n.id).startsWith('local-') || Date.now() - n.rx > FRESH_MS) continue;
     if (n.level === 'alarm') startAlarm(n.text);
-    else if (n.level === 'warn' && want && ready()) chime();
+    else if (n.level === 'warn' && want && ready() && prefs.levels.warn) chime();
+    else if (n.level === 'info' && want && ready() && prefs.levels.info) { const a = audio(); if (a) play(a, 'info'); }
   }
-}
-
-// On the phone the keys of several features share one container, so they wrap together as a pair.
-function keyGroup(mount) {
-  let g = mount.querySelector(':scope > .keys');
-  if (!g) { g = document.createElement('span'); g.className = 'keys'; mount.append(g); }
-  return g;
 }
 
 export function initAlerts(store, { mount, keyClass = '', group = false } = {}) {
   keyEl = document.createElement('button');
   keyEl.type = 'button';
   keyEl.className = (keyClass + ' snd').trim();
-  keyEl.onclick = () => {
-    if (want && ready()) { setWant(false); render(); return; }
-    setWant(true);
-    audio();
-    // resume() is async; play the test chime once the context is running
-    setTimeout(() => { if (ready()) chime(); render(); }, 60);
-  };
+  keyEl.onclick = () => soundApi.set(!(want && ready()));   // turning on plays a test chime once the context runs
   if (mount) (group ? keyGroup(mount) : mount).append(keyEl);
   bannerEl = document.createElement('div');
   bannerEl.className = 'snd-banner';
