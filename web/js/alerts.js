@@ -1,12 +1,14 @@
 // Sound for cook alerts (#51). The server raises notices; this plays them.
-//   warn  -> one short chime
-//   alarm -> a repeating three-tone alarm and a banner, until silenced here (or 3 min pass)
+//   warn  -> the chosen sound set's warning phrase
+//   alarm -> its alarm phrase, repeated, and a banner, until silenced here (or 3 min pass)
+// The sets are in soundsets.js; pick one on sounds.html.
 // Browsers only allow sound after a tap on the page, so the SOUND key has to be pressed once
 // per page load; turning it on plays a test chime. The choice is remembered per browser.
 //
 //   import { initAlerts } from './alerts.js';
 //   initAlerts(store, { mount: element, keyClass: 'tbtn' });
 import { esc } from './util.js';
+import { play } from './soundsets.js';
 
 const PREF = 'rc-sound';
 const ALARM_EVERY_MS = 6000;
@@ -33,22 +35,8 @@ function audio() {
 }
 const ready = () => !!ctx && ctx.state === 'running';
 
-function tone(freq, at, dur, gain = 0.25) {
-  const a = audio();
-  if (!a) return;
-  const o = a.createOscillator(), g = a.createGain();
-  o.type = 'triangle';
-  o.frequency.value = freq;
-  const t = a.currentTime + at;
-  g.gain.setValueAtTime(0, t);
-  g.gain.linearRampToValueAtTime(gain, t + 0.02);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(a.destination);
-  o.start(t);
-  o.stop(t + dur + 0.05);
-}
-export function chime() { tone(880, 0, 0.35); tone(1175, 0.18, 0.5); }
-function alarmBurst() { [0, 0.28, 0.56].forEach((at, i) => tone(i === 2 ? 1320 : 990, at, 0.22, 0.35)); }
+export function chime() { const a = audio(); if (a) play(a, 'warn'); }
+function alarmBurst() { const a = audio(); if (a) play(a, 'alarm'); }
 
 function render() {
   if (!keyEl) return;
