@@ -115,6 +115,20 @@ export function restEnd(st, pt) {
 }
 // Meat probes are pulled before the sear: silence then is expected, not a fault.
 export const probeOutExpected = (st, p) => p.role === 'meat' && ['sear', 'done'].includes(st.phase);
+// Link status of one probe: 'ok', 'weak', 'lost', 'none' (never heard), 'typed' (manual) or 'out' (silence expected).
+// The limits are provisional: nobody has measured them on real recordings yet (#48), so they are named here to change in one place.
+export const LINK = { weakGapS: 90, lostGapS: 180, weakSnrDb: 10 };
+export function linkStatus(st, p, nowMs) {
+  if (p.source === 'manual') return { state: 'typed', text: 'typed in', age: p.last_seen ? Math.round((nowMs - T(p.last_seen)) / 1000) : null };
+  const age = p.last_seen ? Math.round((nowMs - T(p.last_seen)) / 1000) : null;
+  if (p.stale && probeOutExpected(st, p)) return { state: 'out', text: 'out', age };
+  if (age == null) return { state: 'none', text: 'not heard', age };
+  const snr = p.signal && p.signal.snr_db;
+  if (p.stale || age >= LINK.lostGapS) return { state: 'lost', text: 'lost', age };
+  if (age >= LINK.weakGapS || (snr != null && snr < LINK.weakSnrDb)) return { state: 'weak', text: 'weak', age };
+  return { state: 'ok', text: 'connected', age };
+}
+export const ageText = a => a == null ? 'no data' : a < 120 ? a + 's ago' : Math.round(a / 60) + ' min ago';
 // Short cook label from the cook id ("2026-12-24_1340_xmas" / "20261213-1230-demo").
 export function cookLabel(id) {
   const parts = String(id || '').split(/[_-]/).filter(x => x && !/^\d+$/.test(x));

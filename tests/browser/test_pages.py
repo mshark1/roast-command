@@ -262,3 +262,35 @@ def test_open_plan_follows_changes(browser, site):
     _change(page, "st.cook_id = null")
     assert not page.is_visible("dialog.plan") and not page.is_visible("#plan")
     page.close()
+
+
+# ---------------------------------------------------------------- probe link status (#48)
+def test_link_status_of_a_probe(browser, site):
+    page, _ = _open(browser, site, "phone.html", 390, 844)
+    got = page.evaluate("""async () => {
+      const { linkStatus } = await import('/js/util.js');
+      const now = Date.parse('2026-12-24T16:12:00-08:00'), ago = s => new Date(now - s * 1000).toISOString();
+      const st = { phase: 'low_roast' }, rf = { role: 'meat', source: 'rtl_433', stale: false };
+      const s = (p, st2 = st) => linkStatus(st2, { ...rf, ...p }, now).state;
+      return {
+        fresh: s({ last_seen: ago(10) }),
+        strong: s({ last_seen: ago(10), signal: { snr_db: 22 } }),
+        faint: s({ last_seen: ago(10), signal: { snr_db: 4 } }),
+        slow: s({ last_seen: ago(100) }),
+        lost: s({ last_seen: ago(200), stale: true }),
+        never: s({ last_seen: null }),
+        typed: s({ source: 'manual', last_seen: ago(900), stale: true }),
+        pulled: s({ last_seen: ago(900), stale: true }, { phase: 'sear' }),
+        ovenLost: s({ role: 'ambient', last_seen: ago(900), stale: true }, { phase: 'sear' }),
+      };
+    }""")
+    page.close()
+    assert got == {"fresh": "ok", "strong": "ok", "faint": "weak", "slow": "weak", "lost": "lost",
+                   "never": "none", "typed": "typed", "pulled": "out", "ovenLost": "lost"}
+
+
+def test_phone_probe_cards_show_the_link_status(browser, site):
+    page, _ = _open(browser, site, "phone.html", 390, 844)
+    text = page.inner_text("#probes")
+    page.close()
+    assert any(w in text for w in ("CONNECTED", "WEAK", "LOST", "NOT HEARD", "TYPED IN", "OUT")), text

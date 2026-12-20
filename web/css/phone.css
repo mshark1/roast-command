@@ -66,6 +66,7 @@ svg text{font-family:var(--font)}
 .alarm{background:#3a0d10;border:2px solid #ff4d4d;border-radius:10px;padding:12px 14px;font-weight:700;font-size:20px}
 .pr.stale{border-color:var(--warn)}.pr.stale .t{color:var(--ink3)}
 .pr .x b{color:#1b1300;background:var(--warn);border-radius:3px;padding:0 .3em}
+.pr .x b.lk.ok,.pr .x b.lk.typed,.pr .x b.lk.out{color:var(--ink3);background:none;padding:0;font-weight:600}
 .note.info svg circle{stroke:#6f7c8b}
 .rec.info{border-color:#2c4560;background:#14202d}.rec.info .k{color:#9cc7f5}
 .rec .row{display:flex;gap:8px}.rec .row button{flex:1}
