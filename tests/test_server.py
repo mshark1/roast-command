@@ -17,6 +17,7 @@ from roastcmd.store import CookStore
 
 KEY = "k3y"
 TOP = {"now": str, "speed": (int, float), "mode": str, "can_control": bool, "cook_id": (str, type(None)),
+       "cook_name": (str, type(None)),
        "phase": str, "oven_setpoint_f": (int, float, type(None)), "roast": (dict, type(None)),
        "plan": (dict, type(None)), "profile": (dict, type(None)), "events": list, "readings": list, "prediction": (dict, type(None)),
        "prediction_history": list, "probes": list, "schedule": list, "radio": dict,
@@ -268,7 +269,7 @@ def test_profiles_reach_the_pages(live, monkeypatch):
     assert c.post("/api/cook", json={"roast": size, "plan": {"profile": p2.id, "rest_min": 20}}, headers=h).json()["ok"]
     st = c.get("/api/state").json()
     assert st["profile"] == {"id": "test-cut", "name": "Test cut", "cut": "test_cut", "cut_name": "test cut",
-                             "safe_temp_f": None, "visual": "other"}
+                             "safe_temp_f": None, "safe_spot": "the thickest part", "visual": "other"}
     assert st["roast"]["cut"] == "test_cut" and st["roast"]["bone_in"] is False
     plan = st["plan"]
     assert (plan["pull_temp_f"], plan["low_oven_f"], plan["rest_min"]) == (125, 225, 20)
@@ -333,7 +334,7 @@ def test_cook_saved_before_profiles_still_shows(live):
     st = hub.state()
     assert st["plan"]["rest_uncovered"] is True     # followed the cold start
     assert st["profile"] == {"id": None, "name": None, "cut": "prime_rib", "cut_name": "prime rib",
-                             "safe_temp_f": None, "visual": "rib_roast"}
+                             "safe_temp_f": None, "safe_spot": "the thickest part", "visual": "rib_roast"}
 
 
 def test_browsers_revalidate_pages_after_an_update(tmp_path):
