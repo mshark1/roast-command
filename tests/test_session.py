@@ -128,3 +128,46 @@ def test_replay_starts_without_the_recorded_history(cook, tmp_path):
     hub = Hub(CookStore(tmp_path / "replay"), mode="replay")
     replay_driver(hub, hub.store, store, cid)
     assert hub.session.prediction_history == []
+
+
+def test_signal_level_is_saved_resumed_and_shown_per_probe(cook):
+    from roastcmd.models import Signal
+    store, cid, clock = cook
+    s = CookSession(store, cid, CookEngine(ROAST, plan_for(None)), clock=clock)
+    sig = Signal(scale="dbfs", rssi_db=-9.1, snr_db=22.4, noise_db=-31.5)
+    s.ingest_reading(Reading(at(1), "tp08s-1", ProbeRole.MEAT, 40.0, "rtl_433", sig))
+    s.ingest_reading(Reading(at(1), "tp07s-1", ProbeRole.AMBIENT, 70.0, "rtl_433"))
+    lines = (store.path(cid) / "readings.jsonl").read_text(encoding="utf-8").splitlines()
+    assert json.loads(lines[0])["signal"] == {"scale": "dbfs", "rssi_db": -9.1, "snr_db": 22.4, "noise_db": -31.5}
+    assert "signal" not in json.loads(lines[1])  # no level: saved as before
+    probes = {p["probe_id"]: p for p in s.probes(at(2))}
+    assert probes["tp08s-1"]["signal"]["rssi_db"] == -9.1
+    assert probes["tp07s-1"]["signal"] is None
+    again = store.load_engine(cid)
+    assert [r.signal for r in again.readings] == [sig, None]
+
+
+def test_a_hand_edited_signal_does_not_lose_the_reading(tmp_path):
+    from roastcmd.store import reading_from_dict
+    base = {"t": at(1).isoformat(), "probe_id": "tp08s-1", "role": "meat", "temp_f": 40.0, "source": "rtl_433"}
+    for bad in ("loud", {"rssi_db": -9}, {"scale": "dbfs", "rssi_db": "x"}):
+        r = reading_from_dict({**base, "signal": bad})
+        assert r.temp_f == 40.0
+    assert reading_from_dict({**base, "signal": "loud"}).signal is None
+    assert reading_from_dict({**base, "signal": {"scale": "dbfs", "rssi_db": "x"}}).signal.rssi_db is None
+
+
+def test_pull_alerts_reach_listeners_once(cook):
+    from roastcmd.models import PhaseEvent
+    store, cid, clock = cook
+    eng = CookEngine(ROAST, plan_for(None))
+    s = CookSession(store, cid, eng, clock=clock)
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    got = []
+    s.listeners.append(lambda ev: got.append(ev) if ev["type"] == "notice" else None)
+    for m in range(0, 5):
+        s.ingest_reading(Reading(at(10 + m), "tp08s-1", ProbeRole.MEAT, 117.0 + m, "rtl_433"))
+    s.predict(at(15))
+    s.predict(at(16))
+    alarms = [e for e in got if e["level"] == "alarm"]
+    assert len(alarms) == 1 and alarms[0]["text"].startswith("Pull the roast now.")

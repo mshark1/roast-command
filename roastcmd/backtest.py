@@ -4,7 +4,10 @@
     python -m roastcmd.backtest --n 100 --seed 1000
     python -m roastcmd.backtest --cook <cook_id> # a recorded cook from data/cooks
 
-A prediction is made at every reading time (the manual-entry cadence). Error = predicted
+    python -m roastcmd.backtest --radio         # 40 synthetic cooks with radio probes
+
+A prediction is made at every reading time (the manual-entry cadence), or every 5 minutes for
+cooks with radio probes. Error = predicted
 median pull - true pull (minutes; + = predicted too late). Reported vs fraction of the cook
 elapsed and vs time remaining, with 10-90% interval coverage. The goal check: from the
 halfway point on, are >= 80% of predictions within +/-10 min?
@@ -14,13 +17,15 @@ from __future__ import annotations
 import argparse
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import numpy as np
 
 from .engine import CookEngine
 from .models import Phase, PhaseEvent, ProbeRole, Reading
 from .sim import make_cook
+
+RADIO_EVERY_MIN = 5.0
 
 
 @dataclass
@@ -35,7 +40,7 @@ class Row:
 
 
 def replay(roast, plan, events: list[PhaseEvent], readings: list[Reading], truth: datetime,
-           name: str = "") -> list[Row]:
+           name: str = "", every_min: float = 0.0) -> list[Row]:
     eng = CookEngine(roast, plan)
     t_in = next(e.t for e in events if e.phase == Phase.LOW_ROAST and not e.note)
     for e in events:
@@ -46,6 +51,9 @@ def replay(roast, plan, events: list[PhaseEvent], readings: list[Reading], truth
     rs = sorted(readings, key=lambda r: r.t)
     i = 0
     times = sorted({r.t for r in rs if r.t < truth})
+    if every_min:  # radio: predicting at every packet would take hours
+        n = int((truth - t_in).total_seconds() / 60 / every_min)
+        times = [t_in + timedelta(minutes=every_min * k) for k in range(n + 1)]
     for now in times:
         while i < len(rs) and rs[i].t <= now:
             eng.add_reading(rs[i])
@@ -123,7 +131,8 @@ def run_synthetic(n: int, seed: int, verbose: bool = False, **kw) -> list[Row]:
         c = make_cook(seed + k, **kw)
         if c.truth_pull is None:
             continue
-        rr = replay(c.roast, c.plan, c.events, c.readings, c.truth_pull, f"sim{seed + k}")
+        rr = replay(c.roast, c.plan, c.events, c.readings, c.truth_pull, f"sim{seed + k}",
+                    every_min=RADIO_EVERY_MIN if kw.get("radio") else 0.0)
         if verbose and rr:
             half = [r for r in rr if r.frac >= 0.5]
             e0 = rr[0].err
@@ -146,6 +155,8 @@ def main(argv=None) -> int:
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--wet", action="store_true",
                     help="robustness variant: surface stays wet all cook (persistent evaporation)")
+    ap.add_argument("--radio", action="store_true",
+                    help="synthetic cooks with radio probes (meat and oven air every 12 s)")
     a = ap.parse_args(argv)
     if a.cook:
         from .store import CookStore
@@ -155,12 +166,13 @@ def main(argv=None) -> int:
         if truth is None:
             print("cook never reached pull temp; nothing to score")
             return 1
-        rows = replay(roast, plan, events, readings, truth, a.cook)
+        dense = any(r.source == "rtl_433" for r in readings)
+        rows = replay(roast, plan, events, readings, truth, a.cook, every_min=RADIO_EVERY_MIN if dense else 0.0)
         for r in rows:
             print(f"  elapsed {r.frac * 100:5.1f}%  remaining {r.remaining:6.1f}  err {r.err:+6.1f}  covered {r.covered}")
     else:
         kw = {"evap_tau_h": (8.0, 20.0)} if a.wet else {}
-        rows = run_synthetic(a.n, a.seed, a.verbose, oven_sp_f=a.oven, **kw)
+        rows = run_synthetic(a.n, a.seed, a.verbose, oven_sp_f=a.oven, radio=a.radio, **kw)
         print(f"{len({r.cook for r in rows})} synthetic cooks (2D elliptical generator, oven {a.oven:.0f} F)")
     print(summarize(rows))
     return 0

@@ -12,6 +12,7 @@ Python 3.14.
 python -m pip install -r requirements.txt
 python -m pytest                           # must pass before a PR
 python -m roastcmd.backtest                # prediction accuracy on 40 synthetic cooks
+python -m roastcmd.backtest --radio        # the same cooks with radio probes (slow: minutes)
 python -m roastcmd.server --demo --open    # simulated cook in the browser, no hardware
 ```
 
