@@ -359,3 +359,64 @@ def test_header_keys_stay_on_screen_with_a_wider_font(browser, site):
     assert box["x"] + box["width"] <= 1512
     assert page.evaluate("document.querySelector('header.top').scrollWidth <= document.querySelector('header.top').clientWidth")
     page.close()
+
+
+def _with_settings(browser, site, raw, w=1512, h=860):
+    page = browser.new_page(viewport={"width": w, "height": h})
+    page.add_init_script(f"localStorage.setItem('rc-settings', {json.dumps(raw)})")
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(1500)
+    return page
+
+
+def test_a_setting_never_silences_the_alarm(browser, site):
+    page = _with_settings(browser, site, '{"volume":0,"levels":{"alarm":false}}')
+    # the alarm has a floor and no switch; the other levels still follow the volume
+    assert page.evaluate("import('/js/prefs.js').then(m => [m.gain('alarm'), m.gain('warn'), m.prefs.levels.alarm])") == [0.09, 0, None]
+    page.click(".cog")
+    assert page.locator("input[aria-label='Alarm makes a sound']").count() == 0
+    page.close()
+
+
+@pytest.mark.parametrize("raw,volume,warn", [
+    ('{"volume":null}', 80, True), ('{"volume":0}', 0, True), ('{"volume":""}', 80, True), ('{"volume":false}', 80, True),
+    ('{"levels":{"warn":null}}', 80, True), ('{"levels":{"warn":0}}', 80, True), ('{"levels":{"warn":"no"}}', 80, True),
+    ('{"levels":{"warn":false}}', 80, False),
+])
+def test_prefs_keep_only_values_of_the_right_type(browser, site, raw, volume, warn):
+    page = _with_settings(browser, site, raw)
+    assert page.evaluate("import('/js/prefs.js').then(m => [m.prefs.volume, m.prefs.levels.warn])") == [volume, warn]
+    page.close()
+
+
+def test_header_keeps_warning_chips_at_1280(browser, site):
+    page, _ = _open(browser, site, "index.html", 1280, 800)
+    assert page.evaluate("[...document.querySelectorAll('#ann span.ok')].every(e => getComputedStyle(e).display === 'none')")
+    page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"w\">PROBE STALE ×1</span><span class=\"a\">RADIO STOP</span>')")
+    assert page.locator("#ann span.w").is_visible() and page.locator("#ann span.a").is_visible()
+    page.close()
+
+
+def test_sound_toggle_keeps_keyboard_focus(browser, site):
+    page, _ = _open(browser, site, "index.html", 1512, 860)
+    page.click(".cog")
+    box = page.locator("input[aria-label='Sound on']")
+    box.focus()
+    page.keyboard.press("Space")
+    page.wait_for_timeout(500)
+    assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "Sound on"
+    page.close()
+
+
+def test_settings_panel_is_a_dialog_that_traps_tab_and_labels_rows(browser, site):
+    page, _ = _open(browser, site, "index.html", 1512, 860)
+    page.click(".cog")
+    assert page.locator(".set-panel[role=dialog]").count() == 1
+    for _ in range(40):
+        page.keyboard.press("Tab")
+        assert page.evaluate("!!document.activeElement.closest('.set-panel')")
+    # tapping the name ticks the box
+    before = page.locator("input[aria-label='Info makes a sound']").is_checked()
+    page.locator(".set-row b", has_text="Info").click()
+    assert page.locator("input[aria-label='Info makes a sound']").is_checked() != before
+    page.close()

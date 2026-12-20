@@ -38,7 +38,7 @@ function audio() {
 const ready = () => !!ctx && ctx.state === 'running';
 
 export function chime() { const a = audio(); if (a) play(a, 'warn'); }
-function alarmBurst() { const a = audio(); if (a && prefs.levels.alarm) play(a, 'alarm'); }
+function alarmBurst() { const a = audio(); if (a) play(a, 'alarm'); }
 
 // Compact icon key: a speaker whose mark says the state (waves = on, cross = off, "!" = tap to enable), so the
 // state isn't carried by colour alone and the key stays small in a crowded header.
