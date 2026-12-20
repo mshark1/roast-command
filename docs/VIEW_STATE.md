@@ -28,20 +28,78 @@ At startup the server makes a random control key and prints two URLs: a view URL
 `can_control: true`; everyone else is read-only. Pages keep the key in `sessionStorage` and
 send it as the `X-Roast-Key` header.
 
+## Several cooks
+
+The server can run several cooks at once (#21). Each cook has its own `State`, addressed by its
+cook id. A cook is **active** while the server holds it: from when it is started or resumed until
+it is closed (`POST /api/cooks/{cook_id}/close`), or until another cook is started or resumed
+after it reached `done`. A cook that is done stays active until then, so its page still shows it
+and `undo` still works. Cooks on disk that are not active are not addressable; resume them.
+
+The paths without a cook id are the ones today's pages use. They mean "the only active cook":
+
+| Active cooks | `GET /api/state` | `POST /api/command` | bare `WS /ws` |
+|---|---|---|---|
+| None | The State with no cook | `{ok: false}` (no cook) | The State with no cook |
+| One | That cook's State | That cook | That cook |
+| Two or more | 409 | 409 | One `cooks` message, then the server closes it (code 4409) |
+
+The 409 body is `{"ok": false, "message": str, "cook_ids": [id, ...]}`. The server never guesses.
+A bare socket that was open when a second cook started gets the same `cooks` message and is
+closed. A page that gets either should let the person pick a cook (the overview).
+
+| Path | What |
+|---|---|
+| `GET /api/cooks/{cook_id}/state` | That cook's `State`. 404 with `{ok, message, cook_ids}` if the cook is not active. |
+| `WS /ws?cook={cook_id}` | That cook's messages, as below. Not active: one `cooks` message, then closed (code 4404). The socket of a cook that is closed later gets the same. |
+| `POST /api/cooks/{cook_id}/command` | A command for that cook (see Commands). 404 if not active. |
+| `POST /api/cooks/{cook_id}/close` | Stop holding the cook (control key). Its files stay; it can be resumed. 404 if not active. |
+| `GET /api/overview` | The `Overview` below. No key needed. |
+
+`cooks` message: `{"type": "cooks", "cook_ids": [id, ...], "message": str}`, the active cook ids.
+
+```jsonc
+// Overview
+{
+  "now": "...", "speed": 1, "mode": "live", "can_control": false,
+  "cooks": [                          // active cooks, in the order they were started
+    { "cook_id": "20261224-1340-rib", "name": "Prime rib, medium-rare",  // name: as State.cook_name
+      "phase": "low_roast",           // null only while the cook has been busy since it started
+      "profile": { /* as State.profile */ },
+      "meat_f": 92.7,                 // coolest meat probe heard within 3 min, or null
+      "oven_f": 251.0,                // latest oven air reading heard within 3 min, or null
+      "oven_setpoint_f": 250, "pull_temp_f": 118,
+      "status": "on_track",           // prediction.status, or null before the first prediction
+      "pull_time": "...", "dinner_ready_time": "...",   // from the prediction, or null
+      "radio": true }                 // this cook is reading probes from the radio
+  ],
+  "resumable": ["20261223-1700-loin"] // unfinished cooks from the last 24 h that are not active
+}
+```
+
+A cook busy with a slow forecast answers with the numbers from its last overview.
+
 ## Transport
 
-* `GET /api/state` returns a full `State` snapshot.
-* `WS /ws` (append `?key=` to get control) sends:
+* `GET /api/state` returns a full `State` snapshot (see Several cooks for which cook).
+* `WS /ws` (append `?key=` to get control, `&cook=<id>` for one cook) sends:
   * on connect: `{"type": "snapshot", "state": State}`, including the full reading history;
   * `{"type": "readings", "readings": [Reading, ...]}`, batched, at most once a second;
   * `{"type": "state", "state": State}`, the same as a snapshot but with
     `readings` omitted. It is sent whenever the prediction, events, plan, phase or probe health
     change, and at least every 60 s;
-  * `{"type": "notice", "id": str, "level": "info"|"warn"|"alarm", "text": str, "t": iso}`
+  * `{"type": "notice", "id": str, "level": "info"|"warn"|"alarm", "text": str, "t": iso,
+    "cook_id": str|null, "cook_name": str|null}`
     for radio relinks, dropouts, a stopped radio, command errors and similar, and the pull
     alerts from `roastcmd/alerts.py` (warn about 15 and 5 min before the forecast pull, alarm
     when the coolest meat probe reaches the pull temperature). Pages play a chime for `warn`
     and a repeating alarm for `alarm` (`web/js/alerts.js`); `level` is the contract for that.
+    Notices from **every** cook go to **every** socket, so an alarm for one cook shows on the
+    other's pages: `cook_id` and `cook_name` say which cook it is about (null: about none, e.g.
+    the server). The text does not name the cook; with several cooks, pages should show
+    `cook_name` with it. `id` is unique across cooks.
+  `readings` and `state` go only to sockets of their cook, and to bare sockets while it is the
+  only active cook.
 * Clients keep the reading history themselves: the snapshot, then appended `readings`
   batches. On reconnect they replace it with the new snapshot. Countdowns tick locally from
   `now` plus the local time elapsed × `speed`.
@@ -58,6 +116,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "mode": "live",                        // "live" | "demo" | "replay"
   "can_control": true,
   "cook_id": "20261224-1340-xmas",       // null = no active cook: pages show the setup prompt
+  "cook_name": "Prime rib, medium-rare", // short name for this cook: the profile's name without
+                                         // " (changed)", else the cut's; null with no cook
   "phase": "low_roast",                  // setup|low_roast|rest|sear_preheat|sear|done
   "oven_setpoint_f": 250,
   "roast": { /* models.Roast as a dict */ },
@@ -123,7 +183,8 @@ Notes for page builders:
 
 ## Commands (need the control key)
 
-`POST /api/command` takes `{"cmd": ..., "args": {...}, "t": iso | null}`, where `t` defaults to now
+`POST /api/cooks/{cook_id}/command` (or `POST /api/command` for the only active cook, see Several
+cooks) takes `{"cmd": ..., "args": {...}, "t": iso | null}`, where `t` defaults to now
 and lets a command be backdated by up to 48 hours. Temperatures outside a plausible range are refused
 (`roastcmd/limits.py`); `POST /api/cook` checks its values the same way, as a 400 naming the field. The response is `{"ok": bool, "message": str}`, followed by a
 pushed `state` update.
@@ -140,7 +201,8 @@ pushed `state` update.
 | `undo` | `{}` | `undo` |
 
 Other endpoints:
-* `POST /api/cook` starts a new cook from `{roast: {...}, plan: {...}, label?}`. `plan.profile` is the
+* `POST /api/cook` starts a new cook from `{roast: {...}, plan: {...}, label?}`, alongside any active
+  cooks (it closes the ones already `done`), and returns `{ok, message, cook_id}`. `plan.profile` is the
   profile id (default: the first profile); its defaults, from `roastcmd/profiles.py`, fill in any plan
   field left out, plus `roast.cut` and `roast.bone_in`. An unknown id is a 400.
 * `GET /api/profiles` returns `profiles.catalog()`: `{default: id, profiles: [...]}`. Each profile has
@@ -148,8 +210,9 @@ Other endpoints:
   `safe_temp_f`, `probe_hint`, `probe2_hint` (null, or the other muscle for a second probe), `example: [weight_lb, length_in, girth_in]`,
   `pull_options: [[temp_f, text], ...]` and the default for each `CookPlan` field it sets. No key needed.
   Fixture mode reads the same object from `web/fixtures/profiles.json`.
-* `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook; the default is the most recent one
-  recorded on this machine. An imported cook is resumed only by its id.
+* `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook alongside any active cooks (a cook
+  that is already active is reloaded from disk); the default is the most recent one recorded on this
+  machine. An imported cook is resumed only by its id.
 * `GET /api/cooks/{cook_id}/export` returns the cook as a zip (`application/zip`). `?raw=1` adds the raw radio
   log, which can hold neighbours' thermometer ids. Needs the control key. Errors are `{ok, message}`: 404 for an
   unknown cook, 413 if it is too big.

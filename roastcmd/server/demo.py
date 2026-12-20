@@ -132,9 +132,11 @@ class TimelineDriver:
         s.radio_expected = {p: DEMO_PROBES.get(p, (r,))[0] for p, r in pids.items()}
         s.radio_labels = {p: DEMO_PROBES[p][1] for p in pids if p in DEMO_PROBES}
         s.radio_started = start
-        self.session = s
+        old, self.session = self.session, s
         self.hub.clock = clock
-        self.hub.set_session(s)
+        if old is not None and self.hub.find(old.cid) is old:
+            self.hub.close(old.cid)  # a looping demo replaces its own cook, not other cooks
+        self.hub.add_session(s)
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True, name="demo-driver")
