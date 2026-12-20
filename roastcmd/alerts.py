@@ -24,8 +24,9 @@ def _hm(t: datetime) -> str:
 def pull_alerts(p: Prediction, phase: Phase, fired: set[str]) -> list[tuple[str, str]]:
     """(level, text) for each pull alert that is due now. Updates ``fired`` in place.
 
-    Only during the low roast. Each alert fires once; a warning is re-armed if the forecast
-    later slips well past its threshold, so a stalled roast warns again when it gets close.
+    Only during the low roast. Each alert fires once; the alarm is re-armed whenever PULL NOW goes
+    away, and a warning is re-armed if the forecast later slips well past its threshold, so a stalled
+    roast warns again when it gets close.
     """
     if phase != Phase.LOW_ROAST:
         return []
@@ -38,11 +39,12 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str]) -> list[tuple[str,
             why = pull_now.removeprefix("PULL NOW: ").rstrip(".")
             out.append(("alarm", f"Pull the roast now. The {why}. Check it with a thermometer you trust."))
         return out
+    # PULL NOW went away (a probe that touched the pull temp and fell back, or a cooler probe that
+    # was silent and is heard again): the alarm is armed again, so if it returns it sounds again.
+    fired.discard("pull-now")
     if p.pull_time is None:
         return out
     left = (p.pull_time - p.computed_at).total_seconds() / 60
-    if left > min(PULL_WARN_MIN) + REARM_MIN:
-        fired.discard("pull-now")  # e.g. a probe that touched the pull temp and fell back
     for m in sorted(PULL_WARN_MIN, reverse=True):
         key = f"pull-{m}"
         if left > m + REARM_MIN:
