@@ -60,6 +60,21 @@ export function warnNotes(notes, max) {
 
 // How the roast rests, for use after "rest" or "resting" (plans without the field rest uncovered).
 export const restStyle = plan => plan.rest_uncovered === false ? 'tented with foil' : 'uncovered';
+// One-line description of what kind of cook this is, from the plan alone (#61): the oven start, the low roast
+// and its pull temperature, the rest, and the sear with where it happens. Pieces are short so a phone can wrap them.
+export function planPieces(st) {
+  const plan = st?.plan || {};
+  if (plan.pull_temp_f == null) return [];
+  const cooker = ph => (plan.cookers && plan.cookers[ph] ? String(plan.cookers[ph]).replace(/[-_]+/g, ' ') : null);
+  const out = [plan.cold_start ? 'Cold start' : 'Preheated oven'];
+  const lowIn = cooker('low_roast');
+  out.push(`${roastName(plan).toLowerCase()} ${Math.round(plan.low_oven_f)}°F to ${Math.round(plan.pull_temp_f)}°F${lowIn ? ' in ' + lowIn : ''}`);
+  out.push(`rest ${Math.round(plan.rest_min ?? 30)} min, ${restStyle(plan)}`);
+  const searIn = cooker('sear');
+  out.push(hasSear(plan) ? `sear ${Math.round(plan.sear_oven_f)}°F for ${Math.round(plan.sear_min)} min${searIn ? ' in ' + searIn : ''}` : 'no sear');
+  return out;
+}
+
 
 // Minutes from pull to dinner: the oven preheats for the sear during the rest (planner.post_pull_minutes).
 export const postPullMin = plan => (hasSear(plan) ? Math.max(plan.rest_min ?? 30, plan.sear_preheat_min ?? 15) + (plan.sear_min ?? 10) : plan.rest_min ?? 30);
