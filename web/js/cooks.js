@@ -2,7 +2,7 @@
 // with links to its pages, cooks that can be resumed, and which cook holds each radio probe. Pages that
 // are told to pick a cook (409, or the socket's `cooks` message) come here. Polls; no WebSocket.
 import { KEY, FIXTURE, getOverview } from './state.js';
-import { resumeCook, closeCook, assignProbe } from './commands.js';
+import { resumeCook, closeCook, assignProbe, relinkQuestions, relinkButtons, bindRelinkButtons } from './commands.js';
 import { T, $, esc, ampm, f0, f1, PHASE_NAME, withKey, cookLabel } from './util.js';
 
 const POLL_MS = 5000;
@@ -42,6 +42,8 @@ function render() {
   const now = T(ov.now);
   $('hdr').textContent = 'Cooks · ' + new Date(now).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + (ov.mode !== 'live' ? ` · ${ov.mode}` : '');
   document.querySelectorAll('[data-control]').forEach(el => { el.hidden = !can; });
+  // the radio's battery-change questions, here too when no cook holds those probes (#102)
+  setHtml($('relinkQ'), relinkQuestions(ov).map(q => `<div class="ask">${esc(q.text)}${relinkButtons(q, can)}</div>`).join(''));
   renderCards(can);
   renderResumable(can);
   renderProbes(can);
@@ -162,6 +164,7 @@ document.addEventListener('click', async e => {
 
 $('newLink').href = withKey('setup.html'); $('emptyLink').href = withKey('setup.html');
 if (!KEY && !FIXTURE) msg('View only. Open the control URL (…/?key=…) printed by the server to close, resume or move probes.');
+bindRelinkButtons($('relinkQ'));
 load();
 if (!FIXTURE) setInterval(load, POLL_MS);
 setInterval(tickUpd, 1000);

@@ -17,6 +17,7 @@ Inside a cook, type `help` for commands. Quick reference:
     dinner 18:30 | pulltemp 120                  change the plan
     <Enter>     reprint the prediction           undo | hist | plan | help | q
     radio       live probe readings (with --radio; probe readings then arrive on their own)
+    relink yes | relink no [id]   answer "a new transmitter ... Is it yours?" after a battery change
 """
 from __future__ import annotations
 
@@ -214,7 +215,7 @@ class Session:
     def start_radio(self, exe: str, probes_path: str, refresh_min: float, gain: float | None = None) -> bool:
         from .radio import RadioService, radio_dir
         radio = RadioService(exe, probes_path, gain, folder=radio_dir(self.store),
-                             notice=lambda text, level: self.core.notice(text, level))
+                             notice=lambda text, level, **_: self.core.notice(text, level))
         roles, labels = radio.roles(), radio.labels()   # the CLI's one cook holds every probe
         try:
             probes = radio.start(self.core.ingest_reading, on_watch=self.core.check_probes)
@@ -357,6 +358,15 @@ class Session:
             elif cmd == "radio":
                 self.show_radio()
                 return True
+            elif cmd == "relink":
+                answer = args[0].lower() if args else ""
+                if answer not in ("yes", "y", "no", "n"):
+                    raise ValueError("usage: relink yes | relink no [new id]")
+                new_id = args[1] if len(args) > 1 else None
+                if self.radio is None:
+                    raise LookupError("the radio is off (start with --radio)")
+                print("  " + self.radio.answer_relink(answer.startswith("y"), new_id=new_id))
+                return True
             elif cmd == "plan":
                 self.show_plan(now)
                 return True
@@ -366,7 +376,7 @@ class Session:
             else:
                 print(f"  ? unknown command {cmd!r} (type help)")
                 return True
-        except (ValueError, IndexError) as e:
+        except (ValueError, LookupError) as e:
             print(f"  ! {e}")
             return True
         self.predict_and_show(now)

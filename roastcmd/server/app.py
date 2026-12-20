@@ -258,10 +258,11 @@ class Hub:
         self._roster_changed = True
         return sl.session
 
-    def _cook_notice(self, sl: Slot, text: str, level: str = "info") -> None:
+    def _cook_notice(self, sl: Slot, text: str, level: str = "info", **extra: Any) -> None:
         with self._mx:
             self._notices.append({"type": "notice", "id": f"{sl.cid}/h{time.monotonic_ns()}", "level": level,
-                                  "text": text, "t": self.now(), "cook_id": sl.cid, "cook_name": sl.name})
+                                  "text": text, "t": self.now(), "cook_id": sl.cid, "cook_name": sl.name,
+                                  **extra})
 
     def close(self, cid: str) -> str:
         """Stop holding a cook. Its files stay, and it can be resumed."""
@@ -293,11 +294,23 @@ class Hub:
         for cid in self.cook_ids():
             self._refresh_probes(cid)
 
-    def _radio_notice(self, text: str, level: str) -> None:
-        self.notice(text, level)
+    def _radio_notice(self, text: str, level: str, probe_ids: list[str] | None = None,
+                      relink: dict | None = None) -> None:
+        """A notice from the radio. One about probes (`probe_ids`) goes once to each active cook
+        holding any of them; with none held, or about no probe, it is the hub's own."""
+        extra = {"relink": relink} if relink else {}
         with self._mx:
+            held = {c for p in probe_ids or () for c in self.assignments.holders(p)}
+            to = [sl for cid, sl in self.slots.items() if cid in held]
+            for sl in to:
+                self._cook_notice(sl, text, level, **extra)
+            if not to:
+                self._notices.append({"type": "notice", "id": f"h{time.monotonic_ns()}", "level": level,
+                                      "text": text, "t": self.now(), "cook_id": None, "cook_name": None,
+                                      **extra})
             for sl in self.slots.values():
-                sl.dirty = True  # radio.running may have changed
+                sl.dirty = True  # radio.running or the open questions may have changed
+            self._empty_state = 0.0  # and the no-cook State too
 
     def _on_radio_reading(self, r: Reading) -> None:
         """From the radio thread: to every active cook holding the probe, else to unassigned.jsonl."""
@@ -447,6 +460,24 @@ class Hub:
                 if ev.get("reason") in ("event", "plan", "undo"):
                     sl.predict_now = True
 
+    def answer_relink(self, body: dict) -> str:
+        """Answer the radio's question after a battery change: {model, old_id, new_id, accept}.
+        ValueError for a bad body; LookupError when the radio is off or the question is not open."""
+        if not isinstance(body.get("accept"), bool):
+            raise ValueError("accept must be true or false")
+        ids = {k: body.get(k) for k in ("model", "old_id", "new_id")}
+        if not all(isinstance(v, (str, int)) and str(v) for v in ids.values()):
+            raise ValueError("model, old_id and new_id are required")
+        if self.radio is None:
+            raise LookupError("the radio is off")
+        try:  # not under _mx: the relinker calls back into the hub while holding its own lock
+            return self.radio.answer_relink(body["accept"], str(ids["model"]), str(ids["old_id"]),
+                                            str(ids["new_id"]))
+        finally:
+            with self._mx:
+                for sl in self.slots.values():
+                    sl.dirty = True  # the open questions in State changed
+
     def notice(self, text: str, level: str = "info", cook_id: str | None = None) -> None:
         s = self.find(cook_id) if cook_id else None
         if s is not None:
@@ -477,6 +508,7 @@ class Hub:
         if sl is None:
             return jsonable(base)
         s, radio = sl.session, base["radio"]
+        radio["relink"] = self._questions(sl.cid)
         with s.lock:
             now = s.now()
             eng = s.eng
@@ -497,10 +529,25 @@ class Hub:
                 base["readings"] = [reading_to_dict(r) for r in eng.readings]
         return jsonable(base)
 
-    def _radio_block(self) -> dict[str, Any]:
+    def _radio_block(self, cook_id: str | None = None) -> dict[str, Any]:
+        """The radio, with its open battery-change questions (see `_questions`)."""
         r = self.radio
         return {"enabled": r is not None, "running": bool(r and r.running),
-                "gain": r.gain if r else None, "last_packet": r.last_packet if r else None}
+                "gain": r.gain if r else None, "last_packet": r.last_packet if r else None,
+                "relink": self._questions(cook_id)}
+
+    def _questions(self, cook_id: str | None) -> list[dict[str, Any]]:
+        """Open battery-change questions. For a cook: those about probes it holds, and those about
+        probes no active cook holds. Without one: all."""
+        if self.radio is None:
+            return []
+        qs = self.radio.pending()  # before _mx: the relinker's lock comes first
+        if cook_id is None or not qs:
+            return qs
+        with self._mx:
+            def held_by(q):
+                return {c for p in q["probe_ids"] for c in self.assignments.holders(p) if c in self.slots}
+            return [q for q in qs if not held_by(q) or cook_id in held_by(q)]
 
     @staticmethod
     def _setpoint(eng: CookEngine, now: datetime, phase: Phase) -> float | None:
@@ -1019,6 +1066,18 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
             return j({"ok": False, "message": f"cook could not be loaded: {e}"}, 400)
         return j({"ok": True, "message": " ".join([f"resumed {cid}.", *notes]) if notes else f"resumed {cid}",
                   "cook_id": cid, "probe_notes": notes})
+
+    @app.post("/api/radio/relink")
+    async def post_relink(request: Request):
+        if not has_key(key_of(request)):
+            return j({"ok": False, "message": "control key required"}, 403)
+        try:
+            msg = await asyncio.to_thread(hub.answer_relink, await body_of(request))
+        except LookupError as e:
+            return j({"ok": False, "message": str(e)}, 404)
+        except ValueError as e:
+            return j({"ok": False, "message": str(e)}, 400)
+        return j({"ok": True, "message": msg})
 
     @app.get("/api/profiles")
     async def get_profiles():

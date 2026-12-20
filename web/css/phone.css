@@ -106,3 +106,9 @@ svg text{font-family:var(--font)}
 .cookname[hidden],.cookslink[hidden]{display:none}
 .cookslink{color:#9cc7f5;font-weight:600;font-size:14px;text-decoration:none;padding:10px 4px;margin:-10px 0}
 a.othercook{color:inherit;text-decoration:underline;font-weight:700}
+
+/* the battery-change question (#102) */
+.relink{display:flex;gap:10px;margin-top:10px}
+.relink-btn{font:inherit;font-size:18px;font-weight:700;padding:8px 16px;border-radius:8px;border:2px solid #fff;background:#fff;color:#3a0d10}
+.relink-btn[data-ok="0"]{background:transparent;color:#fff}
+.relink-btn:disabled{opacity:.5}
