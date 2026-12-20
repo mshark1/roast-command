@@ -56,7 +56,7 @@ const q = new URLSearchParams(location.search);
 if (q.has('bare')) document.body.classList.add('bare');
 const $ = id => document.getElementById(id);
 const CHICKEN = q.get('look') === 'chicken';   // ?look=<name in web/js/looks.js>
-const PORK = q.get('look') === 'pork_rack';
+const PORK = ['pork_rack', 'pork_loin'].includes(q.get('look'));
 const PULL = CHICKEN ? 160 : PORK ? 140 : 118;
 const SKIN = PULL + (PORK ? 45 : 52);   // surface at the end of the low roast
 
@@ -84,7 +84,7 @@ function chicken(t) {   // hot oven, then rest
   return { phase: t < 0.8 ? 'low_roast' : t < 0.97 ? 'rest' : 'done', core, surf, probe2: core + 4,
     profile: Array.from({ length: 21 }, (_, i) => [i / 20, +at(i / 20).toFixed(1)]) };
 }
-const SIZE = { chicken: [8, 17], top_loin: [7.5, 18.5], pork_rack: [8, 15.5] }[q.get('look')];   // the model's reference length and girth
+const SIZE = { chicken: [8, 17], top_loin: [7.5, 18.5], pork_rack: [8, 15.5], pork_loin: [10, 12.5] }[q.get('look')];   // the model's reference length and girth
 if (SIZE) [$('len').value, $('gir').value] = SIZE;
 
 const view = $('view');
