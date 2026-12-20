@@ -138,7 +138,7 @@ def _chicken() -> dict:
                   plan={"profile": "roast-chicken", "pull_temp_f": 160.0, "low_oven_f": 425.0, "rest_min": 15.0, "sear_min": 0.0,
                         "sear_preheat_min": 0.0, "sear_oven_f": 425.0, "cold_start": False},
                   profile={"id": "roast-chicken", "name": "Roast chicken", "cut": "chicken", "cut_name": "whole chicken",
-                           "safe_temp_f": 165.0, "visual": "chicken"},
+                           "safe_temp_f": 165.0, "safe_spot": "the thickest breast and thigh", "visual": "chicken"},
                   oven_setpoint_f=425.0)
 
 

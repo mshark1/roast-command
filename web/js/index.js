@@ -186,7 +186,7 @@ function renderRoast(d, full) {
   // compact depth figures (overlay, top-left of the 3D view): surface -> center strip + numbers
   if (prof.length) {
     const radius = (roast.girth_in || 20) / (2 * Math.PI);
-    const showGray = pt == null || pt < 145;   // past that the whole roast is above it (planner.shows_gray_band)
+    const showGray = (pt == null || pt < 145) && !d.st.profile?.safe_temp_f;   // beef only: same rule as planner.shows_gray_band, from the cut
     const gray = prof.filter(([, t]) => t >= 140).pop();
     $('figs').innerHTML = `<i class="g" style="background:linear-gradient(90deg,${prof.map(([dd, t]) => heat(t, colorStops) + ' ' + (dd * 100).toFixed(0) + '%').join(',')})"></i>`
       + (held ? '<span>LAST MODEL</span>' : '') + `<span>SURF <b>${f0(prof[0][1])}°</b></span>${showGray ? `<span>GRAY&gt;140° <b>${gray ? (gray[0] * radius).toFixed(1) : '0'} in</b></span>` : ''}<span>1 IN <b>${f0(profileAt(prof, 1 / radius))}°</b></span><span>CTR <b>${f1(prof[prof.length - 1][1])}°</b></span>`;

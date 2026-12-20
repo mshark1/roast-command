@@ -142,7 +142,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
     "id": "prime-rib-cold-start",    // id and name are null for cooks without a known profile
     "name": "Prime rib, medium-rare", // ends in " (changed)" if the cook departs from the method
     "cut": "prime_rib", "cut_name": "prime rib",
-    "safe_temp_f": null,             // e.g. 165 for chicken: must be reached before serving
+    "safe_temp_f": null,             // e.g. 165 for chicken, 145 for pork: must be reached before serving
+    "safe_spot": "the thickest part", // what must reach it, for use in a sentence
     "visual": "rib_roast"            // 3D look, see web/js/looks.js; unknown = standard roast
   },
   "events": [ { "t": "...", "phase": "low_roast", "oven_setpoint_f": 250, "note": "" } ],
@@ -168,7 +169,7 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "..." },
                                      // enabled/running/gain: the server's one radio. last_packet: the last
                                      // radio reading from a probe this cook holds (no cook: from any probe)
-  "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, and for chicken
+  "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, and for chicken and pork
 }
 ```
 
@@ -186,7 +187,7 @@ Notes for page builders:
   uncertainty yet, so draw the cone from `pull_time_lo` and `pull_time_hi` only, and
   label it as the pull-time range.
 * `prediction.notes` are plain strings. A note starting with "PULL NOW" is an alarm. Notes
-  starting with "NOT SAFE" (poultry below its safe temperature) and ones that mention "off-center",
+  starting with "NOT SAFE" (poultry or pork below its safe temperature) and ones that mention "off-center",
   "hot" or "cold" are warnings. Pages must always show a "NOT SAFE" note, whatever else they cap.
 * The coolest meat probe decides "PULL NOW", but only among probes heard within 3 minutes of the newest
   meat reading, the same limit as `probes[].stale`, or within 10 minutes
@@ -194,7 +195,7 @@ Notes for page builders:
 * `peak_temp_f` is a prediction for the coolest meat probe, in every phase: label it "expected", not
   "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   raised if that probe reads higher during the rest; sear readings do not count. It is null for cuts
-  with a fixed carryover (chicken): that is a rule of thumb, so show `profile.safe_temp_f` instead.
+  with a fixed carryover (chicken, pork): that is a rule of thumb, so show `profile.safe_temp_f` instead.
 * `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`. It stays `insufficient_data`, with no
   `recommendation`, until the coolest meat probe is a fifth of the way from its start to the pull temp;
   a note says at what temperature advice starts.
@@ -236,19 +237,23 @@ Other endpoints:
   `share` adds that cook (`ambient` probes only, while another cook holds it), `remove` takes it from that cook
   (`cook_id` null: from every cook). Readings already logged stay with the cook that had the probe then.
   The cook that loses a probe keeps its readings (chart, fit), drops it from `probes`, and from then on
-  its PULL NOW does not wait for it and no note names it.
+  its PULL NOW does not wait for it and no note names it. That cook gets a notice saying where the probe
+  went (`warn` for a meat probe: check that spot by hand); removing a meat probe says so in `message` too.
   Returns `{ok, message, cook_ids}`, the active cooks holding it now. 400 for an unknown probe or action, 404
   for a cook that is not active. `plan.profile` is the
   profile id (default: the first profile); its defaults, from `roastcmd/profiles.py`, fill in any plan
   field left out, plus `roast.cut` and `roast.bone_in`. An unknown id is a 400.
 * `GET /api/profiles` returns `profiles.catalog()`: `{default: id, profiles: [...]}`. Each profile has
   `id`, `name`, `description`, `cut`, `cut_name`, `has_ribs`, `bone_in`, `visual`,
-  `safe_temp_f`, `probe_hint`, `probe2_hint` (null, or the other muscle for a second probe), `example: [weight_lb, length_in, girth_in]`,
+  `safe_temp_f`, `safe_spot`, `probe_hint`, `probe2_hint` (null, or the other muscle for a second probe),
+  `length_hint` and `girth_hint` (null, or how to measure this cut), `example: [weight_lb, length_in, girth_in]`,
   `pull_options: [[temp_f, text], ...]` and the default for each `CookPlan` field it sets. No key needed.
   Fixture mode reads the same object from `web/fixtures/profiles.json`.
 * `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook alongside any active cooks (a cook
   that is already active is left as it is); the default is the most recent one recorded on this
-  machine. An imported cook is resumed only by its id.
+  machine. An imported cook is resumed only by its id. The response has `probe_notes`: probes the cook does
+  not get back because another active cook holds them now (a meat probe is never in two cooks); the cook
+  gets the same as `warn` notices.
 * `GET /api/cooks/{cook_id}/export` returns the cook as a zip (`application/zip`). `?raw=1` adds the raw radio
   log, which can hold neighbours' thermometer ids. Needs the control key. Errors are `{ok, message}`: 404 for an
   unknown cook, 413 if it is too big.

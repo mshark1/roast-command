@@ -34,7 +34,8 @@ function useProfile(p) {
   $('probeHint').textContent = `Probe it before it goes in, ${p.probe_hint}`;
   $('ovenLabel').textContent = hasSear(p) ? 'Low oven set point' : 'Oven set point';
   document.querySelectorAll('[data-sear]').forEach(el => el.toggleAttribute('hidden', !hasSear(p)));
-  document.querySelectorAll('[data-chicken]').forEach(el => el.toggleAttribute('hidden', p.cut !== 'chicken'));
+  $('lengthHint').textContent = p.length_hint ? `: ${p.length_hint}` : '';
+  $('girthHint').textContent = p.girth_hint ? `Measure ${p.girth_hint}. ` : '';
   $('profile').value = p.id; $('profileHint').textContent = p.description;
   $('oven').min = p.oven_min_f; $('oven').max = p.oven_max_f;
   $('ovenHint').textContent = `Planner may move it within ${p.oven_min_f}–${p.oven_max_f} °F`;
@@ -137,7 +138,7 @@ function render(pv, stale) {
       ['', pull, `Rest, ${restStyle()}`, `${st.rest} min in a warm spot, probe left in: its peak is the final temp`]];
     if (seared) rows.push(['', pull, 'Sear preheat', `Oven to ${st.searF}°F during the rest · about ${st.pre} min`],
       ['', pull + Math.max(st.rest, st.pre) * MIN, 'Sear', `${st.sear} min at ${st.searF}°F for the crust`]);
-    else rows.push(['', pull + st.rest * MIN, 'Carve', prof.safe_temp_f ? `Only once the thickest breast and thigh read ${prof.safe_temp_f}°F` : 'After the rest']);
+    if (!seared || prof.safe_temp_f) rows.push(['', pull + postPullMin(body().plan) * MIN, 'Carve', prof.safe_temp_f ? `Only once ${esc(prof.safe_spot || 'the thickest part')} reached ${prof.safe_temp_f}°F` : 'After the rest']);
     if (!st.cold) rows.push(['', put - 30 * MIN, 'Preheat the oven', `Set ${st.oven}°F so the air is stable`]);
     if (latest != null) rows.push(['dl', latest, 'Latest pull for on-time dinner', 'Past this, the planner will suggest raising the oven']);
     if (din != null) rows.push(['din', din, 'Dinner', 'Carve and serve']);
@@ -149,16 +150,23 @@ $('tbl').addEventListener('click', e => { const tr = e.target.closest('tr'); if 
 
 function drawPic() {
   const ribs = prof && prof.has_ribs ? st.ribs : 0, L = Math.min(300, 60 + st.length * 15), H = 30 + st.girth * 2.6;
+  const rack = prof && prof.cut === 'pork_rib_roast', top = 130 - H - (rack ? 22 : 0);   // the length goes above the bone tips
   let s = `<ellipse cx="${60 + L / 2}" cy="150" rx="${L / 2 + 30}" ry="10" fill="#000" opacity=".4"/>
   <rect x="60" y="${140 - H}" width="${L}" height="${H}" rx="${H / 2.2}" fill="#8a4a28"/>
   <rect x="64" y="${144 - H}" width="${L - 8}" height="${H * .35}" rx="${H / 5}" fill="#a5673d" opacity=".6"/>`;
   if (st.bone) for (let i = 0; i < ribs; i++) { const x = 60 + (i + .5) * L / ribs; s += `<path d="M${x - 5},${140 - H * .2} q2,30 -4,34 q-6,2 -6,-4 q1,-14 -2,-28z" fill="#efe4cc" stroke="#8a7656" transform="translate(6,0)"/>`; }
-  s += `<g stroke="#a3afbd" fill="#a3afbd" font-size="14"><line x1="60" y1="${130 - H}" x2="${60 + L}" y2="${130 - H}"/><path d="M60,${130 - H} l7,-4 v8z M${60 + L},${130 - H} l-7,-4 v8z"/></g>
-  <text x="${60 + L / 2}" y="${122 - H}" text-anchor="middle" fill="#eef2f6" font-size="15" font-weight="600">${st.length} in${ribs ? ` · ${ribs} ribs` : ''}</text>
+  s += `<g stroke="#a3afbd" fill="#a3afbd" font-size="14"><line x1="60" y1="${top}" x2="${60 + L}" y2="${top}"/><path d="M60,${top} l7,-4 v8z M${60 + L},${top} l-7,-4 v8z"/></g>
+  <text x="${60 + L / 2}" y="${top - 8}" text-anchor="middle" fill="#eef2f6" font-size="15" font-weight="600">${st.length} in${ribs ? ` · ${ribs} ribs` : ''}</text>
   <ellipse cx="${60 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="#ffd36a" stroke-width="2.5" stroke-dasharray="6 4"/>
   <text x="${70 + L}" y="${140 - H / 2 + 24}" fill="#ffd36a" font-size="15" font-weight="600">girth ${st.girth} in</text>
   <text x="${70 + L}" y="${140 - H / 2 + 5}" fill="#eef2f6" font-size="15" font-weight="600">${st.weight} lb</text>`;
-  $('pic').innerHTML = prof && prof.cut === 'chicken' ? chickenPic(L, H) : s;
+  $('pic').innerHTML = prof && prof.cut === 'chicken' ? chickenPic(L, H) : rack ? rackPic(L) + s : s;
+}
+
+// bare rib tips behind the meat, about one per inch; the roast is drawn over them
+function rackPic(L) {
+  const n = Math.max(2, Math.round(st.length)), H = 30 + st.girth * 2.6;
+  return Array.from({ length: n }, (_, i) => { const x = 60 + (i + .5) * L / n; return `<path d="M${x},${140 - H * .6} q-2,${-H * .4} 7,${-H * .4 - 20}" fill="none" stroke="#efe4cc" stroke-width="7" stroke-linecap="round"/>`; }).join('');
 }
 
 // whole bird from the side, breast up, neck on the right; same box and labels as the roast
