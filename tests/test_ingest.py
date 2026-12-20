@@ -542,3 +542,277 @@ def test_readings_carry_the_signal_and_dedupe_ignores_it():
     assert not d.is_duplicate(msg, t)
     weaker = parse_message(_tp12_line(rssi=-20.0, snr=8.0, noise=-28.0))
     assert d.is_duplicate(weaker, t + timedelta(seconds=1))  # same payload, other levels
+
+
+# --------------------------------------------------------------------------------------
+# TP-829B (915 MHz, 4 probes) and band hopping
+# --------------------------------------------------------------------------------------
+
+from roastcmd import spikes as _spikes
+from roastcmd.engine import STALE_AFTER as _STALE_AFTER
+from roastcmd.oven import CHECK_STALE_DEFAULT_MIN as _CHECK_STALE_MIN
+
+# Heard from a real TP-829B on 2026-12-20 (rtl_433 25.12, -R 259 -M level).
+TP829B_LINE = ('{"time":"2026-12-20T15:00:50","model":"ThermoPro-TP829b","id":5,"display_u":"Fahrenheit",'
+               '"temperature_1_C":21.2,"temperature_2_C":21.5,"temperature_3_C":21.3,"temperature_4_C":21.3,'
+               '"flags":15,"mic":"CHECKSUM","mod":"FSK","freq1":914.972,"freq2":915.028,"rssi":0.814,'
+               '"snr":42.1,"noise":-42.1}')
+
+
+def _tp829b_map(dev_id="5"):
+    return ProbeMap([ProbeAssignment(rtl433.MODEL_TP829B, dev_id, p, f"tp829b-{p}", ProbeRole.MEAT)
+                     for p in range(1, 5)])
+
+
+def _hop_map():
+    return ProbeMap(_tp829b_map().assignments + [
+        ProbeAssignment("Thermopro-TP12", "53", 1, "tp08s-1", ProbeRole.MEAT),
+        ProbeAssignment("Thermopro-TP11", "1912", 1, "tp07s-1", ProbeRole.AMBIENT),
+    ])
+
+
+def test_tp829b_four_probes():
+    rs = parse_line(TP829B_LINE, _tp829b_map())
+    assert [(r.probe_id, r.temp_f) for r in rs] == [
+        ("tp829b-1", c_to_f(21.2)), ("tp829b-2", c_to_f(21.5)),
+        ("tp829b-3", c_to_f(21.3)), ("tp829b-4", c_to_f(21.3))]
+    assert all(r.t.tzinfo is not None and r.signal.snr_db == 42.1 for r in rs)
+    assert parse_message(TP829B_LINE).is_thermopro
+
+
+def test_tp829b_unplugged_probe_is_left_out_by_rtl_433():
+    # thermopro_tp82xb.c omits temperature_N_C when the raw value is 0xedd (no probe)
+    line = json.loads(TP829B_LINE)
+    del line["temperature_2_C"], line["temperature_4_C"]
+    msg = parse_message(line)
+    assert msg.temps_c == {1: 21.2, 2: None, 3: 21.3, 4: None}
+    assert [r.probe_id for r in parse_line(line, _tp829b_map())] == ["tp829b-1", "tp829b-3"]
+
+
+def test_tp829b_all_unplugged_still_heard():
+    line = {k: v for k, v in json.loads(TP829B_LINE).items() if not k.startswith("temperature")}
+    msg = parse_message(line)
+    assert msg is not None and msg.temps_c == {1: None, 2: None, 3: None, 4: None}
+    assert parse_line(line, _tp829b_map()) == []
+
+
+@pytest.mark.parametrize("bad_c", [330.5, 359.5, -50.0, 320.0])
+def test_tp829b_out_of_range_dropped(bad_c):
+    line = json.loads(TP829B_LINE) | {"temperature_3_C": bad_c}
+    assert "tp829b-3" not in [r.probe_id for r in parse_line(line, _tp829b_map())]
+
+
+def test_tp829b_discover_and_map():
+    line = json.loads(TP829B_LINE)
+    del line["temperature_4_C"]
+    table = DiscoveryTable()
+    src = Rtl433Source(ProbeMap(), input_stream=io.StringIO(json.dumps(line) + "\n" + TP12_LINE + "\n"))
+    for msg, t in src.iter_messages():
+        table.add(msg, t)
+    text = table.render()
+    assert "ThermoPro-TP829b" in text and text.count("unplugged") >= 1
+    auto = build_probe_map(table, interactive=False)
+    assert [(a.model, a.probe, a.probe_id, a.role) for a in auto.assignments if a.model == rtl433.MODEL_TP829B] == [
+        (rtl433.MODEL_TP829B, p, f"tp829b-{p}", ProbeRole.MEAT) for p in (1, 2, 3)]  # 4 never plugged in
+    answers = iter(["", "", ""] * 4 + ["skip"] * 2)
+    asked = build_probe_map(table, interactive=True, ask=lambda _: next(answers), say=lambda _: None)
+    assert [a.probe for a in asked.assignments if a.model == rtl433.MODEL_TP829B] == [1, 2, 3, 4]
+
+
+def test_probe_map_roundtrip_tp829b(tmp_path):
+    pm = _hop_map()
+    pm.save(tmp_path / "p.json")
+    back = ProbeMap.load(tmp_path / "p.json")
+    assert back.assignments == pm.assignments
+    assert len(parse_line(TP829B_LINE, back)) == 4
+
+
+# ---------------------------------------------------------------- rtl_433 arguments
+
+
+def _pairs(args):
+    return list(zip(args, args[1:]))
+
+
+def test_single_band_433_map_keeps_todays_args(pm):
+    assert rtl433.radio_args(pm) == list(rtl433.DEFAULT_ARGS)
+    assert rtl433.radio_args(pm, gain=49.6) == [*rtl433.DEFAULT_ARGS[:-1], "49.6"]
+    assert rtl433.hop_cycle_s(rtl433.radio_args(pm)) == 0
+    assert rtl433.relink_silence_s(rtl433.radio_args(pm)) == 120.0
+    assert rtl433.radio_args(ProbeMap()) == list(rtl433.DEFAULT_ARGS)
+
+
+def _s_after_last_f(args):
+    """rtl_433 25.12 resets a 250k rate to 1 MS/s at each -f above 800 MHz read after it."""
+    return args.index("-s") > max(i for i, a in enumerate(args) if a == "-f")
+
+
+def test_single_band_915_map():
+    args = rtl433.radio_args(_tp829b_map())
+    assert args == list(rtl433.ARGS_915) and _s_after_last_f(args)
+    assert ("-f", "915M") in _pairs(args) and ("-s", "250k") in _pairs(args) and "-H" not in args
+    assert ("-R", "259") in _pairs(args) and ("-M", "level") in _pairs(args)
+    assert ("-M", "time:iso:usec") in _pairs(args)
+
+
+def test_both_bands_hop_with_915_first_and_longer():
+    args = rtl433.radio_args(_hop_map())
+    assert args[:10] == ["-f", "915M", "-f", "433.92M", "-H", "45", "-H", "15", "-s", "250k"]
+    p = _pairs(args)
+    for want in [("-s", "250k"), ("-R", "84"), ("-R", "97"), ("-R", "259"), ("-F", "json"),
+                 ("-M", "time:iso:usec"), ("-M", "level"), ("-g", rtl433.HOP_GAIN)]:
+        assert want in p
+    assert args.count("-s") == 1 and args.count("-g") == 1 and _s_after_last_f(args)
+    assert rtl433.hop_cycle_s(args) == 60
+    assert rtl433.relink_silence_s(args) == 180
+
+
+def test_hop_dwell_and_gain_configurable():
+    args = rtl433.radio_args(_hop_map(), dwell_s=rtl433.parse_dwell("915:50, 433:20"), gain=35)
+    assert args[4:8] == ["-H", "50", "-H", "20"] and ("-g", "35") in _pairs(args)
+    assert rtl433.hop_cycle_s(args) == 70
+    assert rtl433.parse_dwell("433:14") == {"433.92M": 14.0}
+    for bad in ("915=45", "868:10", "915:0", "915:x"):
+        with pytest.raises(ValueError):
+            rtl433.parse_dwell(bad)
+
+
+def test_hop_cycle_follows_rtl_433_rules():
+    assert rtl433.hop_cycle_s(["-f", "915M", "-f", "433.92M", "-H", "30"]) == 60  # last -H reused
+    assert rtl433.hop_cycle_s(["-f", "915M", "-f", "433.92M"]) == 1200  # rtl_433 default 600 s
+
+
+def test_radio_service_hops_when_map_has_both_bands(tmp_path, monkeypatch):
+    from roastcmd.radio import RadioService
+    pfile = tmp_path / "probes.json"
+    _hop_map().save(pfile)
+    started = {}
+    monkeypatch.setattr(Rtl433Source, "start", lambda self, cb: started.update(args=self.args))
+    svc = RadioService("rtl_433", str(pfile), dwell_s={"915M": 40.0})
+    try:
+        svc.start(lambda r: None, watch_every_s=3600)
+    finally:
+        svc.stop()
+    assert started["args"][:8] == ["-f", "915M", "-f", "433.92M", "-H", "40", "-H", "15"]
+    assert svc.gain == float(rtl433.HOP_GAIN)
+    assert svc.source.relinker.silence_s == 3 * 55
+
+
+def test_discover_band_option(tmp_path):
+    ns = type("NS", (), {"rtl_args": None, "band": "both", "hop": None, "input": "x", "exe": "rtl_433",
+                         "no_relink": True})()
+    args = rtl433._make_source(ns, ProbeMap()).args
+    assert args[:4] == ["-f", "915M", "-f", "433.92M"]
+    ns.band = "433"
+    assert rtl433._make_source(ns, ProbeMap()).args == list(rtl433.DEFAULT_ARGS)
+    ns.band = "915"
+    assert rtl433._make_source(ns, ProbeMap()).args == list(rtl433.ARGS_915)
+
+
+# ---------------------------------------------------------------- dedupe (#111)
+
+
+def test_dedupe_lets_a_steady_fast_probe_through():
+    """#111: a steady value repeated every 3 s used to be dropped for good."""
+    d = Deduper(window_s=4)
+    t0 = datetime(2026, 12, 20, 15, tzinfo=timezone.utc)
+    msg = parse_message(TP11_LINE)
+    kept = [i * 3 for i in range(100) if not d.is_duplicate(msg, t0 + timedelta(seconds=3 * i))]
+    assert len(kept) == 50 and max(b - a for a, b in zip(kept, kept[1:])) == 6
+
+
+def test_dedupe_tp829b_every_4_s_keeps_a_reading_every_8_s_or_better():
+    pm = _tp829b_map()
+    lines = [json.loads(TP829B_LINE) | {"time": f"2026-12-20T15:{i * 3.9 // 60:02.0f}:{i * 3.9 % 60:09.6f}"}
+             for i in range(60)]
+    src = Rtl433Source(pm, input_stream=io.StringIO("".join(json.dumps(x) + "\n" for x in lines)))
+    ts = [r.t for r in src if r.probe_id == "tp829b-1"]
+    assert len(ts) >= 30
+    assert max((b - a).total_seconds() for a, b in zip(ts, ts[1:])) < 8
+
+
+def test_dedupe_still_drops_a_split_burst():
+    d = Deduper()
+    t0 = datetime(2026, 12, 20, 15, tzinfo=timezone.utc)
+    msg = parse_message(TP829B_LINE)
+    assert not d.is_duplicate(msg, t0)
+    assert d.is_duplicate(msg, t0 + timedelta(seconds=0.3))
+    assert d.is_duplicate(msg, t0 + timedelta(seconds=1.2))
+
+
+# ---------------------------------------------------------------- gaps from hopping
+
+
+def _hop_traffic(minutes=20, lost_433_cycles=(5, 6), neighbor=False):
+    """rtl_433 lines as heard while hopping 45 s on 915 MHz, then 15 s on 433 MHz.
+
+    TP-829B id 5 every 4 s, TP-08S id 53 and TP-07S id 1912 every 12 s; only what falls in
+    the matching dwell is heard. The 433 MHz packets of `lost_433_cycles` are lost too (bad luck
+    twice in a row). `neighbor`: someone else's TP-08S reading like ours, heard in every dwell.
+    """
+    t0 = datetime(2026, 12, 20, 16, 0, 0)
+    out = []
+    for i in range(minutes * 60 * 10):  # 0.1 s steps
+        s = i / 10
+        cycle, phase = divmod(s, 60)
+        on_915 = phase < 45
+        stamp = (t0 + timedelta(seconds=s)).strftime("%Y-%m-%dT%H:%M:%S.%f")
+        meat_c = 5.0 + s / 120  # slowly rising roast
+        if on_915 and i % 40 == 0:
+            out.append({"time": stamp, "model": "ThermoPro-TP829b", "id": 5,
+                        **{f"temperature_{p}_C": round(meat_c + p / 10, 1) for p in range(1, 5)}})
+        if not on_915 and int(cycle) not in lost_433_cycles:
+            if i % 120 == 7:
+                out.append({"time": stamp, "model": "Thermopro-TP12", "id": 53,
+                            "temperature_1_C": round(meat_c, 1), "temperature_2_C": 320.0})
+            if i % 120 == 61:
+                out.append({"time": stamp, "model": "Thermopro-TP11", "id": 1912, "temperature_C": 107.0})
+        if not on_915 and neighbor and i % 120 == 31:  # stronger than ours (closed oven): never lost
+            out.append({"time": stamp, "model": "Thermopro-TP12", "id": 200,
+                        "temperature_1_C": round(meat_c, 1), "temperature_2_C": 320.0})
+    return "".join(json.dumps(x) + "\n" for x in out)
+
+
+def test_hop_gaps_stay_inside_the_stale_and_spike_limits():
+    """One 433 MHz dwell lost: about 2 min without that probe, inside the 3 min stale limits.
+    (Two lost in a row reach 3 min: see docs/RADIO_SETUP.md.)"""
+    pm = _hop_map()
+    args = rtl433.radio_args(pm)
+    rl = rtl433.AutoRelinker(pm, silence_s=rtl433.relink_silence_s(args))
+    src = Rtl433Source(pm, input_stream=io.StringIO(_hop_traffic(lost_433_cycles=(5,))), relinker=rl)
+    readings = list(src)
+    f = _spikes.SpikeFilter()
+    kept, dropped = [], []
+    for r in readings:
+        use, spike = f.push(r)
+        kept += use
+        dropped += [spike] if spike else []
+    assert dropped == []
+    by_probe = {}
+    for r in kept:
+        by_probe.setdefault(r.probe_id, []).append(r.t)
+    assert set(by_probe) == {"tp829b-1", "tp829b-2", "tp829b-3", "tp829b-4", "tp08s-1", "tp07s-1"}
+    limit = min(_STALE_AFTER, timedelta(minutes=_CHECK_STALE_MIN))
+    for pid, ts in by_probe.items():
+        worst = max(b - a for a, b in zip(ts, ts[1:]))
+        assert worst < limit, (pid, worst)
+        if pid.startswith("tp829b"):
+            assert worst <= timedelta(seconds=20), (pid, worst)
+
+
+def test_hop_gap_is_not_a_battery_change():
+    """Ours lost in two 433 MHz dwells (a 2+ min gap) while a neighbor's TP-08S is on the air:
+    the hop-aware silence keeps the relinker from taking the neighbor's."""
+    pm = _hop_map()
+    args = rtl433.radio_args(pm)
+    events = []
+    rl = rtl433.AutoRelinker(pm, silence_s=rtl433.relink_silence_s(args),
+                             on_relink=lambda *e: events.append(e))
+    src = Rtl433Source(pm, input_stream=io.StringIO(_hop_traffic(neighbor=True)), relinker=rl)
+    list(src)
+    assert events == []
+    # the old fixed 2 min silence would have adopted it
+    pm2 = _hop_map()
+    rl2 = rtl433.AutoRelinker(pm2, on_relink=lambda *e: events.append(e))
+    list(Rtl433Source(pm2, input_stream=io.StringIO(_hop_traffic(neighbor=True)), relinker=rl2))
+    assert events == [("Thermopro-TP12", "53", "200")]

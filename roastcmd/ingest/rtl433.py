@@ -1,4 +1,4 @@
-"""rtl_433 ingest: ThermoPro TP-08S / TP-07S radio packets -> `Reading`s.
+"""rtl_433 ingest: ThermoPro TP-08S / TP-07S / TP-829B radio packets -> `Reading`s.
 
 How the radio side works (see docs/RADIO_SETUP.md for details and sources):
 
@@ -11,6 +11,13 @@ How the radio side works (see docs/RADIO_SETUP.md for details and sources):
 * Both encode temperature as ``(raw - 200) / 10`` degC with a 12-bit raw value, so the
   representable range is -20.0 .. 389.5 degC. An unplugged probe reads exactly 320.0 degC
   (seen on a TP-08S and a TP-07S); that and values outside a plausible window are dropped.
+* rtl_433 decoder 259, "ThermoPro Meat Thermometers, TP829B 4 probes with temp only"
+  (src/devices/thermopro_tp82xb.c), on 915 MHz, emits ``{"model": "ThermoPro-TP829b", "id": <0-255>,
+  "temperature_1_C" .. "temperature_4_C", "flags": .., "mic": "CHECKSUM"}`` about every 4 s.
+  It encodes ``(raw - 500) / 10`` degC and leaves out the key of an unplugged probe (raw 0xedd);
+  ``parse_message`` marks the missing probes as unplugged.
+* The 433 MHz and 915 MHz transmitters need different tuning. With one dongle, ``radio_args``
+  makes rtl_433 hop between the bands when the probe map holds both (see ``HOP_DWELL_S``).
 * The id is random and changes whenever the transmitter batteries are replaced.
   ``AutoRelinker`` follows a transmitter to its new id automatically when that is
   unambiguous; otherwise re-run ``discover``.
@@ -53,9 +60,16 @@ SOURCE_NAME = "rtl_433"
 # rtl_433 "model" strings for the decoders that handle the user's hardware.
 MODEL_TP12 = "Thermopro-TP12"  # TP-08 / TP-08S, TP-12, TP-20 (2 probes)
 MODEL_TP11 = "Thermopro-TP11"  # TP-11, reportedly TP-07 (1 probe); TP-07S unconfirmed
+MODEL_TP829B = "ThermoPro-TP829b"  # TP-829B / TP-829 (4 probes, 915 MHz)
 
 # Models treated as "ThermoPro meat thermometers" by discover. Anything else is a neighbor.
-THERMOPRO_MODELS: dict[str, int] = {MODEL_TP12: 2, MODEL_TP11: 1}
+THERMOPRO_MODELS: dict[str, int] = {MODEL_TP12: 2, MODEL_TP11: 1, MODEL_TP829B: 4}
+
+# Where each model transmits, and its rtl_433 decoder number (rtl_433 25.12).
+BAND_433 = "433.92M"
+BAND_915 = "915M"
+MODEL_BAND: dict[str, str] = {MODEL_TP12: BAND_433, MODEL_TP11: BAND_433, MODEL_TP829B: BAND_915}
+MODEL_DECODER: dict[str, int] = {MODEL_TP11: 84, MODEL_TP12: 97, MODEL_TP829B: 259}
 
 DEFAULT_EXE = "rtl_433"
 # -R 84 / -R 97 restrict decoding to the two ThermoPro decoders: fewer false positives from
@@ -76,6 +90,27 @@ DEFAULT_ARGS: tuple[str, ...] = (
     "-g", "30",
 )
 
+# 915 MHz only (a probe map with just a TP-829B). rtl_433 25.12 switches to a 1 MS/s sample rate
+# for any frequency above 800 MHz unless -s is given, and decoded nothing from the TP-829B that way
+# (2026-12-20); at 250k it heard every packet. Gain 40 measured the same day.
+ARGS_915: tuple[str, ...] = (
+    "-f", BAND_915,
+    "-s", "250k",  # after -f, see radio_args
+    "-R", "259",
+    "-F", "json",
+    "-M", "time:iso:usec",
+    "-M", "level",
+    "-g", "40",
+)
+
+# Both bands with one dongle: rtl_433 hops between them, staying ``HOP_DWELL_S[band]`` seconds on
+# each (repeated -f, with one -H per -f in the same order). 915 MHz gets the longer stay because the
+# TP-829B carries the meat probes; the 433 MHz stay must cover at least one TP-08S / TP-07S
+# transmission (about every 12 s), so a 433 MHz probe is heard about once a cycle.
+HOP_DWELL_S: dict[str, float] = {BAND_915: 45.0, BAND_433: 15.0}
+HOP_GAIN = "40"
+MIN_433_DWELL_S = 13.0
+
 # Plausibility window. The raw encoding spans -20.0..389.5 C; raw 0 (-20.0 C) and raw 0xFFF
 # (389.5 C) are the likely "probe unplugged" / open-thermistor values. ThermoPro rates its
 # probes 0..300 C (32..572 F). Anything outside this window is treated as "no probe".
@@ -86,7 +121,7 @@ DEFAULT_MAX_VALID_C = 330.0
 UNPLUGGED_C = 320.0
 KNOWN_SENTINELS_C: frozenset[float] = frozenset({-20.0, UNPLUGGED_C, 389.5})
 
-DEFAULT_DEDUPE_WINDOW_S = 4.0
+DEFAULT_DEDUPE_WINDOW_S = 4.0  # from the first copy of a payload (#111)
 DEFAULT_PROBE_MAP_PATH = Path("data/probes.json")
 
 _TEMP_KEY = re.compile(r"^temperature(?:_(\d+))?_([CF])$")
@@ -228,6 +263,11 @@ def parse_message(
             seen_c.add(idx)
             temp_c = float(value)
         temps_c[idx] = temp_c if is_valid_temp_c(temp_c, min_valid_c, max_valid_c) else None
+    if model == MODEL_TP829B:
+        # rtl_433 leaves out an unplugged probe's key; a packet with all four unplugged still
+        # shows the transmitter is on the air.
+        for idx in range(1, THERMOPRO_MODELS[model] + 1):
+            temps_c.setdefault(idx, None)
     if not temps_c:
         return None
 
@@ -370,26 +410,29 @@ class ProbeMap:
 # --------------------------------------------------------------------------------------
 
 class Deduper:
-    """Drops repeats of the same device payload seen within ``window_s`` seconds.
+    """Drops repeats of the same device payload within ``window_s`` seconds of its first copy.
 
     ThermoPro transmitters send each measurement as a burst of repeated rows; rtl_433 usually
     reports one event per burst but can report several (split bursts, multipath, a second
-    receiver). A changed temperature is never treated as a duplicate.
+    receiver). A changed temperature is never treated as a duplicate. The window runs from the
+    copy that was let through, not the latest one, so a steady probe on a transmitter that sends
+    more often than ``window_s`` (the TP-829B, about every 4 s) still gets a reading through at
+    least every ``window_s`` or so (#111).
     """
 
     def __init__(self, window_s: float = DEFAULT_DEDUPE_WINDOW_S):
         self.window_s = window_s
+        # device -> (payload, time of the copy let through)
         self._last: dict[tuple[Any, ...], tuple[tuple[Any, ...], float]] = {}
 
     def is_duplicate(self, msg: DeviceMessage, t: datetime) -> bool:
         payload = tuple(sorted(msg.temps_c.items()))
         ts = t.timestamp()
         prev = self._last.get(msg.device_key)
+        if prev is not None and prev[0] == payload and 0 <= ts - prev[1] <= self.window_s:
+            return True
         self._last[msg.device_key] = (payload, ts)
-        if prev is None:
-            return False
-        prev_payload, prev_ts = prev
-        return prev_payload == payload and 0 <= ts - prev_ts <= self.window_s
+        return False
 
 
 def message_to_readings(
@@ -441,6 +484,98 @@ def parse_line(
     if deduper is not None and deduper.is_duplicate(msg, t):
         return []
     return message_to_readings(msg, probe_map, t)
+
+
+# --------------------------------------------------------------------------------------
+# Bands: which rtl_433 arguments a probe map needs
+# --------------------------------------------------------------------------------------
+
+def bands_of(probe_map: ProbeMap) -> list[str]:
+    """The bands the mapped transmitters use, 915 MHz first. Unknown models count as 433 MHz."""
+    bands = {MODEL_BAND.get(a.model, BAND_433) for a in probe_map.assignments}
+    return [b for b in (BAND_915, BAND_433) if b in bands]
+
+
+def parse_dwell(text: str) -> dict[str, float]:
+    """``"915:45,433:15"`` -> {BAND_915: 45.0, BAND_433: 15.0}. Raises ValueError."""
+    names = {"915": BAND_915, "433": BAND_433}
+    out: dict[str, float] = {}
+    for part in text.split(","):
+        band, sep, secs = part.strip().partition(":")
+        if not sep or band.strip() not in names:
+            raise ValueError(f"hop dwell {part!r}: write it as 915:SECONDS,433:SECONDS")
+        value = float(secs)
+        if not math.isfinite(value) or value < 1:
+            raise ValueError(f"hop dwell {part!r}: seconds must be 1 or more")
+        out[names[band.strip()]] = value
+    return out
+
+
+def radio_args(
+    probe_map: ProbeMap,
+    *,
+    dwell_s: dict[str, float] | None = None,
+    gain: float | None = None,
+) -> list[str]:
+    """rtl_433 arguments for the bands the probe map uses.
+
+    433 MHz only: ``DEFAULT_ARGS`` unchanged. 915 MHz only: ``ARGS_915``. Both: hop between them,
+    915 MHz first, ``-H`` per band from ``dwell_s`` (default ``HOP_DWELL_S``), every decoder on.
+    ``gain`` replaces the -g value.
+    """
+    bands = bands_of(probe_map)
+    if bands == [BAND_915]:
+        args = list(ARGS_915)
+    elif bands == [BAND_915, BAND_433]:
+        dwell = {**HOP_DWELL_S, **(dwell_s or {})}
+        if dwell[BAND_433] < MIN_433_DWELL_S:
+            log.warning("433 MHz dwell %.0f s is shorter than one TP-08S / TP-07S transmission "
+                        "(about 12 s): oven probes may go unheard", dwell[BAND_433])
+        args = []
+        for band in bands:
+            args += ["-f", band]
+        for band in bands:
+            args += ["-H", f"{dwell[band]:g}"]
+        # -s after the -f: rtl_433 25.12 switches to 1 MS/s when it reads a -f above 800 MHz while
+        # the rate is still 250k, so "-s 250k -f 915M" ends up at 1 MS/s and hears no TP-829B
+        # (measured 2026-12-20). It prints a "New defaults active" note either way.
+        args += ["-s", "250k"]
+        for decoder in sorted(MODEL_DECODER.values()):
+            args += ["-R", str(decoder)]
+        args += ["-F", "json", "-M", "time:iso:usec", "-M", "level", "-g", HOP_GAIN]
+    else:
+        args = list(DEFAULT_ARGS)
+    if gain is not None:
+        args[args.index("-g") + 1] = f"{gain:g}"
+    return args
+
+
+def hop_cycle_s(args: Iterable[str]) -> float:
+    """Seconds for one round of all bands when ``args`` make rtl_433 hop, else 0."""
+    args = list(args)
+    freqs = sum(1 for a in args if a == "-f")
+    if freqs < 2:
+        return 0.0
+    hops: list[float] = []
+    for a, b in zip(args, args[1:]):
+        if a == "-H":
+            try:
+                hops.append(float(b))
+            except ValueError:
+                return 0.0
+    if not hops:
+        hops = [600.0]  # rtl_433's default hop interval
+    hops += [hops[-1]] * (freqs - len(hops))  # rtl_433 reuses the last -H for the rest
+    return sum(hops[:freqs])
+
+
+def relink_silence_s(args: Iterable[str], base_s: float = 120.0) -> float:
+    """How long a mapped transmitter must be silent before a newcomer can replace it.
+
+    While hopping, a 433 MHz transmitter is unheard for most of each cycle (and a whole cycle
+    when one packet is lost), which is not a battery change: wait three cycles.
+    """
+    return max(base_s, 3.0 * hop_cycle_s(args))
 
 
 # --------------------------------------------------------------------------------------
@@ -887,9 +1022,12 @@ class DiscoveryTable:
 
 
 def default_assignment_name(model: str, probe: int, used: set[str]) -> tuple[str, ProbeRole]:
-    """Default naming for the intended setup: TP-08S = 2 meat probes, TP-07S = ambient."""
+    """Default naming for the intended setup: TP-08S = 2 meat probes, TP-07S = ambient,
+    TP-829B = 4 meat probes."""
     if model == MODEL_TP12:
         base, role = "tp08s", ProbeRole.MEAT
+    elif model == MODEL_TP829B:
+        base, role = "tp829b", ProbeRole.MEAT
     elif model == MODEL_TP11:
         base, role = "tp07s", ProbeRole.AMBIENT
     else:
@@ -1002,11 +1140,24 @@ def _discover(ns: argparse.Namespace) -> int:
     return 0
 
 
+# discover --band: which transmitters to listen for before there is a probe map
+_DISCOVER_BANDS: dict[str, tuple[str, ...]] = {"433": (MODEL_TP12,), "915": (MODEL_TP829B,),
+                                                "both": (MODEL_TP12, MODEL_TP829B)}
+
+
 def _make_source(ns: argparse.Namespace, pm: ProbeMap) -> Rtl433Source:
-    args = tuple(ns.rtl_args) if ns.rtl_args else DEFAULT_ARGS
+    if ns.rtl_args:
+        args = list(ns.rtl_args)
+    elif getattr(ns, "band", None) is not None:  # discover: no map yet
+        models = _DISCOVER_BANDS[ns.band]
+        args = radio_args(ProbeMap(ProbeAssignment(m, None, 1, m, ProbeRole.MEAT) for m in models),
+                          dwell_s=getattr(ns, "hop", None))
+    else:
+        args = radio_args(pm, dwell_s=getattr(ns, "hop", None))
     relinker = None
     if not getattr(ns, "no_relink", False):
-        relinker = AutoRelinker(pm, save_path=None if ns.input else getattr(ns, "map", None))
+        relinker = AutoRelinker(pm, save_path=None if ns.input else getattr(ns, "map", None),
+                                silence_s=relink_silence_s(args))
     return Rtl433Source(pm, exe=ns.exe, args=args, input_path=ns.input,
                         raw_log_path=getattr(ns, "raw_log", None), relinker=relinker)
 
@@ -1033,16 +1184,19 @@ def _listen(ns: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m roastcmd.ingest.rtl433",
-                                description="ThermoPro TP-08S/TP-07S via rtl_433")
+                                description="ThermoPro TP-08S/TP-07S/TP-829B via rtl_433")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def common(sp: argparse.ArgumentParser) -> None:
         sp.add_argument("--exe", default=DEFAULT_EXE, help="path to rtl_433(.exe)")
         sp.add_argument("--input", help="replay rtl_433 JSON lines from a file ('-' = stdin) "
                                         "instead of running rtl_433")
+        sp.add_argument("--hop", type=parse_dwell, metavar="915:S,433:S",
+                        help="seconds on each band when hopping between 915 and 433 MHz "
+                             "(default 915:45,433:15)")
         sp.add_argument("--rtl-args", nargs=argparse.REMAINDER,
                         help="replace the default rtl_433 arguments (must include -F json); "
-                             f"default: {' '.join(DEFAULT_ARGS)}")
+                             f"default for 433 MHz probes: {' '.join(DEFAULT_ARGS)}")
         sp.add_argument("-v", "--verbose", action="store_true")
 
     d = sub.add_parser("discover", help="list ThermoPro transmitters heard and write a probe map")
@@ -1050,9 +1204,12 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--print-every", type=float, default=10.0)
     d.add_argument("--out", default=str(DEFAULT_PROBE_MAP_PATH))
     d.add_argument("--auto", action="store_true",
-                   help="no prompts: TP12 probes -> tp08s-N meat, TP11 -> tp07s-N ambient")
+                   help="no prompts: TP12 probes -> tp08s-N meat, TP11 -> tp07s-N ambient, "
+                        "TP829b -> tp829b-N meat")
     d.add_argument("--merge", action="store_true", help="keep unrelated entries already in --out")
     d.add_argument("--all", action="store_true", help="also show non-ThermoPro devices")
+    d.add_argument("--band", choices=sorted(_DISCOVER_BANDS), default="433",
+                   help="433: TP-08S/TP-07S (default); 915: TP-829B; both: hop between them")
     common(d)
 
     for name, helptext in (("listen", "print mapped Readings live as JSON lines"),

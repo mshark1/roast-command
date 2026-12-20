@@ -161,7 +161,7 @@ class Hub:
         self.mode = mode
         self.key = key or secrets.token_urlsafe(9)
         self.clock = clock or RealClock()
-        self.radio_cfg = radio  # {"exe", "probes", "gain"} (tests: also "args", "max_restarts") or None
+        self.radio_cfg = radio  # {"exe", "probes", "gain", "dwell_s"} (tests: also "args", "max_restarts") or None
         self.radio: RadioService | None = None
         self.radio_dir = radio_dir(store)
         self.assignments = ProbeAssignments(None)
@@ -169,7 +169,7 @@ class Hub:
         if radio:
             self.radio = RadioService(radio["exe"], radio["probes"], radio.get("gain"), folder=self.radio_dir,
                                       notice=self._radio_notice, args=radio.get("args"),
-                                      max_restarts=radio.get("max_restarts"))
+                                      max_restarts=radio.get("max_restarts"), dwell_s=radio.get("dwell_s"))
             self.assignments = ProbeAssignments(self.radio_dir / ASSIGNMENTS)
         self.slots: dict[str, Slot] = {}  # cook id -> Slot, in the order they were started
         self.driver = None  # demo / replay driver (has .stop())

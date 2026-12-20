@@ -180,8 +180,9 @@ class RadioService:
 
     def __init__(self, exe: str, probes_path: str, gain: float | None = None, folder: Path | None = None,
                  notice: Notice | None = None, clock=None, args: list[str] | None = None,
-                 max_restarts: int | None = None):
+                 max_restarts: int | None = None, dwell_s: dict[str, float] | None = None):
         self.exe, self.probes_path, self.folder = exe, probes_path, folder
+        self.dwell_s = dwell_s  # seconds per band when hopping; None: rtl433.HOP_DWELL_S
         self.notice = notice or (lambda text, level: None)
         self.clock = clock
         self._args, self._max_restarts = args, max_restarts
@@ -236,22 +237,21 @@ class RadioService:
             return self._start(on_reading, on_watch, watch_every_s)
 
     def _start(self, on_reading, on_watch, watch_every_s: float) -> list[tuple[str, str]]:
-        from .ingest.rtl433 import DEFAULT_ARGS, AutoRelinker, Rtl433Source
+        from .ingest.rtl433 import AutoRelinker, Rtl433Source, radio_args, relink_silence_s
         pm = self.load_map()
+        # One band: today's arguments. 433 and 915 MHz probes in the map: hop between the bands.
+        args = list(self._args) if self._args is not None else radio_args(pm, dwell_s=self.dwell_s,
+                                                                          gain=self.gain)
+        if self._args is None:
+            self.gain = float(args[args.index("-g") + 1])
 
         def relinked(model: str, old: str, new: str) -> None:
             self.notice(f"{model} changed id {old} -> {new} (new batteries?). Following it; "
                         "probe map updated.", "info")
 
         relinker = AutoRelinker(pm, save_path=self.probes_path, on_relink=relinked,
-                                on_warning=lambda t: self.notice(t, "warn"))
-        if self._args is not None:
-            args = list(self._args)
-        else:
-            args = list(DEFAULT_ARGS)
-            if self.gain is not None:
-                args[args.index("-g") + 1] = f"{self.gain:g}"
-            self.gain = float(args[args.index("-g") + 1])
+                                on_warning=lambda t: self.notice(t, "warn"),
+                                silence_s=relink_silence_s(args))
         raw = _RawByDay(self.folder) if self.folder is not None else None
 
         class Source(Rtl433Source):

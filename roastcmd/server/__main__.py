@@ -21,6 +21,14 @@ def lan_ip() -> str:
         return socket.gethostbyname(socket.gethostname())
 
 
+def _dwell(text: str) -> dict[str, float]:
+    from ..ingest.rtl433 import parse_dwell
+    try:
+        return parse_dwell(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from e
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m roastcmd.server", description="Roast Command web server")
     ap.add_argument("--host", default="0.0.0.0")
@@ -29,6 +37,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--exe", default=DEFAULT_RTL433_EXE)
     ap.add_argument("--probes", default="data/probes.json")
     ap.add_argument("--gain", type=float)
+    ap.add_argument("--hop", type=_dwell, metavar="915:S,433:S",
+                    help="seconds on each band when the probe map holds 915 and 433 MHz probes "
+                         "(default 915:45,433:15)")
     ap.add_argument("--demo", action="store_true", help="synthetic cook on a virtual clock")
     ap.add_argument("--replay", metavar="COOK_ID", help="replay a recorded cook on a virtual clock")
     ap.add_argument("--speed", type=float, default=60.0, help="demo/replay time multiplier")
@@ -72,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
             if cids and not input(f"Resume unfinished cook{'s' if len(cids) > 1 else ''} {', '.join(cids)}? "
                                   "(y/n) [y]: ").strip().lower().startswith("n"):
                 a.resume = cids
-        radio = {"exe": a.exe, "probes": a.probes, "gain": a.gain} if a.radio else None
+        radio = {"exe": a.exe, "probes": a.probes, "gain": a.gain, "dwell_s": a.hop} if a.radio else None
         hub = Hub(store, mode="live", key=a.key, radio=radio)
         if a.resume is not None:
             try:
