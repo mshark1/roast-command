@@ -14,12 +14,20 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 | `/` | Command center. This is mock-up A (`mockups/command-center.html`), wired to live data. |
 | `/setup.html` | New-cook setup and planner (mock-up `setup.html`). |
 | `/phone.html` | Phone status view (mock-up `mobile.html`). |
+| `/cooks.html` | Overview of every cook (`GET /api/overview`): cards with links to each cook's pages, cooks that can be resumed, which cook holds each probe, close a cook, move or share a probe. |
 | `/roast3d/demo.html` | Standalone 3D viewer demo (3D agent). |
 | `/assets/*` | The repository's `assets/` folder (glb and cross-section JSON). |
 
 Every page also works with `?fixture=1`, which loads `web/fixtures/state.json` instead of
 connecting, and with `?fixture=1&play=1`, which steps through `web/fixtures/cook_timeline.json`
-when that file exists.
+when that file exists. The overview (and the cook count on the other pages) reads
+`web/fixtures/overview.json` in fixture mode.
+
+The dashboard and phone pages take `?cook=<cook_id>`: they open `WS /ws?cook=` and send commands to
+`/api/cooks/{cook_id}/command`. Without it they use the bare paths, as before. When the server answers
+409, or a socket gets a `cooks` message and is closed (4409, 4404), they go to `/cooks.html`. The setup
+page stays: with other cooks running it shows a probe picker built from the overview, and after a start
+or resume it opens `/?cook=<new id>`.
 
 ## Control vs. view
 

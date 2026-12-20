@@ -192,3 +192,8 @@ button.danger{background:#3a0d10;border-color:var(--crit);color:#fff}
 .snd-banner button{flex:0 0 auto}
 @media (max-width:600px){.snd-banner button{flex:1 1 100%}}
 .snd-banner button{min-height:44px;padding:0 1.2em;font:inherit;font-weight:700;letter-spacing:.08em;color:var(--crit);background:#fff;border:0;border-radius:6px;cursor:pointer}
+
+/* several cooks (#100): link to the overview, and another cook's name on its notices */
+a.tbtn{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:5px;background:var(--panel2);color:var(--ink);text-decoration:none;font-weight:600;white-space:nowrap}
+a.tbtn[hidden]{display:none}
+a.othercook{color:inherit;text-decoration:underline;text-underline-offset:.15em;font-weight:700}

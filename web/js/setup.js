@@ -1,7 +1,7 @@
 // Setup page: new-cook form, live plan preview (GET /api/plan_preview), start / resume.
-import { store, KEY, FIXTURE } from './state.js';
+import { store, KEY, FIXTURE, getOverview } from './state.js';
 import { startCook, resumeCook, planPreview, getProfiles } from './commands.js';
-import { MIN, T, $, p2, esc, ampm, durHM, withKey, postPullMin, hasSear } from './util.js';
+import { MIN, T, $, p2, esc, ampm, durHM, withKey, postPullMin, hasSear, cookLabel } from './util.js';
 
 // Example measurements, replaced by the chosen cut's until the cook enters their own. The method fields (METHOD) are filled in from the chosen cook profile.
 const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38 };
@@ -61,7 +61,7 @@ async function loadProfiles() {
   loading = false;
   gate();
 }
-$('backLink').href = withKey('./');
+$('backLink').href = withKey('./'); $('cooksLink').href = withKey('cooks.html');
 
 // dinner "HH:MM" -> ms (today, or tomorrow if already past), from the server clock when known
 function dinnerMs() {
@@ -175,8 +175,80 @@ function chickenPic(L, H) {
   <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="#eef2f6" font-size="15" font-weight="600">${st.weight} lb</text>`;
 }
 
+// ---------------------------------------------------------------- probes (#100)
+// With other cooks running, this cook must name its radio probes (docs/VIEW_STATE.md, POST /api/cook).
+// Each mapped probe is a row: tick it to use it. A probe another cook holds is moved here when ticked;
+// an oven air probe can instead be shared, for two roasts in one oven. With no other cook running every
+// probe is ticked and, left that way, the request names none: the cook gets every probe, as before.
+let ov = null;
+const pick = {};   // probe_id -> {on, how: 'share' | 'move'}
+const running = () => (ov?.cooks || []).filter(c => c.phase !== 'done');
+const cookName = id => { const c = (ov?.cooks || []).find(x => x.cook_id === id); return c ? c.name || cookLabel(id) || id : cookLabel(id) || id; };
+const heldBy = p => (p.cook_ids || []).filter(id => running().some(c => c.cook_id === id));
+async function loadOverview() {
+  try { ov = await getOverview(); } catch (e) { return; }   // older server or offline: no picker
+  for (const p of ov.probes || []) {
+    if (!pick[p.probe_id]) pick[p.probe_id] = { on: !running().length || !heldBy(p).length, how: p.role === 'ambient' ? 'share' : 'move' };
+  }
+  renderPicker(); gate(); header();
+}
+function renderPicker() {
+  const ps = ov?.probes || [], others = running();
+  $('probeSec').hidden = !ps.length;
+  $('cooksLink').hidden = !(ov?.cooks || []).length;
+  if (!ps.length) return;
+  $('probeSub').textContent = others.length
+    ? `${others.map(c => c.name || c.cook_id).join(' and ')} ${others.length > 1 ? 'are' : 'is'} running. Tick the probes in this roast and its oven. A probe in another cook moves here when you tick it; an oven air probe can be shared when both roasts are in the same oven.`
+    : 'No other cook is running, so this cook gets every probe. Untick any you are not using.';
+  if (document.activeElement?.closest?.('#picker')) return;   // don't redraw under a tap
+  const row = (p, kind) => {
+    const k = pick[p.probe_id], held = heldBy(p), id = 'pk-' + p.probe_id;
+    const temp = p.last_temp_f != null ? `${Math.round(p.last_temp_f)}°F` : 'not heard yet';
+    const where = held.length ? `in ${held.map(cookName).join(' and ')}` : 'free';
+    let extra = '';
+    if (held.length && kind === 'ambient') {
+      extra = `<select data-how="${esc(p.probe_id)}" aria-label="How to use ${esc(p.label || p.probe_id)}"${k.on ? '' : ' disabled'}>
+        <option value="share"${k.how === 'share' ? ' selected' : ''}>Shared with ${esc(cookName(held[0]))} (same oven)</option>
+        <option value="move"${k.how === 'move' ? ' selected' : ''}>Move it here from ${esc(cookName(held[0]))}</option></select>`;
+    } else if (held.length && k.on) extra = `<span class="mv">Moves here from ${esc(cookName(held[0]))}</span>`;
+    return `<div class="pk${held.length ? ' held' : ''}"><input type="checkbox" id="${esc(id)}" data-pick="${esc(p.probe_id)}"${k.on ? ' checked' : ''}>
+      <label for="${esc(id)}"><b>${esc(p.label || p.probe_id)}</b><small>${esc(p.probe_id)} · ${temp} · ${esc(where)}</small></label>${extra}</div>`;
+  };
+  const meat = ps.filter(p => p.role !== 'ambient'), air = ps.filter(p => p.role === 'ambient');
+  $('picker').innerHTML = `<h3>Meat probes</h3>${meat.map(p => row(p, 'meat')).join('') || '<p class="sub">None mapped</p>'}
+    <h3>Oven air</h3>${air.map(p => row(p, 'ambient')).join('') || '<p class="sub">None mapped</p>'}`;
+}
+$('picker').addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.pick) pick[t.dataset.pick].on = t.checked;
+  if (t.dataset.how) pick[t.dataset.how].how = t.value;
+  t.blur(); renderPicker();
+});
+// {probes, move, share} for POST /api/cook, or {} for "every probe" (no other cook, all ticked)
+function probeBody() {
+  const ps = ov?.probes || [];
+  if (!ps.length) return {};
+  const on = ps.filter(p => pick[p.probe_id]?.on);
+  if (!running().length && on.length === ps.length) return {};
+  const held = on.filter(p => heldBy(p).length);
+  return {
+    probes: on.map(p => p.probe_id),
+    move: held.filter(p => p.role !== 'ambient' || pick[p.probe_id].how === 'move').map(p => p.probe_id),
+    share: held.filter(p => p.role === 'ambient' && pick[p.probe_id].how === 'share').map(p => p.probe_id),
+  };
+}
+// The server's refusal in plain words: cook ids become names.
+function plainError(r) {
+  let s = String(r.message || 'failed').replace(/^probes: /, '');
+  for (const c of ov?.cooks || []) s = s.split(c.cook_id).join(`"${c.name || c.cook_id}"`);
+  s = s[0].toUpperCase() + s.slice(1);
+  if (r.status === 409) return `Not started: ${s}. Tick it again and choose to move or share it, or untick it.`;
+  if (r.status === 400) return `Not started: ${s}.`;
+  if (r.status === 403) return 'Not started: this page has no control key. Open the control URL printed by the server.';
+  return s;
+}
+
 // ---------------------------------------------------------------- start / resume
-let armed = false;
 function msg(t, err) { $('msg').textContent = t; $('msg').className = 'msg' + (err ? ' err' : ''); }
 function body() {
   const label = $('label').value.trim();
@@ -184,34 +256,40 @@ function body() {
     roast: { weight_lb: st.weight, length_in: st.length, girth_in: st.girth, bone_in: !!st.bone, ribs: prof.has_ribs ? st.ribs : null, start_temp_f: st.start, cut: prof.cut },
     plan: { profile: prof.id, pull_temp_f: st.pull, dinner_time: $('dinner').value || null, low_oven_f: st.oven, cold_start: !!st.cold, rest_min: st.rest, rest_uncovered: !!st.uncovered, sear_oven_f: st.searF, sear_preheat_min: st.pre, sear_min: st.sear, buffer_min: st.buffer, convection: !!st.conv },
     ...(label ? { label } : {}),
+    ...probeBody(),
   };
 }
+// A new cook runs alongside the others (a cook already done is closed); then open its dashboard.
+const cookPage = id => withKey('./?cook=' + encodeURIComponent(id));
 $('startBtn').addEventListener('click', async () => {
-  const s = store.view.state;
-  if (s && s.cook_id && s.phase !== 'done' && !armed) { armed = true; $('startBtn').textContent = 'Replace active cook?'; msg(`Cook ${s.cook_id} is in progress (${s.phase}). Click again to start a new one.`, true); return; }
-  armed = false; $('startBtn').textContent = 'Starting…';
+  $('startBtn').textContent = 'Starting…'; $('startBtn').disabled = true;
   const r = await startCook(body());
-  if (r.ok && !FIXTURE) { location.href = withKey('./'); return; }
-  $('startBtn').textContent = 'Start cook';
-  msg(r.message || (r.ok ? 'ok' : 'failed'), !r.ok);
+  if (r.ok && !FIXTURE) { location.href = cookPage(r.cook_id); return; }
+  $('startBtn').textContent = 'Start cook'; gate();
+  msg(r.ok ? r.message || 'ok' : plainError(r), !r.ok);
+  if (!r.ok) loadOverview();
 });
 $('resumeBtn').addEventListener('click', async () => {
   const r = await resumeCook();
-  if (r.ok && !FIXTURE) { location.href = withKey('./'); return; }
-  msg(r.message || (r.ok ? 'ok' : 'failed'), !r.ok);
+  if (r.ok && !FIXTURE) { location.href = cookPage(r.cook_id); return; }
+  msg(r.ok ? r.message || 'ok' : plainError(r), !r.ok);
 });
 // Start needs control and a loaded profile; resume only control.
 function gate() {
-  const v = store.view, can = v.canControl;
+  const v = store.view, can = v.canControl || !!ov?.can_control;
   $('startBtn').disabled = !can || !prof; $('resumeBtn').disabled = !can;
   $('ctlChip').textContent = can ? 'Control' : 'View only';
-  if (v.state && !can && !$('msg').textContent) msg(KEY ? 'This key does not grant control.' : 'Open the control URL (…/?key=…) printed by the server to start a cook.', true);
+  if ((v.state || ov) && !can && !$('msg').textContent) msg(KEY ? 'This key does not grant control.' : 'Open the control URL (…/?key=…) printed by the server to start a cook.', true);
+}
+function header() {
+  const v = store.view, s = v.state, n = ov ? running().length : 0;
+  $('hdr').textContent = 'Pre-cook setup · ' + new Date(v.now()).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + (n > 1 ? ` · ${n} cooks running` : s && s.cook_id ? ` · active cook ${s.cook_id} (${s.phase})` : n ? ' · 1 cook running' : '');
 }
 store.subscribe((v, why) => {
-  gate();
+  gate(); header();
   if (why === 'conn' && v.conn === 'live') loadProfiles();  // retry once the server is back
-  const s = v.state;
-  $('hdr').textContent = 'Pre-cook setup · ' + new Date(v.now()).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + (s && s.cook_id ? ` · active cook ${s.cook_id} (${s.phase})` : '');
 });
-store.start();
-render(null); loadProfiles();
+// With several cooks the bare socket is closed; this page stays (it lists them through the overview).
+store.start({ onCooks: () => loadOverview() });
+render(null); loadProfiles(); loadOverview();
+if (!FIXTURE) setInterval(loadOverview, 10000);
