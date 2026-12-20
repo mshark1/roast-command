@@ -17,6 +17,7 @@ Inside a cook, type `help` for commands. Quick reference:
     dinner 18:30 | pulltemp 120                  change the plan
     <Enter>     reprint the prediction           undo | hist | plan | help | q
     radio       live probe readings (with --radio; probe readings then arrive on their own)
+    relink yes | relink no [id]   answer "a new transmitter ... Is it yours?" after a battery change
 """
 from __future__ import annotations
 
@@ -350,6 +351,13 @@ class Session:
             elif cmd == "radio":
                 self.show_radio()
                 return True
+            elif cmd == "relink":
+                answer = args[0].lower() if args else ""
+                if answer not in ("yes", "y", "no", "n"):
+                    raise ValueError("usage: relink yes | relink no [new id]")
+                new_id = args[1] if len(args) > 1 else None
+                print("  " + self.core.answer_relink(answer.startswith("y"), new_id=new_id))
+                return True
             elif cmd == "plan":
                 self.show_plan(now)
                 return True
@@ -359,7 +367,7 @@ class Session:
             else:
                 print(f"  ? unknown command {cmd!r} (type help)")
                 return True
-        except (ValueError, IndexError) as e:
+        except (ValueError, LookupError) as e:
             print(f"  ! {e}")
             return True
         self.predict_and_show(now)
