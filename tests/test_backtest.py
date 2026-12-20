@@ -1,4 +1,4 @@
-"""The fitted-values table for recorded cooks (python -m roastcmd.backtest --fitted)."""
+"""Replaying cooks, and the fitted-values table for recorded cooks (python -m roastcmd.backtest --fitted)."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -34,6 +34,23 @@ def test_fitted_prints_one_column_per_cook(tmp_path, capsys):
     for label, _ in backtest.FITTED_ROWS:
         assert label in out
     assert "too few to move a default" in out
+
+
+def test_replay_does_not_see_a_set_point_change_before_it_happens():
+    c = make_cook(101)
+    change = c.t_in + timedelta(minutes=90)
+    events = [*c.events, PhaseEvent(change, Phase.LOW_ROAST, oven_setpoint_f=250.0, note="setpoint")]
+    total = (c.truth_pull - c.t_in).total_seconds() / 60
+    plain = backtest.replay(c.roast, c.plan, c.events, c.readings, c.truth_pull)
+    changed = backtest.replay(c.roast, c.plan, events, c.readings, c.truth_pull)
+    assert len(plain) == len(changed)
+    before = [(a, b) for a, b in zip(plain, changed) if a.frac * total < 90]
+    after = [(a, b) for a, b in zip(plain, changed) if a.frac * total >= 90]
+    assert before and after
+    for a, b in before:
+        assert b.err == pytest.approx(a.err)
+    # once it has happened, the change is used
+    assert any(abs(b.err - a.err) > 1 for a, b in after)
 
 
 def test_fitted_uses_only_readings_up_to_the_pull(tmp_path):

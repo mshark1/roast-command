@@ -46,9 +46,10 @@ def replay(roast, plan, events: list[PhaseEvent], readings: list[Reading], truth
            name: str = "", every_min: float = 0.0) -> list[Row]:
     eng = CookEngine(roast, plan)
     t_in = next(e.t for e in events if e.phase == Phase.LOW_ROAST and not e.note)
-    for e in events:
-        if e.phase == Phase.LOW_ROAST:
-            eng.add_event(e)
+    # Events are fed as their time passes, like readings: a set point or door opening dated
+    # after `now` would otherwise go into the oven schedule the forecast uses.
+    evs = sorted((e for e in events if e.phase == Phase.LOW_ROAST), key=lambda e: e.t)
+    j = 0
     total = (truth - t_in).total_seconds() / 60
     rows = []
     rs = sorted(readings, key=lambda r: r.t)
@@ -58,6 +59,9 @@ def replay(roast, plan, events: list[PhaseEvent], readings: list[Reading], truth
         n = int((truth - t_in).total_seconds() / 60 / every_min)
         times = [t_in + timedelta(minutes=every_min * k) for k in range(n + 1)]
     for now in times:
+        while j < len(evs) and evs[j].t <= now:
+            eng.add_event(evs[j])
+            j += 1
         while i < len(rs) and rs[i].t <= now:
             eng.add_reading(rs[i])
             i += 1
@@ -136,7 +140,7 @@ def fitted_values(roast, plan, events: list[PhaseEvent], readings: list[Reading]
     """
     eng = CookEngine(roast, plan)
     for e in events:
-        if e.phase == Phase.LOW_ROAST:
+        if e.phase == Phase.LOW_ROAST and e.t <= truth:
             eng.add_event(e)
     for r in readings:
         if r.t <= truth:
