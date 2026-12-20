@@ -43,6 +43,15 @@ def test_pull_now_is_an_alarm_and_ends_the_warnings():
     assert out[2:] == [[], []]
 
 
+def test_pull_now_that_goes_away_and_comes_back_sounds_again():
+    """A silent cooler probe can raise PULL NOW early; when it is heard again the note goes, and the
+    real PULL NOW must still sound."""
+    now = (0, ["PULL NOW: coolest meat probe reads 118 F (target 118 F)."])
+    out = run([30, now, now, 6, 3, now, now])
+    assert [len(o) for o in out] == [0, 1, 0, 0, 0, 1, 0]
+    assert out[1][0][0] == "alarm" and out[5][0][0] == "alarm"
+
+
 def test_a_slipping_forecast_warns_again():
     out = run([14, 30, 14])
     assert [len(o) for o in out] == [1, 0, 1]
