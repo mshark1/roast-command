@@ -182,13 +182,5 @@ button.danger{background:#3a0d10;border-color:var(--crit);color:#fff}
 /* alert sound key and alarm banner (#51, web/js/alerts.js) */
 .snd.snd-ask{border-color:var(--warn);color:var(--warn)}
 .snd.snd-on{border-color:var(--good);color:var(--good)}
-.snd-banner{position:fixed;left:0;right:0;top:0;z-index:50;display:flex;gap:1em;align-items:center;padding:.8em 1.2em;background:var(--crit);color:#fff;font-weight:600;box-shadow:0 4px 20px rgba(0,0,0,.5)}
-.snd-banner[hidden]{display:none}
-.snd-banner b{letter-spacing:.12em}
 .snd{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:max(34px,calc(var(--u)*2.2));padding:0}
 .snd svg{width:60%;height:60%}
-.snd-banner span{flex:1 1 14em}
-.snd-banner{flex-wrap:wrap}
-.snd-banner button{flex:0 0 auto}
-@media (max-width:600px){.snd-banner button{flex:1 1 100%}}
-.snd-banner button{min-height:44px;padding:0 1.2em;font:inherit;font-weight:700;letter-spacing:.08em;color:var(--crit);background:#fff;border:0;border-radius:6px;cursor:pointer}

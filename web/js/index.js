@@ -5,6 +5,7 @@ import { MIN, T, $, esc, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASE
 import { lookFor } from './looks.js';
 import { initAlerts, soundApi } from './alerts.js';
 import { initSettings } from './settings.js';
+import { initBanners } from './banners.js';
 
 const C = cssVar;
 const V = store.view;
@@ -554,5 +555,6 @@ document.addEventListener('visibilitychange', wake); wake();
 renderLegend();
 initAlerts(store, { mount: document.querySelector('header.top'), keyClass: 'tbtn' });
 initSettings({ mount: document.querySelector('header.top'), keyClass: 'tbtn', sound: soundApi });
+initBanners(store, { mount: document.querySelector('.hero') });
 $('fsBtn').before(document.querySelector('header.top .snd'));
 store.start();

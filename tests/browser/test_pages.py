@@ -151,3 +151,43 @@ def test_settings_ignore_a_hand_edited_value(browser, site):
     assert page.locator("input[aria-label='Volume']").input_value() == "80"   # the default
     page.close()
     assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+def test_banners_stack_dismiss_and_stay_on_screen(browser, site, page_name, w, h):
+    page, problems = _open(browser, site, page_name, w, h)
+    page.evaluate("""async () => {
+      const b = await import('/js/banners.js');
+      b.showBanner({ id: 'a', level: 'info', text: 'Rest has started' });
+      b.showBanner({ id: 'b', level: 'warn', text: 'About 15 min to the pull' });
+      b.showBanner({ id: 'c', level: 'alarm', text: 'Pull the roast now' });
+    }""")
+    # never more than two on screen, the alarm first, the rest counted
+    assert page.locator(".banner").count() == 2
+    assert "ALARM" in page.locator(".banner").first.inner_text()
+    assert "+1 more" in page.inner_text(".banner-more")
+    # each level carries a word, not only a colour
+    assert "WARNING" in page.locator(".banner").nth(1).inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    page.locator(".banner button").first.click()   # acknowledge the alarm
+    assert page.locator(".banner-alarm").count() == 0
+    assert page.locator(".banner").count() == 2    # the others take its place
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_complete_banner_facts_come_only_from_the_cook(browser, site):
+    page, _ = _open(browser, site, "index.html", 1512, 860)
+    facts = page.evaluate("""async () => {
+      const { completeFacts } = await import('/js/banners.js');
+      const t = (h, m) => `2026-12-24T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00-08:00`;
+      const st = { plan: { dinner_time: t(19, 0), pull_temp_f: 118 }, events: [
+        { t: t(13, 40), phase: 'low_roast', note: 'In the cold oven' }, { t: t(14, 55), phase: 'low_roast', note: 'door' },
+        { t: t(16, 4), phase: 'rest', note: '' }, { t: t(18, 52), phase: 'done', note: '' }] };
+      return [completeFacts(st), completeFacts({ plan: {}, events: [{ t: t(18, 52), phase: 'done', note: '' }] })];
+    }""")
+    full, sparse = facts
+    assert full[0].startswith("In the oven at 1:40") and "Pulled at 4:04" in full[1] and "target 118" in full[1]
+    assert "8 min before the 7:00" in full[2]
+    assert len(sparse) == 1 and sparse[0].startswith("Served at 6:52")   # no pull or start event: nothing is invented
+    page.close()
