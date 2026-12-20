@@ -1,108 +1,113 @@
 # Pork shoulder and the stall (experimental)
 
-**Status: research code, not used by the app, and not yet a working stall model.** With the shipped
-constants the center slows down but never speeds up again, and a two-constant formula with no water
-in it fits the available cooks better. Read "Accuracy" before using any number from it.
+**Status: research code, not used by the app.** At 225-250 F the modelled center slows to a crawl near
+155-165 F and then speeds up again. It follows two logged unwrapped shoulders to 2-3 F on average after
+fitting, and to 4-6 F when that cook is kept out of the fit. Its stall is too shallow in a hot pit, and
+it has never been checked against a kamado. Read "Accuracy" before using any number from it.
 
-**Not a food-safety tool.** An 8 lb shoulder at 235 F is modelled to take about 6 hours to reach
+**Not a food-safety tool.** An 8 lb shoulder at 235 F is modelled to take about 5 hours to reach
 140 F at the center. Boned, tied, injected or probed meat can carry bacteria inside. Follow
 current USDA guidance and check with a thermometer you trust.
 
-`roastcmd/shoulder.py` models an unwrapped pork shoulder in a smoker. It is not connected to the
-engine, the planner or the dashboard yet. Try it:
+`roastcmd/shoulder.py` is not connected to the engine, the planner or the dashboard. Try it:
 
 ```
-python -m roastcmd.shoulder_check          # model and a no-water baseline against published cooks
-python -m roastcmd.shoulder_check --fit    # recalibrate, with leave-one-out errors (about a minute)
-python -m roastcmd.shoulder_check --window # does the forecast window hold the truth? (minutes)
+python -m roastcmd.shoulder_check             # model and a no-water baseline against published cooks
+python -m roastcmd.shoulder_check --fit --loo # recalibrate, then refit with each cook left out (minutes)
+python -m roastcmd.shoulder_check --window    # does the forecast window hold the truth? (minutes)
 ```
 
 ```python
 from roastcmd.shoulder import SMOKERS, forecast, simulate
-simulate(8, 235, SMOKERS["kamado"]).hours_to(195)
+r = simulate(8, 235, SMOKERS["kamado"])
+r.hours_to(203), r.stall(1.05), r.bark_in[-1]           # finish, (stall temperature, F/h), bark depth
+simulate(8, 235, SMOKERS["kamado"], wrap=(6, "foil")).hours_to(203)
 forecast(8, 235, SMOKERS["kamado"], [(2, 72), (4, 115), (6, 138)], target_f=203)
 ```
 
-## Why there is a stall
+## Why there is a stall, and why it ends
 
-At the surface, heat from the pit = heat conducted inward + water evaporated x latent heat. When
-evaporation takes nearly all of it, the center stops climbing.
+At the surface, heat from the pit = heat conducted inward + water evaporated x latent heat.
 
-The stall is not simply the wet-bulb temperature. A fully wet surface in a 225 F pit with a 60 F
-dew point settles near 120 F, well under the 150-170 F where shoulders stall. The surface has to be
-partly dry, so what matters is how fast the meat can deliver water to it. Heated proteins let go of
-water and squeeze it outward, and as the outside dries into bark the flow chokes. In a real stall the
-center then climbs again.
+1. **Proteins set.** Around 67 C (153 F) this takes about an hour; a few degrees cooler, many hours. Set
+   meat holds less water, so juice is freed. During the stall the whole piece is near one temperature,
+   so most of it lets go at about the same time.
+2. **The juice runs out along the seams** between muscles and wets patches of the surface. They evaporate
+   like open water, which takes nearly all the heat coming in: the center stalls.
+3. **The juice runs out** and the center climbs again. Take the seam flow out of the model and it only
+   eases off, with no recovery (`test_freed_juice_is_what_ends_the_stall`).
+4. **Bark.** The rest of the surface dries. Water there evaporates below the surface and has to diffuse out
+   through the bark, which conducts about a third as well as moist meat and seals up as it sets. This is
+   why meat stalls hotter than a wet surface: a wet sponge in a 225 F smoker sat at 120-134 F
+   ([graph](https://amazingribs.com/wp-content/uploads/2020/10/stall-chart2.jpg)); the model gives 120 F
+   for a fully wet surface in an electric smoker.
 
-The equations can do that, but the shipped constants do not. Center heating rate, 8 lb, kamado, 235 F:
-
-| Core | 135 F | 145 F | 155 F | 165 F | 175 F | 185 F | 195 F |
-|---|---|---|---|---|---|---|---|
-| Shipped constants, F/h | 9.0 | 7.1 | 6.7 | 6.5 | 5.9 | 4.8 | 3.5 |
-| Permeability x3, `dry_exp` 1, F/h | 2.2 | 2.0 | 4.5 | 6.9 | 7.7 | 7.5 | 6.5 |
-
-The second row looks like a stall, but it misses the published cooks by 29 F on average and loses
-58% of the weight, so it is not a better answer. `test_shipped_constants_stall_and_recover` is marked
-as an expected failure until this is resolved.
+Adding the pieces one at a time to the same fit: bark alone gave the right temperatures but no recovery;
+setting over time gave a recovery at 3 lb but not at 8 lb; seam flow gave one at 8 lb. Without the sealing
+the fit was clearly worse (cost 50 against 45).
 
 | Part | Basis |
 |---|---|
-| Water the meat can hold at each temperature | van der Sman's curve, refitted to [shoulder weighed after 24 h at 57-74 C](https://stefangourmet.com/2020/09/08/pork-neck-or-pork-shoulder-sous-vide-temperature-experiment) (one piece per temperature; 3 points of the loss assumed to be fat and gelatin). Above 165 F it is extrapolated |
-| Squeezing: Darcy flow, stiffness 12 to 83 kPa | [Feyissa thesis](https://www.food.dtu.dk/-/media/institutter/foedevareinstituttet/publikationer/pub-2011/ph-d-afhandling_aberham-feyissa.pdf), ch. 5 |
-| Permeability 1.7e-16 m2 | Calibrated. Above the 1e-17 to 1e-16 a [steak model](https://arxiv.org/pdf/1908.10787v1) adopts; that paper quotes 1e-19 to 1e-17 for food tissue and up to 1e-15 for ground beef |
-| Flow choking as tissue dries | Corey relative permeability; exponent calibrated |
-| Radiation | Effective emissivity 0.9, a guess. It matters: 0.6 moves the finish from 18.4 to 24.2 h |
+| Water set meat can hold at each temperature | van der Sman's curve, refitted to [shoulder weighed after 24 h at 57-74 C](https://stefangourmet.com/2020/09/08/pork-neck-or-pork-shoulder-sous-vide-temperature-experiment) (one piece per temperature; 3 points of the loss assumed to be fat and gelatin). Above 165 F it is extrapolated |
+| Slow squeezing: Darcy flow, stiffness 12 to 83 kPa | [Feyissa thesis](https://www.food.dtu.dk/-/media/institutter/foedevareinstituttet/publikationer/pub-2011/ph-d-afhandling_aberham-feyissa.pdf), ch. 5; permeability calibrated, within the 1e-17 to 1e-16 m2 a [steak model](https://arxiv.org/pdf/1908.10787v1) adopts |
+| Setting rate, seam flow, surface film, bark | Form is this project's own, constants calibrated. No direct measurement of any of them |
 | Evaporation | Heat/mass transfer analogy |
-| Pit humidity | Hardly affects the finish. Balance of room air, fuel water, water pan and the meat's steam against airflow |
+| Foil | Passes 47% of the heat and about 1% of the steam; calibrated on two cooks |
+| Pit humidity | Balance of room air, fuel water, water pan and the meat's steam against airflow. Hardly affects the finish |
 
-## Smokers
+## Predictions, 8 lb, kamado (grate temperature, not dome)
 
-A smoker is described by airflow, convection at the meat, fuel water and water pan. These are
-estimates, not measurements. Modelled 8 lb shoulder at 235 F (grate, not dome):
+| Pit | Center rate at 135 / 145 / 155 / 165 / 175 / 185 / 195 F, F/h | Slowest | To 195 F | To 203 F | Water lost |
+|---|---|---|---|---|---|
+| 225 F | 11.7 / 6.7 / 2.6 / 3.7 / 4.0 / 3.7 / 2.9 | 156 F | 20.6 h | 23.8 h | 40% |
+| 235 F | 13.3 / 8.6 / 4.0 / 4.1 / 4.7 / 4.6 / 4.0 | 159 F | 16.9 h | 19.1 h | 38% |
+| 250 F | 15.8 / 11.5 / 7.2 / 5.5 / 5.9 / 6.0 / 5.6 | 165 F | 13.1 h | 14.6 h | 36% |
+| 275 F | 20.6 / 16.9 / 13.3 / 10.4 / 9.4 / 9.0 / 8.5 | none | 9.2 h | 10.3 h | 32% |
 
-| | 145 to 180 F | to 195 F | to 203 F |
-|---|---|---|---|
-| Kamado, kettle, bullet, electric | 5.5 h | 16 h | 18 h |
-| Pellet | 4.0 h | 13 h | 15 h |
-| Offset | 3.6 h | 12 h | 14 h |
+Foiled at 6 h, the 235 F shoulder takes 13.2 h instead of 19.1 and loses 25% instead of 38%. Bark (drier than
+0.6 lb water per lb of dry lean) ends up about 0.2 in deep.
 
-The difference comes from air speed at the meat (`h_conv`). Pit humidity does not separate them: a
-room dew point of 0 or 70 F, or five times the airflow, moves the finish by under 0.05 h. A pit error
-matters far more: to 203 F takes 24.9 h at 225 F, 18.4 h at 235 F and 13.3 h at 250 F.
-
-The shipped `perm`, `perm_raw_ratio` and `dry_exp` (1.7e-16, 0.3, 1.95) were rounded by hand from an
-early fit. `--fit` now returns 1.3e-16, 0.29 and 1.8 with convection x0.92, which is no better supported.
+Other smokers at 235 F, to 203 F: bullet 18.4 h, kettle and electric 19 h, pellet 20.4 h, offset 15 h. Only the
+bullet and pellet heat transfer are calibrated. The rest are estimates, and radiation matters a lot: with the
+pellet's calibrated emissivity (about 0.6) instead of the assumed 0.9, the kamado takes 23.7 h.
 
 ## Accuracy
 
-Six published cooks, 11 readings. They are home logs: lid thermometers, hand-held probes in several
-spots, and some start temperatures, weights and end temperatures assumed.
+Two published sources with continuous curves, each with a bare and a foiled shoulder, and five home logs
+with 1-3 late readings. Mean error per cook:
 
-| Mean error, 11 readings | Fitted to all | Each cook left out |
-|---|---|---|
-| This model, as shipped | 7.8 F | |
-| This model, refitted | 7.4 F | 8.2 F |
-| Baseline: exponential lag toward 33 F below the pit, time ~ weight^(2/3) | 5.2 F | 7.4 F |
+| | Model, fitted to all | Model, cook left out | No-water baseline, fitted | Baseline, cook left out |
+|---|---|---|---|---|
+| Bare 3 lb, 230 F (Blonder) | 2.0 F | 6.4 F | 6.9 F | 8.3 F |
+| Bare ~8.5 lb, 275 F (ThermoWorks) | 3.0 F | 4.3 F | 8.6 F | 9.6 F |
+| All 7 unwrapped cooks | 5.7 F | 7.6 F | 6.2 F | 7.8 F |
+| Foiled, 3 lb / 8.5 lb | 1.0 / 4.6 F | | | |
 
-* **These cooks do not support the extra physics.** They have one to three readings each, all late, so
-  they cannot show a stall. The baseline has two fitted constants and no water.
-* Five of the six cooks are on one bullet smoker and none is a kamado. Egg owners report 12-14 h for
-  8 lb at a 250 F dome, quicker than this model at 235 F. Some sources give only "170s" or "180s".
-* `forecast` fits size, permeability, convection, emissivity and a pit offset, then adds model error.
-  On synthetic cooks with different physics and a pit reading off by 12 F (1 sd), its 10-90% window
-  held the truth 85-92% of the time, except 68% for no-water cooks forecast from 175 F (40 cooks of
-  each kind, Windows, Python 3.14). Synthetic cooks only; real coverage is unknown.
-* On the three real cooks with more than one reading, correcting with the first one did not improve
-  the later ones.
-* The center keeps nearly all its raw moisture even at 200 F. Real pork does not.
-* Water is conserved exactly. Heat is off by 1.4% at 235 F and 4% at 350 F (time-step error), so
-  hotter pits are refused.
+The baseline is an exponential lag toward a point below the pit, with two fitted constants. The model has 23
+adjustable values, held near prior guesses, so "cook left out" is the column to trust. There the water
+physics clearly helps on the continuous curves and makes no real difference on the five home logs.
+
+* **The stall is too shallow when the pit is hot.** Between 6.7 and 8.1 h the 275 F butt crawled at 2.1 F/h;
+  the model gives 8.5. Constants that get nearer need 100 times the permeability and make the other cooks
+  worse. `test_hot_pit_stall_is_deep_enough` is an expected failure until this is resolved.
+* With the cook left out, the 3 lb stall is also shallower than measured (2.8 against 0.3 F/h).
+* The 3 lb curve also flattens a second time near 175 F (1.7 F/h); the model does not (5.1).
+* Curves were read off graphs (about 2 F). For ThermoWorks three gaps of about an hour were put back from the
+  clock labels, the weight is a guess between the 8 and 10 lb mentioned, and pit dips from an empty hopper
+  and an open lid have assumed depths. Probe positions were not published and are fitted.
+* **Forecasts.** On synthetic cooks with other juice, setting and bark constants and a pit reading off by 12 F
+  (1 sd), the 10-90% window held the truth 90-92% of the time. If the meat had no stall at all it held it only
+  15-60%: the forecast now assumes a stall. From partway through the two real bare curves it held the finish
+  in 5 of 6 tries and missed the sixth by 0.2 h, but the model was fitted to those curves.
+  (40 cooks of each kind, Windows, Python 3.14.)
+* Water and heat are conserved to rounding error. Halving the grid and the time step moves the finish by under
+  0.2 h.
 
 ## What would improve it most
 
-Recalibration is on hold until there is a continuous core trace. One unwrapped kamado cook, logging:
-center probe, a second probe about half an inch deep, grate-level
-air probe, raw and cooked weight, length x width x height, and start temperature. One weighing partway
-through would separate "wet surface" from "slow water" directly.
+One unwrapped kamado cook, logging: center probe, a second probe about half an inch deep, grate-level air probe,
+raw and cooked weight, length x width x height, and start temperature. One weighing partway through would say
+directly how much water leaves during the stall. Add it to `TRACES` in `shoulder_check.py` and run `--fit --loo`.
 
-Not modelled: wrapping, bone, fat cap, spritzing, uneven shape.
+Not modelled: butcher paper (a `Wrap` can be passed, but there is nothing to calibrate it on), bone, fat cap,
+spritzing, uneven shape, pits over 350 F.

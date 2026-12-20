@@ -1,13 +1,14 @@
 """Check the shoulder model against published cooks: ``python -m roastcmd.shoulder_check``.
 
 * no option: the model and a two-constant lag with no water in it, on the same cooks.
-* ``--fit``: recalibrate, with leave-one-out errors (each cook predicted by a model fitted without it).
+* ``--fit``: recalibrate (about 2 minutes). ``--fit --loo``: also refit with each cook left out, the
+  honest test of how well an unseen cook is predicted (about 10 minutes).
 * ``--window``: how often the forecast's 10-90% window holds the truth, on synthetic cooks that come
-  from different physics than the model ships with (a few minutes).
+  from different physics than the model ships with (several minutes).
 
-The cooks are home logs, read off a lid thermometer and a hand-held probe in several spots, so
-differences of 5-10 F are within the data's own noise. They have one to three readings each, all late
-in the cook: they cannot show whether the model gets a stall right.
+TRACES are continuous curves read off published graphs, good to about 2 F. COOKS are home logs with
+one to three readings, read off a lid thermometer and a hand-held probe in several spots, so
+differences of 5-10 F are within their own noise.
 """
 from __future__ import annotations
 
@@ -18,9 +19,12 @@ from dataclasses import dataclass, replace
 import numpy as np
 from scipy.optimize import least_squares
 
-from .shoulder import PORK, SMOKERS, forecast, simulate
+from .shoulder import PORK, SMOKERS, WRAPS, Wrap, forecast, simulate
 
 TVWB = "https://www.virtualweberbullet.com/"
+
+
+PROBE_3LB, PROBE_TW, SIZE_TW = 0.66, 0.44, 1.11     # from --fit
 
 
 @dataclass(frozen=True)
@@ -59,47 +63,140 @@ COOKS = (
                ((0, 100), (.25, 192), (.5, 230), (.75, 250), (1.25, 265), (1.75, 270), (2.75, 274), (3.75, 266),
                 (4.75, 259), (5.75, 245), (6.25, 225), (6.75, 267), (7.25, 280), (8.25, 276)),
                ((6.25, 156), (8.25, 163))),
-    # "almost 14 hours" to tender, unwrapped; 200 F assumed
-    LoggedCook("blonder-3lb", "https://genuineideas.com/ArticlesIndex/stallbbq.html", "pellet", 3.0, 1,
-               ((0, 230),), ((14, 200),), pan=False),
 )
-LOSS = 0.36        # typical water loss at 200 F: 60-65% yield, some of the loss being fat
-NAMES = ("perm", "perm_raw_ratio", "dry_exp")
-BULLET_H = SMOKERS["bullet"].h_conv
 
 
-def run(cook: LoggedCook, meat=PORK, h_mult: float = 1.0):
-    s = SMOKERS[cook.smoker]
-    s = replace(s, h_conv=s.h_conv * h_mult, pan_water_kg_h=s.pan_water_kg_h if cook.pan else 0.0)
-    return simulate(cook.weight_lb, cook.pit, s, pieces=cook.pieces, meat=meat, stop_f=400.0,
-                    max_h=cook.meat[-1][0] + 0.1)
+@dataclass(frozen=True)
+class Trace:
+    """A continuous curve. probe: where the probe seems to sit, as a share of the way from center to
+    surface; size: shape relative to an average piece. Both are fitted, since neither was published."""
+    id: str
+    source: str
+    weight_lb: float
+    pieces: int
+    pit: tuple[tuple[float, float], ...]
+    meat: tuple[tuple[float, float], ...]
+    windows: tuple[tuple[float, float], ...]  # (from, to) hours over which to compare the heating rate
+    wrap: tuple[float, str] | None = None
+    probe: float = 0.0
+    size: float = 1.0
 
 
-def errors(cook: LoggedCook, meat=PORK, h_mult: float = 1.0) -> np.ndarray:
-    r = run(cook, meat, h_mult)
-    return np.array([float(r.core_at(t)) - f for t, f in cook.meat])
+# Blonder, via amazingribs.com: two 3 lb shoulders together in a 230 F pellet smoker, no water pan. One was
+# foiled at 5 h. The lid opening then is assumed to be a 15 minute dip.
+_BLONDER = "https://amazingribs.com/wp-content/uploads/2020/10/stall-2-ways.jpg"
+_THERMO = "https://blog.thermoworks.com/how-to-cook-bbq-pork-butt-a-guide/"
+_THERMO_PIT = ((0, 120), (.25, 275), (.85, 275), (1.0, 150), (1.4, 130), (1.9, 275), (4.9, 275), (4.95, 190), (5.1, 190),
+               (5.3, 275))
+_BLONDER_PIT = ((0, 230), (4.95, 230), (5, 170), (5.1, 170), (5.4, 230))
+TRACES = (
+    Trace("blonder-bare", _BLONDER, 3.0, 2, _BLONDER_PIT,
+          ((.5, 62), (1, 88), (1.5, 106), (2, 117), (2.5, 125), (3, 133.3), (3.5, 141.4), (4, 147), (4.5, 151.4),
+           (5, 151), (5.5, 150.1), (6, 151.8), (6.5, 154.8), (7, 159), (7.5, 162.1), (8, 164.9), (8.5, 167.9),
+           (9, 169.9), (9.5, 171.5), (10, 174.5), (10.5, 174.3), (11, 175.9), (11.5, 177), (12, 176.5), (12.5, 180.2),
+           (13, 186), (13.5, 189.4), (14, 192)),
+          ((4.5, 6), (6, 8), (8, 10), (10, 12.25), (12.25, 14)), probe=PROBE_3LB),
+    Trace("blonder-foil", _BLONDER, 3.0, 2, _BLONDER_PIT,
+          ((5.5, 158), (6, 166), (6.5, 173), (7, 178), (7.5, 182), (8, 185.5), (8.5, 188.5), (9, 190)),
+          (), wrap=(5, "foil"), probe=PROBE_3LB),
+    # ThermoWorks, "naked" and foiled butts in a 275 F pellet smoker. Weight is not stated (8-10 lb mentioned; 8.5 used).
+    # The graph skips three stretches of about an hour, put back here from its clock labels, so times are
+    # good to about 0.2 h. Pit dips (out of pellets at 1 h, lid open at 5 h) are described, but their
+    # depth is assumed.
+    Trace("thermo-bare", _THERMO, 8.5, 4, _THERMO_PIT,
+          ((.3, 40), (.7, 47), (1, 52), (1.3, 57), (1.7, 61), (2, 67), (2.3, 74), (2.5, 77), (2.7, 87), (3.9, 123),
+           (4.3, 138), (5.7, 145), (6.1, 152), (6.4, 157), (6.7, 161), (7.2, 162), (7.7, 163), (8.1, 164), (9.5, 174),
+           (9.8, 178), (10.2, 182), (10.5, 186), (10.8, 189), (11.2, 191), (11.5, 194), (11.8, 195), (12.2, 197),
+           (12.5, 198)),
+          ((5.7, 6.7), (6.7, 8.1), (8.1, 9.5), (9.5, 10.5), (10.5, 12.5)), probe=PROBE_TW, size=SIZE_TW),
+    Trace("thermo-foil", _THERMO, 8.5, 4, _THERMO_PIT,
+          ((3.75, 112), (3.92, 119), (4.25, 129), (5.56, 137.5), (5.89, 140), (6.22, 146), (6.56, 151), (6.89, 158.5),
+           (7.22, 164.5), (7.39, 168), (8.06, 183), (9.35, 200)),
+          (), wrap=(5, "foil"), probe=PROBE_TW, size=SIZE_TW),
+)
+LOSS = 0.34        # typical water loss at 200 F: 60-65% yield, less some rendered fat
+
+# What --fit adjusts: (starting guess, 1 sd of its log). The first group are Meat fields.
+PRIOR = dict(
+    k_bark=(.15, .4), shrink=(.8, .2), set_c=(63, .06), set_z=(4, .5), perm=(1.6e-16, 1.2), perm_raw_ratio=(.3, .6),
+    dry_exp=(2, .4), diff=(3e-10, 1), weep=(.3, 1), film=(.05, .8), keep=(.7, .25), bark_x=(1, .4), bark_pores=(.1, .8),
+    seal=(.3, 1.5), aw=(.08, .7),
+    pellet_h=(8.5, .25), pellet_em=(.7, .3), bullet_h=(5, .25), bullet_em=(.85, .15), foil_heat=(.4, .4), foil_leak=(.02, 1),
+    probe_3lb=(.3, .5), probe_tw=(.2, .6), size_tw=(1, .08))
+NAMES = tuple(PRIOR)
+MEAT_NAMES = tuple(k for k in NAMES if k in PORK.__dataclass_fields__)
+_MU, _SD = np.log([p[0] for p in PRIOR.values()]), np.array([p[1] for p in PRIOR.values()])
 
 
-def fit(cooks, start=None):
-    """MAP fit of the three water parameters and one multiplier on airflow (h_conv)."""
-    mu = np.log([1e-16, 0.3, 2.5, 1.0])
-    sd = np.array([1.0, 0.6, 0.35, 0.25])
+def values(z) -> dict:
+    return dict(zip(NAMES, np.exp(_MU + _SD * np.asarray(z)).tolist()))
 
-    def unpack(z):
-        v = np.exp(mu + sd * z)
-        return replace(PORK, **dict(zip(NAMES, map(float, v[:3])))), float(v[3])
 
-    def resid(z):
-        meat, hm = unpack(z)
-        parts = [errors(c, meat, hm) / 6.0 / np.sqrt(len(c.meat)) for c in cooks]
-        r = simulate(8, 235, replace(SMOKERS["bullet"], h_conv=SMOKERS["bullet"].h_conv * hm), meat=meat, stop_f=200)
-        return np.concatenate(parts + [[(r.water_loss - LOSS) / 0.04], z])
+def simulate_cook(c, v: dict | None = None):
+    """Simulate a Trace or LoggedCook with the shipped constants, or with the ones in ``v``."""
+    meat, kind, foil = PORK, "pellet" if isinstance(c, Trace) else c.smoker, WRAPS["foil"]
+    smoker, size = SMOKERS[kind], getattr(c, "size", 1.0)
+    if v:
+        meat = replace(PORK, **{k: min(v[k], 1.0) if k in ("shrink", "keep") else v[k] for k in MEAT_NAMES})
+        smoker = replace(smoker, h_conv=v[kind + "_h"], emissivity=min(v[kind + "_em"], 1.0))
+        foil = Wrap(min(v["foil_heat"], 1.0), v["foil_leak"])
+        size = v["size_tw"] if size != 1.0 else 1.0
+    if not getattr(c, "pan", False):
+        smoker = replace(smoker, pan_water_kg_h=0.0)
+    wrap = getattr(c, "wrap", None)
+    return simulate(c.weight_lb, c.pit, smoker, pieces=c.pieces, meat=replace(meat, shape=meat.shape * size),
+                    wrap=wrap and (wrap[0], foil), stop_f=400.0, max_h=c.meat[-1][0] + 0.1)
+
+
+def curve(c, r, v: dict | None = None):
+    """The simulated probe reading as a function of hours."""
+    probe = getattr(c, "probe", 0.0)
+    if v and probe:
+        probe = v["probe_3lb" if c.weight_lb < 5 else "probe_tw"]
+    y = r.at_depth(min(probe, 0.95))
+    return lambda t: np.interp(t, r.t_h, y)
+
+
+def errors(c, v: dict | None = None) -> np.ndarray:
+    f = curve(c, simulate_cook(c, v), v)
+    return np.array([f(t) - y for t, y in c.meat])
+
+
+def rates(c: Trace, v: dict | None = None) -> np.ndarray:
+    """Heating rate in each window, deg F/h: rows of (model, measured)."""
+    f = curve(c, simulate_cook(c, v), v)
+    g = lambda t: np.interp(t, *zip(*c.meat))
+    return np.array([((f(b) - f(a)) / (b - a), (g(b) - g(a)) / (b - a)) for a, b in c.windows])
+
+
+def _residual(args) -> np.ndarray:
+    c, z = args
+    v = values(z)
+    if c is None:
+        s = replace(SMOKERS["bullet"], h_conv=v["bullet_h"], emissivity=min(v["bullet_em"], 1.0))
+        meat = replace(PORK, **{k: min(v[k], 1.0) if k in ("shrink", "keep") else v[k] for k in MEAT_NAMES})
+        return np.array([(simulate(8, 235, s, meat=meat, stop_f=200).water_loss - LOSS) / 0.04])
+    e = errors(c, v)
+    if isinstance(c, LoggedCook):
+        return e / 6.0 / np.sqrt(len(e))
+    # neighbouring points on a curve err together: count each curve as about ten readings
+    e = e / (4.0 if c.source == _THERMO else 3.0) / np.sqrt(max(len(e) / 10, 1))
+    return np.concatenate((e, np.subtract(*rates(c, v).T))) if c.windows else e
+
+
+def fit(cooks, pool, start=None) -> np.ndarray:
+    """MAP fit of everything in PRIOR; returns z (see ``values``)."""
+    jobs = [None, *cooks]
+
+    def many(zs):
+        parts = list(pool.map(_residual, [(c, z) for z in zs for c in jobs]))
+        return [np.concatenate(parts[i * len(jobs):(i + 1) * len(jobs)] + [z]) for i, z in enumerate(zs)]
 
     def jac(z):     # fixed step: one relative to z would vanish at the prior, z = 0
-        r0 = resid(z)
-        return np.column_stack([(resid(z + 0.05 * e) - r0) / 0.05 for e in np.eye(4)])
-    sol = least_squares(resid, np.zeros(4) if start is None else start, jac=jac, max_nfev=20, xtol=1e-3, ftol=1e-3)
-    return *unpack(sol.x), sol.x
+        r = many([z, *(z + 0.05 * np.eye(len(z)))])
+        return np.column_stack([(x - r[0]) / 0.05 for x in r[1:]])
+    z0 = np.zeros(len(NAMES)) if start is None else start
+    return least_squares(lambda z: many([z])[0], z0, jac=jac, max_nfev=40, xtol=1e-3, ftol=1e-3).x
 
 
 def lag_core(hours, pit, weight_lb: float, tau_h: float, drop_f: float) -> np.ndarray:
@@ -137,8 +234,10 @@ def _mismatched_cook(args):
         if family == "lag":
             t = np.arange(0.0, 45.0, 0.02)
             c = lag_core(t, ((0, pit), (45, pit)), lb, 6.0 * np.exp(rng.normal(0, .15)), rng.normal(30, 6))
-        else:                                         # more water: plateaus, then recovers
-            meat = replace(PORK, perm=PORK.perm * np.exp(rng.uniform(0, np.log(4))), dry_exp=rng.uniform(1, 2.2),
+        else:                                         # other juice, setting and bark than shipped
+            juice = np.exp(rng.uniform(np.log(.3), np.log(5)))
+            meat = replace(PORK, perm=PORK.perm * juice, weep=PORK.weep * juice, set_c=PORK.set_c + rng.normal(0, 3),
+                           seal=PORK.seal * np.exp(rng.normal(0, .7)), bark_pores=PORK.bark_pores * np.exp(rng.normal(0, .5)),
                            shape=PORK.shape * np.exp(rng.normal(0, .07)))
             s = replace(kamado, h_conv=kamado.h_conv * np.exp(rng.normal(0, .25)),
                         emissivity=min(1.0, .9 * np.exp(rng.normal(-.1, .15))))
@@ -166,49 +265,73 @@ def check_window(n: int = 40, seed0: int = 1000) -> None:
                   f"mean miss {np.mean([x[3] for x in q]):.1f} h with {np.mean([x[4] for x in q]):.1f} h to go")
 
 
+def mean_error(rows) -> float:
+    """Mean absolute error with every cook counting once, however many readings it has."""
+    return float(np.mean([np.abs(e).mean() for _, e in rows]))
+
+
+def check_traces() -> None:
+    """Forecast the real unwrapped curves from their own first readings. The model was fitted to them, so
+    this tests the forecast, not the model."""
+    print("\nForecasts partway through the real curves (hours from the start: 10%, middle, 90%, actual):")
+    for c in TRACES:
+        if c.wrap:
+            continue
+        target = 190.0
+        end = float(np.interp(target, [f for _, f in c.meat], [t for t, _ in c.meat]))
+        for at in (130, 150, 165):
+            seen = [(t, f) for t, f in c.meat if f <= at and t <= end]
+            f = forecast(c.weight_lb, c.pit, SMOKERS["pellet"], seen, target_f=target, pieces=c.pieces, pit_sd_f=8)
+            print(f"  {c.id} at {at} F: {f.early_h or 99:.1f}  {f.median_h or 99:.1f}  {f.late_h or 99:.1f}   actual {end:.1f}")
+
+
 def report(rows) -> None:
-    allerr = []
     for c, e in rows:
-        allerr += list(e)
-        print(f"  {c.id:12s} {c.weight_lb:4.1f} lb x{c.pieces}  "
-              + "  ".join(f"{t:g} h: {f:.0f} F ({d:+.0f})" for (t, f), d in zip(c.meat, e)))
-    a = np.array(allerr)
-    print(f"  mean abs error {np.abs(a).mean():.1f} F, bias {a.mean():+.1f} F, {len(a)} readings")
+        if isinstance(c, Trace):
+            print(f"  {c.id:12s} {c.weight_lb:4.1f} lb x{c.pieces}  mean error {np.abs(e).mean():.1f} F, "
+                  f"worst {e[np.abs(e).argmax()]:+.0f} F, at the end {e[-1]:+.0f} F ({len(e)} points)")
+        else:
+            print(f"  {c.id:12s} {c.weight_lb:4.1f} lb x{c.pieces}  "
+                  + "  ".join(f"{t:g} h: {f:.0f} F ({d:+.0f})" for (t, f), d in zip(c.meat, e)))
+    print(f"  mean error per cook {mean_error(rows):.1f} F")
 
 
 def main() -> None:
-    print("Measured core temperature (model minus measured):")
-    report([(c, errors(c)) for c in COOKS])
-    z = fit_lag(COOKS)
-    print(f"\nBaseline with no water in it: lag {z[0]:.1f} h at 8 lb, {z[1]:.0f} F below the pit, fitted to these cooks:")
-    report([(c, lag_errors(c, z)) for c in COOKS])
-    print("baseline, leave-one-out:")
-    report([(c, lag_errors(c, fit_lag([o for o in COOKS if o is not c]))) for c in COOKS])
-    print("\nLater readings, predicted after correcting with the first one (uncorrected error in brackets):")
-    for c in COOKS:
-        if len(c.meat) < 2:
-            continue
-        s = SMOKERS[c.smoker]
-        s = replace(s, pan_water_kg_h=s.pan_water_kg_h if c.pan else 0.0)
-        f = forecast(c.weight_lb, c.pit, s, c.meat[:1], target_f=400.0, samples=1, pieces=c.pieces,
-                     max_h=c.meat[-1][0] + 0.1)
-        raw = errors(c)
-        print(f"  {c.id:12s}" + "  ".join(f"{t:g} h: {float(f.cook.core_at(t)) - y:+.0f} F ({e:+.0f})"
-                                           for (t, y), e in zip(c.meat[1:], raw[1:])))
+    unwrapped = [c for c in (*TRACES, *COOKS) if not getattr(c, "wrap", None)]
+    print("Model minus measured:")
+    report([(c, errors(c)) for c in (*TRACES, *COOKS)])
+    print("\nHeating rate, F/h (model / measured):")
+    for c in TRACES:
+        if c.windows:
+            print(f"  {c.id:12s} " + "  ".join(f"{a:g}-{b:g} h: {m:.1f} / {o:.1f}" for (a, b), (m, o) in zip(c.windows, rates(c))))
+    print("\nUnwrapped cooks only, model as shipped:", f"{mean_error([(c, errors(c)) for c in unwrapped]):.1f} F")
+    z = fit_lag(unwrapped)
+    print(f"Baseline with no water in it: lag {z[0]:.1f} h at 8 lb, {z[1]:.0f} F below the pit, fitted to the same cooks:")
+    report([(c, lag_errors(c, z)) for c in unwrapped])
+    print("baseline, each cook left out:")
+    report([(c, lag_errors(c, fit_lag([o for o in unwrapped if o is not c]))) for c in unwrapped])
     if "--fit" in sys.argv:
-        meat, hm, z = fit(COOKS)
-        print("\nrefit:", {k: float(f"{getattr(meat, k):.3g}") for k in NAMES}, f"h_mult {hm:.2f}")
-        report([(c, errors(c, meat, hm)) for c in COOKS])
-        print("\nleave-one-out:")
-        rows = []
-        for c in COOKS:
-            m, h, _ = fit([o for o in COOKS if o is not c], z)
-            rows.append((c, errors(c, m, h)))
-        report(rows)
-
-
+        with ProcessPoolExecutor() as pool:
+            everything = (*TRACES, *COOKS)
+            z = fit(everything, pool)
+            v = values(z)
+            print("\nrefit:", {k: float(f"{x:.3g}") for k, x in v.items()})
+            report([(c, errors(c, v)) for c in everything])
+            if "--loo" in sys.argv:
+                print("\neach cook left out (probe assumed at the center, average shape):")
+                rows = []
+                for c in unwrapped:
+                    # bare and foiled pieces from one source are one cook
+                    rest = [o for o in everything if o.source != c.source]
+                    blind = replace(c, probe=0.0, size=1.0) if isinstance(c, Trace) else c
+                    v = values(fit(rest, pool, z))
+                    rows.append((c, errors(blind, v)))
+                    if isinstance(c, Trace):
+                        print(f"  {c.id} rates", np.round(rates(blind, v), 1).tolist())
+                report(rows)
     if "--window" in sys.argv:
         check_window()
+        check_traces()
 
 
 if __name__ == "__main__":

@@ -1,24 +1,23 @@
 """EXPERIMENTAL: coupled heat + water model of a smoked pork shoulder. Not used by the app.
 
 ``physics.py`` (prime rib) is linear heat conduction. For most of a shoulder cook the heat arriving
-at the surface goes into evaporating water, so this model adds:
+at the surface goes into evaporating water, so this model follows the water too:
 
-* heat carried outward by moving water,
-* water release: heated proteins hold less water (``held_water``), and the excess is squeezed
-  toward the surface by Darcy flow, which is easier through cooked meat than raw,
-* evaporation at the surface by the heat/mass transfer analogy, limited by how wet the surface
-  still is. A drying surface (bark) throttles the flow,
-* shrinkage as water leaves,
-* pit humidity from a water balance on the pit air. It sets the surface temperature early on but
-  hardly moves the finish; smokers differ mostly by convection at the meat (``h_conv``).
+* Proteins set at a rate that climbs steeply with temperature (about 1 h at 67 C / 153 F). Set meat
+  holds less water (``held_water``) and squeezes out the rest.
+* Freed juice reaches the surface two ways: slowly through the meat (Darcy flow), and along the seams
+  between muscles, which wets patches of the surface. While that lasts the center stalls; when it
+  runs out the center climbs again.
+* Bark: where the outside dries, its pores open. Water then evaporates below the surface and has to
+  diffuse out through the bark, which also conducts heat poorly and seals up as it sets.
+* Wrapping in foil cuts the heat and vapour exchange.
+* Shrinkage as water leaves, and pit humidity from a water balance on the pit air.
 
-With the shipped constants evaporation slows the center down, but the center never speeds up again,
-so this does NOT yet reproduce a stall that ends. The equations can (about 3x the permeability), but
-the cooks available so far do not support those constants, and a two-constant lag with no water in
-it fits those cooks at least as well. See docs/STALL.md before relying on any of this.
+At 225-250 F the center slows to a crawl near 155-165 F and then speeds up again, as real shoulders do.
+At 275 F a real shoulder stalled too, and the model only slows down. It is calibrated on few cooks, none on a kamado. See docs/STALL.md.
 
 Limits: one spherical piece per model (several equal pieces may share the pit), no bone or fat
-cap, no wrapping, pit up to 350 F. Not a food-safety tool.
+cap, no spritzing, pit up to 350 F. Not a food-safety tool.
 
 Internal units are SI / deg C; the public functions take and return deg F and pounds.
 """
@@ -39,6 +38,7 @@ CW = 4180.0              # J/kg K, water
 CP_AIR = 1010.0
 SIGMA = 5.670e-8
 LEWIS = 0.85 ** (-2 / 3)  # heat/mass transfer analogy, water vapour in air
+BARK_X = 0.6             # kg water per kg dry lean below which meat counts as bark (jerky: ~0.3-0.4)
 C_RAW = 0.75             # water fraction of raw lean
 FAT_CP, SOLID_CP = 2000.0, 1600.0
 
@@ -46,7 +46,8 @@ FAT_CP, SOLID_CP = 2000.0, 1600.0
 @dataclass(frozen=True)
 class Smoker:
     """What the physics needs to know about a cooker. Values are engineering estimates, not
-    measurements; h_conv is the one a live fit should adjust. Still air gives about 5 W/m2K
+    measurements; h_conv and emissivity for the bullet and pellet smokers
+    are calibrated by ``shoulder_check --fit``. Still air gives about 5 W/m2K
     (natural convection, 1.32 (dT/L)^0.25, for a shoulder 45 C cooler than the pit)."""
     id: str
     name: str
@@ -60,10 +61,10 @@ class Smoker:
 
 SMOKERS = {s.id: s for s in (
     Smoker("kamado", "Kamado", air_kg_h=4.0, h_conv=5.0, fuel_water_kg_h=0.03),
-    Smoker("bullet", "Bullet / water smoker", air_kg_h=10.0, h_conv=5.0, fuel_water_kg_h=0.08,
-           pan_water_kg_h=0.4),
+    Smoker("bullet", "Bullet / water smoker", air_kg_h=10.0, h_conv=5.4, fuel_water_kg_h=0.08,
+           pan_water_kg_h=0.4, emissivity=0.92),
     Smoker("kettle", "Kettle", air_kg_h=10.0, h_conv=5.0, fuel_water_kg_h=0.08),
-    Smoker("pellet", "Pellet", air_kg_h=20.0, h_conv=8.5, fuel_water_kg_h=0.25),
+    Smoker("pellet", "Pellet", air_kg_h=20.0, h_conv=7.4, fuel_water_kg_h=0.25, emissivity=0.58),
     Smoker("offset", "Offset", air_kg_h=60.0, h_conv=10.0, fuel_water_kg_h=1.0, air_hold_kg=0.3),
     Smoker("electric", "Electric cabinet", air_kg_h=2.0, h_conv=5.0, fuel_water_kg_h=0.02),
 )}
@@ -71,20 +72,41 @@ SMOKERS = {s.id: s for s in (
 
 @dataclass(frozen=True)
 class Meat:
-    """Pork shoulder properties. perm, perm_raw_ratio and dry_exp are rounded by hand from an early
-    run of ``shoulder_check --fit``; they are not its current output, which is within its noise."""
-    k: float = 0.45
+    """Pork shoulder properties. The ones marked * are calibrated together by ``shoulder_check --fit``
+    and rounded. The cooks pin down their combined effect, not each one by itself."""
+    k: float = 0.45              # conductivity of moist meat, W/mK
+    k_bark: float = 0.155        # * conductivity once dried out
     rho: float = 1050.0
     lean: float = 0.85           # lean share of the raw weight (the rest is fat)
     shape: float = 0.90          # 3 x volume / area vs a sphere of the same weight (8 x 7 x 4.5 in block: ~0.8)
-    shrink: float = 0.8          # share of the lost water's volume that closes up
-    perm: float = 1.7e-16        # permeability of cooked meat, m2
-    perm_raw_ratio: float = 0.3  # raw / cooked permeability
-    dry_exp: float = 1.95        # Corey exponent: flow falls as (water left / raw water) ** this
-    diff: float = 3e-10          # ordinary moisture diffusion, m2/s
+    shrink: float = 0.81         # * share of the lost water's volume that closes up
+    set_c: float = 67.0          # * deg C at which proteins set with a time constant of 1 h
+    set_z: float = 2.5           # * deg C for that to go e times faster
+    perm: float = 5.4e-17        # * permeability of set meat to liquid, m2
+    perm_raw_ratio: float = 0.29 # * raw / set permeability
+    dry_exp: float = 2.9         # * Corey exponent: flow falls as (water left / raw water) ** this
+    diff: float = 2.2e-10        # * ordinary moisture diffusion, m2/s
+    weep: float = 0.11           # * share per hour of the freed juice that runs out along seams
+    film: float = 0.05           # * juice on the surface that wets half of it, kg/m2
+    keep: float = 0.75           # * share of that juice that stays on the meat long enough to wet it
+    bark_x: float = 0.85         # * kg water per kg dry lean below which pores open to vapour (raw: 3)
+    bark_pores: float = 0.092    # * vapour diffusivity in fully dry bark / in open air
+    seal: float = 0.70           # * how fast bark seals at 80 C, 1/h
+    aw: float = 0.084            # * moisture (per dry lean) at which the surface is half as wet as water
 
 
 PORK = Meat()
+
+
+@dataclass(frozen=True)
+class Wrap:
+    """heat and vapor: share of the bare meat's heat and vapour exchange that gets through."""
+    heat: float
+    vapor: float
+
+
+WRAPS = {"foil": Wrap(0.47, 0.012)}   # calibrated on two cooks; a little steam leaks out
+BARE = Wrap(1.0, 1.0)
 
 
 def f2c(f):
@@ -106,9 +128,14 @@ def held_water(T):
     return C_RAW - 0.16 * _logistic(0.152 * (T - 56.0))
 
 
-def stiffness(T):
+def held(T, cooked):
+    """Water fraction held when only a share ``cooked`` of the protein has set so far."""
+    return C_RAW - cooked * (C_RAW - held_water(T))
+
+
+def stiffness(cooked):
     """Elastic modulus, Pa: the squeeze. 12 kPa raw to 83 kPa cooked (Tornberg 2005)."""
-    return 12e3 + 71e3 * _logistic(0.3 * (T - 60.0))
+    return 12e3 + 71e3 * cooked
 
 
 def water_viscosity(T):
@@ -133,9 +160,9 @@ def dew_point_f(w: float) -> float:
     return c2f(243.04 * g / (17.625 - g))
 
 
-def wetness(x: float) -> float:
+def wetness(x, aw=0.08):
     """Water activity of drying meat with x water per dry lean: 1 when wet, 0 when bone dry."""
-    return x / (x + 0.08)
+    return x / (x + aw)
 
 
 def surface_flux(smoker: Smoker, pit_c: float, w: float, ts: float, wet: float) -> tuple[float, float]:
@@ -177,6 +204,7 @@ class Smoke:
     nodes_f: np.ndarray = field(repr=False, default=None)  # (time, shell), center first
     water_left: float = 0.0   # at the end, as a fraction of the raw weight
     heat_error: float = 0.0   # heat unaccounted for, as a fraction of the heat taken in
+    bark_in: np.ndarray = field(repr=False, default=None)  # depth of meat drier than BARK_X, inches
 
     @property
     def water_loss(self) -> float:
@@ -193,6 +221,15 @@ class Smoke:
         if i == 0:
             return float(self.t_h[0])
         return float(np.interp(temp_f, self.core_f[i - 1:i + 1], self.t_h[i - 1:i + 1]))
+
+    def at_depth(self, share: float) -> np.ndarray:
+        """Temperature of a probe ``share`` of the way from the center (0) to the surface (1)."""
+        n = self.nodes_f.shape[1]
+        edge = 1 - (1 - np.linspace(0, 1, n + 1)) ** 2
+        mid = (edge[1:] + edge[:-1]) / 2
+        i = int(np.clip(np.searchsorted(mid, share), 1, n - 1))
+        u = np.clip((share - mid[i - 1]) / (mid[i] - mid[i - 1]), 0.0, 1.0)
+        return self.nodes_f[:, i - 1] * (1 - u) + self.nodes_f[:, i] * u
 
     def rate_at(self, temp_f: float) -> float | None:
         """Heating rate of the center, deg F/h, averaged over the 5 F either side of temp_f."""
@@ -216,17 +253,47 @@ def radius_m(weight_lb: float, meat: Meat = PORK) -> float:
     return meat.shape * (3 * weight_lb * LB / meat.rho / (4 * math.pi)) ** (1 / 3)
 
 
+def _cell(T, X, meat: Meat, cooked, seal):
+    """Properties of meat at temperature(s) T and moisture X, stacked: what the fluxes need."""
+    moist = X / (X + 0.25)                                     # 0 bone dry, 0.92 raw
+    k = meat.k_bark + (meat.k - meat.k_bark) * np.minimum(moist / 0.9, 1.0)
+    squeeze = X / (1 + X) - held(T, cooked)                    # swelling pressure / stiffness
+    mob = (1000.0 * meat.perm * (meat.perm_raw_ratio + (1 - meat.perm_raw_ratio) * cooked) * stiffness(cooked)
+           / water_viscosity(T) * np.minimum(X * (1 - C_RAW) / C_RAW, 1.0) ** meat.dry_exp)
+    ps = 610.94 * np.exp(17.625 * T / (T + 243.04))
+    pv = wetness(X, meat.aw) * ps
+    tk = T + 273.15
+    # vapour drifts as well as diffuses once it is a large share of the gas (Stefan flow)
+    open_ = np.maximum(1 - X / meat.bark_x, 0.0) ** 1.5
+    dv = meat.bark_pores * 2.1e-5 * (tk / 273.15) ** 1.8 * open_ / np.maximum(1 - pv / P_ATM, 0.05)
+    dv = dv / (1 + seal)
+    return np.stack((T, X, k, squeeze, mob, pv / (461.5 * tk), dv))
+
+
+def _face(a, b, d, wick):
+    """(liquid, vapour, heat) flowing outward per m2 from cells a to cells b, a distance d apart."""
+    liquid = ((a[4] + b[4]) / 2 * (a[3] - b[3]) + wick * (a[1] - b[1])) / d
+    vapour = (a[6] + b[6]) / 2 * (a[5] - b[5]) / d
+    heat = (2 * a[2] * b[2] / (a[2] + b[2]) * (a[0] - b[0]) / d
+            + CW * (np.maximum(liquid, 0.0) * a[0] + np.minimum(liquid, 0.0) * b[0])
+            + vapour * (2.501e6 + 1820.0 * (a[0] + b[0]) / 2))
+    return liquid + vapour, heat
+
+
 def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smoker: Smoker,
              *, pieces: int = 1, start_f: float = 40.0, stop_f: float = 203.0, room_dew_f: float = 50.0,
-             meat: Meat = PORK, max_h: float = 40.0, n: int = 24, dt: float = 60.0) -> Smoke:
-    """Cook an unwrapped shoulder of weight_lb until its center reaches stop_f.
+             wrap: tuple[float, str | Wrap] | None = None, meat: Meat = PORK, max_h: float = 40.0, n: int = 24,
+             dt: float = 300.0) -> Smoke:
+    """Cook a shoulder of weight_lb until its center reaches stop_f.
 
     pit_f: constant, or (hour, deg F) points joined by straight lines.
     pieces: equal shoulders sharing the pit (they share its humidity).
+    wrap: (hour, "foil" or a Wrap), or None for an unwrapped cook.
 
-    Numerics: shells that carry their own dry meat and shrink, stepped with a linearised implicit
-    (backward Euler) scheme, water then heat. Water is conserved to rounding error, and the result
-    varies smoothly with the parameters, which a fit needs.
+    Numerics: shells that carry their own dry meat and shrink, 0.1-0.2 mm thick at the surface so the bark
+    is resolved. Temperature and water are solved together (backward Euler, Newton), so evaporation
+    inside the bark cannot get out of step with the heat that drives it. Water and heat are conserved
+    to the Newton tolerance, and the result varies smoothly with the parameters, which a fit needs.
     """
     if weight_lb <= 0 or pieces < 1:
         raise ValueError("weight and number of pieces must be positive")
@@ -235,6 +302,7 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
     pts = [(0.0, float(pit_f))] if np.ndim(pit_f) == 0 else [(float(a), float(b)) for a, b in pit_f]
     steps = int(math.ceil(max_h * 3600 / dt))
     pit = np.interp((np.arange(steps) + 1) * dt, [a * 3600 for a, _ in pts], [f2c(b) for _, b in pts])
+    wrap_s, wrapped = (wrap[0] * 3600, WRAPS.get(wrap[1], wrap[1])) if wrap else (math.inf, BARE)
 
     edge = radius_m(weight_lb, meat) * (1 - (1 - np.linspace(0, 1, n + 1)) ** 2)  # thin at the surface
     V0 = (edge[1:] ** 3 - edge[:-1] ** 3) / 3                  # per steradian
@@ -250,113 +318,124 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
     wick = solid * meat.diff
 
     T, X = np.full(n, f2c(start_f)), np.full(n, X0)
-    w, ts, evap, drip = w_room + w_src / air, f2c(start_f), 0.0, 0.0
-    out = [(0.0, T, ts, evap, drip, w)]
+    w, evap, drip = w_room + w_src / air, 0.0, 0.0
+    out = [(0.0, T, evap, drip, w, 0.0)]
     stop, reached = f2c(stop_f), False
-    ab = np.zeros((3, n))
+    eT, eX = 1e-4, 1e-6
+    cooked, seal = np.zeros(n), np.zeros(n)                    # share of protein set; how sealed the bark is
+    film = film_heat = 0.0                                     # juice on the surface, kg/m2
+    ab = np.zeros((7, 2 * n))                                  # unknowns T0 X0 T1 X1 ..., 3 bands each side
 
-    def stored():
-        return float(((fixed_cap + dry * X * CW) * T).sum())
-    heat0, heat_in, heat_out = stored(), 0.0, 0.0
+    def stored(T, X):
+        return (fixed_cap + dry * X * CW) * T
+    heat0, heat_in = float(stored(T, X).sum()), 0.0
+    heat_out = 0.0
+
+    def skin(t, x, p, w, cover, film):
+        """Per m2 of surface: (steam from the meat itself, drip, heat leaving, pit heat in, all steam,
+        film left at the end of the step, dew)."""
+        q, ev = surface_flux(smoker, p, w, t, wetness(x, meat.aw))
+        # (near boiling the steam blows itself off a bare surface; through a wrap it only seeps)
+        if cover is BARE:
+            ev /= max(1 - wetness(x, meat.aw) * p_sat(t) / P_ATM, 0.05)
+        q, ev = q * cover.heat, max(ev, 0.0) * cover.vapor
+        # patches wet with juice evaporate like open water, the rest through the bark
+        wet_ev = surface_flux(smoker, p, w, t, 1.0)[1] * cover.vapor
+        if cover is BARE:
+            wet_ev /= max(1 - p_sat(t) / P_ATM, 0.05)
+        dew, wet_ev = min(wet_ev, 0.0), max(wet_ev, 0.0)       # dew warms cold meat, then runs off
+        b = meat.film - film + dt * wet_ev                     # film at the end of the step, solved exactly
+        left = (math.sqrt(b * b + 4 * film * meat.film) - b) / 2
+        patch = left / (left + meat.film)
+        ev = ev * (1 - patch) + wet_ev * patch
+        off = 0.2 * max(x / (1 + x) - held(t, cooked[-1]), 0.0)  # more than it can hold runs off
+        heat = (ev + dew) * (2.501e6 + 1820.0 * t) + (off - dew) * CW * t - q + CW * left * t / dt
+        return ev - wet_ev * patch, off, heat, q, ev, left, dew
 
     for s in range(steps):
+        cover = wrapped if (s + 1) * dt > wrap_s else BARE
         V = V0 * (1 - meat.shrink * solid * (X0 - X) / 1000.0)
         r = np.cbrt(3 * np.concatenate(([0.0], np.cumsum(V))))
-        rc = (r[1:] + r[:-1]) / 2
-        A, d, As = r[1:-1] ** 2, np.diff(rc), r[-1] ** 2
-
-        # --- surface temperature: pit heat = evaporation + conduction inward
-        g = meat.k / (r[-1] - rc[-1])
-        tn, wet = T[-1], wetness(X[-1])
-
-        def balance(x):
-            q, ev = surface_flux(smoker, pit[s], w, x, wet)
-            return q - ev * latent_heat(x) - g * (x - tn)
-        lo, hi = min(tn, 0.0) - 5.0, max(pit[s], tn) + 60.0
-        for _ in range(60):
-            f = balance(ts)
-            slope = (balance(ts + 1e-3) - f) / 1e-3
-            lo, hi = (ts, hi) if f > 0 else (lo, ts)
-            new = ts - f / slope
-            if not lo < new < hi:
-                new = (lo + hi) / 2
-            ts, move = new, abs(new - ts)
-            if move < 1e-7:
+        A, d = r[1:-1] ** 2, np.diff((r[1:] + r[:-1]) / 2)
+        film *= As / r[-1] ** 2 if s else 1.0                  # shrinking skin, same juice
+        As = r[-1] ** 2
+        cooked = 1 - (1 - cooked) * np.exp(-dt / 3600 * np.exp(np.minimum((T - meat.set_c) / meat.set_z, 20.0)))
+        # juice set free runs out along the seams to the surface, part of it straight off the meat
+        hw = held(T, cooked)
+        loose = (1 - math.exp(-meat.weep * dt / 3600)) * np.maximum(X - hw / (1 - hw), 0.0)
+        X = X - loose
+        h_old, x_old = stored(T, X), X
+        seep = dry * loose                                     # kg per steradian, from each shell
+        lost = (1 - meat.keep) * seep.sum()
+        shed = lost * CW * T[-1]
+        film_heat += float((seep * CW * T).sum()) - shed
+        film += (seep.sum() - lost) / As
+        for _ in range(12):
+            c = _cell(np.stack((T, T + eT, T)), np.stack((X, X, X + eX)), meat, cooked, seal)
+            base, dT, dX = c[:, 0], c[:, 1], c[:, 2]
+            # each face: as is, then nudging T and X on its inner and outer side
+            L = np.stack((base, dT, dX, base, base), 1)[..., :-1]
+            R = np.stack((base, base, base, dT, dX), 1)[..., 1:]
+            J, Q = _face(L, R, d, wick)
+            J, Q = J * A, Q * A
+            s0, sT, sX = (skin(*tx, pit[s], w, cover, film) for tx in
+                          ((T[-1], X[-1]), (T[-1] + eT, X[-1]), (T[-1], X[-1] + eX)))
+            rw, rh = dry * (X - x_old) / dt, (stored(T, X) - h_old) / dt
+            rw[:-1] += J[0]; rw[1:] -= J[0]; rh[:-1] += Q[0]; rh[1:] -= Q[0]
+            rw[-1] += (s0[0] + s0[1]) * As
+            rh[-1] += s0[2] * As - film_heat / dt
+            g = np.stack(((Q[1] - Q[0]) / eT, (Q[2] - Q[0]) / eX, (J[1] - J[0]) / eT, (J[2] - J[0]) / eX,
+                          (Q[3] - Q[0]) / eT, (Q[4] - Q[0]) / eX, (J[3] - J[0]) / eT, (J[4] - J[0]) / eX))
+            hT, hX = (fixed_cap + dry * X * CW) / dt, dry * CW * T / dt     # heat eq. wrt own T, X
+            wT, wX = np.zeros(n), dry / dt
+            for acc, i, j in ((hT, 0, 4), (hX, 1, 5), (wT, 2, 6), (wX, 3, 7)):
+                acc[:-1] += g[i]
+                acc[1:] -= g[j]
+            hT[-1] += (sT[2] - s0[2]) / eT * As
+            hX[-1] += (sX[2] - s0[2]) / eX * As
+            wT[-1] += (sT[0] + sT[1] - s0[0] - s0[1]) / eT * As
+            wX[-1] += (sX[0] + sX[1] - s0[0] - s0[1]) / eX * As
+            # banded storage: ab[3 + row - col, col]; heat rows even, water rows odd
+            ab[3, 0::2], ab[2, 1::2], ab[4, 0::2], ab[3, 1::2] = hT, hX, wT, wX
+            ab[1, 2::2], ab[0, 3::2], ab[2, 2::2], ab[1, 3::2] = g[4], g[5], g[6], g[7]
+            ab[5, 0:-2:2], ab[4, 1:-2:2], ab[6, 0:-2:2], ab[5, 1:-2:2] = -g[0], -g[1], -g[2], -g[3]
+            rhs = np.empty(2 * n)
+            rhs[0::2], rhs[1::2] = -rh, -rw
+            step = solve_banded((3, 3), ab, rhs, check_finite=False, overwrite_b=True)
+            stepT, stepX = np.clip(step[0::2], -15.0, 15.0), step[1::2]
+            T, X = T + stepT, np.maximum(X + stepX, 0.2 * X)
+            if np.abs(stepT).max() < 1e-4 and np.abs(stepX).max() < 1e-5:
                 break
-        q, ev = surface_flux(smoker, pit[s], w, ts, wet)
-        resist = 1.0 / (1.0 / g + 1.0 / max(-slope - g, 1e-6))  # d(heat in)/d(T[-1]), negated
-
-        # --- water
-        held = held_water(T)
-        squeeze = X / (1 + X) - held                           # swelling pressure / stiffness
-        dsq = 1 / (1 + X) ** 2
-        perm = meat.perm * (meat.perm_raw_ratio + (1 - meat.perm_raw_ratio) * _logistic(0.3 * (T - 60.0)))
-        mob = (1000.0 * perm * stiffness(T) / water_viscosity(T)
-               * np.minimum(X / X0, 1.0) ** meat.dry_exp)
-        mob = (mob[1:] + mob[:-1]) / 2 * A / d
-        dif = wick * A / d
-        J0 = -mob * np.diff(squeeze) - dif * np.diff(X)        # outward
-        a, b = mob * dsq[:-1] + dif, mob * dsq[1:] + dif       # J = J0 + a dX[i] - b dX[i+1]
-        ev_out = max(ev, 0.0) * As
-        # evaporation falls to nothing as the surface dries, whatever the step
-        dev = ev_out / max(wet, 1e-9) * (1 - wet) / X[-1]
-        for runs in ((True, False) if squeeze[-1] > 0 else (False,)):  # excess beads and runs off
-            drip0, ddrip = (0.2 * squeeze[-1] * As, 0.2 * dsq[-1] * As) if runs else (0.0, 0.0)
-            ab[:] = 0.0
-            ab[1] = dry / dt
-            ab[1, :-1] += a
-            ab[1, 1:] += b
-            ab[0, 1:] = -b
-            ab[2, :-1] = -a
-            ab[1, -1] += dev + ddrip
-            rhs = np.concatenate(([0.0], J0)) - np.concatenate((J0, [ev_out + drip0]))
-            dX = solve_banded((1, 1), ab, rhs, check_finite=False, overwrite_b=True)
-            run_off = drip0 + ddrip * dX[-1]
-            if run_off >= 0:                                   # else it dried within the step
-                break
-        ev_out += dev * dX[-1]
-        J = J0 + a * dX[:-1] - b * dX[1:]
-        X = np.maximum(X + dX, 1e-4)
-
-        # --- heat: conduction, and water arriving at its neighbour's temperature
-        cap = (fixed_cap + dry * X * CW) / dt
-        G = meat.k * A / d
-        up, down = np.maximum(J, 0.0) * CW, np.maximum(-J, 0.0) * CW
-        ab[:] = 0.0
-        ab[1] = cap
-        ab[1, :-1] += G + down
-        ab[1, 1:] += G + up
-        ab[0, 1:] = -(G + down)
-        ab[2, :-1] = -(G + up)
-        rhs = cap * T
-        ab[1, -1] += resist * As
-        rhs[-1] += As * (g * (ts - tn) + resist * tn)
-        T = solve_banded((1, 1), ab, rhs, check_finite=False, overwrite_b=True)
-
+        seal = seal + dt / 3600 * meat.seal * np.maximum(1 - X / meat.bark_x, 0) * np.exp(0.07 * (T - 80.0))
+        _, off, _, q, steam, film, dew = skin(T[-1], X[-1], pit[s], w, cover, film)
+        spill = max(film - 3 * meat.film, 0.0) * (1 - math.exp(-dt / 600))   # a thick film drips
+        film -= spill
+        film_heat = film * As * CW * T[-1]
+        into_air = steam + dew                                 # dew forming on cold meat dries the air
         # --- heat ledger, kept apart from the solve so it can catch the solve being wrong
-        steam = ev_out if ev > 0 else ev * As
         heat_in += q * As * dt
-        heat_out += (steam * latent_heat(ts) + (ev_out + run_off) * CW * T[-1]) * dt
-
+        heat_out += (into_air * (2.501e6 + 1820.0 * T[-1]) + (off - dew) * CW * T[-1]) * As * dt
+        heat_out += spill * As * CW * T[-1] + shed
         # --- pit air
-        w = (w + dt / smoker.air_hold_kg * (w_src + steam * to_pit + air * w_room)) / (1 + dt * air / smoker.air_hold_kg)
-        evap += ev_out * dt
-        drip += run_off * dt
-        out.append(((s + 1) * dt, T, ts, evap, drip, w))
+        w = ((w + dt / smoker.air_hold_kg * (w_src + into_air * As * to_pit + air * w_room))
+             / (1 + dt * air / smoker.air_hold_kg))
+        evap += steam * As * dt
+        drip += off * As * dt + spill * As + lost
+        out.append(((s + 1) * dt, T, evap, drip, w, float((np.diff(r) * (X < BARK_X)).sum())))
         if T[0] >= stop:
             reached = True
             break
 
-    t, nodes, surf, e, dr, hum = zip(*out)
+    t, nodes, e, dr, hum, bark = zip(*out)
     nodes = c2f(np.array(nodes))
-    return Smoke(np.array(t) / 3600, nodes[:, 0], c2f(np.array(surf)), np.array(e) / m0, np.array(dr) / m0,
-                 np.array([dew_point_f(v) for v in hum]), reached, nodes, float((dry * X).sum() / m0),
-                 (heat_in - heat_out - (stored() - heat0)) / heat_in)
+    return Smoke(np.array(t) / 3600, nodes[:, 0], nodes[:, -1], np.array(e) / m0, np.array(dr) / m0,
+                 np.array([dew_point_f(v) for v in hum]), reached, nodes, float(((dry * X).sum() + film * As) / m0),
+                 (heat_in - heat_out - (float(stored(T, X).sum()) + film_heat - heat0)) / heat_in, np.array(bark) / 0.0254)
 
 
 # --- correcting the model with probe readings during the cook
 
-# 1 sd of log(size), log(permeability), log(h_conv), log(emissivity): how much one shoulder or
+# 1 sd of log(size), log(juice flow), log(h_conv), log(emissivity): how much one shoulder or
 # cooker differs from the average. Judgement: there are too few logged cooks to estimate them.
 PRIOR_SD = np.array([0.07, 0.5, 0.25, 0.2])
 PIT_SD_F = 12.0          # pit reading vs the air at the meat, when nobody has checked the grate
@@ -382,9 +461,10 @@ def forecast(weight_lb: float, pit_f, smoker: Smoker, readings: Sequence[tuple[f
              max_h: float = 40.0, **cook) -> Forecast:
     """When will it be done, given core readings (hour, deg F) so far?
 
-    Adjusts the meat's size and permeability, the pit's convection and emissivity, and a constant
+    Adjusts the meat's size and how fast its juice flows, the pit's convection and emissivity, and a constant
     pit-temperature error (pit_sd_f, 1 sd; about 4 with a probe at the grate) toward the readings,
-    as far as the priors allow. The window adds STRUCT_SD_H for what the model gets wrong. reading_sd_f covers probe placement and model error as well as noise.
+    as far as the priors allow. The window adds STRUCT_SD_H for what the model gets wrong. reading_sd_f covers
+    probe placement and model error as well as noise.
     Readings closer than an hour apart share one hour's weight, because the model's errors drift
     slowly: a probe logging every minute is not 60 times the evidence.
     """
@@ -396,7 +476,7 @@ def forecast(weight_lb: float, pit_f, smoker: Smoker, readings: Sequence[tuple[f
 
     def tuned(z):
         f = np.exp(PRIOR_SD * z[:4])
-        return (replace(meat, shape=meat.shape * float(f[0]), perm=meat.perm * float(f[1])),
+        return (replace(meat, shape=meat.shape * float(f[0]), perm=meat.perm * float(f[1]), weep=meat.weep * float(f[1])),
                 replace(smoker, h_conv=smoker.h_conv * float(f[2]),
                         emissivity=min(smoker.emissivity * float(f[3]), 1.0)))
 
