@@ -369,11 +369,11 @@
    "pull_options": [
     [
      140.0,
-     "Ends about 150 to 160 after the rest and sear: check that it passed 145 before carving"
+     "Simulated to end about 155 to 165 after the rest and sear, not yet checked on a real roast. Check that it passed 145 before carving"
     ],
     [
      145.0,
-     "Already at the USDA safe minimum when it comes out. Firmer: ends about 155 to 165"
+     "Already at the USDA safe minimum when it comes out. Simulated to end about 160 to 170"
     ]
    ],
    "pull_temp_f": 140.0,
@@ -397,12 +397,12 @@
    "safe_spot": "the thickest part",
    "probe_hint": "halfway along its length, with the tip in the center of the thickest part",
    "probe2_hint": null,
-   "length_hint": null,
-   "girth_hint": "around the middle, between two loops of twine if it is tied",
+   "length_hint": "end to end, the whole piece and not only the tied part",
+   "girth_hint": "around the middle, between two loops of twine if it is tied, with the tape snug but not pressing in",
    "example": [
     4.2,
     10.0,
-    12.0
+    12.5
    ]
   }
  ]

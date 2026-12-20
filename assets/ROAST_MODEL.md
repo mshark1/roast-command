@@ -430,8 +430,8 @@ roast apply.
 | `pork_loin.glb` | Root `Roast` + `Roast_Meat`, `Roast_FatCap` and `Roast_Twine`. 5,608 triangles (meat 2,032, fat 1,272, twine 2,304), all three closed and 2-manifold. |
 | `pork_loin_cross_section.json` | `outer` (meat + fat) and `meat` polygons at x = 0, and the six twine positions. |
 
-- Reference size: length 0.254 m (10 in), girth 0.3048 m (12 in): a 4.2 lb roast. The drawn section is about
-  4.1 x 3.3 in.
+- Reference size: length 0.254 m (10 in), girth 0.3175 m (12.5 in): a 4.2 lb roast. The drawn section is about
+  4.3 x 3.4 in.
 - The section is a slightly oval superellipse, flatter on the bottom where it sits on the pan and a little fuller on
   the Blender -Y side. Change it with `HALF_W`, `HALF_H`, `SQ_TOP` and `SQ_BOT`.
 - The fat cap covers the top and is thin, up to about 4.5 mm: loins are sold trimmed.

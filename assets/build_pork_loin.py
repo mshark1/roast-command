@@ -7,8 +7,8 @@ import bpy, bmesh, json, math, os
 
 OUT = os.path.dirname(os.path.abspath(__file__))
 SCENE = "RoastCommand_PorkLoin"
-LENGTH = 10.0 * 0.0254         # a 4.2 lb center-cut roast, about 10 x 4.3 x 3.2 in
-GIRTH = 12.0 * 0.0254          # around the meat and the fat cap at the cut (x = 0), between two loops of twine
+LENGTH = 10.0 * 0.0254         # a 4.2 lb center-cut roast, about 10 x 4.3 x 3.4 in
+GIRTH = 12.5 * 0.0254          # around the meat and the fat cap at the cut (x = 0), between two loops of twine
 HALF_W, HALF_H = 0.0540, 0.0425
 SQ_TOP, SQ_BOT = 2.15, 2.6      # superellipse exponents: 2 = ellipse; the bottom is flatter where it sits on the pan
 M = 16                         # points on the top half of a ring, and on the bottom half (~10 mm edges)
