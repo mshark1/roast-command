@@ -86,6 +86,23 @@ def test_overview_shows_two_cooks_and_their_probes(tmp_path):
     assert all(x["meat_f"] is not None and x["oven_f"] is not None for x in ov["cooks"])
 
 
+def test_each_demo_cook_is_told_its_own_oven_set_point():
+    rib, loin = (demo_timeline(3, START, pid, ribs) for pid, ribs in
+                 (("prime-rib-cold-start", 4), ("top-loin-low-slow", 2)))
+    for _, plan, items in (rib, loin):
+        first = next(it for _, it in items if isinstance(it, PhaseEvent) and it.phase == Phase.LOW_ROAST)
+        assert first.oven_setpoint_f == plan.low_oven_f
+    assert loin[1].low_oven_f == 200.0 and rib[1].low_oven_f == 250.0
+
+
+def test_two_ovens_demo_loin_runs_at_200(tmp_path):
+    hub = demo_hub(tmp_path)
+    run_to(hub.driver, 10)
+    rib, loin = hub.driver.sessions
+    for s, f in ((rib, 250.0), (loin, 200.0)):
+        assert [e.oven_setpoint_f for e in s.eng.events if e.phase == Phase.LOW_ROAST] == [f]
+
+
 def test_shared_oven_air_probe_reaches_both_cooks(tmp_path):
     hub = demo_hub(tmp_path, shared_oven=True)
     rib, loin = hub.driver.sessions
@@ -124,19 +141,48 @@ def test_sim_radio_drops_readings_until_started():
 
 # ---------------------------------------------------------------------- replay check
 
+def synthetic_radio_cook():
+    syn = make_cook(5, oven_sp_f=225.0, ribs=3, two_probes=True, ambient=True, radio=True, t_in=START)
+    items = [(r.t, r) for r in syn.readings[::5]] + [(e.t, e) for e in syn.events]
+    pull = syn.truth_pull or START + timedelta(hours=3)
+    return syn.roast, syn.plan, items + [(pull, PhaseEvent(pull, Phase.REST))]
+
+
 def test_replay_predicts_the_same_next_to_another_cook(tmp_path):
     """A simulated radio cook through the one-cook path and through the multi-cook radio
     routing next to a second simulated cook: same inputs, same predictions."""
-    syn = make_cook(5, oven_sp_f=225.0, ribs=3, two_probes=True, ambient=True, radio=True,
-                    t_in=START)
-    items = [(r.t, r) for r in syn.readings[::5]] + [(e.t, e) for e in syn.events]
-    pull = syn.truth_pull or START + timedelta(hours=3)
-    items += [(pull, PhaseEvent(pull, Phase.REST))]
-    single, multi, diffs = compare(syn.roast, syn.plan, items, every_min=20, folder=tmp_path)
+    roast, plan, items = synthetic_radio_cook()
+    results, diffs = compare(roast, plan, items, every_min=20, folder=tmp_path)
     assert diffs == []
-    assert single.predictions == multi.predictions and len(single.predictions) > 5
-    assert any(p["pull_time"] for p in single.predictions)
-    assert single.readings == multi.readings > 100
+    alone, beside = results["replay"]
+    assert alone.predictions == beside.predictions and len(alone.predictions) > 5
+    assert any(p["pull_time"] for p in alone.predictions)
+    assert alone.readings == beside.readings > 100
+
+
+def test_companion_predicts_the_same_next_to_the_replayed_cook(tmp_path):
+    """The other direction: the live-like companion cook must not notice the recorded one."""
+    roast, plan, items = synthetic_radio_cook()
+    results, diffs = compare(roast, plan, items, every_min=20, folder=tmp_path)
+    assert diffs == []
+    alone, beside = results["companion"]
+    assert alone.predictions == beside.predictions and len(alone.predictions) > 5
+    assert any(p["pull_time"] for p in alone.predictions)
+    assert alone.readings == beside.readings > 100
+    assert alone.predictions != results["replay"][0].predictions  # really a different cook
+
+
+def test_replay_check_catches_a_reading_leaking_into_the_companion(tmp_path, monkeypatch):
+    """If the hub sent the recorded cook's readings to every cook, the companion direction fails."""
+    roast, plan, items = synthetic_radio_cook()
+
+    def leak(self, r):
+        for s in self.sessions:
+            s.ingest_reading(r)
+
+    monkeypatch.setattr(Hub, "_on_radio_reading", leak)
+    _, diffs = compare(roast, plan, items, every_min=20, folder=tmp_path)
+    assert any(d.startswith("companion") for d in diffs)
 
 
 # ---------------------------------------------------------------------- command line

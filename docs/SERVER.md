@@ -133,9 +133,12 @@ loin uses `seed + 500`.
 python -m roastcmd.server.replay_check COOK_ID [--data data/cooks] [--every 5]
 ```
 
-Replays a recorded cook twice: alone, as `--replay` does, and next to a second, simulated cook
-with its radio readings routed by probe assignment. It predicts every `--every` minutes on both
-and exits 1 if any prediction differs. It reads the cook and writes only to a temp folder.
+Replays a recorded cook alone, as `--replay` does, and then next to a second, simulated cook (a top
+loin) with the radio readings routed by probe assignment. The simulated cook also runs alone. Both
+cooks predict every `--every` minutes on every run, and the check exits 1 if either cook's
+predictions differ between alone and side by side. It checks both directions: the recorded cook
+must not pick up the other cook's readings, and the simulated cook, standing in for a live one,
+must not pick up the recorded cook's. It reads the cook and writes only to a temp folder.
 `tests/test_two_cook_demo.py` does the same with a simulated cook.
 
 ## Copying a cook to another machine

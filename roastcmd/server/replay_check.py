@@ -8,8 +8,10 @@
   clock. Their radio readings go through the hub's radio routing (`Hub._on_radio_reading`) by
   probe assignment, as with the shared radio; manual readings and phase events go to the cook.
 
-Both paths predict at the same times (every `--every` minutes from the first item to 30 min
-after the last). The predictions must be the same. Nothing is written to the source cook: each
+The companion is also run alone. Both cooks predict at the same times on every path (every
+`--every` minutes from the first item to 30 min after the last). Each cook's predictions must be
+the same alone and side by side: for the recorded cook, and for the companion, which is the
+direction that would catch a recorded cook's readings leaking into a live one. Nothing is written to the source cook: each
 path works in its own temp folder.
 """
 from __future__ import annotations
@@ -59,9 +61,9 @@ def predict_times(items, every_min: float) -> list[datetime]:
     return out
 
 
-def _feed(sessions: list[CookSession], items, times, deliver, clock: StepClock) -> list[dict]:
-    """items: (t, cook index, Reading | PhaseEvent). Predictions of cook 0 at each time."""
-    i, preds = 0, []
+def _feed(sessions: list[CookSession], items, times, deliver, clock: StepClock) -> list[list[dict]]:
+    """items: (t, cook index, Reading | PhaseEvent). Each cook's predictions at each time."""
+    i, preds = 0, [[] for _ in sessions]
     for now in times:
         while i < len(items) and items[i][0] <= now:
             t, k, it = items[i]
@@ -73,28 +75,34 @@ def _feed(sessions: list[CookSession], items, times, deliver, clock: StepClock) 
                 sessions[k].add_event(it.phase, it.t, it.oven_setpoint_f, it.note)
         clock.t = now
         for k, s in enumerate(sessions):
-            p = s.predict(now)
-            if k == 0:
-                preds.append(p.to_dict())
+            preds[k].append(s.predict(now).to_dict())
     return preds
 
 
-def run_single(roast: Roast, plan: CookPlan, items, times, folder: Path) -> PathResult:
+def companion_timeline(start: datetime, seed: int = 11):
+    """The simulated second cook: a top loin on probes that no recorded cook uses."""
+    return demo_timeline(seed, start, "top-loin-low-slow", 2, COMPANION_IDS)
+
+
+def run_single(roast: Roast, plan: CookPlan, items, times, folder: Path, label: str = "replay") -> PathResult:
+    """One cook alone in the hub, its readings fed straight into its session (as `--replay`)."""
     clock = StepClock(times[0])
     store = CookStore(folder)
     hub = Hub(store, mode="replay", clock=clock)
-    cid = store.create(roast, plan, times[0], "replay")
+    cid = store.create(roast, plan, times[0], label)
     s = CookSession(store, cid, CookEngine(roast, plan), clock=clock)
     hub.add_session(s)
     preds = _feed([s], [(t, 0, it) for t, it in items], times, lambda k, r: s.ingest_reading(r), clock)
-    return PathResult(preds, len(s.eng.readings), len(s.eng.events))
+    return PathResult(preds[0], len(s.eng.readings), len(s.eng.events))
 
 
-def run_multi(roast: Roast, plan: CookPlan, items, times, folder: Path, companion_seed: int = 11) -> PathResult:
+def run_multi(roast: Roast, plan: CookPlan, items, companion, times, folder: Path) -> tuple[PathResult, PathResult]:
+    """The cook and the companion side by side, radio readings routed by the hub.
+    Returns (the cook, the companion)."""
     clock = StepClock(times[0])
     store = CookStore(folder)
     hub = Hub(store, mode="replay", clock=clock)
-    c_roast, c_plan, c_items = demo_timeline(companion_seed, times[0], "top-loin-low-slow", 2, COMPANION_IDS)
+    c_roast, c_plan, c_items = companion
     roles = {r.probe_id: r.role.value for _, r in items if isinstance(r, Reading) and r.source in RADIO_SOURCES}
     clash = set(roles) & set(COMPANION_IDS.values())
     if clash:
@@ -124,29 +132,38 @@ def run_multi(roast: Roast, plan: CookPlan, items, times, folder: Path, companio
     merged = sorted([(t, 0, it) for t, it in items] + [(t, 1, it) for t, it in c_items],
                     key=lambda x: (x[0], x[1]))
     preds = _feed(sessions, merged, times, deliver, clock)
-    s = sessions[0]
-    return PathResult(preds, len(s.eng.readings), len(s.eng.events))
+    out = [PathResult(preds[k], len(s.eng.readings), len(s.eng.events)) for k, s in enumerate(sessions)]
+    return out[0], out[1]
 
 
-def compare(roast: Roast, plan: CookPlan, items, every_min: float = 5.0,
-            folder: Path | None = None) -> tuple[PathResult, PathResult, list[str]]:
-    """Run both paths; returns (single, multi, differences)."""
-    items = sorted(items, key=lambda x: x[0])
-    times = predict_times(items, every_min)
-    root = Path(folder or tempfile.mkdtemp(prefix="roastcmd-replaycheck-"))
-    a = run_single(roast, plan, items, times, root / "single" / "cooks")
-    b = run_multi(roast, plan, items, times, root / "multi" / "cooks")
-    diffs = []
+def _diff(name: str, a: PathResult, b: PathResult) -> list[str]:
+    out = []
     if (a.readings, a.events) != (b.readings, b.events):
-        diffs.append(f"engine holds {a.readings} readings / {a.events} events alone, "
-                     f"{b.readings} / {b.events} next to another cook")
+        out.append(f"{name}: engine holds {a.readings} readings / {a.events} events alone, "
+                   f"{b.readings} / {b.events} next to the other cook")
     for pa, pb in zip(a.predictions, b.predictions):
         if pa != pb:
             keys = [k for k in pa if pa.get(k) != pb.get(k)]
-            diffs.append(f"{pa['computed_at']}: {', '.join(keys)} differ")
+            out.append(f"{name} {pa['computed_at']}: {', '.join(keys)} differ")
     if len(a.predictions) != len(b.predictions):
-        diffs.append(f"{len(a.predictions)} predictions alone, {len(b.predictions)} next to another cook")
-    return a, b, diffs
+        out.append(f"{name}: {len(a.predictions)} predictions alone, {len(b.predictions)} next to the other cook")
+    return out
+
+
+def compare(roast: Roast, plan: CookPlan, items, every_min: float = 5.0, folder: Path | None = None,
+            companion_seed: int = 11) -> tuple[dict[str, tuple[PathResult, PathResult]], list[str]]:
+    """Run both cooks alone and side by side. Returns ({"replay": (alone, beside), "companion":
+    (alone, beside)}, differences). The companion direction is the one that would catch a recorded
+    cook's readings leaking into a live cook."""
+    items = sorted(items, key=lambda x: x[0])
+    times = predict_times(items, every_min)
+    root = Path(folder or tempfile.mkdtemp(prefix="roastcmd-replaycheck-"))
+    companion = companion_timeline(times[0], companion_seed)
+    a = run_single(roast, plan, items, times, root / "single" / "cooks")
+    c = run_single(*companion, times, root / "companion" / "cooks", label="companion")
+    b, d = run_multi(roast, plan, items, companion, times, root / "multi" / "cooks")
+    results = {"replay": (a, b), "companion": (c, d)}
+    return results, [x for name, (alone, beside) in results.items() for x in _diff(name, alone, beside)]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -165,19 +182,18 @@ def main(argv: list[str] | None = None) -> int:
     n_r = sum(isinstance(it, Reading) for _, it in items)
     n_e = sum(isinstance(it, PhaseEvent) for _, it in items)
     print(f"cook {a.cook_id}: {n_r} readings, {n_e} events, {items[0][0]:%Y-%m-%d %H:%M} to {items[-1][0]:%H:%M}")
-    single, multi, diffs = compare(roast, plan, items, a.every)
-    pulls = [p["pull_time"] for p in single.predictions if p.get("pull_time")]
-    print(f"  {len(single.predictions)} predictions on each path (every {a.every:g} min); the cook's engine "
-          f"holds {single.readings} readings and {single.events} events alone, {multi.readings} and "
-          f"{multi.events} next to the other cook")
-    if pulls:
-        print(f"  last predicted pull: {pulls[-1]}")
+    results, diffs = compare(roast, plan, items, a.every)
+    for name, (alone, beside) in results.items():
+        pulls = [p["pull_time"] for p in alone.predictions if p.get("pull_time")]
+        print(f"  {name}: {len(alone.predictions)} predictions on each path (every {a.every:g} min); engine "
+              f"holds {alone.readings} readings and {alone.events} events alone, {beside.readings} and "
+              f"{beside.events} next to the other cook" + (f"; last predicted pull {pulls[-1]}" if pulls else ""))
     if diffs:
         print(f"  DIFFERENT ({len(diffs)}):")
         for d in diffs[:20]:
             print(f"    {d}")
         return 1
-    print("  same predictions alone and next to another cook")
+    print("  same predictions alone and side by side, for both cooks")
     return 0
 
 

@@ -103,7 +103,7 @@ def demo_timeline(seed: int, start: datetime, profile_id: str | None = None, rib
                 start + timedelta(seconds=s), a1, ProbeRole.AMBIENT,
                 round(ambient(s / 60) + rng.normal(0, 0.4), 1), "sim")))
         s += 15
-    items += [(t_in, PhaseEvent(t_in, Phase.LOW_ROAST, oven_setpoint_f=250.0)),
+    items += [(t_in, PhaseEvent(t_in, Phase.LOW_ROAST, oven_setpoint_f=oven_f)),
               (pull_t, PhaseEvent(pull_t, Phase.REST)),
               (pull_t + timedelta(minutes=2),
                PhaseEvent(pull_t + timedelta(minutes=2), Phase.SEAR_PREHEAT, oven_setpoint_f=plan.sear_oven_f)),
