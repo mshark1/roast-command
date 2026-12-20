@@ -6,6 +6,7 @@
 | `chicken` | `chicken.glb` | `chicken_cross_section.json` | `build_chicken.py` |
 | `top_loin` | `top_loin.glb` | `top_loin_cross_section.json` | `build_top_loin.py` |
 | `pork_rack` | `pork_rack.glb` | `pork_rack_cross_section.json` | `build_pork_rack.py` |
+| `pork_loin` | `pork_loin.glb` | `pork_loin_cross_section.json` | `build_pork_loin.py` |
 
 `web/js/looks.js` maps a look to its files. `roast.glb`, `roast_rib.glb` and `build_roast.py` are an
 earlier realistic model that the app does not load.
@@ -417,3 +418,26 @@ roast apply.
   because the tops of the probes reach about as high.
 - Both probes go in from the top and the loin side, away from the ribs.
 - The look has its own color scale in `web/js/looks.js`, with yellow at the 140 F pull.
+
+## Pork loin (look `pork_loin`)
+
+A boneless center-cut pork loin roast, tied, fat cap up, for the pork loin profile. Built by `build_pork_loin.py`
+(Blender 4.x), which works in a temporary scene and writes both files. The same axes and scaling as the retro
+roast apply.
+
+| File | What |
+|---|---|
+| `pork_loin.glb` | Root `Roast` + `Roast_Meat`, `Roast_FatCap` and `Roast_Twine`. 5,608 triangles (meat 2,032, fat 1,272, twine 2,304), all three closed and 2-manifold. |
+| `pork_loin_cross_section.json` | `outer` (meat + fat) and `meat` polygons at x = 0, and the six twine positions. |
+
+- Reference size: length 0.254 m (10 in), girth 0.3048 m (12 in): a 4.2 lb roast. The drawn section is about
+  4.1 x 3.3 in.
+- The section is a slightly oval superellipse, flatter on the bottom where it sits on the pan and a little fuller on
+  the Blender -Y side. Change it with `HALF_W`, `HALF_H`, `SQ_TOP` and `SQ_BOT`.
+- The fat cap covers the top and is thin, up to about 4.5 mm: loins are sold trimmed.
+- Six loops of twine, evenly spaced, 1.67 in apart. The surface is pinched in 3 mm under each loop and swells about
+  1 mm between them, so the tied shape shows even with the twine hidden (the viewer's default). The cut at x = 0 is
+  halfway between two loops. The number of loops does not follow the cook's roast: a longer one is stretched.
+- Probe 1 goes in from the top at a slant to the center, probe 2 from the side at about half the height. Both tips
+  are on the cut face, 30 mm apart.
+- The look shares the pork color scale in `web/js/looks.js`, with yellow at the 140 F pull.
