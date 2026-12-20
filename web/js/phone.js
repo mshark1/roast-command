@@ -151,5 +151,5 @@ let pend = false;
 store.subscribe(() => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; render(); }); });
 setInterval(tick, 500);
 new ResizeObserver(() => { if (V.state && V.state.cook_id) draw(derive()); }).observe($('chart'));
-initAlerts(store, { mount: document.querySelectorAll('.ph .bar')[1] });
+initAlerts(store, { mount: document.querySelectorAll('.ph .bar')[1], group: true });
 store.start();

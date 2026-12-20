@@ -6,7 +6,7 @@
 // per page load; turning it on plays a test chime. The choice is remembered per browser.
 //
 //   import { initAlerts } from './alerts.js';
-//   initAlerts(store, { mount: element, keyClass: 'tbtn' });
+//   initAlerts(store, { mount: element, keyClass: 'tbtn' });   // group: true puts the key in the shared .keys container
 import { esc } from './util.js';
 import { play } from './soundsets.js';
 
@@ -38,15 +38,26 @@ const ready = () => !!ctx && ctx.state === 'running';
 export function chime() { const a = audio(); if (a) play(a, 'warn'); }
 function alarmBurst() { const a = audio(); if (a) play(a, 'alarm'); }
 
+// Compact icon key: a speaker whose mark says the state (waves = on, cross = off, "!" = tap to enable), so the
+// state isn't carried by colour alone and the key stays small in a crowded header.
+const ICON = {
+  on: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/>',
+  off: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/>',
+  ask: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M18 8v5M18 16.5v.5"/>',
+};
+
 function render() {
   if (!keyEl) return;
   const on = want && ready();
-  keyEl.textContent = !want ? 'SOUND OFF' : on ? 'SOUND ON' : 'ENABLE SOUND';
+  const state = !want ? 'off' : on ? 'on' : 'ask';
+  const label = !want ? 'Sound off. Alerts are silent. Tap to turn sound on.'
+    : on ? 'Sound on. Alerts play a sound. Tap to turn sound off.' : 'Sound not enabled yet. Tap once so this screen can play alert sounds.';
+  keyEl.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[state]}</svg>`;
   keyEl.classList.toggle('snd-on', on);
   keyEl.classList.toggle('snd-ask', want && !on);
   keyEl.setAttribute('aria-pressed', String(on));
-  keyEl.title = !want ? 'Alerts are silent. Tap to turn sound on.'
-    : on ? 'Alerts play a sound. Tap to turn sound off.' : 'Tap once so this screen can play alert sounds.';
+  keyEl.setAttribute('aria-label', label);
+  keyEl.title = label;
 }
 
 function setWant(v) {
@@ -86,7 +97,14 @@ function onNotice(view) {
   }
 }
 
-export function initAlerts(store, { mount, keyClass = '' } = {}) {
+// On the phone the keys of several features share one container, so they wrap together as a pair.
+function keyGroup(mount) {
+  let g = mount.querySelector(':scope > .keys');
+  if (!g) { g = document.createElement('span'); g.className = 'keys'; mount.append(g); }
+  return g;
+}
+
+export function initAlerts(store, { mount, keyClass = '', group = false } = {}) {
   keyEl = document.createElement('button');
   keyEl.type = 'button';
   keyEl.className = (keyClass + ' snd').trim();
@@ -97,16 +115,23 @@ export function initAlerts(store, { mount, keyClass = '' } = {}) {
     // resume() is async; play the test chime once the context is running
     setTimeout(() => { if (ready()) chime(); render(); }, 60);
   };
-  if (mount) mount.append(keyEl);
+  if (mount) (group ? keyGroup(mount) : mount).append(keyEl);
   bannerEl = document.createElement('div');
   bannerEl.className = 'snd-banner';
   bannerEl.setAttribute('role', 'alert');
   bannerEl.hidden = true;
   document.body.append(bannerEl);
   // any first tap on the page unlocks audio if sound is wanted
-  const unlock = () => { if (want) { audio(); setTimeout(render, 60); } };
-  document.addEventListener('pointerdown', unlock, { once: true, capture: true });
-  document.addEventListener('keydown', unlock, { once: true, capture: true });
+  // The key handles its own press: if this ran first for a press on the key, the audio would already be
+  // running by the time the key's click handler looked, and the click would turn sound off.
+  const unlock = (e) => {
+    if (keyEl && keyEl.contains(e.target)) return;
+    document.removeEventListener('pointerdown', unlock, true);
+    document.removeEventListener('keydown', unlock, true);
+    if (want) { audio(); setTimeout(render, 60); }
+  };
+  document.addEventListener('pointerdown', unlock, true);
+  document.addEventListener('keydown', unlock, true);
   // notices already on screen when the page loads are not new
   store.subscribe((view, why) => {
     if (why === 'notice') onNotice(view);
