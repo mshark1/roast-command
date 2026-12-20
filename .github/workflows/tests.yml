@@ -44,3 +44,27 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           grep -q -- '-> MET' backtest.txt
+
+  # The dashboard pages in a real browser, in fixture mode (#68). Linux only: the Python job above
+  # already covers Windows, and this one only checks that the pages load and render.
+  browser:
+    name: browser smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: python -m pip install -r requirements.txt -r requirements-browser.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m pytest tests/browser -q
+        env:
+          BROWSER_SHOTS: browser-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-shots
+          path: browser-shots
+          if-no-files-found: ignore
