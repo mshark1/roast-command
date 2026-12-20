@@ -460,7 +460,8 @@ def test_setup_picks_this_cooks_probes(browser, live):
     a = page.url.split("cook=")[1]
     assert "probes" not in bodies[-1] and sorted(hub.assignments.probes_of(a)) == sorted(p["probe_id"] for p in SIX["probes"])
 
-    # with that cook running, nothing it holds is ticked; tick two meat probes (moved) and share its oven air
+    # with that cook running, nothing it holds is ticked, oven air included; tick two meat probes (moved), and
+    # share its oven air: moving is the default (a second oven), sharing is chosen on purpose
     page.goto(f"{base}/setup.html")
     page.wait_for_selector("#picker input[data-pick]")
     assert page.locator("#picker input[data-pick]:checked").count() == 0
@@ -468,7 +469,8 @@ def test_setup_picks_this_cooks_probes(browser, live):
     page.select_option("#profile", "top-loin-low-slow")
     for pid in ("loin-1", "loin-2", "air-a"):
         page.check(f'#picker input[data-pick="{pid}"]')
-    assert page.locator('#picker select[data-how="air-a"]').input_value() == "share"
+    assert page.locator('#picker select[data-how="air-a"]').input_value() == "move"
+    page.select_option('#picker select[data-how="air-a"]', "share")
     assert "Moves here from Prime rib, medium-rare" in page.inner_text("#picker")
     page.wait_for_function("!document.querySelector('#startBtn').disabled")
     page.click("#startBtn")

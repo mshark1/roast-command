@@ -178,7 +178,8 @@ function chickenPic(L, H) {
 // ---------------------------------------------------------------- probes (#100)
 // With other cooks running, this cook must name its radio probes (docs/VIEW_STATE.md, POST /api/cook).
 // Each mapped probe is a row: tick it to use it. A probe another cook holds is moved here when ticked;
-// an oven air probe can instead be shared, for two roasts in one oven. With no other cook running every
+// an oven air probe can instead be shared, for two roasts in one oven. Moving is the default (a second
+// oven); sharing an oven is a deliberate choice. With no other cook running every
 // probe is ticked and, left that way, the request names none: the cook gets every probe, as before.
 let ov = null;
 const pick = {};   // probe_id -> {on, how: 'share' | 'move'}
@@ -188,7 +189,7 @@ const heldBy = p => (p.cook_ids || []).filter(id => running().some(c => c.cook_i
 async function loadOverview() {
   try { ov = await getOverview(); } catch (e) { return; }   // older server or offline: no picker
   for (const p of ov.probes || []) {
-    if (!pick[p.probe_id]) pick[p.probe_id] = { on: !running().length || !heldBy(p).length, how: p.role === 'ambient' ? 'share' : 'move' };
+    if (!pick[p.probe_id]) pick[p.probe_id] = { on: !running().length || !heldBy(p).length, how: 'move' };
   }
   renderPicker(); gate(); header();
 }
@@ -208,8 +209,8 @@ function renderPicker() {
     let extra = '';
     if (held.length && kind === 'ambient') {
       extra = `<select data-how="${esc(p.probe_id)}" aria-label="How to use ${esc(p.label || p.probe_id)}"${k.on ? '' : ' disabled'}>
-        <option value="share"${k.how === 'share' ? ' selected' : ''}>Shared with ${esc(cookName(held[0]))} (same oven)</option>
-        <option value="move"${k.how === 'move' ? ' selected' : ''}>Move it here from ${esc(cookName(held[0]))}</option></select>`;
+        <option value="move"${k.how === 'move' ? ' selected' : ''}>Move it here from ${esc(cookName(held[0]))}</option>
+        <option value="share"${k.how === 'share' ? ' selected' : ''}>Shared with ${esc(cookName(held[0]))} (same oven)</option></select>`;
     } else if (held.length && k.on) extra = `<span class="mv">Moves here from ${esc(cookName(held[0]))}</span>`;
     return `<div class="pk${held.length ? ' held' : ''}"><input type="checkbox" id="${esc(id)}" data-pick="${esc(p.probe_id)}"${k.on ? ' checked' : ''}>
       <label for="${esc(id)}"><b>${esc(p.label || p.probe_id)}</b><small>${esc(p.probe_id)} · ${temp} · ${esc(where)}</small></label>${extra}</div>`;
