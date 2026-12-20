@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roast Command</title>
 <link rel="stylesheet" href="css/command.css">
+<link rel="stylesheet" href="css/plan.css">
 </head>
 <body>
 <div class="app">
@@ -23,7 +24,7 @@
 
   <section class="p hero" aria-label="Countdown">
     <div>
-      <div class="planline" id="planLine" hidden></div>
+      <button type="button" class="planline" id="planLine" aria-haspopup="dialog" hidden></button>
       <div class="lbl" id="countL">Pull from oven in</div>
       <div class="count num" id="count">-:--:--</div>
       <div class="pullat" id="pullat">--</div>
@@ -99,6 +100,7 @@
 <div class="modal" id="modal" hidden><div class="box"><p id="modalQ">Sure?</p><div class="btns"><button class="pri" id="modalOk">Yes</button><button id="modalNo">Cancel</button></div></div></div>
 <div class="toast" id="toast" hidden></div>
 
+<script type="module" src="js/plan.js"></script>
 <script type="module" src="js/index.js"></script>
 </body>
 </html>

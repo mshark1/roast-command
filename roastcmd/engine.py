@@ -34,6 +34,10 @@ DT = 60.0
 HORIZON_MIN = 14 * 60
 ENSEMBLE = 40
 DISAGREE_F = 5.0
+# No ahead/behind call or oven advice until the coolest probe is this far from its start to the pull
+# temp. Before that the forecast is mostly the prior: in 40 simulated radio cooks 60 of 355 oven
+# changes advised earlier pointed the wrong way, against 1 of 559 later.
+SETTLED_RISE = 0.2
 NOWCAST_W = 0.5
 NOWCAST_GAP_F = 25.0
 STALE_AFTER = timedelta(minutes=3)   # a probe silent for longer is stale: shown as such, and the pull stops waiting for it
@@ -318,9 +322,12 @@ class CookEngine:
         hi = now + timedelta(minutes=float(p90))
         n_bins = fit.n_points
         enough = n_bins >= 2 and elapsed_min >= 20 and len(meat_now) >= 2
+        start_f = float(c2f(float(fit.theta[2])))
+        settle_f = start_f + SETTLED_RISE * (plan.pull_temp_f - start_f)
+        settled = enough and (pull_now or coolest.temp_f >= settle_f)
         tgt = planner.target_pull_time(plan)
         mvt = (tgt - pull).total_seconds() / 60.0 if tgt else None
-        status = planner.classify(mvt, float(p50), enough)
+        status = planner.classify(mvt, float(p50), settled)
 
         # recommendation
         current_sp = fc.sched.setpoint_at(now)
@@ -328,7 +335,7 @@ class CookEngine:
             self._last_rec_sp = None  # user changed the oven: start fresh
         outcome = self._outcome_fn(fc, now, median_shift)
         rec = None if pull_now else planner.recommend(plan, now, current_sp, pull, float(p50), outcome,
-                                                      self._last_rec_sp, enough)
+                                                      self._last_rec_sp, settled)
         if rec is not None and rec.oven_setpoint_f != current_sp:
             self._last_rec_sp, self._last_rec_from_sp = rec.oven_setpoint_f, current_sp
         elif rec is not None:
@@ -369,6 +376,9 @@ class CookEngine:
         if not enough:
             notes.append("Early: estimate is mostly from the roast's measurements; it firms up after "
                          "a few readings and ~30-60 min of cooking.")
+        elif not settled:
+            notes.append(f"Still learning how fast this roast heats. Oven advice starts when the coolest "
+                         f"meat probe reaches about {settle_f:.0f} F.")
         if fit.chi2_red > 6 and fit.n_points >= 4:
             notes.append("Readings fit the model poorly (probe moved? oven changed without telling me?).")
         if self.base.h and np.exp(fit.theta[1]) > 2.2:

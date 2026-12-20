@@ -19,12 +19,14 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from .. import planner, profiles
+from ..archive import own_cooks
 from ..cli import PHASE_CMDS, parse_clock
 from ..engine import CookEngine
 from ..limits import check_cook, check_when
 from ..models import CookPlan, Phase, Roast
 from ..session import PROBES, CookSession, RadioError, RealClock
 from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
+from .archive_routes import add_archive_routes
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB_DIR = ROOT / "web"
@@ -311,7 +313,7 @@ class Hub:
 
     def resume(self, cid: str | None) -> str:
         cooks = self.store.list_cooks()
-        cid = cid or (cooks[-1] if cooks else None)
+        cid = cid or next(reversed(own_cooks(self.store)), None)
         if not cid:
             raise ValueError("no cooks to resume")
         if cid not in cooks:
@@ -517,6 +519,8 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
             hub.clients.pop(ws, None)
             for tk in tasks:
                 tk.cancel()
+
+    add_archive_routes(app, hub, lambda request: has_key(key_of(request)), j)
 
     assets_dir.mkdir(exist_ok=True)
     app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")

@@ -54,11 +54,26 @@ def _ellipse_perimeter(a: float, b: float) -> float:
     return math.pi * (a + b) * (1 + 3 * h / (10 + math.sqrt(4 - 3 * h)))
 
 
+def _radio_readings(t_in, end_min, minutes, probes, air_min, air_f, seed) -> list[Reading]:
+    rng = np.random.default_rng([seed, 433])   # its own stream: the cook must not change
+    ts = np.arange(0.0, end_min, 0.2)
+    out: list[Reading] = []
+    series = [(pid, ProbeRole.MEAT, np.interp(ts, minutes, ser)) for pid, ser in probes.items()]
+    series.append(("sim-ambient-1", ProbeRole.AMBIENT, np.interp(ts, air_min, air_f)))
+    for pid, role, v in series:
+        v = np.round((v + rng.normal(0, 0.15, len(ts)) - 32) / 1.8, 1) * 1.8 + 32
+        out += [Reading(t_in + timedelta(minutes=float(t)), pid, role, round(float(f), 2), "sim")
+                for t, f in zip(ts, v)]
+    return sorted(out, key=lambda r: r.t)
+
+
 def make_cook(seed: int, oven_sp_f: float = 200.0, pull_f: float = 118.0,
               t_in: datetime | None = None, ribs: int | None = None,
               two_probes: bool | None = None, ambient: bool | None = None,
               dx_m: float = 0.004, dt_s: float = 15.0,
-              evap_tau_h: tuple[float, float] = (1.0, 4.0)) -> SynthCook:
+              evap_tau_h: tuple[float, float] = (1.0, 4.0), radio: bool = False) -> SynthCook:
+    """radio=True replaces the manual readings with ThermoPro-like ones: every probe, oven air
+    included, every 12 s to 0.1 C. The cook itself is the same either way."""
     rng = np.random.default_rng(seed)
     t_in = t_in or datetime(2026, 12, 13, 12, 0).astimezone()
     ribs = ribs or int(rng.integers(2, 8))
@@ -217,6 +232,8 @@ def make_cook(seed: int, oven_sp_f: float = 200.0, pull_f: float = 118.0,
                                     float(round(air_f[i])), "sim"))
         first = False
         t += float(rng.uniform(10, 30))
+    if radio:
+        readings = _radio_readings(t_in, min(end, nmin - 1), minutes, probes, tmin, air_f, seed)
     roast = Roast(weight_lb=round(weight, 1), length_in=round(length + rng.uniform(-0.5, 0.5), 1),
                   girth_in=round(girth_meas, 1), bone_in=True, ribs=ribs, start_temp_f=float(round(start_f)))
     plan = CookPlan(pull_temp_f=pull_f, low_oven_f=oven_sp_f,
