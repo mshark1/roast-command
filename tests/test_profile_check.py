@@ -30,7 +30,7 @@ def test_heat_balance_and_steady_state():
     assert np.allclose(block.step(np.full(T.shape, 20.0), 20.0, 14.0, 0.0), 20.0)
 
 
-@pytest.mark.parametrize("profile", [p for p in PROFILES if CUTS[p.cut].carryover_f is None], ids=lambda p: p.id)
+@pytest.mark.parametrize("profile", [p for p in PROFILES if CUTS[p.cut].probe2_hint is None], ids=lambda p: p.id)
 def test_profile_agrees_with_the_simulation(profile):
     assert pc.check(profile, n=8)["warnings"] == []
 
@@ -40,6 +40,11 @@ def test_a_rest_meant_for_a_thicker_roast_is_flagged():
     with pytest.MonkeyPatch.context() as m:
         m.setitem(pc.plan_for.__globals__["_BY_ID"], p.id, p)
         assert any("rest is 45 min" in w for w in pc.check(p, n=4)["warnings"])
+
+
+def test_a_fixed_carryover_above_the_simulated_rise_is_flagged(monkeypatch):
+    monkeypatch.setitem(CUTS, "pork_rib_roast", replace(CUTS["pork_rib_roast"], carryover_f=25.0))
+    assert any("counts on +25 F" in w for w in pc.check(get_profile("pork-rib-roast"), n=4)["warnings"])
 
 
 def test_a_bird_is_not_simulated():

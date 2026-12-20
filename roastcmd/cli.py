@@ -402,10 +402,10 @@ def create_interactive(store: CookStore) -> Session:
     weight = ask("Weight (lb)", cast=float)
     if has_ribs:
         ribs = ask("Number of ribs", default=max(1, round(weight / 2.3)), cast=int)
+    cut = CUTS[profile.cut]
     length = ask("Length along the backbone (in)" if has_ribs else
-                 "Length of the body, neck to tail, without the legs (in)" if profile.cut == "chicken" else
-                 "Length (in)", cast=float)
-    girth = ask("Girth: tape around the thickest part, any bones included (in)", cast=float)
+                 f"Length: {cut.length_hint} (in)" if cut.length_hint else "Length (in)", cast=float)
+    girth = ask(f"Girth: {cut.girth_hint or 'tape around the thickest part, any bones included'} (in)", cast=float)
     if has_ribs:
         bone_in = ask_yes("Bone-in?", profile.bone_in)
     print(f"  Probe: {CUTS[profile.cut].probe_hint}.")
