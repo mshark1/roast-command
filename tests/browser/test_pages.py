@@ -332,6 +332,7 @@ SIX = {"version": 1, "probes": [
     {"model": "Thermopro-TP12", "id": 57, "probe": 2, "probe_id": "loin-2", "role": "meat", "label": "loin end"},
     {"model": "Thermopro-TP11", "id": 3508, "probe": 1, "probe_id": "air-a", "role": "ambient", "label": "oven A"},
     {"model": "Thermopro-TP11", "id": 3509, "probe": 1, "probe_id": "air-b", "role": "ambient", "label": "oven B"}]}
+THREE = {"version": 1, "probes": SIX["probes"][:2] + SIX["probes"][4:5]}
 RIB = {"roast": {"weight_lb": 9, "length_in": 9, "girth_in": 19, "ribs": 4, "start_temp_f": 38},
        "plan": {"dinner_time": "2030-01-01T18:30:00-08:00"}, "label": "rib"}
 LOIN = {"roast": {"weight_lb": 4, "length_in": 10, "girth_in": 13, "start_temp_f": 40},
@@ -340,6 +341,17 @@ LOIN = {"roast": {"weight_lb": 4, "length_in": 10, "girth_in": 13, "start_temp_f
 
 @pytest.fixture
 def live(tmp_path):
+    """(base url, hub, post) for a server on its own thread, with two ovens' probes (SIX)."""
+    yield from _serve(tmp_path, SIX)
+
+
+@pytest.fixture
+def live_one_oven(tmp_path):
+    """The same with today's three probes: one TP-08S (two meat) and one TP-07S (oven air)."""
+    yield from _serve(tmp_path, THREE)
+
+
+def _serve(tmp_path, probes):
     """(base url, hub, post) for a server on its own thread; post(path, body) sends with the control key."""
     import socket
     import sys
@@ -352,7 +364,7 @@ def live(tmp_path):
     from roastcmd.store import CookStore
 
     pfile = tmp_path / "probes.json"
-    pfile.write_text(json.dumps(SIX), encoding="utf-8")
+    pfile.write_text(json.dumps(probes), encoding="utf-8")
     radio = {"exe": sys.executable, "probes": str(pfile), "args": ["-c", "import time; time.sleep(120)"], "max_restarts": 0}
     hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key=LIVE_KEY, radio=radio)
     with socket.socket() as s:
@@ -450,24 +462,38 @@ def test_setup_picks_this_cooks_probes(browser, live):
     dialogs = _no_dialogs(page)
     bodies: list[dict] = []
     page.on("request", lambda r: bodies.append(json.loads(r.post_data)) if r.url.endswith("/api/cook") and r.method == "POST" else None)
-    # no cook running: every probe is ticked and the request names none, as before
+    start_enabled = lambda: page.is_enabled("#startBtn")   # noqa: E731
+    # no cook running, but probes for two ovens in the map: nothing is ticked, so the first cook can't take the
+    # other oven's probes by default, and Start waits for a choice
     page.goto(f"{base}/setup.html?key={LIVE_KEY}")
     page.wait_for_selector("#picker input[data-pick]")
-    assert page.locator("#picker input[data-pick]:checked").count() == 6
-    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    page.wait_for_function("!!document.querySelector('#profile option[value=\"top-loin-low-slow\"]')")
+    assert page.locator("#picker input[data-pick]:checked").count() == 0
+    assert "more than one oven" in page.inner_text("#probeSub")
+    assert not start_enabled() and page.is_visible("#probeNeed") and "No radio probes" in page.inner_text("#msg")
+    page.check("#pk-none")                                   # typed readings only: allowed
+    assert start_enabled() and not page.is_visible("#probeNeed") and page.inner_text("#msg") == ""
+    page.uncheck("#pk-none")
+    assert not start_enabled()
+    for pid in ("rib-1", "rib-2", "air-a"):
+        page.check(f'#picker input[data-pick="{pid}"]')
+    assert start_enabled()
     page.click("#startBtn")
     page.wait_for_url("**/?cook=*", timeout=15000)
     a = page.url.split("cook=")[1]
-    assert "probes" not in bodies[-1] and sorted(hub.assignments.probes_of(a)) == sorted(p["probe_id"] for p in SIX["probes"])
+    assert bodies[-1]["probes"] == ["rib-1", "rib-2", "air-a"] and bodies[-1]["move"] == [] and bodies[-1]["share"] == []
+    assert sorted(hub.assignments.probes_of(a)) == ["air-a", "rib-1", "rib-2"]
 
-    # with that cook running, nothing it holds is ticked, oven air included; tick two meat probes (moved), and
-    # share its oven air: moving is the default (a second oven), sharing is chosen on purpose
+    # with that cook running, the free probes are ticked and nothing it holds is, oven air included. Move one of
+    # its meat probes here, and share its oven air: moving is the default (a second oven), sharing is on purpose
     page.goto(f"{base}/setup.html")
     page.wait_for_selector("#picker input[data-pick]")
-    assert page.locator("#picker input[data-pick]:checked").count() == 0
+    ticked = lambda: page.eval_on_selector_all("#picker input[data-pick]:checked", "es => es.map(e => e.dataset.pick)")  # noqa: E731
+    assert ticked() == ["loin-1", "loin-2", "air-b"]
     assert "is running" in page.inner_text("#probeSub")
     page.select_option("#profile", "top-loin-low-slow")
-    for pid in ("loin-1", "loin-2", "air-a"):
+    page.uncheck('#picker input[data-pick="air-b"]')
+    for pid in ("rib-2", "air-a"):
         page.check(f'#picker input[data-pick="{pid}"]')
     assert page.locator('#picker select[data-how="air-a"]').input_value() == "move"
     page.select_option('#picker select[data-how="air-a"]', "share")
@@ -477,9 +503,9 @@ def test_setup_picks_this_cooks_probes(browser, live):
     page.wait_for_url("**/?cook=*", timeout=15000)
     b = page.url.split("cook=")[1]
     body = bodies[-1]
-    assert body["probes"] == ["loin-1", "loin-2", "air-a"] and body["move"] == ["loin-1", "loin-2"] and body["share"] == ["air-a"]
-    assert hub.assignments.holders("air-a") == [a, b] and hub.assignments.holders("loin-1") == [b]
-    assert sorted(hub.assignments.probes_of(a)) == ["air-a", "air-b", "rib-1", "rib-2"]
+    assert sorted(body["probes"]) == ["air-a", "loin-1", "loin-2", "rib-2"] and body["move"] == ["rib-2"] and body["share"] == ["air-a"]
+    assert hub.assignments.holders("air-a") == [a, b] and hub.assignments.holders("rib-2") == [b]
+    assert sorted(hub.assignments.probes_of(a)) == ["air-a", "rib-1"]
 
     # a refusal is shown in plain words, with the cook's name rather than its id
     page.goto(f"{base}/setup.html")
@@ -533,5 +559,24 @@ def test_a_page_without_a_cook_id_moves_to_the_overview_when_a_second_cook_start
     page.wait_for_url("**/cooks.html", timeout=10000)
     page.wait_for_function("document.querySelectorAll('article.card').length === 2")
     assert page.inner_text("#ctlChip") == "Control"    # the key came along
+    assert not problems, problems
+    page.close()
+
+
+def test_setup_with_one_ovens_probes_gives_the_first_cook_every_probe(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    bodies: list[dict] = []
+    page.on("request", lambda r: bodies.append(json.loads(r.post_data)) if r.url.endswith("/api/cook") and r.method == "POST" else None)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#picker input[data-pick]")
+    assert page.locator("#picker input[data-pick]:checked").count() == 3   # today's behaviour
+    assert "gets every probe" in page.inner_text("#probeSub") and not page.is_visible("#probeNeed")
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*", timeout=15000)
+    a = page.url.split("cook=")[1]
+    assert "probes" not in bodies[-1]                                        # the request names none, as before
+    assert sorted(hub.assignments.probes_of(a)) == ["air-a", "rib-1", "rib-2"]
     assert not problems, problems
     page.close()

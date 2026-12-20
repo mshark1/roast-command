@@ -100,3 +100,5 @@ a.back{color:var(--ink2);text-decoration:none;font-weight:600}
 .pk select{font-size:15px;min-height:44px;width:auto;max-width:100%;justify-self:start;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:0 8px}
 .pk select:disabled{opacity:.45}
 .pk .mv{color:#9cc7f5;font-size:14px}
+.pk.none{margin-top:12px;border-style:dashed}
+.need{margin:8px 0 0;color:var(--warn);font-weight:600}
