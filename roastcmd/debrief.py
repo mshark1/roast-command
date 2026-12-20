@@ -25,7 +25,7 @@ from typing import Any
 
 from . import planner, profiles
 from .engine import CookEngine, _note_kind
-from .models import Phase, ProbeRole, Reading
+from .models import Phase, PhaseEvent, ProbeRole, Reading
 from .session import HISTORY_EVERY, STALE_AFTER
 from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict
 
@@ -47,6 +47,17 @@ class Forecast:
     lo: datetime | None
     hi: datetime | None
     peak_temp_f: float | None
+
+
+def _is_marker(e: PhaseEvent) -> bool:
+    """An event that notes something during a phase (a door opening, a set point change) without
+    changing the phase. The one place this module decides that; design note #76 replaces it with
+    the engine's `is_marker`."""
+    return _note_kind(e) in ("door", "setpoint")
+
+
+def _is_door(e: PhaseEvent) -> bool:
+    return _note_kind(e) == "door"
 
 
 def _minutes(d: timedelta) -> float:
@@ -148,7 +159,7 @@ def _phases(eng: CookEngine) -> list[dict[str, Any]]:
     """Time in each phase, in order. The last one of an unfinished cook has no end."""
     starts: list[tuple[Phase, datetime]] = []
     for e in eng.events:
-        if _note_kind(e) not in ("door", "setpoint") and (not starts or starts[-1][0] != e.phase):
+        if not _is_marker(e) and (not starts or starts[-1][0] != e.phase):
             starts.append((e.phase, e.t))
     ends = [t for _, t in starts[1:]] + [None]
     return [{"phase": ph.value, "start": t, "end": end, "minutes": None if end is None else _minutes(end - t)}
@@ -350,11 +361,10 @@ def _cook_forecasts(eng: CookEngine, records: list[Any], last_entry: datetime | 
 
 
 def _summary(cid: str, eng: CookEngine) -> dict[str, Any]:
-    phases = [e.phase for e in eng.events if _note_kind(e) not in ("door", "setpoint")]
     return {"id": cid, "label": cook_label(cid), "created": _created(cid), "start": eng.t_in,
             "cut_name": profiles.cut_name(eng.roast.cut), "weight_lb": eng.roast.weight_lb,
             "finished": eng.phase_start(Phase.DONE) is not None,
-            "phase": (phases[-1] if phases else Phase.SETUP).value}
+            "phase": (eng.phase_at(eng.events[-1].t) if eng.events else Phase.SETUP).value}
 
 
 def debrief(store: CookStore, cid: str) -> dict[str, Any]:
@@ -387,7 +397,7 @@ def debrief(store: CookStore, cid: str) -> dict[str, Any]:
         "stale_after_min": _minutes(STALE_AFTER),
         "radio_probes": len({r.probe_id for r in eng.readings if r.source != "manual"}),
         "manual_readings": sum(r.source == "manual" for r in eng.readings),
-        "door_openings": sum(_note_kind(e) == "door" for e in eng.events),
+        "door_openings": sum(_is_door(e) for e in eng.events),
         "notes": read_notes(store.path(cid)),
         "problems": problems,
     }
