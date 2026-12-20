@@ -232,20 +232,31 @@ class Smoke:
         return self.nodes_f[:, i - 1] * (1 - u) + self.nodes_f[:, i] * u
 
     def rate_at(self, temp_f: float) -> float | None:
-        """Heating rate of the center, deg F/h, averaged over the 5 F either side of temp_f."""
-        a, b = self.hours_to(temp_f - 5), self.hours_to(temp_f + 5)
-        return None if a is None or b is None else 10.0 / (b - a)
+        """Heating rate of the center, deg F/h, averaged over the 5 F either side of temp_f: from the
+        last time it was at or below temp_f - 5 to the first time it reached temp_f + 5. None if it never
+        reached temp_f + 5, or was never at or below temp_f - 5 before that (the meat started hotter)."""
+        lo, hi = temp_f - 5, temp_f + 5
+        up = np.nonzero(self.core_f >= hi)[0]
+        if not len(up):
+            return None
+        below = np.nonzero(self.core_f[:up[0]] <= lo)[0]
+        if not len(below):
+            return None
+        # a center that starts warm first dips as the surface cools, so take its last climb past lo
+        i = below[-1]
+        a = float(np.interp(lo, self.core_f[i:i + 2], self.t_h[i:i + 2]))
+        return 10.0 / (self.hours_to(hi) - a)
 
     def stall(self, recovery: float = 1.2) -> tuple[float, float] | None:
         """(core temperature, deg F/h) where the climb is slowest, if it later speeds up by at least
         ``recovery``. None if the center only ever slows down: easing toward the pit temperature
-        is not a stall."""
+        is not a stall. Searched from 120 F; temperatures without a rate (see rate_at) are skipped."""
         temps = np.arange(120.0, self.core_f[-1] - 5, 1.0)
-        rates = [self.rate_at(t) for t in temps]
+        found = [(float(t), v) for t in temps if (v := self.rate_at(t)) is not None]
         best = None
-        for i, v in enumerate(rates[:-1]):
-            if max(rates[i + 1:]) >= recovery * v and (best is None or v < best[1]):
-                best = (float(temps[i]), v)
+        for i, (t, v) in enumerate(found[:-1]):
+            if max(r for _, r in found[i + 1:]) >= recovery * v and (best is None or v < best[1]):
+                best = (t, v)
         return best
 
 
@@ -286,9 +297,10 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
              dt: float = 300.0) -> Smoke:
     """Cook a shoulder of weight_lb until its center reaches stop_f.
 
-    pit_f: constant, or (hour, deg F) points joined by straight lines.
+    pit_f: constant, or (hour, deg F) points joined by straight lines, hours in order (a repeated
+    hour is a step). 0 to MAX_PIT_F deg F.
     pieces: equal shoulders sharing the pit (they share its humidity).
-    wrap: (hour, "foil" or a Wrap), or None for an unwrapped cook.
+    wrap: (hour, a name in WRAPS such as "foil", or a Wrap), or None for an unwrapped cook.
 
     Numerics: shells that carry their own dry meat and shrink, 0.1-0.2 mm thick at the surface so the bark
     is resolved. Temperature and water are solved together (backward Euler, Newton), so evaporation
@@ -297,9 +309,17 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
     """
     if weight_lb <= 0 or pieces < 1:
         raise ValueError("weight and number of pieces must be positive")
-    if np.max(np.asarray(pit_f, float)[..., -1] if np.ndim(pit_f) else pit_f) > MAX_PIT_F:
-        raise ValueError(f"pit temperature above {MAX_PIT_F:g} F is outside what this model handles")
     pts = [(0.0, float(pit_f))] if np.ndim(pit_f) == 0 else [(float(a), float(b)) for a, b in pit_f]
+    if not pts:
+        raise ValueError("the pit schedule is empty")
+    if max(b for _, b in pts) > MAX_PIT_F:
+        raise ValueError(f"pit temperature above {MAX_PIT_F:g} F is outside what this model handles")
+    if min(b for _, b in pts) < 0:
+        raise ValueError("pit temperature below 0 F")
+    if any(h1 < h0 for (h0, _), (h1, _) in zip(pts, pts[1:])):
+        raise ValueError("pit schedule hours must be in order")
+    if wrap and isinstance(wrap[1], str) and wrap[1] not in WRAPS:
+        raise ValueError(f"unknown wrap {wrap[1]!r}; known: {', '.join(WRAPS)}")
     steps = int(math.ceil(max_h * 3600 / dt))
     pit = np.interp((np.arange(steps) + 1) * dt, [a * 3600 for a, _ in pts], [f2c(b) for _, b in pts])
     wrap_s, wrapped = (wrap[0] * 3600, WRAPS.get(wrap[1], wrap[1])) if wrap else (math.inf, BARE)
@@ -349,7 +369,10 @@ def simulate(weight_lb: float, pit_f: float | Sequence[tuple[float, float]], smo
         left = (math.sqrt(b * b + 4 * film * meat.film) - b) / 2
         patch = left / (left + meat.film)
         ev = ev * (1 - patch) + wet_ev * patch
-        off = 0.2 * max(x / (1 + x) - held(t, cooked[-1]), 0.0)  # more than it can hold runs off
+        # Water at the surface beyond what the meat can hold runs off, kg/m2/s per unit of excess
+        # water fraction. The 0.2 is a guess, not calibrated or fitted: no logged cook measures the
+        # drip from the surface cell alone. Seam flow (meat.weep) is fitted; this term is not.
+        off = 0.2 * max(x / (1 + x) - held(t, cooked[-1]), 0.0)
         heat = (ev + dew) * (2.501e6 + 1820.0 * t) + (off - dew) * CW * t - q + CW * left * t / dt
         return ev - wet_ev * patch, off, heat, q, ev, left, dew
 
@@ -466,8 +489,12 @@ def forecast(weight_lb: float, pit_f, smoker: Smoker, readings: Sequence[tuple[f
     pit-temperature error (pit_sd_f, 1 sd; about 4 with a probe at the grate) toward the readings,
     as far as the priors allow. The window adds STRUCT_SD_H for what the model gets wrong. reading_sd_f covers
     probe placement and model error as well as noise.
-    Readings closer than an hour apart share one hour's weight, because the model's errors drift
-    slowly: a probe logging every minute is not 60 times the evidence.
+    Readings in the same clock hour since the meat went on (0-1 h, 1-2 h, ...) share one hour's
+    weight, because the model's errors drift slowly: a probe logging every minute is not 60 times
+    the evidence. Readings at 0.9 h and 1.1 h fall in different hours and count separately.
+
+    None of the three times is earlier than the last reading, so a cook that the model puts past
+    target_f already reads as done at the last reading.
     """
     prior = np.append(PRIOR_SD, pit_sd_f)
     pit = [(0.0, float(pit_f))] if np.ndim(pit_f) == 0 else pit_f
@@ -514,4 +541,7 @@ def forecast(weight_lb: float, pit_f, smoker: Smoker, readings: Sequence[tuple[f
         return float(v) if np.isfinite(v) else None
     m, s = tuned(z)
     lo, hi = np.percentile(ends, [10, 90], method="nearest")
-    return Forecast(best.hours_to(target_f), hour(lo), hour(hi), best, m, s)
+    median = best.hours_to(target_f)
+    if median is not None:
+        median = max(median, now)      # the window is clamped the same way above
+    return Forecast(median, hour(lo), hour(hi), best, m, s)

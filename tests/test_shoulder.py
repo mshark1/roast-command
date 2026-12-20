@@ -125,9 +125,48 @@ def test_every_smoker_finishes(smoker):
     assert simulate(8, 250, smoker).reached
 
 
-def test_bad_input():
+@pytest.mark.parametrize("args, kw", [
+    ((0, 225), {}),
+    ((8, -50), {}),
+    ((8, [(0, 225), (3, -10)]), {}),
+    ((8, [(3, 250), (0, 225)]), {}),
+    ((8, []), {}),
+    ((8, 225), {"wrap": (6, "Foil")}),
+], ids=["no weight", "negative pit", "negative in schedule", "hours out of order", "empty schedule", "unknown wrap"])
+def test_bad_input(args, kw):
     with pytest.raises(ValueError):
-        simulate(0, 225, KAMADO)
+        simulate(*args, KAMADO, **kw)
+
+
+def test_pit_schedule_may_step():
+    """A repeated hour is a step change, which is allowed."""
+    assert simulate(8, [(0, 250), (6, 250), (6, 150)], KAMADO, max_h=8).t_h[-1] == pytest.approx(8)
+
+
+@pytest.mark.parametrize("start_f", [120, 125, 130, 150, 190, 200])
+def test_stall_when_the_meat_starts_warm(start_f):
+    """It used to divide by zero once the center started at about 125 F or hotter."""
+    r = simulate(8, 235, KAMADO, start_f=start_f)
+    found = r.stall(1.05)
+    assert found is None or start_f < found[0] < 203
+    if r.core_f.min() > start_f - 5:              # never as cold as start_f - 5: no rate there
+        assert r.rate_at(start_f) is None
+
+
+def test_rate_counts_from_the_last_climb_past_the_low_end():
+    """A warm center first dips as the surface cools; the rate is taken over its final climb."""
+    r = simulate(8, 235, KAMADO, start_f=150)
+    assert r.core_f.min() < 150
+    assert 0 < r.rate_at(155) < 10
+
+
+def test_forecast_past_the_target_stays_inside_its_window(cook):
+    seen = [(h, float(cook.core_at(h))) for h in np.arange(1.0, cook.t_h[-1], 1.0)]
+    seen.append((float(cook.t_h[-1]), float(cook.core_f[-1])))
+    now = seen[-1][0]
+    f = forecast(8, 235, KAMADO, seen, target_f=195)
+    assert f.early_h <= f.median_h <= f.late_h
+    assert f.median_h >= now and f.early_h >= now
 
 
 def test_logged_curves():
