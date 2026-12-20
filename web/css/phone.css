@@ -1,7 +1,7 @@
 :root{color-scheme:dark;
   --bg:#0b0e12;--panel:#12161b;--panel2:#171c22;--line:#252c35;--grid:#1f252d;
   --ink:#eef2f6;--ink2:#a3afbd;--ink3:#6f7c8b;
-  --p1:#338ced;--p2:#00a888;--oven:#e76624;--good:#35d07f;--warn:#ffb020;
+  --p1:#338ced;--p2:#00a888;--oven:#e76624;--good:#35d07f;--warn:#ffb020;--crit:#ff4d4d;
   --font:"Bahnschrift","DIN Alternate","Barlow","Segoe UI",system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}
 html,body{min-height:100%}
@@ -73,3 +73,24 @@ svg text{font-family:var(--font)}
 .nocook a{display:block;text-align:center;margin-top:10px;padding:14px;border-radius:8px;background:var(--p1);color:#fff;font-weight:700;text-decoration:none}
 .live.off i{background:#ff4d4d}
 .dim{opacity:.45}
+
+/* alert sound key and alarm banner (#51, web/js/alerts.js) */
+.snd.snd-ask{border-color:var(--warn);color:var(--warn)}
+.snd.snd-on{border-color:var(--good);color:var(--good)}
+.snd-banner{position:fixed;left:0;right:0;top:0;z-index:50;display:flex;gap:1em;align-items:center;padding:.8em 1.2em;background:var(--crit);color:#fff;font-weight:600;box-shadow:0 4px 20px rgba(0,0,0,.5)}
+.snd-banner[hidden]{display:none}
+.snd-banner b{letter-spacing:.12em}
+.snd{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.snd svg{width:20px;height:20px}
+.snd-banner span{flex:1 1 14em}
+.snd-banner{flex-wrap:wrap}
+.snd-banner button{flex:0 0 auto}
+@media (max-width:600px){.snd-banner button{flex:1 1 100%}}
+.snd-banner button{min-height:44px;padding:0 1.2em;font:inherit;font-weight:700;letter-spacing:.08em;color:var(--crit);background:#fff;border:0;border-radius:6px;cursor:pointer}
+.bar .snd{width:36px;min-height:36px;padding:0;color:var(--ink2);background:var(--panel2);border:1px solid var(--line);border-radius:99px;cursor:pointer}
+
+.ph .bar:nth-of-type(2){flex-wrap:wrap;row-gap:6px}
+/* the keys of the sound and screen features sit together at the right, and wrap as a pair */
+.bar .keys{margin-left:auto;display:inline-flex;align-items:center;gap:8px}
+.planline{color:var(--ink3);font-size:13px;line-height:1.35;margin-top:-4px}
+.planline[hidden]{display:none}

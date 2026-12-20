@@ -17,25 +17,33 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 |---|---|---|
 | `roastcmd/models.py` | lead | Shared dataclasses. Do not change without telling the lead. |
 | `roastcmd/profiles.py` | lead | Cook profiles: the only place a method's defaults are written down |
-| `roastcmd/physics.py`, `fit.py`, `planner.py`, `engine.py`, `store.py`, `sim.py`, `backtest.py`, `cli.py` | engine agent | Core engine + manual-entry CLI |
+| `roastcmd/physics.py`, `fit.py`, `planner.py`, `engine.py`, `spikes.py`, `store.py`, `sim.py`, `backtest.py`, `profile_check.py`, `cli.py` | engine agent | Core engine + manual-entry CLI |
 | `roastcmd/shoulder.py`, `shoulder_check.py` | engine agent | Pork shoulder stall model and its check against published cooks (not wired in) |
 | `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
-| `assets/` | blender agent | Roast 3D model (`roast.glb`, `roast.blend`, `ROAST_MODEL.md`) |
+| `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
-| `roastcmd/session.py`, `roastcmd/limits.py`, `roastcmd/server/` | server agent | Shared cook session (CLI + server), local web server, demo mode |
+| `roastcmd/session.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session (CLI + server), cook export and import, local web server, demo mode |
 | `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone pages |
 | `web/roast3d/`, `web/vendor/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `tests/` | each agent, `tests/test_<area>.py` | pytest |
 
 ## Key interfaces
 
-- `Reading`, `PhaseEvent`, `Roast`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
+- `Reading`, `PhaseEvent`, `Roast`, `Cooker`, `CookPlan`, `Prediction`, `Recommendation`: see `roastcmd/models.py`.
 - Cook profiles: `profiles.plan_for(profile_id, **changes)` makes a `CookPlan`. The values are copied into
   the cook, so editing a profile never changes a saved cook; only its name and 3D look are looked up by id
-  (`CookPlan.profile`). `CookPlan.sear_min` 0 means no sear (`planner.has_sear`). `CookPlan.rest_uncovered` is the rest style; don't infer it from `cold_start`.
+  (`CookPlan.profile`). To add one, follow `docs/NEW_PROFILE.md`. `CookPlan.sear_min` 0 means no sear (`planner.has_sear`). `CookPlan.rest_uncovered` is the rest style; don't infer it from `cold_start`.
+- Cookers: `Cooker` is an oven, smoker or grill. A cook can use several: `CookPlan.cookers` pairs each phase spent
+  in a cooker with a cooker id, saved in `plan.json` as `{"low_roast": "smoker", "sear": "kitchen-oven"}` and
+  left out when empty (one unnamed oven). Model only so far: nothing stores `Cooker` records, the engine ignores
+  `cookers`, and `limits.check_cook` refuses it on a new cook. #22 builds the rest.
 - Engine entry point (engine agent defines it, everyone else consumes it):
   `CookEngine(roast, plan)`, `.add_reading(r)`, `.add_event(e)`, `.predict(now) -> Prediction`.
 - Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.
+- Radio readings pass `spikes.SpikeFilter` in `CookSession.ingest_reading`: a jump waits for the probe's next
+  reading, so one bad packet never reaches the engine, the log or the pages. `CookStore.load` applies it to old logs.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`. Every cook gets logged so it can be replayed in the backtester.
+  A cook imported from another machine also has `imported.json` (`archive.is_imported`); anything that picks
+  "the latest cook" must use `archive.own_cooks`, which leaves those out.
 - Server <-> browser: see `docs/VIEW_STATE.md`.

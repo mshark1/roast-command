@@ -46,8 +46,9 @@ the container, so `resize()` is only needed in unusual cases. The viewer renders
   thermal center, probe 2 to an off-center spot. Labels show only the temperature (`95°F`); the swatch
   is `color` when given (the dashboard passes its chart colors), else the temperature on the color
   scale. A stale probe is dimmed and marked `STALE`; one with no temperature shows `--°F`.
-* `roast`: the root node is scaled by `length/7.5 in` and `girth/21 in`, clamped to 0.5-2.5 and 0.7-1.4
-  (ROAST_MODEL.md, retro variant). The camera refits to the new size.
+* `roast`: the root node is scaled by the measured length and girth over the model's `reference` size in the
+  cross-section JSON, clamped to 0.5-2.5 and 0.7-1.4. The camera refits to the new size. The JSON's optional
+  `view` sets the probe positions. Format and limits: "What the viewer needs" in `assets/ROAST_MODEL.md`.
 * `phase`: `sear` and `sear_preheat` heat the exterior and the wireframe, `rest` slows the turntable,
   `done` stops the turntable and turns the wire green, and `setup` dims the cut face. Each phase
   change replays the scan.
@@ -99,7 +100,7 @@ cd roast-command && python -m http.server 8765
 ```
 
 The demo URLs (`../../assets/...`) also work when the real server serves the page at `/roast3d/demo.html`.
-The demo accepts these query parameters: `t=0..1` (cook time), `phase=`, `twine=`, `quality=`,
+The demo accepts these query parameters: `look=` (a name in `../js/looks.js`), `t=0..1` (cook time), `phase=`, `twine=`, `quality=`,
 `still` (no turntable), `noscan`, `inspect[=delayMs]` (start an inspect move), `bare` (hides the panel),
 `stale2` and `hide=cap,...` (debug).
 

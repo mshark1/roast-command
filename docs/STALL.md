@@ -5,6 +5,8 @@
 fitting, and to 4-6 F when that cook is kept out of the fit. Its stall is too shallow in a hot pit, and
 it has never been checked against a kamado. Read "Accuracy" before using any number from it.
 
+Methods, results and every equation, in plain language: [shoulder-stall-paper.pdf](shoulder-stall-paper.pdf).
+
 **Not a food-safety tool.** An 8 lb shoulder at 235 F is modelled to take about 5 hours to reach
 140 F at the center. Boned, tied, injected or probed meat can carry bacteria inside. Follow
 current USDA guidance and check with a thermometer you trust.

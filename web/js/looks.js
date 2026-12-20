@@ -2,6 +2,7 @@
 // To add a look, add an entry here; the model conventions are in assets/ROAST_MODEL.md.
 const LOOKS = {
   rib_roast: { glbUrl: '/assets/roast_retro.glb', crossSectionUrl: '/assets/roast_retro_cross_section.json' },
+  top_loin: { glbUrl: '/assets/top_loin.glb', crossSectionUrl: '/assets/top_loin_cross_section.json' },
   // stops: poultry is pulled at 160 and up, where the beef scale is already solid red
   chicken: {
     glbUrl: '/assets/chicken.glb', crossSectionUrl: '/assets/chicken_cross_section.json',

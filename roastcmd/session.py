@@ -19,11 +19,13 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
+from .alerts import pull_alerts
 from .engine import CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .planner import has_sear
 from .profiles import safe_temp_f
+from .spikes import SpikeFilter
 from .store import CookStore, _dt
 
 PROBES = {
@@ -95,9 +97,11 @@ class CookSession:
         # predictions
         self.prediction: Prediction | None = None
         self.prediction_history: list[dict[str, Any]] = []
+        self.alerts_fired: set[str] = set()  # pull alerts already raised (alerts.pull_alerts)
         self._restore_history()
         for r in eng.readings:
             self.probe_last[r.probe_id] = r
+        self.spikes = SpikeFilter(eng.readings)
 
     # ------------------------------------------------------------------ events
     def now(self) -> datetime:
@@ -122,16 +126,24 @@ class CookSession:
 
     # ------------------------------------------------------------------ readings
     def ingest_reading(self, r: Reading) -> None:
-        """A reading from the radio or a simulated source (not undoable)."""
+        """A reading from the radio or a simulated source (not undoable). A radio reading that jumps
+        is held until the probe's next one shows whether the jump is real (see spikes.py)."""
         with self.lock:
-            self.eng.add_reading(r)
-            self.store.append_reading(self.cid, r)
-            self.probe_last[r.probe_id] = r
             if r.source == "rtl_433":
                 self.radio_last_packet = r.t
-            back = r.probe_id in self.radio_dropped
-            self.radio_dropped.discard(r.probe_id)
-        self.emit({"type": "readings", "readings": [r]})
+            keep, spike = self.spikes.push(r)
+            for x in keep:
+                self.eng.add_reading(x)
+                self.store.append_reading(self.cid, x)
+                self.probe_last[x.probe_id] = x
+            back = bool(keep) and r.probe_id in self.radio_dropped
+            if keep:
+                self.radio_dropped.discard(r.probe_id)
+        if keep:
+            self.emit({"type": "readings", "readings": keep})
+        if spike is not None:
+            self.notice(f"Ignored a bad reading from {spike.probe_id}: {spike.temp_f:.0f} F at "
+                        f"{spike.t:%H:%M:%S}. The next one didn't back it up.")
         if back:
             self.notice(f"{r.probe_id} is back: {r.temp_f:.1f} F")
             self.changed("probe")
@@ -275,7 +287,10 @@ class CookSession:
                 except OSError:
                     pass
             self._add_history(vars(p))
+            due = pull_alerts(p, self.eng.phase_at(now), self.alerts_fired)
         self.changed("prediction")
+        for level, text in due:
+            self.notice(text, level)
         return p
 
     def _add_history(self, p: dict[str, Any]) -> None:

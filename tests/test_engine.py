@@ -11,7 +11,7 @@ from roastcmd import planner, profiles
 from roastcmd.cli import Session, create_interactive, parse_clock, split_when
 from roastcmd.engine import CookEngine
 from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast, Status
-from roastcmd.oven import OvenSchedule, nominal_air
+from roastcmd.oven import OvenSchedule, ambient_offset, nominal_air
 from roastcmd.physics import (c2f, default_params, estimate_cook_minutes, f2c, first_crossing,
                               simulate, simulate_cn, temp_at, with_fit)
 from roastcmd.profiles import CUTS, DEFAULT_PROFILE, PROFILES, Cut, display_info, get_profile, plan_for
@@ -290,9 +290,9 @@ def test_sear_preheat_overlaps_rest():
 def test_recommendation_raises_when_behind_and_respects_limits():
     cen, truth = _truth_curve(r_mult=1.1, h_mult=0.8, oven=195)
     eng = _engine(dinner_h=4.0)  # tight dinner -> behind
-    for m in range(0, 100, 20):
+    for m in range(0, 140, 20):
         eng.add_reading(Reading(T0 + timedelta(minutes=m), "m1", ProbeRole.MEAT, round(cen[m]), "manual"))
-    p = eng.predict(T0 + timedelta(minutes=80))
+    p = eng.predict(T0 + timedelta(minutes=120))
     assert p.status == Status.BEHIND
     r = p.recommendation
     assert r is not None and r.oven_setpoint_f > 200
@@ -300,8 +300,38 @@ def test_recommendation_raises_when_behind_and_respects_limits():
     assert r.oven_setpoint_f % 5 == 0
     assert "gray" in r.gray_band_note.lower()
     # hysteresis: same state again -> same recommendation
-    p2 = eng.predict(T0 + timedelta(minutes=81))
+    p2 = eng.predict(T0 + timedelta(minutes=121))
     assert p2.recommendation.oven_setpoint_f == r.oven_setpoint_f
+
+
+def test_no_oven_advice_until_the_forecast_settles():
+    """On the first real cook the app said "lower to 170 F" 20 min in, then took it back."""
+    cen, _ = _truth_curve(r_mult=1.1, h_mult=0.8, oven=195)
+    eng = _engine(dinner_h=4.0)  # tight dinner: there is advice to give
+    advised = []
+    for m in range(0, 150, 5):
+        t = T0 + timedelta(minutes=m)
+        eng.add_reading(Reading(t, "m1", ProbeRole.MEAT, round(cen[m], 1), "manual"))
+        p = eng.predict(t)
+        waiting = any("Oven advice starts when" in n for n in p.notes)
+        if cen[m] < 40 + 0.15 * 78:
+            assert p.recommendation is None and p.status == Status.INSUFFICIENT_DATA, m
+            assert waiting == (m >= 20), m
+        if cen[m] > 40 + 0.25 * 78:
+            assert p.status != Status.INSUFFICIENT_DATA and not waiting, m
+            advised.append(p.recommendation.oven_setpoint_f)
+    assert max(advised) > 200
+
+
+def test_settling_waits_for_the_coolest_probe():
+    cen, _ = _truth_curve()
+    eng = _engine()
+    for m in range(0, 61, 10):
+        for pid, f in (("m1", cen[m]), ("m2", cen[m] + m * 0.5)):
+            eng.add_reading(Reading(T0 + timedelta(minutes=m), pid, ProbeRole.MEAT, float(f), "manual"))
+    settle = 40 + 0.2 * 78
+    assert cen[60] < settle - 3 and cen[60] + 30 > settle + 3
+    assert eng.predict(T0 + timedelta(minutes=60)).recommendation is None
 
 
 def test_status_classification():
@@ -527,6 +557,48 @@ def test_new_cook_second_profile_without_ribs(tmp_path, monkeypatch, capsys):
     assert "Profile: Test tenderloin" in out and " ribs" not in out
 
 
+# ---------------------------------------------------------------- top loin (boneless, flat)
+
+TOP_LOIN = Roast(4.79, 7.5, 18.5, bone_in=False, start_temp_f=38, cut="top_loin")
+
+
+def test_top_loin_published_time_is_in_range():
+    # published: a 4 lb strip roast takes 2 to 2.5 h at 225 F to a medium-rare pull. The estimate is on
+    # the early side of that (p50 is under 2 h), which is one reason the profile is experimental.
+    p10, _, p90 = planner.prior_cook_minutes(replace(TOP_LOIN, weight_lb=4.0, length_in=6.5), plan_for("top-loin-low-slow"), 225)
+    assert p10 < 120 < p90
+
+
+def test_top_loin_is_experimental_and_not_changed_by_default():
+    p = profiles.get_profile("top-loin-low-slow")
+    assert p.description.startswith("Experimental")
+    info = profiles.display_info(TOP_LOIN, plan_for(p.id))
+    assert (info["name"], info["cut_name"], info["safe_temp_f"]) == (p.name, "top loin roast", None)
+
+
+def test_top_loin_advice_has_no_rib_or_poultry_text():
+    eng = CookEngine(TOP_LOIN, plan_for("top-loin-low-slow"))
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=200))
+    for m, f in ((0, 38), (60, 70), (90, 92)):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "m", ProbeRole.MEAT, f, "manual"))
+    notes = eng.predict(T0 + timedelta(minutes=90)).notes
+    eng.add_event(PhaseEvent(T0 + timedelta(minutes=140), Phase.REST))
+    notes += eng.predict(T0 + timedelta(minutes=141)).notes
+    text = " ".join(notes).lower()
+    assert "sear ~5 min" in text
+    assert not any(w in text for w in ("rib", "bone", "breast", "thigh", "not safe"))
+
+
+def test_new_top_loin_cook_does_not_ask_about_ribs(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("roastcmd.cli.PROFILES", (profiles.get_profile("top-loin-low-slow"),))
+    roast, plan = _new_cook(
+        tmp_path, monkeypatch, ("Weight", "4.79"), ("Length", "7.5"), ("Girth", "18.5"), ("Core temp", ""),
+        ("Pull temp", ""), ("Cold oven", ""), ("Low-oven", ""), ("Dinner", ""), ("Convection", ""),
+        ("Rest uncovered", ""), ("Rest 20 min", ""), ("Label", ""))
+    assert plan == plan_for("top-loin-low-slow") and roast == TOP_LOIN
+    assert "half the height" in capsys.readouterr().out
+
+
 # ---------------------------------------------------------------- roast chicken (no sear, safe temperature)
 
 CHICKEN = Roast(4.5, 8.0, 17.0, bone_in=False, start_temp_f=38, cut="chicken")
@@ -652,3 +724,40 @@ def test_new_chicken_cook(tmp_path, monkeypatch, capsys):
     assert plan == plan_for("roast-chicken") and roast == CHICKEN
     out = capsys.readouterr().out
     assert "breast" in out and "no sear" in out
+
+
+# ---------------------------------------------------------------- oven offset with radio probes
+
+def _cycling_oven(every_min, end_min=120, offset=-5.0):  # stays clear of the -30 F door filter
+    amb = []
+    for i in range(int(end_min / every_min) + 1):
+        m = i * every_min
+        amb.append((T0 + timedelta(minutes=m), 200 + offset + 18 * np.sin(2 * np.pi * m / 14)))
+    return amb
+
+
+def test_radio_offset_is_the_mean_of_the_thermostat_cycle():
+    """Ten radio packets cover two minutes: the offset used to swing with the thermostat."""
+    amb, seen = _cycling_oven(0.2), []
+    for m in range(60, 120, 2):
+        s = OvenSchedule(T0, [(T0, 200.0)], ambient=[a for a in amb if a[0] <= T0 + timedelta(minutes=m)])
+        seen.append(ambient_offset(s, np.full(200, 200.0)))
+    # 45 min is not a whole number of cycles, so a little of the +/-18 F swing is left
+    assert max(abs(x + 5) for x in seen) < 9
+    short = [ambient_offset(OvenSchedule(T0, [(T0, 200.0)], ambient=amb[:m * 5]), np.full(200, 200.0), window_min=0)
+             for m in range(60, 120, 2)]
+    assert max(short) - min(short) > 25  # what it did before
+
+
+def test_sparse_manual_offset_still_uses_the_last_ten_readings():
+    amb = _cycling_oven(20, end_min=400)
+    s = OvenSchedule(T0, [(T0, 200.0)], ambient=amb)
+    want = float(np.median([f - 200 for _, f in amb[-10:]]))
+    assert ambient_offset(s, np.full(500, 200.0)) == pytest.approx(want)
+
+
+def test_radio_readings_do_not_change_the_simulated_cook():
+    a, b = make_cook(101), make_cook(101, radio=True)
+    assert (a.truth_pull, a.roast, a.plan) == (b.truth_pull, b.roast, b.plan)
+    amb = [r.t for r in b.readings if r.role == ProbeRole.AMBIENT]
+    assert max(y - x for x, y in zip(amb, amb[1:])) <= timedelta(seconds=13)

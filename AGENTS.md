@@ -12,6 +12,7 @@ Python 3.14.
 python -m pip install -r requirements.txt
 python -m pytest                           # must pass before a PR
 python -m roastcmd.backtest                # prediction accuracy on 40 synthetic cooks
+python -m roastcmd.backtest --radio        # the same cooks with radio probes (slow: minutes)
 python -m roastcmd.server --demo --open    # simulated cook in the browser, no hardware
 ```
 
@@ -33,6 +34,10 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 - **`data/` is local.** Cook logs and the probe map are gitignored; do not commit them.
 - **Engine changes need numbers.** If a change touches the heat model, fitter or planner, run
   the backtest before and after and put both results in the PR.
+
+## Adding a cook profile
+
+Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, and building the 3D model.
 
 ## Branches and pull requests
 

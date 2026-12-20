@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast
+from .spikes import drop_spikes
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent / "data" / "cooks"
 
@@ -29,6 +30,9 @@ def roast_from_dict(d: dict[str, Any]) -> Roast:
 def plan_to_dict(p: CookPlan) -> dict[str, Any]:
     d = asdict(p)
     d["dinner_time"] = p.dinner_time.isoformat() if p.dinner_time else None
+    d["cookers"] = {phase.value: cooker_id for phase, cooker_id in p.cookers}
+    if not d["cookers"]:
+        del d["cookers"]  # cooks that name no cooker are saved and sent as before
     return d
 
 
@@ -38,6 +42,7 @@ def plan_from_dict(d: dict[str, Any]) -> CookPlan:
     # cooks saved before rest_uncovered existed: the rest style followed the oven start
     d.setdefault("rest_uncovered", d.get("cold_start", False))
     d["dinner_time"] = _dt(d.get("dinner_time"))
+    d["cookers"] = tuple((Phase(phase), cooker_id) for phase, cooker_id in (d.get("cookers") or {}).items())
     return CookPlan(**d)
 
 
@@ -139,7 +144,8 @@ class CookStore:
             raise FileNotFoundError(f"No cook {cid!r} in {self.root}")
         roast = roast_from_dict(json.loads((d / "roast.json").read_text(encoding="utf-8")))
         plan = plan_from_dict(json.loads((d / "plan.json").read_text(encoding="utf-8")))
-        readings = [reading_from_dict(x) for x in self._read_jsonl(d / "readings.jsonl")]
+        # cooks logged before the live filter existed can hold spikes
+        readings = drop_spikes(reading_from_dict(x) for x in self._read_jsonl(d / "readings.jsonl"))
         events = [event_from_dict(x) for x in self._read_jsonl(d / "events.jsonl")]
         return roast, plan, readings, events
 

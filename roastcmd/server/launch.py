@@ -10,6 +10,7 @@ import webbrowser
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 
+from ..archive import own_cooks
 from ..models import Phase
 from ..store import CookStore
 
@@ -47,8 +48,8 @@ def port_in_use(port: int, host: str = "127.0.0.1") -> bool:
 
 
 def unfinished_cook(store: CookStore, now: datetime | None = None, max_age_h: float = 24) -> str | None:
-    """The most recent cook, if it went in the oven in the last day and never reached `done`."""
-    cooks = store.list_cooks()
+    """The most recent cook recorded here, if it went in the oven in the last day and never reached `done`."""
+    cooks = own_cooks(store)
     if not cooks:
         return None
     try:
