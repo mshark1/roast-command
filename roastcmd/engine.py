@@ -25,8 +25,8 @@ import numpy as np
 from . import planner
 from .fit import NFIX, PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C, Fitter, FitResult, Obs, bin_readings, structural_sd_min, t0_prior
 from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
-from .oven import OvenSchedule, air_series
-from .profiles import fixed_carryover_f, safe_temp_f, two_spots
+from .oven import OvenSchedule, air_series, oven_check
+from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, two_spots
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in,
                       roast_geometry, simulate, temp_at)
 
@@ -147,7 +147,8 @@ class CookEngine:
         notes = [f"Not in the oven yet. Uncalibrated estimate at {plan.low_oven_f:.0f} F "
                  f"({planner.oven_start_text(plan)}): "
                  f"{_hm(q[1])} (80% range {_hm(q[0])}-{_hm(q[2])}) from start temp "
-                 f"{(start_f if start_f is not None else 38):.0f} F."]
+                 f"{(start_f if start_f is not None else 38):.0f} F.",
+                 oven_check(plan, self.readings, now)[1]]
         pull = now + timedelta(minutes=q[1])
         rec = None
         tgt = planner.target_pull_time(plan)
@@ -175,7 +176,7 @@ class CookEngine:
                             f"{' (turn the oven on now)' if plan.cold_start else ''}{ok}",
                             f"At {plan.low_oven_f:.0f} F you'd need to have started at {put:%H:%M}.",
                             "Hotter oven = thicker gray (overcooked) band under the crust."
-                            if o["oven_f"] > plan.low_oven_f and planner.shows_gray_band(plan) else "")
+                            if o["oven_f"] > plan.low_oven_f and planner.shows_gray_band(plan, self.roast.cut) else "")
         return Prediction(
             computed_at=now, status=status, pull_time=pull,
             pull_time_lo=now + timedelta(minutes=q[0]), pull_time_hi=now + timedelta(minutes=q[2]),
@@ -336,12 +337,12 @@ class CookEngine:
             self._last_rec_sp = None  # user changed the oven: start fresh
         outcome = self._outcome_fn(fc, now, median_shift)
         rec = None if pull_now else planner.recommend(plan, now, current_sp, pull, float(p50), outcome,
-                                                      self._last_rec_sp, settled)
+                                                      self._last_rec_sp, settled, cut=self.roast.cut)
         if rec is not None and rec.oven_setpoint_f != current_sp:
             self._last_rec_sp, self._last_rec_from_sp = rec.oven_setpoint_f, current_sp
         elif rec is not None:
             self._last_rec_sp = None
-        if rec is not None and not rec.gray_band_note and planner.shows_gray_band(plan):
+        if rec is not None and not rec.gray_band_note and planner.shows_gray_band(plan, self.roast.cut):
             o = outcome(current_sp)
             rec.gray_band_note = f"Est. gray band (>{planner.GRAY_BAND_THRESHOLD_F:.0f} F) at {current_sp:.0f} F: ~{o.gray_band_in:.2f} in."
 
@@ -501,8 +502,7 @@ class CookEngine:
         done = self.phase_start(Phase.DONE) or sear + timedelta(minutes=plan.sear_min)
         return pre, sear, done
 
-    @staticmethod
-    def _safe_note(meat: list[Reading], safe: float) -> str:
+    def _safe_note(self, meat: list[Reading], safe: float) -> str:
         """Has the coolest meat probe reached the safe temperature since the pull?"""
         peaks: dict[str, float] = {}
         for r in meat:
@@ -510,11 +510,11 @@ class CookEngine:
         low = min(peaks.values(), default=None)
         if low is None or low < safe:
             seen = "no reading since the pull" if low is None else f"peak so far {low:.0f} F"
-            return (f"NOT SAFE YET: {seen}, needs {safe:.0f} F. Check the thickest breast and thigh before "
+            return (f"NOT SAFE YET: {seen}, needs {safe:.0f} F. Check {safe_spot(self.roast.cut)} before "
                     "carving; if it stalls, put it back in the oven.")
         if len(peaks) > 1:
             return f"Reached {safe:.0f} F at all {len(peaks)} meat probes."
-        return f"Reached {safe:.0f} F at the probe. Check the thigh too before carving."
+        return f"Reached {safe:.0f} F at the probe." + (" Check the thigh too before carving." if two_spots(self.roast.cut) else "")
 
     def _carryover_peak(self, pull: datetime) -> tuple[str, float] | None:
         """(pull probe id, predicted peak F at that probe) for a roast pulled at `pull`.

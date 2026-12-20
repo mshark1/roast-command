@@ -1,6 +1,6 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY } from './state.js';
-import { command, bindControlVisibility } from './commands.js';
+import { command, bindControlVisibility, relinkButtons, bindRelinkButtons } from './commands.js';
 import { MIN, T, $, esc, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
 import { initAlerts, soundApi } from './alerts.js';
@@ -121,8 +121,9 @@ function recentNotices() { return V.notices.filter(n => Date.now() - n.rx < 15 *
 // and warn/alarm notes as one-line annunciators; info notes only go to the log ticker
 function renderAdvice(d) {
   const { P, st } = d;
-  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(esc).concat(recentNotices().filter(n => n.level === 'alarm').map(n => esc(n.text)));
-  $('alarm').innerHTML = alarms.length ? `<div class="alarmcard">${alarms.map(a => `<b>${a}</b>`).join('')}</div>` : '';
+  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(a => `<b>${esc(a)}</b>`)
+    .concat(recentNotices().filter(n => n.level === 'alarm' && !n.answered).map(n => `<b${n.relink ? ' class="ask"' : ''}>${esc(n.text)}${relinkButtons(n, st.can_control)}</b>`));
+  $('alarm').innerHTML = alarms.length ? `<div class="alarmcard">${alarms.join('')}</div>` : '';
   const r = P.recommendation;
   const recKey = r ? r.action + '|' + r.oven_setpoint_f : '';
   const showRec = !!r && recKey !== dismissedRec;
@@ -186,7 +187,7 @@ function renderRoast(d, full) {
   // compact depth figures (overlay, top-left of the 3D view): surface -> center strip + numbers
   if (prof.length) {
     const radius = (roast.girth_in || 20) / (2 * Math.PI);
-    const showGray = pt == null || pt < 145;   // past that the whole roast is above it (planner.shows_gray_band)
+    const showGray = (pt == null || pt < 145) && !d.st.profile?.safe_temp_f;   // beef only: same rule as planner.shows_gray_band, from the cut
     const gray = prof.filter(([, t]) => t >= 140).pop();
     $('figs').innerHTML = `<i class="g" style="background:linear-gradient(90deg,${prof.map(([dd, t]) => heat(t, colorStops) + ' ' + (dd * 100).toFixed(0) + '%').join(',')})"></i>`
       + (held ? '<span>LAST MODEL</span>' : '') + `<span>SURF <b>${f0(prof[0][1])}°</b></span>${showGray ? `<span>GRAY&gt;140° <b>${gray ? (gray[0] * radius).toFixed(1) : '0'} in</b></span>` : ''}<span>1 IN <b>${f0(profileAt(prof, 1 / radius))}°</b></span><span>CTR <b>${f1(prof[prof.length - 1][1])}°</b></span>`;
@@ -554,5 +555,6 @@ document.addEventListener('visibilitychange', wake); wake();
 renderLegend();
 initAlerts(store, { mount: document.querySelector('header.top'), keyClass: 'tbtn' });
 initSettings({ mount: document.querySelector('header.top'), keyClass: 'tbtn', sound: soundApi });
+bindRelinkButtons($('alarm'));
 $('fsBtn').before(document.querySelector('header.top .snd'));
 store.start();

@@ -1,6 +1,6 @@
 // Phone status view (mock-up mobile.html) on the shared data layer. Read-only unless the key grants control.
 import { store } from './state.js';
-import { command } from './commands.js';
+import { command, relinkButtons, bindRelinkButtons } from './commands.js';
 import { initAlerts, soundApi } from './alerts.js';
 import { initSettings } from './settings.js';
 import { initWake } from './wake.js';
@@ -65,8 +65,8 @@ function render() {
   sv += `<path d="${FACE}" fill="none" stroke="#5a2f17" stroke-width="4"/>${roast.bone_in !== false ? '<ellipse cx="124" cy="96" rx="12" ry="7" fill="#efe4cc"/>' : ''}<circle cx="82" cy="64" r="4" fill="${C('--p1')}" stroke="#0b0e12" stroke-width="2"/>`;
   $('slice').innerHTML = sv;
   // alarm
-  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').concat(V.notices.filter(n => n.level === 'alarm' && Date.now() - n.rx < 15 * 60000).map(n => n.text));
-  $('alarm').innerHTML = alarms.map(a => `<div class="alarm">${esc(a)}</div>`).join('');
+  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(esc).concat(V.notices.filter(n => n.level === 'alarm' && !n.answered && Date.now() - n.rx < 15 * 60000).map(n => esc(n.text) + relinkButtons(n, st.can_control)));
+  $('alarm').innerHTML = alarms.map(a => `<div class="alarm">${a}</div>`).join('');
   renderNext(d);
   // probes
   const col = {}; d.meat.forEach((p, i) => { col[p.probe_id] = C(i ? '--p2' : '--p1'); });
@@ -89,12 +89,12 @@ let armed = '';
 function renderNext(d) {
   const { st, P, plan } = d, t = d.pt.t, r = P.recommendation;
   let k = 'Next', a, why = '', gb = '', btns = '', info = true;
+  const safe = st.profile?.safe_temp_f, spot = st.profile?.safe_spot || 'the thickest part', cap = s => s[0].toUpperCase() + s.slice(1);
   if (r && (d.phase === 'setup' || d.phase === 'low_roast')) { k = 'Recommendation'; a = r.action; why = r.reason; gb = r.gray_band_note; info = /^keep/i.test(r.action); }
   else if (d.phase === 'rest' && !hasSear(plan)) {
-    const safe = st.profile?.safe_temp_f;
     a = `Rest until ${ampm(restEnd(st, d.pt))}, then carve`;
-    if (safe) why = `Leave the probe in. The thickest breast and thigh must read ${f0(safe)}°F before carving; if it stalls, put it back in the oven.`;
-  } else if (d.phase === 'rest') { a = `Heat the oven to ${f0(plan.sear_oven_f)}°F now`; why = `It preheats while the roast rests ${restStyle(plan)}, probe in. Pull the probe before the sear.`; }
+    if (safe) why = `Leave the probe in. ${cap(spot)} must read ${f0(safe)}°F before carving; if it stalls, put it back in the oven.`;
+  } else if (d.phase === 'rest') { a = `Heat the oven to ${f0(plan.sear_oven_f)}°F now`; why = `It preheats while the roast rests ${restStyle(plan)}, probe in. Pull the probe before the sear.` + (safe ? ` ${cap(spot)} must read ${f0(safe)}°F before carving.` : ''); }
   else if (d.phase === 'sear_preheat') { a = `Roast back in at ${ampm(t.sear)}`; why = 'When the oven reaches sear temperature.'; info = false; }
   else if (d.phase === 'sear') { a = `Out at ${ampm(t.done)}`; why = `${f0(plan.sear_min)} min sear for the crust.`; }
   else if (d.phase === 'done') { a = 'Carve and serve'; why = st.peak_temp_f != null ? `Expected peak if left to rest: ${f1(st.peak_temp_f)}°F.` : ''; }
@@ -157,4 +157,5 @@ new ResizeObserver(() => { if (V.state && V.state.cook_id) draw(derive()); }).ob
 initWake(store, { mount: document.querySelectorAll('.ph .bar')[1] });
 initAlerts(store, { mount: document.querySelectorAll('.ph .bar')[1], group: true });
 initSettings({ mount: document.querySelectorAll('.ph .bar')[1], group: true, sound: soundApi });
+bindRelinkButtons($('alarm'));
 store.start();

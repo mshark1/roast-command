@@ -243,7 +243,7 @@ def schedule(now: datetime, pred: dict | None) -> list[dict]:
 def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
     if not cook:
         s = {"now": iso(now), "speed": 1, "mode": "demo", "can_control": True, "cook_id": None,
-             "phase": None, "oven_setpoint_f": None, "roast": None, "plan": None, "profile": None, "events": [],
+             "cook_name": None, "phase": None, "oven_setpoint_f": None, "roast": None, "plan": None, "profile": None, "events": [],
              "prediction": None, "prediction_history": [], "probes": [], "schedule": [],
              "radio": {"enabled": True, "running": False, "gain": 30, "last_packet": None},
              "peak_temp_f": None}
@@ -261,7 +261,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
     last_pkt = [r for r in ALL_READ if r.t <= now]
     s = {
         "now": iso(now), "speed": 1, "mode": "demo", "can_control": True, "cook_id": COOK_ID,
-        "phase": ph.value, "oven_setpoint_f": sp_at(now),
+        "cook_name": display_info(roast, plan)["name"], "phase": ph.value, "oven_setpoint_f": sp_at(now),
         "roast": dc(roast), "plan": plan_to_dict(plan), "profile": display_info(roast, plan),
         "events": [dc(e) for e in events_all if e.t <= now],
         "prediction": pred,
@@ -310,9 +310,11 @@ def main():
     msgs.insert(idx, {"at": iso(stale_t), "msg": {"type": "state", "state": state(stale_t, with_readings=False)}})
     for nt, nid, lvl, txt in ((DROP_A + timedelta(minutes=3), "drop", "warn", "tp08s-2 silent for 3 min (radio dropout?)"),
                               (DROP_B + timedelta(seconds=30), "relink", "info", "Radio relinked tp08s-2 after a channel hop")):
-        msgs.append({"at": iso(nt), "msg": {"type": "notice", "id": nid, "level": lvl, "text": txt, "t": iso(nt)}})
+        msgs.append({"at": iso(nt), "msg": {"type": "notice", "id": nid, "level": lvl, "text": txt, "t": iso(nt),
+                                            "cook_id": COOK_ID, "cook_name": display_info(roast, plan)["name"]}})
     msgs.append({"at": iso(DONE_T + timedelta(minutes=3)), "msg": {"type": "notice", "id": "radio-stop", "level": "alarm",
-                 "text": "Radio stopped: rtl_433 exited (dongle unplugged?)", "t": iso(DONE_T + timedelta(minutes=3))}})
+                 "text": "Radio stopped: rtl_433 exited (dongle unplugged?)", "t": iso(DONE_T + timedelta(minutes=3)),
+                 "cook_id": None, "cook_name": None}})
     # readings inside the stale window must be emitted in time order
     msgs.sort(key=lambda m: m["at"])
     (OUT / "cook_timeline.json").write_text(json.dumps({
