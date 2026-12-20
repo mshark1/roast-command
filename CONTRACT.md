@@ -21,6 +21,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
 | `roastcmd/session.py`, `roastcmd/limits.py`, `roastcmd/server/` | server agent | Shared cook session (CLI + server), local web server, demo mode |
+| `roastcmd/debrief.py`, `roastcmd/server/debrief_routes.py`, `web/debrief.html` | server agent | Past cooks: list, debrief computed from a saved cook, notes |
 | `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone pages |
 | `web/roast3d/`, `web/vendor/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `tests/` | each agent, `tests/test_<area>.py` | pytest |
@@ -39,5 +40,8 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   `CookEngine(roast, plan)`, `.add_reading(r)`, `.add_event(e)`, `.predict(now) -> Prediction`.
 - Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
-  `events.jsonl`, `predictions.jsonl`. Every cook gets logged so it can be replayed in the backtester.
+  `events.jsonl`, `predictions.jsonl`, and `notes.txt` once someone writes a note. Every cook gets logged so it can be replayed in the backtester.
+- Forecast accuracy of a cook is one number: `debrief.debrief(store, cook_id)["accuracy"]["error_min"]`, the signed error
+  (forecast minus actual, minutes) of the last forecast made at or before halfway between roast in and the logged pull.
+  It reads the forecasts shown on the day, and is None without a pull. The debrief is computed when opened, never saved.
 - Server <-> browser: see `docs/VIEW_STATE.md`.

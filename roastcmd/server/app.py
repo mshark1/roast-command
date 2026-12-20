@@ -25,6 +25,7 @@ from ..limits import check_cook, check_when
 from ..models import CookPlan, Phase, Roast
 from ..session import PROBES, CookSession, RadioError, RealClock
 from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
+from .debrief_routes import add_debrief_routes
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB_DIR = ROOT / "web"
@@ -517,6 +518,8 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
             hub.clients.pop(ws, None)
             for tk in tasks:
                 tk.cancel()
+
+    add_debrief_routes(app, hub, lambda request: has_key(key_of(request)), j)
 
     assets_dir.mkdir(exist_ok=True)
     app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")

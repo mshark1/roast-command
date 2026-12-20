@@ -52,7 +52,8 @@ At startup the server prints:
 
 Open the control URL on the device you will command from (the laptop or your phone). Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
-`--key` to fix it. Pages: `/` command center, `/setup.html`, `/phone.html`, `/assets/...`.
+`--key` to fix it. Pages: `/` command center, `/setup.html`, `/phone.html`,
+`/debrief.html` (past cooks), `/assets/...`.
 
 ## Phones on the LAN, and Windows Firewall
 
