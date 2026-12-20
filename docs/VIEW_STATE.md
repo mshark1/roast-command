@@ -104,9 +104,6 @@ Notes for page builders:
 * `prediction.notes` are plain strings. A note starting with "PULL NOW" is an alarm. Notes
   starting with "NOT SAFE" (poultry below its safe temperature) and ones that mention "off-center",
   "hot" or "cold" are warnings. Pages must always show a "NOT SAFE" note, whatever else they cap.
-* In the `setup` phase the last note compares the oven probe with the start the plan assumes (`oven.oven_check`). It
-  is a warning when a cold-start oven is already hot, or a preheated one is holding away from its set point. When a
-  preheated oven becomes ready, the server also sends one `warn` notice, so the pages chime.
 * `peak_temp_f` is a prediction for the coolest meat probe, in every phase: label it "expected", not
   "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   raised if that probe reads higher during the rest; sear readings do not count. It is null for cuts
@@ -114,6 +111,9 @@ Notes for page builders:
 * `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`. It stays `insufficient_data`, with no
   `recommendation`, until the coolest meat probe is a fifth of the way from its start to the pull temp;
   a note says at what temperature advice starts.
+* In the `setup` phase the last note compares the oven probe with the start the plan assumes (`oven.oven_check`). It
+  is a warning when a cold-start oven is already hot, or a preheated one is holding away from its set point. When a
+  preheated oven becomes ready, the server also sends one `warn` notice, so the pages chime.
 
 ## Commands (need the control key)
 
