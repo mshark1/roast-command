@@ -68,6 +68,7 @@ CASES = [
     ("phone.html", 390, 844),
     ("setup.html", 1280, 900),
     ("sounds.html", 1280, 900),
+    ("sonar-lab.html", 1280, 900),
 ]
 
 

@@ -12,7 +12,7 @@ function env(ctx, g, t, peak, attack, dur) {
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 }
 
-function osc(ctx, out, { type = 'sine', f, f2 = null, at = 0, dur = 0.3, gain = 0.25, attack = 0.01, vib = 0, lp = 0 }) {
+export function osc(ctx, out, { type = 'sine', f, f2 = null, at = 0, dur = 0.3, gain = 0.25, attack = 0.01, vib = 0, lp = 0 }) {
   const t = ctx.currentTime + at;
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = type;
@@ -40,7 +40,7 @@ function echoBus(ctx) {
 
 
 // filtered noise burst: whoosh (bandpass sweep) or radio squelch (short, bright)
-function noise(ctx, out, { at = 0, dur = 0.4, gain = 0.15, f = 1200, f2 = null, q = 1.2, attack = 0.01 }) {
+export function noise(ctx, out, { at = 0, dur = 0.4, gain = 0.15, f = 1200, f2 = null, q = 1.2, attack = 0.01 }) {
   const t = ctx.currentTime + at, n = Math.ceil(ctx.sampleRate * (dur + 0.1));
   const buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
@@ -120,17 +120,22 @@ const buses = new WeakMap();
 // -32 / -26 / -25 LUFS (the Plain set's levels) and switching sets doesn't change how loud an alarm is.
 const TRIM_DB = { sonar: [-1.2, 1.5, 1.3], command: [3.6, 2.2, 4.5] };   // plain is the reference
 const bursts = new WeakMap();   // ctx -> the gain nodes of bursts that may still be sounding
-// Plays one phrase and returns its gain node. Every sound of the phrase goes through that node, so stopAll can fade it out.
+// Plays one of a set's sounds.
 export function play(ctx, level, set = currentSet()) {
   const s = SETS[set] || SETS.plain;
-  let out = ctx.destination;
-  if (set !== 'plain') { if (!buses.has(ctx)) buses.set(ctx, echoBus(ctx)); out = buses.get(ctx); }
   const trim = (TRIM_DB[set] || [0, 0, 0])[['info', 'warn', 'alarm'].indexOf(level)] || 0;
+  return playPhrase(ctx, s[level], trim, set !== 'plain');
+}
+
+// Plays one phrase and returns its gain node. Every sound of the phrase goes through that node, so stopAll can fade it out.
+export function playPhrase(ctx, phrase, trim = 0, echo = true) {
+  let out = ctx.destination;
+  if (echo) { if (!buses.has(ctx)) buses.set(ctx, echoBus(ctx)); out = buses.get(ctx); }
   const g = ctx.createGain(); g.gain.value = 10 ** (trim / 20); g.connect(out);
   if (!bursts.has(ctx)) bursts.set(ctx, new Set());
   const live = bursts.get(ctx); live.add(g);
   setTimeout(() => live.delete(g), 5000);   // longest phrase plus its echo
-  s[level](ctx, g);
+  phrase(ctx, g);
   return g;
 }
 

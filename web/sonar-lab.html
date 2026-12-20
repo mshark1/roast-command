@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sonar alarm options</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/command.css">
+<style>
+  body{padding:2em;max-width:52em;margin:0 auto;overflow:auto}
+  h1{font-size:1.6em;margin:0 0 .3em} p{color:var(--ink2);margin:.2em 0 1em}
+  .row{border:1px solid #2a323c;border-radius:6px;padding:.8em 1em;margin:0 0 .6em;display:flex;gap:.8em;align-items:center}
+  .row.on{border-color:var(--accent,#338ced);background:#0f1822}
+  .row div{flex:1} .row b{display:block} .row small{color:var(--ink2)}
+  button{font:inherit;padding:.55em 1.1em;border-radius:4px;border:1px solid #3a4450;background:#151b22;color:var(--ink);cursor:pointer}
+  #stop{position:sticky;top:.5em;margin:0 0 1em}
+</style>
+</head>
+<body>
+<h1>Sonar alarm options</h1>
+<p>Starting a sound stops the one before it. Repeat plays it every 6 seconds, as a real alarm does.</p>
+<button id="stop">Stop</button>
+<div id="rows"></div>
+<script type="module">
+import { play, playPhrase, stopAll } from './js/soundsets.js';
+import { ALARMS } from './js/sonar-alarms.js';
+let ctx = null, timer = null;
+const rows = [
+  { id: 'current', name: 'Current Sonar alarm', note: 'for comparison: quickening pings, then a low horn', run: c => play(c, 'alarm', 'sonar') },
+  ...ALARMS.map((a, i) => ({ ...a, name: `${i + 1}. ${a.name}`, run: c => playPhrase(c, a.play, a.trim) })),
+  { id: 'warn', name: 'Sonar warn', note: 'for comparison: the alarm should feel more urgent than this', run: c => play(c, 'warn', 'sonar') },
+];
+document.getElementById('rows').innerHTML = rows.map(r => `<div class="row" data-id="${r.id}"><div><b>${r.name}</b><small>${r.note}</small></div>
+  <button data-mode="once">Play</button><button data-mode="repeat">Repeat</button></div>`).join('');
+function stop() {
+  clearInterval(timer); timer = null; stopAll(ctx);
+  document.querySelectorAll('.row.on').forEach(e => e.classList.remove('on'));
+}
+document.getElementById('stop').onclick = stop;
+document.getElementById('rows').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  stop();
+  ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === 'suspended') await ctx.resume();
+  const el = b.closest('.row'), r = rows.find(x => x.id === el.dataset.id);
+  el.classList.add('on');
+  r.run(ctx);
+  if (b.dataset.mode === 'repeat') timer = setInterval(() => r.run(ctx), 6000);
+});
+</script>
+</body>
+</html>
