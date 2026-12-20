@@ -9,7 +9,7 @@ Install once: `pip install -r requirements.txt` (FastAPI + uvicorn).
 | What | Command |
 |---|---|
 | Live cook with the ThermoPro probes | `python -m roastcmd.server --radio` (add `--gain 49.6` if the TP-07S drops out) |
-| Resume the latest cook recorded here (or a given one) | `python -m roastcmd.server --radio --resume [COOK_ID]` |
+| Resume the latest cook recorded here (or the given ones) | `python -m roastcmd.server --radio --resume [COOK_ID ...]` |
 | Demo: synthetic 4-rib, cold-start 250 F cook at 60x | `python -m roastcmd.server --demo [--speed 60] [--seed 7] [--loop]` |
 | Replay a recorded cook | `python -m roastcmd.server --replay COOK_ID [--speed 60]` |
 
@@ -21,6 +21,24 @@ Live mode without `--resume` starts with no cook (`cook_id: null`); start one fr
 page (`POST /api/cook`). The radio starts with the cook, and readings go to
 `data/cooks/<id>/` exactly as with the CLI. If rtl_433 fails, the server keeps running: you get
 a notice, `radio.running` turns false, and manual readings still work.
+
+## Several cooks at once
+
+Starting or resuming a cook adds it to the ones already running; it no longer replaces them
+(a cook that is already `done` is closed then). Each cook has its own commands, state, socket and
+forecast schedule, so a slow forecast for one never delays the other (`docs/VIEW_STATE.md`,
+"Several cooks"). `GET /api/overview` lists the active cooks; `POST /api/cooks/{id}/close` stops
+holding one without changing its files.
+
+Today's pages do not take a cook id yet. They work as before while one cook is active. With two,
+their requests get a 409 listing the cook ids, and the pages show nothing until one cook is closed.
+
+**Radio, for now:** one rtl_433 per server, run by the first cook started with `--radio`. Later cooks
+get a notice and take manual readings until that cook is closed; the radio does not move to
+them. Sharing the radio between cooks and assigning probes to them is #98.
+
+After a restart, `--resume A B` (or `--ask-resume`, which offers every unfinished cook from the last
+24 h) brings back several cooks.
 
 Demo mode drives `sim.make_cook` through the same session on a virtual clock. Readings arrive as
 if from the radio (`tp08s-1`, `tp08s-2`, `tp07s-1`, source `sim`), and the phase events fire on
@@ -52,7 +70,7 @@ control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 ## Desktop launcher and staying awake
 
 `Roast Command.cmd` runs `python -m roastcmd.server --radio --ask-resume --open`: it offers to
-resume a cook from the last 24 h that never reached `done`, and opens the control page.
+resume the cooks from the last 24 h that never reached `done`, and opens the control page.
 
 It uses `py -3.14`, not `python`: in a terminal where another project's virtual environment is
 active, `python` is that environment's and fails with `No module named 'fastapi'`.
@@ -89,7 +107,7 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
 
 ## Behavior notes
 
-* Predictions: live, at most every 30 s or right after a command. Demo and replay, every
+* Predictions, for each cook on its own: live, at most every 30 s or right after a command. Demo and replay, every
   virtual minute. `prediction_history` keeps one point per 5 (virtual) minutes. Resuming a cook
   refills it from `predictions.jsonl`. Nothing is added once the cook is done.
 * Readings go out in batches, at most once a second. `state` goes out on every change and at
