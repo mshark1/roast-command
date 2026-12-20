@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import math
 import secrets
 import threading
@@ -222,6 +223,16 @@ class Hub:
     def add_session(self, s: CookSession) -> None:
         """Make `s` an active cook. It replaces a session of the same cook, and cooks already
         done are closed, as starting a new cook did when the server held one."""
+        self._insert(s)
+        self._settle_new(s)
+
+    def _settle_new(self, s: CookSession) -> None:
+        """After `_insert`, outside the hub lock: it takes cooks' locks."""
+        if self.radio is not None:
+            self.start_radio()
+            self._refresh_probes(s.cid)
+
+    def _insert(self, s: CookSession) -> None:
         with self._mx:
             now = self.now()
             for cid, sl in list(self.slots.items()):
@@ -236,9 +247,6 @@ class Hub:
             s.add_listener(lambda ev, sl=sl: self._on_event(sl, ev))  # before readings can be routed to it
             self.slots[s.cid] = sl
             self._roster_changed = True
-        if self.radio is not None:
-            self.start_radio()
-            self._refresh_probes(s.cid)
 
     def _drop(self, cid: str) -> CookSession | None:
         """Take a cook out of the hub (call with `_mx` held). Since the radio moved to the hub, a
@@ -275,7 +283,7 @@ class Hub:
     # ------------------------------------------------------------------ radio
     def start_radio(self) -> None:
         """Start the one rtl_433 if it is not running. A failure is a notice: manual entry still works."""
-        if self.radio is None or self.radio.running:
+        if self.radio is None or (self.radio.running and self.radio.check()):
             return
         try:
             self.radio.start(self._on_radio_reading, on_watch=self._check_probes)
@@ -304,8 +312,11 @@ class Hub:
             except OSError:
                 pass
             return
-        for s in to:
-            s.ingest_reading(r)
+        for s in to:  # one cook failing must not cost the next cook sharing an air probe its reading
+            try:
+                s.ingest_reading(r)
+            except Exception as e:
+                print(f"  ! radio reading for {s.cid}: {type(e).__name__}: {e}")
 
     def _check_probes(self) -> None:
         for s in self.sessions:
@@ -404,7 +415,25 @@ class Hub:
             now_held = [c for c in self.assignments.holders(pid) if c in self.slots]
         for c in set(before) | set(now_held):
             self._refresh_probes(c)
-        return (f"{pid} now in {', '.join(now_held)}" if now_held else f"{pid} is unassigned"), now_held
+        msg = f"{pid} now in {', '.join(now_held)}" if now_held else f"{pid} is unassigned"
+        for c in [c for c in before if c not in self.assignments.holders(pid) and c in self.slots]:
+            note = self._tell_moved(c, pid, now_held[0] if now_held else None)
+            if action == "remove" and roles[pid] == "meat":
+                msg += ". " + note
+        return msg, now_held
+
+    def _tell_moved(self, cid: str, pid: str, to: str | None) -> str:
+        """A notice on the cook that lost a probe, so the person watching it knows why it went quiet."""
+        with self._mx:
+            sl = self.slots.get(cid)
+            other = self.slots.get(to).name if to in self.slots else to
+            meat = self.radio is not None and self.radio.roles().get(pid) == "meat"
+        where = f"moved to {other}" if to else "was removed"
+        text = f"{pid} {where}. " + (f"{sl.name if sl else cid}'s pull no longer waits for that probe: check that spot "
+                                    "by hand before you pull." if meat else "This cook no longer gets its readings.")
+        if sl is not None:
+            self._cook_notice(sl, text, "warn" if meat else "info")
+        return text
 
     def _on_event(self, sl: Slot, ev: dict) -> None:
         with self._mx:
@@ -706,21 +735,36 @@ class Hub:
         profiles.check_cut(roast.cut)
         check_cook(roast, plan)
         eng = CookEngine(roast, plan)  # rejects a bad roast, so build it before anything is on disk
-        with self._mx:  # no other cook may claim the probes between the check and the assignment
+        # One hub lock from the probe check to the assignment, so no other cook can claim the probes in
+        # between, and the cook is in `slots` before it holds them: no reading falls in a gap.
+        with self._mx:
             claims = self._probe_claims(body)
             cid = self.store.create(roast, plan, now, str(body.get("label") or ""))
-            lost = [c for pid, how in claims for c in self._give(pid, cid, how, now)]
+            try:
+                s = CookSession(self.store, cid, eng, clock=self.clock)
+            except Exception:
+                shutil.rmtree(self.store.path(cid), ignore_errors=True)  # no half-made cook to resume
+                raise
+            self._insert(s)
+            lost = [(pid, c) for pid, how in claims for c in self._give(pid, cid, how, now)]
             if self.radio is not None:
                 self.assignments.choose(cid, [pid for pid, _ in claims], now)
         # Outside the hub lock: it takes cooks' locks, and a cook's lock is never held while waiting for it.
-        self.add_session(CookSession(self.store, cid, eng, clock=self.clock))
-        for c in set(lost):
+        self._settle_new(s)
+        for pid, c in lost:
+            if c in self.slots:
+                self._tell_moved(c, pid, cid)
+        for c in {c for _, c in lost}:
             self._refresh_probes(c)
         return cid
 
     def resume(self, cid: str | None) -> str:
+        return self.resume_cook(cid)[0]
+
+    def resume_cook(self, cid: str | None) -> tuple[str, list[str]]:
         """Make a saved cook active again, alongside any others. A cook that is already active is left
-        as it is: a second session would write to the same folder."""
+        as it is: a second session would write to the same folder. Returns (cook id, notes about
+        probes it does not get back because another active cook holds them now)."""
         cooks = self.store.list_cooks()
         cid = cid or next(reversed(own_cooks(self.store)), None)
         if not cid:
@@ -730,16 +774,34 @@ class Hub:
             # absolute path would load, and then log readings into, a directory outside it.
             raise FileNotFoundError(f"No cook {cid!r} in {self.store.root}")
         if self.find(cid) is not None:
-            return cid
+            return cid, []
         eng = self.store.load_engine(cid)
+        notes: list[str] = []
         with self._mx:
+            now = self.now()
             if self.radio is not None and not self.assignments.ever_assigned(cid) and not self._active_others(cid):
                 # a cook from before probes were assigned, resumed on its own: it gets every probe.
                 # Any other cook gets back exactly the probes it holds in the log, even none.
                 for pid in self.radio.roles():
-                    self._give(pid, cid, "take", self.now())
-        self.add_session(CookSession(self.store, cid, eng, clock=self.clock))
-        return cid
+                    self._give(pid, cid, "take", now)
+            if self.radio is not None:
+                roles = self.radio.roles()
+                for pid in self.assignments.probes_of(cid):
+                    held = [c for c in self.assignments.holders(pid) if c != cid and c in self.slots]
+                    if held and roles.get(pid) != "ambient":  # a meat probe is in one cook only
+                        self.assignments.set(pid, cid, False, now)
+                        notes.append(f"{pid} is in cook {held[0]} now, so this cook goes on without it. "
+                                     "Move it back if it belongs here.")
+                for pid, t in self.assignments.released(cid).items():
+                    held = [c for c in self.assignments.holders(pid) if c in self.slots]
+                    if held and not any(pid in n for n in notes):
+                        notes.append(f"{pid} is in cook {held[0]} now, so this cook goes on without it.")
+            s = CookSession(self.store, cid, eng, clock=self.clock)
+            self._insert(s)
+        self._settle_new(s)
+        for text in notes:
+            s.notice(text, "warn")
+        return cid, notes
 
     def shutdown(self) -> None:
         if self.driver is not None:
@@ -950,12 +1012,13 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
             return j({"ok": False, "message": "control key required"}, 403)
         b = await body_of(request)
         try:
-            cid = await asyncio.to_thread(hub.resume, b.get("cook_id"))
+            cid, notes = await asyncio.to_thread(hub.resume_cook, b.get("cook_id"))
         except (ValueError, FileNotFoundError) as e:
             return j({"ok": False, "message": str(e)}, 404)
         except (TypeError, KeyError) as e:  # the cook's files are there but do not load
             return j({"ok": False, "message": f"cook could not be loaded: {e}"}, 400)
-        return j({"ok": True, "message": f"resumed {cid}", "cook_id": cid})
+        return j({"ok": True, "message": " ".join([f"resumed {cid}.", *notes]) if notes else f"resumed {cid}",
+                  "cook_id": cid, "probe_notes": notes})
 
     @app.get("/api/profiles")
     async def get_profiles():

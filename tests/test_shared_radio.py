@@ -364,3 +364,135 @@ def test_a_shared_air_probe_tells_both_cooks_the_oven_is_ready(two_ovens):
                 if heard == {a, b}:
                     break
     assert heard == {a, b}
+
+
+def wait_notice(ws, pred, n=400):
+    for _ in range(n):
+        m = ws.receive_json()
+        if m["type"] == "notice" and pred(m):
+            return m
+    raise AssertionError("notice not seen")
+
+
+def test_the_cook_that_loses_a_probe_is_told(two_ovens):
+    c, hub = two_ovens
+    a = start(c, RIB, probes=["rib-1", "rib-2", "air-a"])
+    b = start(c, LOIN, probes=["loin-1", "air-b"])
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()
+        assert c.post("/api/probes/assign", json={"probe_id": "rib-2", "cook_id": b}, headers=H).json()["ok"]
+        n = wait_notice(ws, lambda m: m["text"].startswith("rib-2 moved"))
+        assert n["cook_id"] == a and n["level"] == "warn" and "check that spot by hand" in n["text"]
+        assert hub.state(cook_id=b)["cook_name"] in n["text"]
+        r = c.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": a, "action": "remove"}, headers=H).json()
+        assert r["ok"] and "no longer waits for that probe" in r["message"]
+        n = wait_notice(ws, lambda m: m["text"].startswith("rib-1 was removed"))
+        assert n["cook_id"] == a and "check that spot by hand" in n["text"]
+        start(c, {**RIB, "label": "c"}, probes=["air-a"], move=["air-a"])   # taken by a new cook
+        n = wait_notice(ws, lambda m: m["text"].startswith("air-a moved"))
+        assert n["level"] == "info" and n["cook_id"] == a
+
+
+def test_cook_and_assign_requests_that_cannot_be_right_are_400(two_ovens, tmp_path):
+    c, hub = two_ovens
+    a = start(c, RIB, probes=["rib-1", "air-a"])
+    for extra in ({"probes": "rib-2"}, {"probes": ["nope"]}, {"probes": ["rib-2"], "move": ["air-b"]},
+                  {"probes": ["air-a"], "share": "air-a"}, {"probes": ["rib-1"], "share": ["rib-1"]}, {}):
+        r = c.post("/api/cook", json={**LOIN, **extra}, headers=H)
+        assert r.status_code == 400 and r.json()["ok"] is False, extra
+    for body in ({"probe_id": "rib-1", "cook_id": None, "action": "move"},
+                 {"probe_id": "rib-2", "cook_id": a, "action": "remove"}):
+        assert c.post("/api/probes/assign", json=body, headers=H).status_code == 400, body
+    assert hub.store.list_cooks() == [a]
+    off = Hub(CookStore(tmp_path / "off"), key=KEY)            # no --radio
+    with TestClient(create_app(off, web_dir=tmp_path / "web")) as c2:
+        assert c2.post("/api/cook", json={**RIB, "probes": ["rib-1"]}, headers=H).status_code == 400
+        assert c2.post("/api/probes/assign", json={"probe_id": "rib-1", "cook_id": None}, headers=H).status_code == 400
+
+
+def test_resume_does_not_take_back_a_probe_another_cook_holds(tmp_path):
+    hub = radio_hub(tmp_path)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        a = start(c, RIB, probes=["rib-1", "rib-2", "air-a"])
+        assert c.post(f"/api/cooks/{a}/close", headers=H).json()["ok"]
+        b = start(c, LOIN, probes=["rib-2", "air-a"])                      # a is closed: no conflict
+        r = c.post("/api/cook/resume", json={"cook_id": a}, headers=H).json()
+        assert r["ok"] and r["probe_notes"] == [f"rib-2 is in cook {b} now, so this cook goes on without it.",
+                                                f"air-a is in cook {b} now, so this cook goes on without it."]
+        assert hub.assignments.probes_of(a) == ["rib-1"] and hub.assignments.holders("rib-2") == [b]
+        # a log that says two cooks hold one meat probe (written by hand, or an old bug): never both
+        c.post(f"/api/cooks/{a}/close", headers=H)
+        hub.assignments.set("loin-1", b, True, datetime.now().astimezone())
+        hub.assignments.set("loin-1", a, True, datetime.now().astimezone())
+        r = c.post("/api/cook/resume", json={"cook_id": a}, headers=H).json()
+        assert any(n.startswith(f"loin-1 is in cook {b} now") for n in r["probe_notes"])
+        assert hub.assignments.holders("loin-1") == [b] and "loin-1" in r["message"]
+        hear(hub, "loin-1", 51.0)
+        assert ("loin-1", 51.0) in temps(hub, b) and ("loin-1", 51.0) not in temps(hub, a)
+
+
+def test_a_cook_that_fails_to_build_leaves_no_probe_behind(two_ovens, monkeypatch):
+    from roastcmd.server import app as app_mod
+    c, hub = two_ovens
+    a = start(c, RIB, probes=["rib-1", "air-a"])
+    before = list(hub.assignments.records)
+
+    def broken(*_a, **_k):
+        raise ValueError("cannot build")
+    monkeypatch.setattr(app_mod, "CookSession", broken)
+    r = c.post("/api/cook", json={**LOIN, "probes": ["rib-1"], "move": ["rib-1"]}, headers=H)
+    assert r.status_code == 400 and "cannot build" in r.json()["message"]
+    assert hub.assignments.records == before and hub.assignments.holders("rib-1") == [a]
+    assert hub.store.list_cooks() == [a] and hub.cook_ids() == [a]
+
+
+def test_one_cook_failing_does_not_cost_the_other_a_shared_reading(two_ovens):
+    c, hub = two_ovens
+    a = start(c, RIB, probes=["rib-1", "air-a"])
+    b = start(c, LOIN, probes=["loin-1", "air-a"], share=["air-a"])
+
+    def broken(r):
+        raise RuntimeError("disk full")
+    hub.find(a).ingest_reading = broken
+    hear(hub, "air-a", 233.0)
+    assert ("air-a", 233.0) in temps(hub, b)
+
+
+def test_two_starts_at_once_run_one_rtl_433(tmp_path, monkeypatch):
+    from roastcmd.ingest import rtl433
+    started, real = [], rtl433.Rtl433Source.start
+
+    def slow_start(self, callback):
+        started.append(self)
+        time.sleep(0.3)                      # widen the window a second caller would slip through
+        return real(self, callback)
+    monkeypatch.setattr(rtl433.Rtl433Source, "start", slow_start)
+    hub = radio_hub(tmp_path)
+    import threading
+    ths = [threading.Thread(target=hub.start_radio) for _ in range(3)]
+    try:
+        for th in ths:
+            th.start()
+        for th in ths:
+            th.join(10)
+        assert len(started) == 1 and hub.radio.running
+    finally:
+        hub.shutdown()
+
+
+def test_a_radio_that_failed_to_start_starts_with_the_next_cook(tmp_path):
+    hub = radio_hub(tmp_path)
+    pfile = Path(hub.radio_cfg["probes"])
+    pfile.unlink()                            # discover not run yet
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        assert hub.radio.running is False
+        with c.websocket_connect("/ws") as ws:
+            ws.receive_json()
+            r = c.post("/api/cook", json=RIB, headers=H).json()
+            assert r["ok"] and r["probe_ids"] == []
+            assert "can't load probe map" in wait_notice(ws, lambda m: m["level"] == "alarm")["text"]
+        pfile.write_text(json.dumps(SIX), encoding="utf-8")
+        cid = start(c, LOIN, probes=["loin-1", "air-b"])
+        assert hub.radio.running and hub.assignments.probes_of(cid) == ["loin-1", "air-b"]
+        hear(hub, "loin-1", 44.0)
+        assert ("loin-1", 44.0) in temps(hub, cid)

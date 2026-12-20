@@ -228,7 +228,8 @@ Other endpoints:
   `share` adds that cook (`ambient` probes only, while another cook holds it), `remove` takes it from that cook
   (`cook_id` null: from every cook). Readings already logged stay with the cook that had the probe then.
   The cook that loses a probe keeps its readings (chart, fit), drops it from `probes`, and from then on
-  its PULL NOW does not wait for it and no note names it.
+  its PULL NOW does not wait for it and no note names it. That cook gets a notice saying where the probe
+  went (`warn` for a meat probe: check that spot by hand); removing a meat probe says so in `message` too.
   Returns `{ok, message, cook_ids}`, the active cooks holding it now. 400 for an unknown probe or action, 404
   for a cook that is not active. `plan.profile` is the
   profile id (default: the first profile); its defaults, from `roastcmd/profiles.py`, fill in any plan
@@ -240,7 +241,9 @@ Other endpoints:
   Fixture mode reads the same object from `web/fixtures/profiles.json`.
 * `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook alongside any active cooks (a cook
   that is already active is left as it is); the default is the most recent one recorded on this
-  machine. An imported cook is resumed only by its id.
+  machine. An imported cook is resumed only by its id. The response has `probe_notes`: probes the cook does
+  not get back because another active cook holds them now (a meat probe is never in two cooks); the cook
+  gets the same as `warn` notices.
 * `GET /api/cooks/{cook_id}/export` returns the cook as a zip (`application/zip`). `?raw=1` adds the raw radio
   log, which can hold neighbours' thermometer ids. Needs the control key. Errors are `{ok, message}`: 404 for an
   unknown cook, 413 if it is too big.
