@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alert sounds</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/command.css">
+<style>
+  body{padding:2em;max-width:52em;margin:0 auto;overflow:auto}
+  h1{font-size:1.6em;margin:0 0 .3em} p{color:var(--ink2);margin:.2em 0 1.4em}
+  .set{border:1px solid #2a323c;border-radius:6px;padding:1em 1.2em;margin:0 0 1em;display:flex;flex-wrap:wrap;gap:.8em;align-items:center}
+  .set.on{border-color:var(--accent,#338ced);background:#0f1822}
+  .set h2{flex:1 0 100%;font-size:1.15em;margin:0}
+  .set h2 small{color:var(--ink3);font-weight:400;margin-left:.6em}
+  button{font:inherit;padding:.55em 1.1em;border-radius:4px;border:1px solid #3a4450;background:#151b22;color:var(--ink);cursor:pointer}
+  button.use{margin-left:auto}
+  .set.on button.use{background:var(--accent,#338ced);border-color:transparent;color:#fff}
+</style>
+</head>
+<body>
+<h1>Alert sounds</h1>
+<p>Play each sound, then pick a set. This browser uses the set you pick for live alerts, on the dashboard and the phone. <a href="./">Back to the dashboard</a>.</p>
+<div id="sets"></div>
+<script type="module">
+import { SETS, play, currentSet, chooseSet } from './js/soundsets.js';
+let ctx = null;
+const audio = () => { ctx ||= new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); return ctx; };
+const NOTES = {
+  sonar: 'submarine: a ping and its echo, a ship\'s bell alarm',
+  command: 'command deck: computer chirps and a whoosh over a low thump and firm pulses',
+  plain: 'the original plain tones',
+};
+function render() {
+  const cur = currentSet();
+  document.getElementById('sets').innerHTML = Object.entries(SETS).map(([k, s]) => `
+    <div class="set${k === cur ? ' on' : ''}"><h2>${s.name}<small>${NOTES[k] || ''}</small></h2>
+      <button data-k="${k}" data-l="info">Info</button><button data-k="${k}" data-l="warn">Warn</button><button data-k="${k}" data-l="alarm">Alarm</button>
+      <button class="use" data-use="${k}">${k === cur ? 'In use' : 'Use this set'}</button></div>`).join('');
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.use) { chooseSet(b.dataset.use); render(); play(audio(), 'warn', b.dataset.use); }
+  else play(audio(), b.dataset.l, b.dataset.k);
+});
+render();
+</script>
+</body>
+</html>

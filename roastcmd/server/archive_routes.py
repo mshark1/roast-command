@@ -20,9 +20,8 @@ def add_archive_routes(app: FastAPI, hub, may_control: Callable[[Request], bool]
         return j({"ok": False, "message": str(e)}, status)
 
     def export(cook_id: str, raw: bool) -> bytes:
-        s = hub.session
-        live = s is not None and s.cid == cook_id
-        return export_cook(hub.store, cook_id, raw=raw, lock=s.lock if live else None)
+        s = hub.find(cook_id)  # a live cook is copied under its own session's lock
+        return export_cook(hub.store, cook_id, raw=raw, lock=s.lock if s is not None else None)
 
     @app.get("/api/cooks/{cook_id}/export")
     async def get_export(request: Request, cook_id: str):
