@@ -160,7 +160,8 @@ FITTED_ROWS = [
     ("start temp, F", lambda c: f"{c['fit']['start_temp_f']:.0f}"
      + (f" (entered {c['roast'].start_temp_f:.0f})" if c["roast"].start_temp_f is not None else "")),
     ("oven offset, F (0)", lambda c: f"{c['fit']['oven_offset_f']:+.0f}"),
-    ("probe depth (1 = center)", lambda c: ", ".join(f"{d:.2f}" for d in c["fit"]["probe_depth_frac"].values()) or "--"),
+    ("probe depth (1 = center)",
+     lambda c: ", ".join(f"{p} {d:.2f}" for p, d in c["fit"]["probe_depth_frac"].items()) or "--"),
     ("misfit, chi2 (about 1)", lambda c: f"{c['fit']['chi2_red']:.1f}"),
 ]
 
@@ -231,6 +232,8 @@ def main(argv=None) -> int:
     ap.add_argument("--radio", action="store_true",
                     help="synthetic cooks with radio probes (meat and oven air every 12 s)")
     a = ap.parse_args(argv)
+    if a.fitted and a.cook:
+        ap.error("--fitted and --cook do different things; give one of them")
     if a.fitted:
         from .store import CookStore
         return print_fitted(CookStore(a.data), a.fitted)

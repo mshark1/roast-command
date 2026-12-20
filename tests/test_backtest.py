@@ -34,6 +34,13 @@ def test_fitted_prints_one_column_per_cook(tmp_path, capsys):
     for label, _ in backtest.FITTED_ROWS:
         assert label in out
     assert "too few to move a default" in out
+    assert "sim-meat-1 " in out  # probe depths are labelled with the probe id
+
+
+def test_fitted_and_cook_together_is_an_error(tmp_path):
+    with pytest.raises(SystemExit) as e:
+        backtest.main(["--fitted", "a", "--cook", "b", "--data", str(tmp_path)])
+    assert e.value.code == 2
 
 
 def test_replay_does_not_see_a_set_point_change_before_it_happens():
