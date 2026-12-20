@@ -134,7 +134,15 @@ Other endpoints:
   `safe_temp_f`, `probe_hint`, `probe2_hint` (null, or the other muscle for a second probe), `example: [weight_lb, length_in, girth_in]`,
   `pull_options: [[temp_f, text], ...]` and the default for each `CookPlan` field it sets. No key needed.
   Fixture mode reads the same object from `web/fixtures/profiles.json`.
-* `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook; the default is the most recent.
+* `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook; the default is the most recent one
+  recorded on this machine. An imported cook is resumed only by its id.
+* `GET /api/cooks/{cook_id}/export` returns the cook as a zip (`application/zip`). `?raw=1` adds the raw radio
+  log, which can hold neighbours' thermometer ids. Needs the control key. Errors are `{ok, message}`: 404 for an
+  unknown cook, 413 if it is too big.
+* `POST /api/cooks/import` takes such a zip as the raw request body (not a form) and returns
+  `{ok, message, cook_id, original_id}`. `cook_id` differs from `original_id` when that id was taken;
+  `original_id` is null if the zip does not name one. It does not change the live cook or push a `state`.
+  Needs the control key. Errors are `{ok, message}`: 400 for a bad zip, 413 over 32 MB or if its files are too big.
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:
   `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}]}`.
