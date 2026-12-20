@@ -115,16 +115,23 @@ export function restEnd(st, pt) {
 }
 // Meat probes are pulled before the sear: silence then is expected, not a fault.
 export const probeOutExpected = (st, p) => p.role === 'meat' && ['sear', 'done'].includes(st.phase);
-// Link status of one probe: 'ok', 'weak', 'lost', 'none' (never heard), 'typed' (manual) or 'out' (silence expected).
-// The limits are provisional: nobody has measured them on real recordings yet (#48), so they are named here to change in one place.
-export const LINK = { weakGapS: 90, lostGapS: 180, weakSnrDb: 10 };
+// Link status of one probe: 'ok', 'weak', 'lost', 'none' (never heard), 'typed' (manual), 'old' (manual, past
+// manualOldS) or 'out' (silence expected).
+// Measured on the 2026-12-19 cook (rtl_433, about 1,370 readings per probe): the normal gap is 12 s, the longest gap
+// was 36 s on each TP-08S and 48 s on the TP-07S, and no gap reached 90 s. So weakGapS (90 s) is about seven missed
+// packets in a row. The log has no signal levels (recorded before #57), so weakSnrDb is still a guess (#48).
+// lostGapS repeats the server's STALE_AFTER and manualOldS repeats MANUAL_STALE_AFTER (roastcmd/engine.py): change them together.
+export const LINK = { weakGapS: 90, lostGapS: 180, weakSnrDb: 10, manualOldS: 600 };
 export function linkStatus(st, p, nowMs) {
-  if (p.source === 'manual') return { state: 'typed', text: 'typed in', age: p.last_seen ? Math.round((nowMs - T(p.last_seen)) / 1000) : null };
   const age = p.last_seen ? Math.round((nowMs - T(p.last_seen)) / 1000) : null;
-  if (p.stale && probeOutExpected(st, p)) return { state: 'out', text: 'out', age };
+  if (p.source === 'manual') return age != null && age >= LINK.manualOldS ? { state: 'old', text: 'typed in · old', age } : { state: 'typed', text: 'typed in', age };
+  // Pulled for the sear: silence is the plan, so decide this before the age checks.
+  if (probeOutExpected(st, p) && (p.stale || age == null || age >= LINK.weakGapS)) return { state: 'out', text: 'out', age };
   if (age == null) return { state: 'none', text: 'not heard', age };
-  const snr = p.signal && p.signal.snr_db;
-  if (p.stale || age >= LINK.lostGapS) return { state: 'lost', text: 'lost', age };
+  // lost is the server's call (p.stale, silent > STALE_AFTER); the page's own count only grades weak.
+  if (p.stale) return { state: 'lost', text: 'lost', age };
+  // Levels compare only within one scale (CONTRACT.md); the limit is for rtl_433 (dbfs).
+  const snr = p.signal && p.signal.scale === 'dbfs' ? p.signal.snr_db : null;
   if (age >= LINK.weakGapS || (snr != null && snr < LINK.weakSnrDb)) return { state: 'weak', text: 'weak', age };
   return { state: 'ok', text: 'connected', age };
 }

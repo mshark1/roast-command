@@ -71,8 +71,9 @@ function render() {
   const col = {}; d.meat.forEach((p, i) => { col[p.probe_id] = C(i ? '--p2' : '--p1'); });
   $('probes').innerHTML = (st.probes || []).map(p => {
     const ln = linkStatus(st, p, d.now), out = ln.state === 'out';
-    const sig = p.signal && p.signal.snr_db != null ? ` title="signal ${f0(p.signal.snr_db)} dB over noise"` : '';
-    return `<div class="pr${ln.state === 'lost' || ln.state === 'none' ? ' stale' : ''}${out ? ' dim' : ''}"><div class="n"><i style="background:${col[p.probe_id] || C('--oven')}"></i>${esc(p.label || p.probe_id)}</div><div class="t">${f1(d.lastOf(p.probe_id))}°</div><div class="x"${sig}><b class="lk ${ln.state}">${esc(ln.text.toUpperCase())}</b> ${ln.state === 'out' || ln.state === 'none' ? '' : ageText(ln.age)}</div></div>`;
+    const snr = p.signal && p.signal.scale === 'dbfs' && p.signal.snr_db != null ? ` · ${f0(p.signal.snr_db)} dB` : '';
+    const sig = snr ? ` title="signal ${f0(p.signal.snr_db)} dB over noise"` : '';
+    return `<div class="pr${ln.state === 'lost' || ln.state === 'none' ? ' stale' : ''}${out ? ' dim' : ''}"><div class="n"><i style="background:${col[p.probe_id] || C('--oven')}"></i>${esc(p.label || p.probe_id)}</div><div class="t">${f1(d.lastOf(p.probe_id))}°</div><div class="x"${sig}><b class="lk ${ln.state}">${esc(ln.text.toUpperCase())}</b> ${ln.state === 'none' || ln.age == null ? '' : ageText(ln.age)}${ln.state === 'out' || ln.state === 'old' ? '' : snr}</div></div>`;
   }).join('');
   const notes = warnNotes(P.notes, 2);
   $('notes').innerHTML = notes.map(n => `<div class="note"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="#ffb020" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="#ffb020" stroke-width="2.4" stroke-linecap="round"/></svg><span>${esc(n)}</span></div>`).join('');

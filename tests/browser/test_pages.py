@@ -275,23 +275,32 @@ def test_link_status_of_a_probe(browser, site):
       const s = (p, st2 = st) => linkStatus(st2, { ...rf, ...p }, now).state;
       return {
         fresh: s({ last_seen: ago(10) }),
-        strong: s({ last_seen: ago(10), signal: { snr_db: 22 } }),
-        faint: s({ last_seen: ago(10), signal: { snr_db: 4 } }),
+        strong: s({ last_seen: ago(10), signal: { scale: 'dbfs', snr_db: 22 } }),
+        faint: s({ last_seen: ago(10), signal: { scale: 'dbfs', snr_db: 4 } }),
         slow: s({ last_seen: ago(100) }),
         lost: s({ last_seen: ago(200), stale: true }),
         never: s({ last_seen: null }),
-        typed: s({ source: 'manual', last_seen: ago(900), stale: true }),
+        typed: s({ source: 'manual', last_seen: ago(120), stale: true }),
+        typedOld: s({ source: 'manual', last_seen: ago(7200), stale: true }),
+        pulledQuiet: s({ last_seen: ago(100) }, { phase: 'sear' }),
+        pulledHeard: s({ last_seen: ago(20) }, { phase: 'sear' }),
+        otherScale: s({ last_seen: ago(10), signal: { scale: 'dbm', snr_db: 2 } }),
         pulled: s({ last_seen: ago(900), stale: true }, { phase: 'sear' }),
         ovenLost: s({ role: 'ambient', last_seen: ago(900), stale: true }, { phase: 'sear' }),
       };
     }""")
     page.close()
     assert got == {"fresh": "ok", "strong": "ok", "faint": "weak", "slow": "weak", "lost": "lost",
-                   "never": "none", "typed": "typed", "pulled": "out", "ovenLost": "lost"}
+                   "never": "none", "typed": "typed", "typedOld": "old", "pulled": "out",
+                   "pulledQuiet": "out", "pulledHeard": "ok", "otherScale": "ok", "ovenLost": "lost"}
 
 
 def test_phone_probe_cards_show_the_link_status(browser, site):
     page, _ = _open(browser, site, "phone.html", 390, 844)
+    words = page.eval_on_selector_all("#probes .lk", "els => els.map(e => e.textContent)")
     text = page.inner_text("#probes")
     page.close()
-    assert any(w in text for w in ("CONNECTED", "WEAK", "LOST", "NOT HEARD", "TYPED IN", "OUT")), text
+    # The fixture's clock is fixed and the page's virtual clock starts at it: two clean links and
+    # Meat 2, whose signal (6 dB over noise) is under the limit.
+    assert words == ["CONNECTED", "WEAK", "CONNECTED"], words
+    assert "6 dB" in text, text
