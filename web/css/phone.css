@@ -73,3 +73,6 @@ svg text{font-family:var(--font)}
 .nocook a{display:block;text-align:center;margin-top:10px;padding:14px;border-radius:8px;background:var(--p1);color:#fff;font-weight:700;text-decoration:none}
 .live.off i{background:#ff4d4d}
 .dim{opacity:.45}
+
+.planline{color:var(--ink3);font-size:13px;line-height:1.35;margin-top:-4px}
+.planline[hidden]{display:none}
