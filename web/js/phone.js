@@ -2,7 +2,7 @@
 import { store } from './state.js';
 import { command } from './commands.js';
 import { initWake } from './wake.js';
-import { MIN, T, $, esc, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 
 const V = store.view, C = cssVar;
 $('setupLink').href = withKey('setup.html');
@@ -144,6 +144,7 @@ function tick() {
   const d = derive(), n = d.now, tg = target(d)[1];
   $('count').textContent = d.phase === 'done' ? 'DONE' : d.phase === 'setup' ? (d.pull != null && d.P.computed_at ? hms((d.pull - T(d.P.computed_at)) / 1000) : '-:--:--') : hms(tg != null ? (tg - n) / 1000 : NaN);
   $('met').textContent = d.inAt != null ? 'In the oven ' + hms((n - d.inAt) / 1000) : '';
+  const pl = planPieces(d.st); $('plan').textContent = pl.join(' · '); $('plan').hidden = !pl.length;
   const age = V.lastMsgAt ? Math.round((Date.now() - V.lastMsgAt) / 1000) : null;
   $('upd').textContent = V.conn === 'lost' ? 'offline' : age == null ? 'connecting…' : 'updated ' + age + 's ago';
 }

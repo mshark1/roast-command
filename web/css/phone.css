@@ -80,3 +80,5 @@ svg text{font-family:var(--font)}
 
 /* the keys of the sound and screen features sit together at the right, and wrap as a pair */
 .bar .keys{margin-left:auto;display:inline-flex;align-items:center;gap:8px}
+.planline{color:var(--ink3);font-size:13px;line-height:1.35;margin-top:-4px}
+.planline[hidden]{display:none}
