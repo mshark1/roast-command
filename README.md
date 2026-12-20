@@ -53,19 +53,33 @@ time. Early predictions are much looser: in the first quarter the average miss w
 Reproduce it with `python -m roastcmd.backtest`.
 
 **One real cook so far, which is not proof.** It was a 4.8 lb boneless top loin, started in a cold
-oven and logged with radio probes. Replayed with the current code, which was changed after that cook
-and partly because of it:
+oven at 190 F and logged with radio probes. The oven dial was changed three times: to 170 F at +24
+minutes, back to 190 F at +46 and to 205 F at +67. The roast was pulled at +166 minutes. The table
+compares the forecasts shown on the day with a replay of the same log through the code at commit
+`c28abf3`, in which each forecast sees only the readings and dial changes up to its own time:
 
-| Part of the cook | Average miss, real cook | Average miss, 40 synthetic cooks |
-|---|---|---|
-| First quarter | 36 min, always too early | 34 min |
-| Second quarter | 7 min | 13 min |
-| Third quarter | 4 min | 6 min |
-| Last quarter | 2 min | 2 min |
+| Part of the cook | Average miss, shown on the day | Average miss, replayed at `c28abf3` | Average miss, 40 synthetic cooks |
+|---|---|---|---|
+| First quarter | 28 min, nearly always too early | 27 min, always too early | 34 min |
+| Second quarter | 9 min | 3 min | 13 min |
+| Third quarter | 8 min, mostly too late | 4 min | 6 min |
+| Last quarter | 1 min | 2 min | 2 min |
 
-In the first quarter, the 80% window held the true pull time in only 4 of 9 forecasts. Score your own
-cook with `python -m roastcmd.backtest --cook <cook_id>`, and compare what the model learned from
-several with `--fitted <cook_id> <cook_id> ...`.
+Early in the cook the replay is no better than what was shown on the day. In the first quarter the
+80% window held the true pull time in 6 of 9 replayed forecasts, and in 48 of 83 on the day.
+
+Limits of these figures:
+
+- The code was changed after that cook, partly because of what it showed, so the replay is not an
+  independent test. The gains in the middle of the cook may not carry over to the next one.
+- The cook log is private, so the real-cook figures cannot be reproduced from this repository. The
+  synthetic figures can.
+- They are for commit `c28abf3`, measured on Windows 11 with Python 3.14, and will drift as the
+  engine changes.
+- On the day a forecast was saved about every 30 seconds; the replay makes one every 5 minutes.
+
+Score your own cook with `python -m roastcmd.backtest --cook <cook_id>`, and compare what the model
+learned from several with `--fitted <cook_id> <cook_id> ...`.
 
 ## Safety: roast at your own risk
 
