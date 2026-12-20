@@ -151,3 +151,15 @@ def test_settings_ignore_a_hand_edited_value(browser, site):
     assert page.locator("input[aria-label='Volume']").input_value() == "80"   # the default
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def test_header_keys_stay_on_screen_with_a_wider_font(browser, site):
+    """CI has no Bahnschrift, so its header text is wider than on the developer machines."""
+    page = browser.new_page(viewport={"width": 1512, "height": 860})
+    page.goto(f"{site}/index.html?fixture=1")
+    page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
+    page.wait_for_timeout(1500)
+    box = page.locator(".cog").bounding_box()
+    assert box["x"] + box["width"] <= 1512
+    assert page.evaluate("document.querySelector('header.top').scrollWidth <= document.querySelector('header.top').clientWidth")
+    page.close()
