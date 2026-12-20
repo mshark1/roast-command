@@ -441,39 +441,48 @@ def parse_line(
 class AutoRelinker:
     """Follows a transmitter to its new random id after a battery change.
 
-    ThermoPro transmitters pick a new random id whenever their batteries are replaced. When a
-    ThermoPro of a model we have mapped shows up under an unknown id, it is adopted as ours if:
+    ThermoPro transmitters pick a new random id whenever their batteries are replaced. A wrong
+    guess would show another roast's (or a neighbor's) temperature as this probe's, so the rules
+    err on the side of warning and waiting. A ThermoPro of a model we have mapped that shows up
+    under an unknown id (the newcomer) is adopted only if all of these hold:
 
-    * at least one mapped id for that model has been silent for ``silence_s`` (or never heard
-      since we started listening);
-    * the newcomer has sent at least ``confirm_packets`` separate transmissions within
-      ``confirm_window_s`` (a single burst can produce several rtl_433 events);
-    * it is the only unknown transmitter of that model currently on the air (otherwise it
-      might be a neighbor's: we warn and wait instead of guessing);
-    * if we heard the silent id recently (``recent_s``), each probe's temperature is close to
-      where that probe left off (``continuity_f``): swapping batteries mid-cook doesn't
-      change the roast's temperature.
+    * it has sent at least ``confirm_packets`` separate transmissions within
+      ``confirm_window_s`` (a single burst can produce several rtl_433 events), and it is the
+      only unknown transmitter of that model on the air (otherwise it might be a neighbor's);
+    * the candidates for the transmitter it replaced are our transmitters of that model that
+      have not been heard since the newcomer's first packet (one heard since then was on the
+      air alongside it, so it can't be the one it replaced). There must be at least one, and
+      every candidate must have been silent for ``silence_s``: well past normal dropouts;
+    * every candidate was heard since startup and has readings from the ``recent_s`` before the
+      newcomer appeared, so the newcomer's temperatures can be checked against them;
+    * with one candidate, the newcomer's first readings carry on from its last ones
+      (``continuity_f``): swapping batteries mid-cook doesn't change the roast's temperature;
+    * with several candidates (see ``_pick``), each went quiet at most ``swap_gap_s`` before the
+      newcomer appeared, and the newcomer's first readings fit exactly one of them and clearly
+      not the others.
 
-    Several transmitters of one model (say two TP-08S): when exactly one of them is silent,
-    the rules above pick it. When two or more are silent, the newcomer's temperatures must fit
-    exactly one of them and clearly not the others (see ``_match_silent``); a silent
-    transmitter with no recent readings can't be told apart, so we warn and wait.
+    A refusal warns once and holds while the same candidates stay silent (for at most
+    ``recent_s``): decided once, on the newcomer's first readings.
 
     On adoption every assignment for the old id is rewritten to the new id, the probe map is
-    saved (when ``save_path`` is set), and ``on_relink(model, old_id, new_id)`` is called.
+    saved (when ``save_path`` is set), and ``on_relink(model, old_id, new_id)`` is called (or,
+    without ``on_relink``, ``on_warning`` with a notice naming both ids). The old id is kept as
+    an alias for this run: if it is heard again, the guess was wrong, so its probes link back
+    to it, the map is saved again and ``on_warning`` says so.
     """
 
     def __init__(
         self,
         probe_map: ProbeMap,
         *,
-        silence_s: float = 120.0,
-        confirm_packets: int = 2,
-        confirm_window_s: float = 180.0,
+        silence_s: float = 600.0,
+        confirm_packets: int = 6,
+        confirm_window_s: float = 300.0,
         min_packet_gap_s: float = 5.0,
         recent_s: float = 1800.0,
         continuity_f: dict[ProbeRole, float] | None = None,
         match_margin: float = 0.25,
+        swap_gap_s: float = 300.0,
         save_path: str | Path | None = None,
         on_relink: Callable[[str, str, str], None] | None = None,
         on_warning: Callable[[str], None] | None = None,
@@ -485,26 +494,34 @@ class AutoRelinker:
         self.min_packet_gap_s = min_packet_gap_s
         self.recent_s = recent_s
         self.continuity_f = continuity_f or {ProbeRole.MEAT: 20.0, ProbeRole.AMBIENT: 80.0}
-        # With several silent transmitters, the runner-up must miss by at least this many
-        # continuity tolerances more than the best fit (0.25: 5 F meat, 20 F air by default).
+        # With several candidates, the runner-up must miss by at least this many continuity
+        # tolerances more than the best fit (0.25: 5 F meat, 20 F air by default).
         self.match_margin = match_margin
+        # With several candidates, each must have gone quiet at most this long before the
+        # newcomer appeared: a roast keeps rising while its transmitter is silent, so older
+        # readings would favour whichever roast was hotter.
+        self.swap_gap_s = swap_gap_s
         self.save_path = None if save_path is None else Path(save_path)
         self.on_relink = on_relink
         self.on_warning = on_warning
         self.started: datetime | None = None
         self.last_heard: dict[tuple[str, str], datetime] = {}
         self.candidates: dict[tuple[str, str], list[datetime]] = {}
+        self.first_seen: dict[tuple[str, str], tuple[datetime, dict[int, float | None]]] = {}
         self.last_temp: dict[str, tuple[datetime, float]] = {}
+        # (model, old id) -> probe ids moved off it by a relink, so a returning old id links back.
+        self.aliases: dict[tuple[str, str], frozenset[str]] = {}
         self._warned: set[tuple[Any, ...]] = set()
-        # (model, new id, silent ids) we already declined to guess about: decided once, on the
-        # newcomer's first confirmed readings, because the silent ones' last readings go stale
-        # while the roast keeps cooking.
-        self._undecided: set[tuple[str, str, tuple[str, ...]]] = set()
+        # (model, new id, candidate ids) -> when we declined to guess.
+        self._undecided: dict[tuple[str, str, tuple[str, ...]], datetime] = {}
 
     def _warn_once(self, key: tuple[Any, ...], text: str) -> None:
         if key in self._warned:
             return
         self._warned.add(key)
+        self._warn(text)
+
+    def _warn(self, text: str) -> None:
         log.warning(text)
         if self.on_warning is not None:
             self.on_warning(text)
@@ -519,82 +536,134 @@ class AutoRelinker:
     def _mapped_ids(self, model: str) -> set[str]:
         return {a.id for a in self.probe_map.assignments if a.model == model and a.id is not None}
 
-    def _misfits(self, msg: DeviceMessage, old: str, t: datetime) -> list[tuple[ProbeAssignment, float, float, float]]:
-        """For each probe of ``old`` with a recent reading that the newcomer also reports:
-        (assignment, last F, new F, miss in continuity tolerances: <= 1 means it fits)."""
+    def _save(self) -> None:
+        if self.save_path is not None:
+            try:
+                self.probe_map.save(self.save_path)
+            except OSError as e:
+                log.warning("couldn't save probe map %s: %s", self.save_path, e)
+
+    def _misfits(self, model: str, old: str, temps_c: dict[int, float | None],
+                 at: datetime) -> list[tuple[ProbeAssignment, float, float, float]]:
+        """For each probe of ``old`` with a reading from the ``recent_s`` before ``at`` that
+        ``temps_c`` also has: (assignment, last F, new F, miss in continuity tolerances:
+        <= 1 means it fits)."""
         out = []
-        for probe, temp_c in msg.temps_c.items():
+        for probe, temp_c in temps_c.items():
             if temp_c is None:
                 continue
             a = next((x for x in self.probe_map.assignments
-                      if x.model == msg.model and x.id == old and x.probe == probe), None)
+                      if x.model == model and x.id == old and x.probe == probe), None)
             if a is None or a.probe_id not in self.last_temp:
                 continue
             lt, lf = self.last_temp[a.probe_id]
-            if (t - lt).total_seconds() > self.recent_s:
+            if not 0 <= (at - lt).total_seconds() <= self.recent_s:
                 continue
             new_f = c_to_f(temp_c)
             out.append((a, lf, new_f, abs(new_f - lf) / self.continuity_f[a.role]))
         return out
 
-    def _match_silent(self, msg: DeviceMessage, t: datetime, silent: list[str]) -> str | None:
-        """Several of our transmitters of this model are silent: which one is the newcomer?
+    def _pick(self, msg: DeviceMessage, cands: list[str]) -> str | None:
+        """Which candidate did the newcomer replace? None (after one warning) if unsure.
 
-        Each silent transmitter is scored by its worst probe's miss, in continuity tolerances.
-        The newcomer is adopted onto the best one only if it fits (score <= 1) and every other
-        silent transmitter clearly doesn't: it misses (score > 1) by at least ``match_margin``
-        more than the best. Otherwise we warn once and wait for discover.
+        Each candidate is scored by its worst probe's miss between its last reading and the
+        newcomer's first, in continuity tolerances. One candidate: adopted if it fits
+        (score <= 1). Several: adopted onto the best only if it fits and every other candidate
+        clearly doesn't: it misses (score > 1) by at least ``match_margin`` more than the best.
         """
-        undecided = (msg.model, msg.id, tuple(silent))
-        if undecided in self._undecided:
-            return None
+        first_t, first_temps = self.first_seen[(msg.model, msg.id)]
+
+        def refuse(kind: str, why: str) -> None:
+            self._warn_once((kind, msg.model, msg.id, tuple(cands)),
+                            f"{msg.model} id={msg.id} could be yours after a battery change, but "
+                            f"{why}; not adopting it. Re-run discover (hot-water test) if it is yours.")
+
+        several = len(cands) > 1
+        which = f"ids {', '.join(cands)} are all silent and " if several else ""
         scores: dict[str, float] = {}
-        for old in silent:
-            misfits = self._misfits(msg, old, t)
-            if not misfits:
-                self._undecided.add(undecided)
-                self._warn_once(("no-recent", *undecided),
-                                f"{msg.model} id={msg.id} could be yours after a battery change, but "
-                                f"ids {', '.join(silent)} are all silent and id {old} has no recent "
-                                "readings to compare with; not guessing which it replaces. "
-                                "Re-run discover (hot-water test).")
+        jumps: dict[str, tuple[ProbeAssignment, float, float]] = {}
+        for old in cands:
+            last = self.last_heard.get((msg.model, old))
+            if last is None:
+                refuse("never", f"{which}id {old} hasn't been heard since startup, so there is "
+                       "nothing to check its temperatures against")
                 return None
-            scores[old] = max(m[3] for m in misfits)
-        best = min(silent, key=lambda o: scores[o])
-        others = [scores[o] for o in silent if o != best]
+            gap = (first_t - last).total_seconds()
+            if several and gap > self.swap_gap_s:
+                refuse("gap", f"{which}id {old} went quiet {gap / 60:.0f} min before it appeared, "
+                       "too long ago to compare temperatures")
+                return None
+            misfits = self._misfits(msg.model, old, first_temps, first_t)
+            if not misfits:
+                refuse("no-recent", f"{which}id {old} has no recent readings to compare with")
+                return None
+            worst = max(misfits, key=lambda m: m[3])
+            scores[old] = worst[3]
+            jumps[old] = (worst[0], worst[1], worst[2])
+        best = min(cands, key=lambda o: scores[o])
+        if not several:
+            if scores[best] <= 1.0:
+                return best
+            a, lf, nf = jumps[best]
+            refuse("jump", f"{a.probe_id} would jump {lf:.0f} -> {nf:.0f} F")
+            return None
+        others = [scores[o] for o in cands if o != best]
         if scores[best] <= 1.0 and all(s > 1.0 and s - scores[best] >= self.match_margin for s in others):
             return best
-        self._undecided.add(undecided)
-        fits = [o for o in silent if scores[o] <= 1.0]
-        why = ("its temperatures don't carry on from any of them" if not fits else
-               f"its temperatures could carry on from ids {', '.join(fits)}" if len(fits) > 1 else
-               f"its temperatures are too close to call between ids {', '.join(silent)}")
-        self._warn_once(("unsure", *undecided),
-                        f"{msg.model} id={msg.id} could be yours after a battery change, but ids "
-                        f"{', '.join(silent)} are all silent and {why}; not guessing. "
-                        "Re-run discover (hot-water test).")
+        fits = [o for o in cands if scores[o] <= 1.0]
+        refuse("unsure", which + (
+            "its temperatures don't carry on from any of them" if not fits else
+            f"its temperatures could carry on from ids {', '.join(fits)}" if len(fits) > 1 else
+            f"its temperatures are too close to call between ids {', '.join(cands)}"))
         return None
 
+    def _link_back(self, msg: DeviceMessage, t: datetime) -> bool:
+        """An id we relinked away from is on the air again: the guess was wrong."""
+        probe_ids = self.aliases.pop((msg.model, msg.id))
+        moved = [a for a in self.probe_map.assignments if a.model == msg.model and a.probe_id in probe_ids]
+        if not moved:
+            return False  # those probes were taken out of the map since
+        wrong = sorted({a.id for a in moved if a.id is not None})
+        self.probe_map.assignments = [
+            replace(x, id=msg.id) if (x.model == msg.model and x.probe_id in probe_ids) else x
+            for x in self.probe_map.assignments
+        ]
+        for k in [k for k, v in self.aliases.items() if k[0] == msg.model and v & probe_ids]:
+            del self.aliases[k]
+        self.last_heard[(msg.model, msg.id)] = t
+        self._save()
+        self._warn(f"{msg.model} id={msg.id} is back on the air, so id {', '.join(wrong)} was not its "
+                   f"replacement: {', '.join(sorted(probe_ids))} follow id {msg.id} again and id "
+                   f"{', '.join(wrong)} is ignored. Probe map updated; check those probes' readings.")
+        return True
+
     def consider(self, msg: DeviceMessage, t: datetime) -> bool:
-        """Called for an unmapped message. Returns True if it was adopted (map updated)."""
+        """Called for an unmapped message. Returns True if the map now covers it."""
         if self.started is None:
             self.started = t
         if not msg.is_thermopro:
             return False
+        key = (msg.model, msg.id)
+        if key in self.aliases:
+            return self._link_back(msg, t)
         ids = self._mapped_ids(msg.model)
         if not ids:
             return False  # model not ours
+        self.first_seen.setdefault(key, (t, dict(msg.temps_c)))
+        first_t = self.first_seen[key][0]
         # Count separate transmissions from the newcomer.
-        key = (msg.model, msg.id)
         times = [x for x in self.candidates.get(key, []) if (t - x).total_seconds() <= self.confirm_window_s]
         if not times or (t - times[-1]).total_seconds() >= self.min_packet_gap_s:
             times.append(t)
         self.candidates[key] = times
-        silent = sorted(i for i in ids
-                        if (t - self.last_heard.get((msg.model, i), self.started)).total_seconds()
-                        >= self.silence_s)
-        if not silent:
-            return False  # ours are all still on the air: the newcomer is a neighbor
+        # Ours that haven't been heard since the newcomer's first packet (or ever).
+        cands = sorted(i for i in ids if (msg.model, i) not in self.last_heard
+                       or self.last_heard[(msg.model, i)] < first_t)
+        if not cands:
+            return False  # ours are all on the air alongside it: a neighbor's
+        if any((t - self.last_heard.get((msg.model, i), self.started)).total_seconds() < self.silence_s
+               for i in cands):
+            return False  # could still be a dropout: wait
         if len(times) < self.confirm_packets:
             return False
         active = [k for k, v in self.candidates.items()
@@ -606,36 +675,36 @@ class AutoRelinker:
                             f"(ids {', '.join(sorted(a[1] for a in active))}); not guessing which is "
                             "yours. Re-run discover (hot-water test).")
             return False
-        if len(silent) == 1:
-            old = silent[0]
-            for a, lf, new_f, miss in self._misfits(msg, old, t):
-                if miss > 1.0:
-                    self._warn_once(("jump", msg.model, msg.id),
-                                    f"{msg.model} id={msg.id} could be yours after a battery change, but "
-                                    f"{a.probe_id} would jump {lf:.0f} -> {new_f:.0f} F; not adopting it. "
-                                    "Re-run discover if it is yours.")
-                    return False
-        else:
-            matched = self._match_silent(msg, t, silent)
-            if matched is None:
-                return False
-            old = matched
+        # A refusal holds while the same candidates stay silent, for at most recent_s.
+        undecided = (msg.model, msg.id, tuple(cands))
+        self._undecided = {k: v for k, v in self._undecided.items()
+                           if k[0] != msg.model
+                           or (k[2] == undecided[2] and (t - v).total_seconds() <= self.recent_s)}
+        if undecided in self._undecided:
+            return False
+        old = self._pick(msg, cands)
+        if old is None:
+            self._undecided[undecided] = t
+            return False
+        moved = frozenset(x.probe_id for x in self.probe_map.assignments
+                          if x.model == msg.model and x.id == old)
         self.probe_map.assignments = [
             replace(x, id=msg.id) if (x.model == msg.model and x.id == old) else x
             for x in self.probe_map.assignments
         ]
+        self.aliases[(msg.model, old)] = moved
         self.last_heard[key] = t
         for k in [k for k in self.candidates if k[0] == msg.model]:
             del self.candidates[k]
-        if self.save_path is not None:
-            try:
-                self.probe_map.save(self.save_path)
-            except OSError as e:
-                log.warning("couldn't save probe map %s: %s", self.save_path, e)
-        log.warning("%s: new id %s replaces %s (battery change?); probe map updated",
-                    msg.model, msg.id, old)
+        self._save()
+        text = (f"{msg.model}: new id {msg.id} replaces {old} (battery change?) for "
+                f"{', '.join(sorted(moved))}; probe map updated. If id {old} comes back, its probes "
+                "link back to it.")
+        log.warning(text)
         if self.on_relink is not None:
             self.on_relink(msg.model, old, msg.id)
+        elif self.on_warning is not None:
+            self.on_warning(text)
         return True
 
 

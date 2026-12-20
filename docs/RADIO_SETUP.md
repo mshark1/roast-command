@@ -32,7 +32,8 @@ Details from the decoder source:
 * **Device id:** The TP-12/TP-08 id is 8 bits (0-255), and the TP-11 id is 12 bits (0-4095). The
   source comment says: *"the device ID changes randomly each time you replace the battery ...
   When you replace the receiver batteries or long-press its power button, it pairs with the
-  first device ID it hears."* **Re-run `discover` after every transmitter battery change.** A
+  first device ID it hears."* **Change one transmitter's batteries at a time;** the cook tool
+  can often follow the new id (section 9), and otherwise re-run `discover`. A
   neighbor's TP-08/TP-12/TP-20 shows up with the same `model` and a different `id`.
 * **Repeats and interval:** Each transmission is a burst of repeated rows: 3 on the TP08, 16-17
   on the TP12, and 4 on the TP11. rtl_433 usually reports one event per burst. It can report
@@ -165,7 +166,8 @@ Flags:
 | `--all` | Also shows non-ThermoPro devices. |
 | `--input file.jsonl` | Works from a recording instead of a live radio. |
 
-**After changing transmitter batteries, run discover again.** The id changes. Until you do,
+**After changing transmitter batteries, one at a time, run discover again** unless the cook tool
+followed the new id (section 9). The id changes. Until you do,
 `listen` logs a warning: "heard unmapped Thermopro-TP12 id=...".
 
 ## 6. Watch live readings
@@ -240,22 +242,42 @@ python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --
 * Put the meat probes in the roast before starting: meat readings before `in` count as the
   starting temperature.
 * The raw radio data is saved to `data/cooks/<id>/rtl433_raw.jsonl`.
-* **Battery changes are picked up automatically.** A ThermoPro under a new id is adopted, and
-  `data/probes.json` rewritten, when all of these hold:
-  * the old id has been silent for 2 min (or was never heard since startup);
-  * the new one has sent at least 2 separate transmissions;
-  * it is the only unknown transmitter of that model on the air;
-  * if the old id was heard in the last 30 min, its temperatures carry on where the old ones
-    left off: within 20 F for a meat probe, 80 F for an oven probe.
+* **Battery changes.** **Change one transmitter's batteries at a time, and only while it is
+  switched on in the cook tool's sight:** let the tool hear it first, then swap the batteries
+  and switch it straight back on. That is the case the tool can follow safely. A wrong guess
+  would show another roast's (or a neighbor's) temperature as this probe's, so whenever it is
+  unsure it warns and waits for you to re-run `discover` (hot-water test).
 
-  Otherwise the tool warns and you re-run `discover` (hot-water test).
-* **Several transmitters of one model** (say two TP-08S and two TP-07S) work too. If only one of
-  them is silent, the new id is matched to that one by the rules above. If two or more are
-  silent at once, the new id is adopted only when its temperatures carry on from exactly one
-  of them and clearly not from the others: every other one must miss the 20 F / 80 F limit,
-  and miss it by at least a quarter of that limit more (5 F meat, 20 F oven) than the best
-  match. If the silent ones were reading close together, or one of them hasn't been heard in the
-  last 30 min, the tool warns once and waits for `discover`. It decides on the new id's
-  first readings and doesn't change its mind later, because the silent probes' last readings
-  get older while the roast keeps cooking. Change one transmitter's batteries at a time and
-  this case doesn't come up. Not yet tested with real hardware (#99).
+  A ThermoPro under a new id is adopted, and `data/probes.json` rewritten, when all of these
+  hold:
+  * the old id has been silent for 10 min. A probe shows as stale after 3 min; normal
+    dropouts (closed oven, the weaker TP-07S) last a minute or two, and a few minutes at
+    worst. Until then the probe has no readings, but it does show as stale;
+  * the old id wasn't heard after the new id's first transmission (a transmitter can't be on
+    the air under two ids at once, so one that was is a neighbor's);
+  * the new one has sent at least 6 separate transmissions in 5 min (it sends about 5 a
+    minute, and the TP-07S got 4-5 a minute through in testing), and it is the only unknown
+    transmitter of that model on the air;
+  * the old id was heard in the 30 min before the new one appeared, and the new id's first
+    readings carry on where the old ones left off: within 20 F for a meat probe, 80 F for an
+    oven probe.
+
+  **A mapped transmitter that hasn't been heard since the tool started is never followed.**
+  There is nothing to check its temperatures against: it might be a second cook's TP-08S
+  that isn't switched on yet, and a neighbor's could be adopted in its place. Switch every
+  mapped transmitter on before starting, or remove unused ones from `data/probes.json`. This
+  also blocks following a battery change of another transmitter of the same model, and
+  changing batteries before starting the tool always needs `discover`.
+
+  Each adoption shows a notice naming the old and new id. The old id is remembered until the
+  tool stops: if it is heard again, the guess was wrong, so its probes link back to it, the
+  map is saved again and a warning says so.
+* **Several transmitters of one model** (say two TP-08S and two TP-07S). If only one of them
+  has gone quiet, the new id is matched to that one by the rules above. If two or more have, the
+  new id is adopted only when each went quiet at most 5 min before it appeared, and its first
+  readings carry on from exactly one of them and clearly not from the others: every other
+  one must miss the 20 F / 80 F limit, and miss it by at least a quarter of that limit more
+  (5 F meat, 20 F oven) than the best match. The 5 min limit is there because a roast keeps
+  rising while its transmitter is silent, so older readings would favour whichever roast was
+  hotter. Otherwise the tool warns once and waits. That decision holds while the same ones stay
+  silent, for up to 30 min. Not yet tested with real hardware (#99).
