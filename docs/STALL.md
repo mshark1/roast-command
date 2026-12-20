@@ -73,8 +73,9 @@ pellet's calibrated emissivity (about 0.6) instead of the assumed 0.9, the kamad
 
 ## Accuracy
 
-Two published sources with continuous curves, each with a bare and a foiled shoulder, and five home logs
-with 1-3 late readings. Mean error per cook:
+Every cook here was published by someone else; none was logged with Roast Command. Two sources have continuous
+curves, each with a bare and a foiled shoulder, and five cooks from The Virtual Weber Bullet have 1-3 late
+readings. Mean error per cook:
 
 | | Model, fitted to all | Model, cook left out | No-water baseline, fitted | Baseline, cook left out |
 |---|---|---|---|---|
@@ -85,7 +86,7 @@ with 1-3 late readings. Mean error per cook:
 
 The baseline is an exponential lag toward a point below the pit, with two fitted constants. The model has 23
 adjustable values, held near prior guesses, so "cook left out" is the column to trust. There the water
-physics clearly helps on the two continuous curves and does slightly worse on the five home logs (8.4 F
+physics clearly helps on the two continuous curves and does slightly worse on the five Virtual Weber Bullet cooks (8.4 F
 against 7.4 F). The rules themselves were chosen with all these cooks in view, so a new cook may do worse.
 
 * **The stall is too shallow when the pit is hot.** Between 6.7 and 8.1 h the 275 F butt crawled at 2.1 F/h;
@@ -93,6 +94,10 @@ against 7.4 F). The rules themselves were chosen with all these cooks in view, s
   worse. `test_hot_pit_stall_is_deep_enough` is an expected failure until this is resolved.
 * With the cook left out, the 3 lb stall is also shallower than measured (2.8 against 0.3 F/h).
 * The 3 lb curve also flattens a second time near 175 F (1.7 F/h); the model does not (5.1).
+* **ThermoWorks' photo and graph disagree.** A photo in the same article shows the naked butt at 186.9 F at
+  2:05 PM; the graph has it near 163 F then. They may be different cooks, so treat that curve with care.
+* The long flat stall graph on AmazingRibs (`stall-chart1.jpg`) is a brisket of unstated weight, so it is not
+  used. It held 154 F for 2.5 h; at 225 F the model never warms slower than about 2 F/h at 1.5-8 lb.
 * Curves were read off graphs (about 2 F). For ThermoWorks three gaps of about an hour were put back from the
   clock labels, the weight is a guess between the 8 and 10 lb mentioned, and pit dips from an empty hopper
   and an open lid have assumed depths. Probe positions were not published and are fitted.

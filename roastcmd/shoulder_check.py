@@ -6,8 +6,8 @@
 * ``--window``: how often the forecast's 10-90% window holds the truth, on synthetic cooks that come
   from different physics than the model ships with (several minutes).
 
-TRACES are continuous curves read off published graphs, good to about 2 F. COOKS are home logs with
-one to three readings, read off a lid thermometer and a hand-held probe in several spots, so
+TRACES are continuous curves read off published graphs, good to about 2 F. COOKS are published
+Virtual Weber Bullet cooks with one to three readings, read off a lid thermometer and a hand-held probe in several spots, so
 differences of 5-10 F are within their own noise.
 """
 from __future__ import annotations
