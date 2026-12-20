@@ -1,5 +1,5 @@
 // Keep a phone screen awake while a cook is running (#55).
-//   - holds a screen wake lock from the first snapshot until the cook is DONE
+//   - holds a screen wake lock while a cook is running (after setup) until it is DONE
 //   - asks again when the page comes back into view (browsers drop the lock when the tab is hidden)
 //   - a key turns it off and on; the choice is remembered per browser
 //   - where the browser has no wake lock (plain http on a LAN address has none) the key is greyed out and says why;
@@ -87,7 +87,7 @@ export function initWake(store, { mount } = {}) {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') hold(); });
   store.subscribe((view) => {
     phase = view.state && view.state.cook_id ? view.state.phase : null;   // no cook_id: nothing is running
-    if (cooking()) hold(); else drop();
+    if (cooking()) hold(); else { refused = false; drop(); }   // a refusal belongs to one cook; don't carry it past DONE
   });
   render();
 }
