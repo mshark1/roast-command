@@ -85,7 +85,8 @@ with 1-3 late readings. Mean error per cook:
 
 The baseline is an exponential lag toward a point below the pit, with two fitted constants. The model has 23
 adjustable values, held near prior guesses, so "cook left out" is the column to trust. There the water
-physics clearly helps on the continuous curves and makes no real difference on the five home logs.
+physics clearly helps on the two continuous curves and does slightly worse on the five home logs (8.4 F
+against 7.4 F). The rules themselves were chosen with all these cooks in view, so a new cook may do worse.
 
 * **The stall is too shallow when the pit is hot.** Between 6.7 and 8.1 h the 275 F butt crawled at 2.1 F/h;
   the model gives 8.5. Constants that get nearer need 100 times the permeability and make the other cooks
