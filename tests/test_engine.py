@@ -726,6 +726,86 @@ def test_new_chicken_cook(tmp_path, monkeypatch, capsys):
     assert "breast" in out and "no sear" in out
 
 
+# ---------------------------------------------------------------- pork rib roast (bones, safe temperature and a sear)
+
+PORK = Roast(5.0, 8.0, 15.5, bone_in=True, start_temp_f=38, cut="pork_rib_roast")
+
+
+def _pork(**changes):
+    eng = CookEngine(PORK, plan_for("pork-rib-roast", **changes))
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=250))
+    return eng
+
+
+def test_pork_rib_roast_published_times_are_in_range():
+    # all at 250 F: Wyse Guide, 3-3.5 lb to 140 F, 2-3 h; America's Test Kitchen 7613, 5 lb to 145 F, 3-4 h.
+    # The estimate is on the early side of the second.
+    plan = plan_for("pork-rib-roast")
+    _, p50, _ = planner.prior_cook_minutes(replace(PORK, weight_lb=3.25, length_in=5.5, girth_in=15), plan, 250)
+    assert 120 < p50 < 180
+    _, p50, p90 = planner.prior_cook_minutes(PORK, replace(plan, pull_temp_f=145), 250)
+    assert 165 < p50 < 240 and p90 > 210
+
+
+def test_pork_rib_roast_is_experimental_and_not_changed_by_default():
+    p = get_profile("pork-rib-roast")
+    assert p.description.startswith("Experimental")
+    info = display_info(PORK, plan_for(p.id))
+    assert (info["name"], info["cut_name"]) == (p.name, "bone-in pork rib roast")
+    assert (info["safe_temp_f"], info["safe_spot"]) == (145, "the thickest part")
+
+
+def test_every_pork_pull_option_reaches_the_safe_temperature():
+    cut, temps = CUTS["pork_rib_roast"], [t for t, _ in get_profile("pork-rib-roast").pull_options]
+    assert min(temps) + cut.carryover_f >= cut.safe_temp_f and max(temps) >= cut.safe_temp_f
+
+
+@pytest.mark.parametrize("pull_f, warned", [(135, True), (140, False), (145, False)])
+def test_pork_unsafe_pull_temp_is_flagged(pull_f, warned):
+    eng = _pork(pull_temp_f=pull_f)
+    eng.add_reading(Reading(T0, "m", ProbeRole.MEAT, 38, "manual"))
+    assert any("NOT SAFE" in n for n in eng.predict(T0 + timedelta(minutes=10)).notes) is warned
+
+
+def test_pork_advice_has_no_poultry_or_gray_band_text():
+    for dinner_min in (120, 600):     # late and early, so that the oven advice changes the set point
+        eng = _pork(dinner_time=T0 + timedelta(minutes=dinner_min))
+        for m, f in ((0, 38), (30, 46), (60, 66), (90, 90)):
+            eng.add_reading(Reading(T0 + timedelta(minutes=m), "m", ProbeRole.MEAT, f, "manual"))
+        p = eng.predict(T0 + timedelta(minutes=90))
+        assert p.recommendation.oven_setpoint_f != 250
+        text = " ".join([p.recommendation.action, p.recommendation.reason, p.recommendation.gray_band_note, *p.notes]).lower()
+        assert not any(w in text for w in ("gray", "breast", "thigh"))
+        assert p.fitted_params["carryover_f"] == 5 and p.fitted_params["peak_temp_f"] is None
+
+
+def test_pork_rest_waits_for_145_then_sears():
+    eng = _pork()
+    pull = T0 + timedelta(minutes=170)
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+
+    def notes(minutes):
+        return " ".join(eng.predict(pull + timedelta(minutes=minutes)).notes)
+    assert "NOT SAFE YET: no reading" in notes(1) and "Check the thickest part before carving" in notes(1)
+    eng.add_reading(Reading(pull + timedelta(minutes=3), "m", ProbeRole.MEAT, 142, "manual"))
+    assert "NOT SAFE YET: peak so far 142" in notes(4)
+    eng.add_reading(Reading(pull + timedelta(minutes=12), "m", ProbeRole.MEAT, 147, "manual"))
+    text = notes(13)
+    assert "Reached 145 F at the probe." in text and "NOT SAFE" not in text and "sear ~8 min" in text
+    assert not any(w in text for w in ("breast", "thigh"))
+    assert eng.predict(pull + timedelta(minutes=13)).dinner_ready_time == pull + timedelta(minutes=38)
+
+
+def test_new_pork_rib_roast_cook(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("roastcmd.cli.PROFILES", (get_profile("pork-rib-roast"),))
+    roast, plan = _new_cook(
+        tmp_path, monkeypatch, ("Weight", "5"), ("Length: along the backbone", "8"), ("Girth: around the meat", "15.5"),
+        ("Core temp", ""), ("Pull temp (F) [140.0]", ""), ("Cold oven", ""), ("Low-oven set point (F) [250.0]", ""),
+        ("Dinner", ""), ("Convection", ""), ("Rest uncovered", ""), ("Rest 30 min", ""), ("Label", ""))
+    assert plan == plan_for("pork-rib-roast") and roast == PORK
+    assert "not touching bone" in capsys.readouterr().out
+
+
 # ---------------------------------------------------------------- oven offset with radio probes
 
 def _cycling_oven(every_min, end_min=120, offset=-5.0):  # stays clear of the -30 F door filter

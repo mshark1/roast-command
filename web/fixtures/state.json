@@ -37,6 +37,7 @@
   "cut": "prime_rib",
   "cut_name": "prime rib",
   "safe_temp_f": null,
+  "safe_spot": "the thickest part",
   "visual": "rib_roast"
  },
  "events": [

@@ -26,7 +26,7 @@ from . import planner
 from .fit import NFIX, PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C, Fitter, FitResult, Obs, bin_readings, structural_sd_min, t0_prior
 from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
 from .oven import OvenSchedule, air_series
-from .profiles import fixed_carryover_f, safe_temp_f, two_spots
+from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, two_spots
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in,
                       roast_geometry, simulate, temp_at)
 
@@ -475,8 +475,7 @@ class CookEngine:
         done = self.phase_start(Phase.DONE) or sear + timedelta(minutes=plan.sear_min)
         return pre, sear, done
 
-    @staticmethod
-    def _safe_note(meat: list[Reading], safe: float) -> str:
+    def _safe_note(self, meat: list[Reading], safe: float) -> str:
         """Has the coolest meat probe reached the safe temperature since the pull?"""
         peaks: dict[str, float] = {}
         for r in meat:
@@ -484,11 +483,11 @@ class CookEngine:
         low = min(peaks.values(), default=None)
         if low is None or low < safe:
             seen = "no reading since the pull" if low is None else f"peak so far {low:.0f} F"
-            return (f"NOT SAFE YET: {seen}, needs {safe:.0f} F. Check the thickest breast and thigh before "
+            return (f"NOT SAFE YET: {seen}, needs {safe:.0f} F. Check {safe_spot(self.roast.cut)} before "
                     "carving; if it stalls, put it back in the oven.")
         if len(peaks) > 1:
             return f"Reached {safe:.0f} F at all {len(peaks)} meat probes."
-        return f"Reached {safe:.0f} F at the probe. Check the thigh too before carving."
+        return f"Reached {safe:.0f} F at the probe." + (" Check the thigh too before carving." if two_spots(self.roast.cut) else "")
 
     def _carryover_peak(self, pull: datetime) -> tuple[str, float] | None:
         """(pull probe id, predicted peak F at that probe) for a roast pulled at `pull`.

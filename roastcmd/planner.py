@@ -24,6 +24,7 @@ from .physics import (H_REST_TENTED, H_REST_UNCOVERED, c2f, default_params, f2c,
 from .fit import PRIOR_SD_LOG_H, PRIOR_SD_LOG_R, structural_sd_min
 from .physics import with_fit
 from .oven import OvenSchedule, nominal_air
+from .profiles import profile_has_safe_temp
 
 GRAY_BAND_THRESHOLD_F = 145.0
 MIN_CHANGE_F = 10.0
@@ -36,8 +37,9 @@ def has_sear(plan: CookPlan) -> bool:
 
 
 def shows_gray_band(plan: CookPlan) -> bool:
-    """The gray (overcooked) band only means something when the center is pulled below it."""
-    return plan.pull_temp_f < GRAY_BAND_THRESHOLD_F
+    """The gray (overcooked) band is a beef idea: it only means something when the center is pulled below it.
+    A cut with a safe temperature (pork, poultry) has to get about that hot all through."""
+    return plan.pull_temp_f < GRAY_BAND_THRESHOLD_F and not profile_has_safe_temp(plan.profile)
 
 
 def post_pull_minutes(plan: CookPlan) -> float:

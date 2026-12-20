@@ -98,9 +98,11 @@ at the end: the first one is the default.
 | `name` | Pages, CLI | Lower case, as in a sentence: "whole chicken". |
 | `has_ribs` | Setup page, CLI | True only if the cook should be asked for ribs and bone-in or boneless. |
 | `safe_temp_f` | Engine, pages | F. Until the coolest meat probe reaches it after the pull, the cook shows NOT SAFE YET. See step 4. |
+| `safe_spot` | Engine, pages | What has to reach `safe_temp_f`, as in "Check ... before carving". Default "the thickest part"; chicken says breast and thigh. |
 | `carryover_f` | Engine | F to count on during the rest, instead of the model's estimate. See step 4. |
 | `probe_hint` | Setup page, CLI | Where the tip goes. It completes "Probe it before it goes in, ...". |
 | `probe2_hint` | Setup page, CLI, engine | Only for a second muscle that heats differently, such as a thigh. It also turns off the "off-center" warning when two probes disagree. Leave it out for a uniform cut. |
+| `length_hint`, `girth_hint` | Setup page, CLI | How to measure, if people could do it in another way. They follow "Length: " and "Girth: ". |
 | `example` | Setup page | `(weight lb, length in, girth in)` of a typical piece. The three must fit together: see roundness in step 2. |
 
 A field you add to `Cut` reaches the pages only if you also add it to `catalog()`, and to
@@ -122,7 +124,8 @@ It simulates the roast, rest and sear in 3D. Run it for a small, a typical and a
 - **Center at carving:** must match what the pull option promises.
 - **`CHECK` lines:** fix the profile, or explain in the PR why the simulation is wrong for this cut.
 - It is a simulation, without bones or a fat cap. A logged cook overrules it. It can't do a cut that is not solid,
-  such as a bird: use published rests for those.
+  such as a bird: use published rests for those. For a solid cut with a `carryover_f` it checks that the simulated
+  rise is at least that much.
 
 ## 4. Temperatures and food safety
 
@@ -149,12 +152,10 @@ Only for a new cut. Some code knows only "rib roast" and "chicken" (tracked in #
 
 | Where | What it assumes | What to do |
 |---|---|---|
-| `engine.py` `_safe_note`, `phone.js` `renderNext`, `setup.js` row "Carve" | Any cut with a `safe_temp_f` has a breast and a thigh | **Must be fixed before another cut uses `safe_temp_f`.** Keep the chicken text, and say "the thickest part" for a cut without `probe2_hint`. |
-| `setup.js` `drawPic` | Anything that is not a chicken is drawn as a rib roast | Add a function like `chickenPic` if a rounded block is wrong for the shape. |
-| `setup.html` `[data-chicken]`, `cli.py` `create_interactive` | "Length" means end to end | Add a hint if people could measure it in another way. |
+| `setup.js` `drawPic` | Anything that is not a chicken or a pork rack is drawn as a rib roast | Add a function like `chickenPic` if a rounded block is wrong for the shape. |
 | `setup.html` inputs | 2-25 lb, 3-30 in long, 8-40 in girth | Widen them if the cut can be outside. |
 | `index.html` `#ptIn` | Pull temperature 100-185 F | Widen if needed. |
-| `planner.py` `shows_gray_band`, `index.js` `GRAY>140°` | A pull temperature below 145 F means beef, so the gray (overcooked) band matters | Pork pulled at 140 F gets this beef readout and advice. Decide whether it makes sense for your cut. |
+| `planner.py` `shows_gray_band`, `index.js` `GRAY>140°` | A pull temperature below 145 F and no `safe_temp_f` means the gray (overcooked) band matters | Decide whether it makes sense for your cut. |
 | `index.js` `renderRoast2D`, `phone.js` `FACE` | One beef outline, for screens without WebGL and for the phone | Leave it; it is a known gap. |
 
 If you can do it without a large change, read the text from a field on `Cut` instead of adding another

@@ -22,13 +22,17 @@ class Cut:
     id: str
     name: str               # lower case, for use in a sentence: "4-bone prime rib"
     has_ribs: bool = False  # ask for the rib count and bone-in / boneless
-    safe_temp_f: float | None = None  # must be reached before serving (poultry); None = no check
+    safe_temp_f: float | None = None  # must be reached before serving (poultry, pork); None = no check
+    safe_spot: str = "the thickest part"  # what must reach safe_temp_f: "Check ... before carving"
     # Rise during the rest to count on, instead of the model's estimate. The model is a solid cylinder,
     # so for a hollow bird it predicts several times the real rise: wrong in the unsafe direction.
     carryover_f: float | None = None
     probe_hint: str = "in the center of the thickest part"
     # A second probe in a different muscle: a gap between the two is then normal, not a badly placed probe.
     probe2_hint: str | None = None
+    # How to measure, for a cut where it isn't obvious. Each follows "Length: " or "Girth: ".
+    length_hint: str | None = None
+    girth_hint: str | None = None
     example: tuple[float, float, float] = (9.6, 9.5, 23.0)  # weight lb, length in, girth in: setup page start values
 
 
@@ -59,12 +63,18 @@ class Profile:
 
 CUTS = {c.id: c for c in (
     Cut("prime_rib", "prime rib", has_ribs=True),
-    Cut("chicken", "whole chicken", safe_temp_f=165.0, carryover_f=5.0,
+    Cut("chicken", "whole chicken", safe_temp_f=165.0, carryover_f=5.0, safe_spot="the thickest breast and thigh",
+        length_hint="the body only, neck to tail, without the legs",
         probe_hint="deep in the thickest part of the breast, not touching bone",
         probe2_hint="in the inner thigh, close to the body, not touching bone", example=(4.5, 8.0, 17.0)),
     # Boneless strip loin. No safe_temp_f, like prime rib: medium-rare is below the USDA minimum by choice.
     Cut("top_loin", "top loin roast", probe_hint="from the side at half the height, with the tip in the center",
         example=(4.8, 7.5, 18.5)),
+    # Center-cut rack of pork. Not has_ribs: that asks for beef ribs, over 2 in each, and bone-in or boneless.
+    Cut("pork_rib_roast", "bone-in pork rib roast", safe_temp_f=145.0, carryover_f=5.0,
+        probe_hint="in the center of the thickest part of the meat, between two ribs and not touching bone",
+        length_hint="along the backbone",
+        girth_hint="around the meat and the ribs against it, not around bare bone tips", example=(5.0, 8.0, 15.5)),
 )}
 
 _COLD_START = Profile(
@@ -111,6 +121,16 @@ PROFILES = (
             description="Experimental: the timing has not been checked against a real top loin, so go by the probe. "
                         "Boneless strip roast in a preheated 200-degree oven, a tented rest, then a short hot sear.",
             rest_min=20.0, sear_min=5.0, cut="top_loin", bone_in=False, visual="top_loin"),
+    Profile(
+        id="pork-rib-roast",
+        name="Bone-in pork rib roast",
+        description="Experimental: the timing has not been checked against a real pork rib roast, so go by the probe. "
+                    "Rack of pork in a preheated 250-degree oven, a tented rest, then a short hot sear to brown it.",
+        pull_options=((140.0, "Ends about 150 to 160 after the rest and sear: check that it passed 145 before carving"),
+                      (145.0, "Already at the USDA safe minimum when it comes out. Firmer: ends about 155 to 165")),
+        pull_temp_f=140.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=300.0,
+        rest_min=30.0, rest_uncovered=False, sear_oven_f=500.0, sear_preheat_min=15.0, sear_min=8.0,
+        cut="pork_rib_roast", visual="pork_rack"),
 )
 DEFAULT_PROFILE = PROFILES[0]
 _BY_ID = {p.id: p for p in PROFILES}
@@ -159,6 +179,16 @@ def safe_temp_f(cut: str) -> float | None:
     return c.safe_temp_f if c else None
 
 
+def profile_has_safe_temp(profile_id: str | None) -> bool:
+    p = _BY_ID.get(profile_id or "")
+    return p is not None and safe_temp_f(p.cut) is not None
+
+
+def safe_spot(cut: str) -> str:
+    c = CUTS.get(cut)
+    return c.safe_spot if c else Cut.safe_spot
+
+
 def fixed_carryover_f(cut: str) -> float | None:
     c = CUTS.get(cut)
     return c.carryover_f if c else None
@@ -176,12 +206,15 @@ def display_info(roast: Roast, plan: CookPlan) -> dict[str, Any]:
     name = p.name + (" (changed)" if is_changed(p, plan) else "") if p else None
     return {"id": p.id if p else None, "name": name,
             "cut": roast.cut, "cut_name": cut_name(roast.cut), "safe_temp_f": safe_temp_f(roast.cut),
-            "visual": p.visual if p else DEFAULT_PROFILE.visual}
+            "safe_spot": safe_spot(roast.cut), "visual": p.visual if p else DEFAULT_PROFILE.visual}
+
+
+_CUT_FIELDS = ("has_ribs", "safe_temp_f", "safe_spot", "probe_hint", "probe2_hint", "length_hint", "girth_hint", "example")
 
 
 def catalog() -> dict[str, Any]:
     """Everything the setup page needs to offer the profiles (GET /api/profiles)."""
     return {"default": DEFAULT_PROFILE.id,
             "profiles": [{**asdict(p), "cut_name": cut_name(p.cut),
-                          **{k: getattr(CUTS[p.cut], k) for k in ("has_ribs", "safe_temp_f", "probe_hint", "probe2_hint", "example")}}
+                          **{k: getattr(CUTS[p.cut], k) for k in _CUT_FIELDS}}
                          for p in PROFILES]}
