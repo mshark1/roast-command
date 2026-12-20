@@ -20,7 +20,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
 | `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
-| `roastcmd/session.py`, `roastcmd/limits.py`, `roastcmd/server/` | server agent | Shared cook session (CLI + server), local web server, demo mode |
+| `roastcmd/session.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session (CLI + server), cook export and import, local web server, demo mode |
 | `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone pages |
 | `web/roast3d/`, `web/vendor/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `tests/` | each agent, `tests/test_<area>.py` | pytest |
@@ -40,4 +40,6 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 - Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`. Every cook gets logged so it can be replayed in the backtester.
+  A cook imported from another machine also has `imported.json` (`archive.is_imported`); anything that picks
+  "the latest cook" must use `archive.own_cooks`, which leaves those out.
 - Server <-> browser: see `docs/VIEW_STATE.md`.

@@ -9,7 +9,7 @@ Install once: `pip install -r requirements.txt` (FastAPI + uvicorn).
 | What | Command |
 |---|---|
 | Live cook with the ThermoPro probes | `python -m roastcmd.server --radio` (add `--gain 49.6` if the TP-07S drops out) |
-| Resume the latest cook (or a given one) | `python -m roastcmd.server --radio --resume [COOK_ID]` |
+| Resume the latest cook recorded here (or a given one) | `python -m roastcmd.server --radio --resume [COOK_ID]` |
 | Demo: synthetic 4-rib, cold-start 250 F cook at 60x | `python -m roastcmd.server --demo [--speed 60] [--seed 7] [--loop]` |
 | Replay a recorded cook | `python -m roastcmd.server --replay COOK_ID [--speed 60]` |
 
@@ -29,6 +29,25 @@ later, `sear` when both the rest and the preheat are over, then `done`. After th
 holds, or with `--loop` it starts a new cook. Replay does the same with
 `data/cooks/<id>/readings.jsonl` and `events.jsonl` (and `rtl433_raw.jsonl` when the readings file
 has no radio readings), into a temp copy.
+
+## Copying a cook to another machine
+
+```
+python -m roastcmd.archive export COOK_ID [-o FILE] [--raw]     # writes cook-COOK_ID.zip
+python -m roastcmd.archive import FILE
+```
+
+The server does the same with `GET /api/cooks/{id}/export` and `POST /api/cooks/import`, both with the
+control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
+
+* The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it can hold a neighbour's
+  thermometer ids. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
+* An import never replaces or merges with a cook. If the id is taken, the cook gets a new one (`...-2`).
+* An imported cook has an `imported.json` in its folder, with its original id and the import time. "Resume
+  the latest cook" (`--resume`, `--ask-resume`, the API and the CLI) skips it; replay it, or resume it by id.
+* The zip is checked before anything is written: only the cook's own files, no folders, at most 32 MB zipped
+  and 96 MB unpacked, every line readable, times with a time zone, numbers in a plausible range.
+* In demo and replay mode cooks are in a temp folder, so an import there is lost when the server stops.
 
 ## Desktop launcher and staying awake
 
