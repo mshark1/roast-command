@@ -8,6 +8,7 @@
 //
 //   import { initBanners, showBanner, removeBanner } from './banners.js';
 //   initBanners(store, { mount: element });   // the banners go at the top of `mount` (or `after: element`)
+//   initBanners(store, { overlay: true });    // or float over the top of the page, so they never move the page's content
 import { esc, hm, ampm, T } from './util.js';
 
 const MAX_SHOWN = 2;
@@ -21,6 +22,7 @@ const LEVEL = {
 const ORDER = { alarm: 0, complete: 1, warn: 2, info: 3 };
 
 const items = new Map();   // id -> { id, level, title, text, facts, actions, born }
+const nodes = new Map();   // id -> its element, kept while the banner stays so a role=alert node is not replaced
 let host = null, seq = 0;
 
 function ensureHost() {
@@ -32,28 +34,31 @@ function ensureHost() {
   return host;
 }
 
-// { id, level, text, title?, facts?: [string], actions?: [{ label, run }] }. Showing an id again replaces it.
+// { id, level, text, title?, facts?: [string], actions?: [{ label, run }], sticky? (never expires) }. Showing an id again replaces it.
 export function showBanner(b) {
   const id = b.id ?? 'b' + ++seq;
   items.set(id, { ...b, id, born: Date.now(), n: seq++ });
-  const ttl = EXPIRE_MS[b.level];
+  const ttl = b.sticky ? 0 : EXPIRE_MS[b.level];
   if (ttl) setTimeout(() => { const x = items.get(id); if (x && x.born && Date.now() - x.born >= ttl - 50) removeBanner(id); }, ttl);
   render();
   return id;
 }
-export function removeBanner(id) { if (items.delete(id)) render(); }
+export function removeBanner(id) { if (items.delete(id)) { nodes.delete(id); render(); } }
 
 function render() {
   const h = ensureHost();
   const all = [...items.values()].sort((a, b) => ORDER[a.level] - ORDER[b.level] || b.n - a.n);
   const shown = all.slice(0, MAX_SHOWN);
-  h.replaceChildren(...shown.map(node));
-  if (all.length > MAX_SHOWN) {
-    const more = document.createElement('div');
-    more.className = 'banner-more';
-    more.textContent = `+${all.length - MAX_SHOWN} more`;
-    h.append(more);
-  }
+  for (const b of shown) if (!nodes.has(b.id) || nodes.get(b.id).__n !== b.n) nodes.set(b.id, Object.assign(node(b), { __n: b.n }));
+  for (const id of [...nodes.keys()]) if (!shown.find(b => b.id === id)) nodes.delete(id);
+  const want = shown.map(b => nodes.get(b.id));
+  const more = h.querySelector('.banner-more') || document.createElement('div');
+  more.className = 'banner-more';
+  more.textContent = `+${all.length - MAX_SHOWN} more`;
+  if (all.length > MAX_SHOWN) want.push(more);
+  // only touch what changed: untouched nodes stay in place, so screen readers do not read them again
+  for (const c of [...h.children]) if (!want.includes(c)) c.remove();
+  want.forEach((n, i) => { if (h.children[i] !== n) h.insertBefore(n, h.children[i] || null); });
 }
 
 function node(b) {
@@ -109,9 +114,10 @@ export function completeFacts(st) {
 const SEEN = 'rc-complete-seen';
 const RECENT_MS = 6 * 3600000;   // an old finished cook opened later is not news
 
-export function initBanners(store, { mount, after } = {}) {
+export function initBanners(store, { mount, after, overlay } = {}) {
   const h = ensureHost();
-  if (after) after.after(h); else if (mount) mount.prepend(h);
+  if (overlay) h.classList.add('over');
+  else if (after) after.after(h); else if (mount) mount.prepend(h);
   const seen = () => { try { return sessionStorage.getItem(SEEN) || ''; } catch (e) { return ''; } };
   const markSeen = id => { try { sessionStorage.setItem(SEEN, id); } catch (e) { /* storage blocked */ } };
   store.subscribe((view, why) => {
@@ -127,9 +133,16 @@ export function initBanners(store, { mount, after } = {}) {
     if (st.phase === 'done' && st.cook_id) {
       const done = (st.events || []).find(e => e.phase === 'done');
       const recent = done && (T(st.now) ?? Date.now()) - T(done.t) < RECENT_MS;
-      if (recent && seen() !== st.cook_id && !items.has('complete')) {
-        showBanner({ id: 'complete', level: 'complete', title: 'Mission complete', text: 'The cook is finished. Carve and enjoy.', facts: completeFacts(st),
-          actions: [{ label: 'Dismiss', run: () => markSeen(st.cook_id) }] });
+      if (recent && seen() !== st.cook_id) {
+        // a cook marked done before its food is safe must not read as good news
+        const unsafe = ((st.prediction && st.prediction.notes) || []).find(n => /^NOT SAFE/i.test(n)) || '';
+        const cur = items.get('complete');
+        if (!cur || cur.key !== unsafe) {
+          const actions = [{ label: 'Dismiss', run: () => markSeen(st.cook_id) }];
+          showBanner(unsafe
+            ? { id: 'complete', key: unsafe, sticky: true, level: 'warn', title: 'Cook marked done, but not safe yet', text: unsafe, actions }
+            : { id: 'complete', key: unsafe, level: 'complete', title: 'Mission complete', text: 'The cook is marked done.', facts: completeFacts(st), actions });
+        }
       }
     } else if (items.has('complete')) removeBanner('complete');   // undone, or another cook
   });

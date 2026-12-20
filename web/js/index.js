@@ -140,7 +140,7 @@ function renderAdvice(d) {
   } else { $('rec').hidden = true; $('rec').innerHTML = ''; }
   $('status').hidden = showRec;
   const warn = warnNotes(P.notes, 3);
-  const lines = warn.concat(recentNotices().filter(n => n.level === 'warn').slice(-2).map(n => n.text)).slice(0, Math.max(3, warn.length));
+  const lines = warn;   // server warnings show as banners (banners.js), not here as well
   $('notes').innerHTML = lines.map(n => `<div class="note warn" title="${esc(n)}">${ICON.warn}<span>${esc(n)}</span></div>`).join('');
 }
 
@@ -555,6 +555,6 @@ document.addEventListener('visibilitychange', wake); wake();
 renderLegend();
 initAlerts(store, { mount: document.querySelector('header.top'), keyClass: 'tbtn' });
 initSettings({ mount: document.querySelector('header.top'), keyClass: 'tbtn', sound: soundApi });
-initBanners(store, { mount: document.querySelector('.hero') });
+initBanners(store, { overlay: true });   // over the page top: banners must not push the alarm or the NOT SAFE notes out of the countdown panel
 $('fsBtn').before(document.querySelector('header.top .snd'));
 store.start();

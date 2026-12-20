@@ -347,6 +347,7 @@ def test_complete_banner_facts_come_only_from_the_cook(browser, site):
     assert full[0].startswith("In the oven at 1:40") and "Pulled at 4:04" in full[1] and "target 118" in full[1]
     assert "8 min before the 7:00" in full[2]
     assert len(sparse) == 1 and sparse[0].startswith("Served at 6:52")   # no pull or start event: nothing is invented
+    ctx.close()
 
 
 def test_header_keys_stay_on_screen_with_a_wider_font(browser, site):
@@ -419,4 +420,80 @@ def test_settings_panel_is_a_dialog_that_traps_tab_and_labels_rows(browser, site
     before = page.locator("input[aria-label='Info makes a sound']").is_checked()
     page.locator(".set-row b", has_text="Info").click()
     assert page.locator("input[aria-label='Info makes a sound']").is_checked() != before
+    page.close()
+
+
+def _fixture_cook(browser, site, w, h, mutate):
+    """The dashboard on a fixture cook that `mutate(state)` has changed before the page reads it."""
+    page = browser.new_page(viewport={"width": w, "height": h})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(str(e)))
+
+    def serve(route):
+        st = json.loads((ROOT / "web/fixtures/state.json").read_text())
+        mutate(st)
+        route.fulfill(json=st)
+    page.route("**/fixtures/state.json", serve)
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(2000)
+    return page, problems
+
+
+def _done_chicken(st, unsafe=True):
+    st["phase"] = "done"
+    st["events"].append({"t": "2026-12-24T16:00:00-08:00", "phase": "done", "oven_setpoint_f": None, "note": ""})
+    st["profile"]["safe_temp_f"] = 165
+    st["prediction"]["notes"] = (["NOT SAFE YET: peak so far 150 F, needs 165 F."] if unsafe else []) + st["prediction"]["notes"]
+
+
+def test_done_cook_that_is_not_safe_does_not_say_carve_and_enjoy(browser, site):
+    page, problems = _fixture_cook(browser, site, 1512, 860, _done_chicken)
+    text = page.inner_text(".banners")
+    assert "NOT SAFE YET" in text and "Carve and enjoy" not in text and "COMPLETE" not in text
+    assert page.locator(".banner-warn").count() == 1
+    page.close()
+    assert not problems, problems
+    page, _ = _fixture_cook(browser, site, 1512, 860, lambda st: _done_chicken(st, unsafe=False))
+    text = page.inner_text(".banners")
+    assert "Mission complete" in text and "The cook is marked done." in text and "Carve and enjoy" not in text
+    page.close()
+
+
+def _alarm_cook(st):
+    st["prediction"]["notes"] = ["PULL NOW: the coolest probe reached 118 F.", "NOT SAFE: pulling at 118 F is below 165 F."]
+
+
+@pytest.mark.parametrize("w,h", [(1512, 860), (1280, 720)])
+def test_banners_do_not_push_the_alarm_or_notes_out_of_the_countdown_panel(browser, site, w, h):
+    page, problems = _fixture_cook(browser, site, w, h, _alarm_cook)
+    inside = """() => ['alarm', 'notes'].map(id => {
+      const e = document.getElementById(id).getBoundingClientRect(), p = document.querySelector('.hero').getBoundingClientRect();
+      return [id, e.height > 0, e.top >= p.top - 1, e.bottom <= p.bottom + 1];
+    })"""
+    before = page.evaluate(inside)
+    page.evaluate("""async () => {
+      const b = await import('/js/banners.js');
+      b.showBanner({ id: 'a', level: 'info', text: 'Radio relinked' });
+      b.showBanner({ id: 'b', level: 'warn', text: 'About 15 min to the pull' });
+    }""")
+    assert page.locator(".banner").count() == 2
+    assert page.evaluate(inside) == before
+    # the alarm card always fits; the notes fit where they did before the banners (they are already cut off on a 720 px screen)
+    for _id, shown, top_ok, bottom_ok in page.evaluate(inside):
+        if _id == "alarm" or h >= 860:
+            assert shown and top_ok and bottom_ok, _id
+    page.close()
+    assert not problems, problems
+
+
+def test_a_new_banner_does_not_replace_the_alarm_node(browser, site):
+    page, _ = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate("""async () => {
+      const b = await import('/js/banners.js');
+      b.showBanner({ id: 'alarm', level: 'alarm', text: 'Pull the roast now' });
+      window.__node = document.querySelector('.banner-alarm');
+      b.showBanner({ id: 'x', level: 'info', text: 'Radio relinked' });
+      b.removeBanner('x');
+    }""")
+    assert page.evaluate("document.querySelector('.banner-alarm') === window.__node")
     page.close()
