@@ -290,3 +290,51 @@ def test_demo_keeps_one_cook_and_lets_another_start(tmp_path):
         assert hub.cook_ids() == demo + [other]
         assert c.get(f"/api/cooks/{demo[0]}/state").json()["mode"] == "demo"
 
+
+def test_a_done_cook_closed_by_a_new_one_tells_its_pages(live):
+    c, hub = live
+    a = start(c, RIB)
+    assert cmd(c, a, "in").json()["ok"] and cmd(c, a, "done").json()["ok"]
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()
+        start(c, LOIN)
+        n = wait_for(ws, lambda m: m["type"] in ("notice", "cooks") and (m["type"] == "cooks" or m["cook_id"] == a))
+        assert n["type"] == "notice" and "was closed" in n["text"]
+        assert wait_for(ws, lambda m: m["type"] == "cooks")["cook_ids"] == hub.cook_ids()
+
+
+def test_resuming_an_active_cook_keeps_its_session(live):
+    c, hub = live
+    a, b = start(c, RIB), start(c, LOIN)
+    s = hub.find(a)
+    assert c.post("/api/cook/resume", json={"cook_id": a}, headers=H).json()["cook_id"] == a
+    assert hub.find(a) is s and hub.cook_ids() == [a, b]
+
+
+def test_a_command_for_a_cook_closed_meanwhile_is_404(live, monkeypatch):
+    c, hub = live
+    a, b = start(c, RIB), start(c, LOIN)
+    monkeypatch.setattr(hub, "find", lambda cid: None)    # closed between resolve and find
+    r = cmd(c, a, "door")
+    assert r.status_code == 404 and r.json()["cook_ids"] == [a, b]
+
+
+def test_a_stuck_socket_is_closed_when_sent_away(tmp_path):
+    import asyncio
+    from roastcmd.server.app import Client
+    hub = Hub(CookStore(tmp_path), key=KEY)
+    closed = []
+
+    class WS:
+        async def close(self, code):
+            closed.append(code)
+
+    async def go():
+        cl, ws = Client(False, "gone"), WS()
+        while not cl.q.full():
+            cl.q.put_nowait("x")
+        hub.clients[ws] = cl
+        hub._send_away(cl, ws, "bye", 4404)
+        await asyncio.sleep(0.01)
+        return ws not in hub.clients
+    assert asyncio.run(go()) and closed == [4404]
