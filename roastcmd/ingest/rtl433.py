@@ -335,8 +335,17 @@ class ProbeMap:
 
     @classmethod
     def load(cls, path: str | Path) -> ProbeMap:
+        """Raises ValueError if two probes share a probe_id: their readings would be mixed up."""
         with open(path, encoding="utf-8") as f:
-            return cls.from_dict(json.load(f))
+            pm = cls.from_dict(json.load(f))
+        seen: dict[str, ProbeAssignment] = {}
+        for a in pm.assignments:
+            if a.probe_id in seen:
+                b = seen[a.probe_id]
+                raise ValueError(f"probe_id {a.probe_id!r} is used twice ({b.model} id={b.id} probe {b.probe} "
+                                 f"and {a.model} id={a.id} probe {a.probe}): give each probe its own name")
+            seen[a.probe_id] = a
+        return pm
 
     def save(self, path: str | Path) -> None:
         path = Path(path)
@@ -911,10 +920,14 @@ def build_probe_map(
             probe_id, role, label = default_id, default_role, ""
             if interactive:
                 say(f"\n{d.model} id={d.id} probe {probe} (now {now_txt})")
-                ans = ask(f"  probe_id [{default_id}] (or 'skip'): ").strip()
+                while True:
+                    ans = ask(f"  probe_id [{default_id}] (or 'skip'): ").strip()
+                    probe_id = ans or default_id
+                    if ans.lower() == "skip" or probe_id not in used:
+                        break
+                    say(f"  {probe_id} is already used for another probe: pick another name.")
                 if ans.lower() == "skip":
                     continue
-                probe_id = ans or default_id
                 ans = ask(f"  role meat/ambient [{default_role.value}]: ").strip().lower()
                 if ans.startswith("a"):
                     role = ProbeRole.AMBIENT

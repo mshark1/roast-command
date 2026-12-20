@@ -322,3 +322,19 @@ def test_an_empty_choice_is_remembered(tmp_path):
     with TestClient(create_app(hub2, web_dir=tmp_path / "web")) as c:
         assert c.post("/api/cook/resume", json={"cook_id": cid}, headers=H).json()["ok"]
         assert hub2.assignments.probes_of(cid) == [] and hub2.state(cook_id=cid)["probes"] == []
+
+
+def test_a_probe_map_with_a_name_used_twice_keeps_the_radio_off(tmp_path):
+    """Two transmitters both saved as rib-1 would mix two roasts in one line: refuse the map, loudly."""
+    bad = {"version": 1, "probes": [dict(p) for p in SIX["probes"]]}
+    bad["probes"][2]["probe_id"] = "rib-1"
+    hub = radio_hub(tmp_path, bad)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        with c.websocket_connect("/ws") as ws:
+            ws.receive_json()
+            r = c.post("/api/cook", json=RIB, headers=H).json()
+            n = next(m for m in iter(ws.receive_json, None) if m["type"] == "notice" and m["level"] == "alarm")
+        assert "'rib-1' is used twice" in n["text"]
+        assert r["ok"] and r["probe_ids"] == []
+        ov = c.get("/api/overview").json()
+        assert ov["radio"]["running"] is False and ov["probes"] == []

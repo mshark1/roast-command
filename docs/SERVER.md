@@ -68,6 +68,34 @@ every probe, and also writes its raw log to `data/radio/`.
 After a restart, `--resume A B` (or `--ask-resume`, which offers every unfinished cook from the last
 24 h) brings back several cooks.
 
+### Two roasts in two ovens
+
+Example: a pork rib roast in one oven and a pork loin in the other, each with two meat probes and its
+own oven air probe.
+
+1. **Map the probes once**, with the server stopped: `docs/RADIO_SETUP.md`, section 5, "Two ovens, two
+   of each model". Name them after the roast and oven, for example `rib-1`, `rib-2`, `air-rib`,
+   `loin-1`, `loin-2`, `air-loin`.
+2. **Start the server** with the launcher, `Roast Command.cmd`. It starts the radio and opens the
+   control page. Keep its window open for the whole cook.
+3. **Check the overview** (`/cooks.html`, from the pages work in #109): all six probes should show a
+   temperature, each marked unassigned for now. If one is missing, check that its transmitter is on.
+4. **Set up the first cook** on the setup page. Under probes, tick only its three: `rib-1`, `rib-2`
+   and `air-rib`. (With more than one air probe in the map, the setup page starts with nothing ticked,
+   so you choose; #109.) Start it.
+5. **Set up the second cook** the same way with `loin-1`, `loin-2` and `air-loin`. A probe the first
+   cook holds is refused unless you say to move it. For two roasts in **one** oven, tick the
+   same air probe for both and choose to share it.
+6. **Phones:** open the overview on each phone and tap its cook, or open `/phone.html?cook=<id>`.
+   Alarms from either cook show on every page, with the cook's name.
+7. **If a probe moves** (you put `rib-2` into the loin), reassign it: `POST /api/probes/assign` with
+   `{"probe_id": "rib-2", "cook_id": "<loin's id>", "action": "move"}`, or from the overview once the
+   pages offer it. Its earlier readings stay with the rib roast, and the rib roast's pull no longer
+   waits for it.
+8. **After a restart** (the PC rebooted, the window was closed): run the launcher again and answer
+   `y`. It offers every unfinished cook from the last 24 h, and each cook gets back exactly the
+   probes it had.
+
 Demo mode drives `sim.make_cook` through the same session on a virtual clock. Readings arrive as
 if from the radio (`tp08s-1`, `tp08s-2`, `tp07s-1`, source `sim`), and the phase events fire on
 their own: `in` 3 min after start, `pull` when the simulated probe hits 118 F, `preheat` 2 min
