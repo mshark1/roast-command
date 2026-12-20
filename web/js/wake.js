@@ -56,6 +56,13 @@ function render() {
     : 'The screen stays awake while a cook is running.';
 }
 
+// The keys of several features share one container, so they wrap together as a pair (same helper as alerts.js).
+function keyGroup(mount) {
+  let g = mount.querySelector(':scope > .keys');
+  if (!g) { g = document.createElement('span'); g.className = 'keys'; mount.append(g); }
+  return g;
+}
+
 export function initWake(store, { mount } = {}) {
   keyEl = document.createElement('button');
   keyEl.type = 'button';
@@ -67,7 +74,7 @@ export function initWake(store, { mount } = {}) {
     if (want) hold(); else drop();
     render();
   };
-  if (mount) mount.append(keyEl);
+  if (mount) keyGroup(mount).append(keyEl);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') hold(); });
   store.subscribe((view) => {
     phase = view.state ? view.state.phase : null;
