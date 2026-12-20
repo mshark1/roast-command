@@ -18,6 +18,7 @@ let want = true;
 try { want = localStorage.getItem(PREF) !== 'off'; } catch (e) { /* storage blocked */ }
 let alarmTimer = null, alarmUntil = 0;
 const heard = new Set();
+const nid = n => n.id + '|' + n.t;   // ids restart with each server session, so id alone can repeat
 let keyEl = null, bannerEl = null;
 
 function audio() {
@@ -25,6 +26,7 @@ function audio() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     ctx = new AC();
+    ctx.onstatechange = () => render();   // e.g. iOS interrupting the audio context
   }
   if (ctx.state === 'suspended') ctx.resume();
   return ctx;
@@ -88,8 +90,8 @@ export function silence() {
 
 function onNotice(view) {
   for (const n of view.notices) {
-    if (heard.has(n.id)) continue;
-    heard.add(n.id);
+    if (heard.has(nid(n))) continue;
+    heard.add(nid(n));
     if (String(n.id).startsWith('local-') || Date.now() - n.rx > FRESH_MS) continue;
     if (n.level === 'alarm') startAlarm(n.text);
     else if (n.level === 'warn' && want && ready()) chime();
@@ -120,7 +122,7 @@ export function initAlerts(store, { mount, keyClass = '' } = {}) {
   // notices already on screen when the page loads are not new
   store.subscribe((view, why) => {
     if (why === 'notice') onNotice(view);
-    else if (why === 'snapshot') view.notices.forEach(n => heard.add(n.id));
+    else if (why === 'snapshot') view.notices.forEach(n => heard.add(nid(n)));
   });
   render();
 }
