@@ -45,7 +45,11 @@ probe (unchanged); the server says which cook holds each probe:
 * A probe another running cook holds is refused (409) unless the request says `"move": [id]`, or,
   for an oven air probe in an oven both cooks share, `"share": [id]`. A meat probe is in one cook only.
 * `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`
-  changes one during a cook. Readings already logged stay with the cook that had the probe then.
+  changes one during a cook. Readings already logged stay with the cook that had the probe then: they
+  stay in its fit and chart, but from the move on its pull no longer waits for that probe, and it gives
+  no warnings about it (`CookEngine.released`).
+* Resuming a cook gives it back exactly the probes it holds in the log, even none. A cook from before
+  assignments existed, resumed on its own, gets every probe.
 * `GET /api/overview` lists every probe with the cooks holding it and its last reading.
 
 Each cook warns about its own probes going quiet; a stopped radio is one notice for everyone.
@@ -54,7 +58,7 @@ Files in `data/radio/` (gitignored, next to `data/cooks/`):
 
 | File | What |
 |---|---|
-| `assignments.jsonl` | Every change of which cook holds which probe, with its time. Read at startup, so a restart (then `--resume`) gives each cook its probes back. |
+| `assignments.jsonl` | Each cook's chosen probes when it starts (even none), then every change of which cook holds which probe, with its time. Read at startup, so a restart (then `--resume`) gives each cook its probes back. |
 | `unassigned.jsonl` | Readings from probes in the map that no running cook holds. They never enter a cook. |
 | `rtl433_raw-YYYY-MM-DD.jsonl` | Everything rtl_433 printed, one file a day. Cooks from before keep theirs in their own folder. |
 

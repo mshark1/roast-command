@@ -86,7 +86,7 @@ class CookSession:
         self.radio_expected: dict[str, str] = {}  # probe_id -> role
         self.radio_labels: dict[str, str] = {}
         self.radio_dropped: set[str] = set()
-        self.radio_released: set[str] = set()  # moved to another cook: not shown any more
+        self.radio_released: set[str] = set()  # moved to another cook: not shown any more (eng.released)
         # predictions
         self.prediction: Prediction | None = None
         self.prediction_history: list[dict[str, Any]] = []
@@ -340,13 +340,15 @@ class CookSession:
             return out
 
     # ------------------------------------------------------------------ radio probes
-    def expect_probes(self, expected: dict[str, str], labels: dict[str, str],
-                      since: datetime | None) -> None:
+    def expect_probes(self, expected: dict[str, str], labels: dict[str, str], since: datetime | None,
+                      released: dict[str, datetime] | None = None) -> None:
         """The radio probes this cook holds (probe_id -> role), listened for since `since` (None:
-        the radio is not running). A probe it no longer holds stops being shown."""
+        the radio is not running). `released`: probes it held before, with when it lost them; they
+        stop being shown, and the pull stops waiting for them from then on."""
+        released = {p: t for p, t in (released or {}).items() if p not in expected}
         with self.lock:
-            self.radio_released |= set(self.radio_expected) - set(expected)
-            self.radio_released -= set(expected)
+            self.radio_released = set(released)
+            self.eng.released = released
             self.radio_expected = dict(expected)
             self.radio_labels = {p: labels[p] for p in expected if p in labels}
             self.radio_started = since

@@ -222,6 +222,8 @@ Other endpoints:
   "share" | "remove"}` changes one probe during a cook. `move` (the default) gives it to that cook only,
   `share` adds that cook (`ambient` probes only, while another cook holds it), `remove` takes it from that cook
   (`cook_id` null: from every cook). Readings already logged stay with the cook that had the probe then.
+  The cook that loses a probe keeps its readings (chart, fit), drops it from `probes`, and from then on
+  its PULL NOW does not wait for it and no note names it.
   Returns `{ok, message, cook_ids}`, the active cooks holding it now. 400 for an unknown probe or action, 404
   for a cook that is not active. `plan.profile` is the
   profile id (default: the first profile); its defaults, from `roastcmd/profiles.py`, fill in any plan

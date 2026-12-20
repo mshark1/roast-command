@@ -304,7 +304,8 @@ class Hub:
             return
         roles = self.radio.roles()
         held = {p: roles[p] for p in roles if p in set(self.assignments.probes_of(cid))}
-        s.expect_probes(held, self.radio.labels(), self.now() if self.radio.running else None)
+        s.expect_probes(held, self.radio.labels(), self.now() if self.radio.running else None,
+                        self.assignments.released(cid))
 
     def _active_others(self, cid: str | None = None) -> set[str]:
         """Active cooks other than `cid` that are not done (a done cook is closed when one starts)."""
@@ -686,6 +687,8 @@ class Hub:
             claims = self._probe_claims(body)
             cid = self.store.create(roast, plan, now, str(body.get("label") or ""))
             lost = [c for pid, how in claims for c in self._give(pid, cid, how, now)]
+            if self.radio is not None:
+                self.assignments.choose(cid, [pid for pid, _ in claims], now)
         # Outside the hub lock: it takes cooks' locks, and a cook's lock is never held while waiting for it.
         self.add_session(CookSession(self.store, cid, eng, clock=self.clock))
         for c in set(lost):
@@ -705,7 +708,8 @@ class Hub:
         eng = self.store.load_engine(cid)
         with self._mx:
             if self.radio is not None and not self.assignments.ever_assigned(cid) and not self._active_others(cid):
-                # a cook from before probes were assigned, resumed on its own: it gets every probe
+                # a cook from before probes were assigned, resumed on its own: it gets every probe.
+                # Any other cook gets back exactly the probes it holds in the log, even none.
                 for pid in self.radio.roles():
                     self._give(pid, cid, "take", self.now())
         self.add_session(CookSession(self.store, cid, eng, clock=self.clock))
