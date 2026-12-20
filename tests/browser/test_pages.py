@@ -16,6 +16,7 @@ Set ``PW_CHANNEL=chrome`` to use an installed Google Chrome instead of Playwrigh
 from __future__ import annotations
 
 import http.server
+import json
 import os
 import threading
 from functools import partial
@@ -107,4 +108,157 @@ def test_phone_shows_the_cook(browser, site):
     assert page.inner_text("#chip").strip() not in ("", "--")
     # nothing may push the page wider than the phone
     assert page.evaluate("document.documentElement.scrollWidth") <= 390 + 1
+    page.close()
+
+
+# ---------------------------------------------------------------- read-only plan (#61)
+# (page, width, height, summary button): beside the countdown on the dashboard, a sheet on narrow screens
+PLAN_CASES = [
+    ("index.html", 1920, 1080, "#planLine"),
+    ("index.html", 1280, 720, "#planLine"),
+    ("index.html", 800, 1100, "#planLine"),
+    ("phone.html", 390, 844, "#plan"),
+    ("phone.html", 360, 640, "#plan"),
+]
+PULL_NOW = "PULL NOW: the core is at 118 F"
+NOT_SAFE = "NOT SAFE to serve yet: the coolest probe reads 150 F"
+
+
+def _state(**changes) -> dict:
+    """The fixture state with top-level fields replaced; dict values are merged into the fixture's."""
+    st = json.loads((ROOT / "web/fixtures/state.json").read_text(encoding="utf-8"))
+    for k, v in changes.items():
+        st[k] = {**st[k], **v} if isinstance(v, dict) and isinstance(st[k], dict) else v
+    return st
+
+
+def _chicken() -> dict:
+    return _state(roast={"cut": "chicken", "weight_lb": 4.5, "length_in": 8.0, "girth_in": 17.0, "ribs": None, "bone_in": False},
+                  plan={"profile": "roast-chicken", "pull_temp_f": 160.0, "low_oven_f": 425.0, "rest_min": 15.0, "sear_min": 0.0,
+                        "sear_preheat_min": 0.0, "sear_oven_f": 425.0, "cold_start": False},
+                  profile={"id": "roast-chicken", "name": "Roast chicken", "cut": "chicken", "cut_name": "whole chicken",
+                           "safe_temp_f": 165.0, "visual": "chicken"},
+                  oven_setpoint_f=425.0)
+
+
+def _open_state(browser, site, page_name, w, h, state, button):
+    page = browser.new_page(viewport={"width": w, "height": h}, timezone_id="America/Los_Angeles")
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=state))
+    page.goto(f"{site}/{page_name}?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    page.wait_for_selector(button)
+    return page
+
+
+def _change(page, js: str) -> None:
+    """Change the state in the page (`st`) and tell the subscribers, as a pushed state update does."""
+    page.evaluate("""async js => {
+        const { store, localNotice } = await import('/js/state.js');
+        new Function('st', js)(store.view.state);
+        localNotice('info', 'changed');
+    }""", js)
+    page.wait_for_timeout(150)
+
+
+def _rows(page) -> dict[str, str]:
+    return dict(page.evaluate("[...document.querySelectorAll('.planrows dt')].map(d => [d.textContent, d.nextSibling.textContent])"))
+
+
+def _in_sight(page, selector: str) -> bool:
+    """The middle of the element is on screen and nothing else is drawn over it."""
+    return page.evaluate("""s => [...document.querySelectorAll(s)].some(e => {
+        const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return r.width > 0 && !!hit && (e.contains(hit) || hit.contains(e) && hit.closest('section, dialog') === e.closest('section, dialog'));
+    })""", selector)
+
+
+@pytest.mark.parametrize("page_name,w,h,button", PLAN_CASES)
+def test_plan_opens_and_closes(browser, site, page_name, w, h, button):
+    page = _open_state(browser, site, page_name, w, h, _state(can_control=False), button)
+    if w <= 900:
+        assert page.locator(button).bounding_box()["height"] >= 44
+    # with a wide fallback font the dashboard header alone is wider than 1280px; the plan must not add to that
+    width = page.evaluate("document.documentElement.scrollWidth")
+    assert w > 900 or width <= w
+    page.focus(button)
+    page.keyboard.press("Enter")
+    page.wait_for_function("[...document.querySelectorAll('.planrows dt')].some(d => d.textContent === 'Doneness')")
+    assert _rows(page) == {
+        "Profile": "Prime rib, medium-rare", "Cut": "Prime rib, 4 ribs, bone-in", "Weight": "9.6 lb",
+        "Size": "9.5 in long, 23 in around", "Start temperature": "38°F", "Oven start": "Cold oven",
+        "Method": "Low roast, rest, then sear", "Oven temperature": "250°F", "Pull at": "118°F",
+        "Doneness": "Medium-rare after carryover", "Rest": "30 min, uncovered", "Sear": "550°F, for 10 min",
+        "Sear preheat": "15 min, during the rest", "Dinner": "7:00 PM"}
+    # read-only: closing is the only thing to press
+    assert page.locator("dialog.plan").locator("button, input, select, a").count() == 1
+    assert page.evaluate("document.documentElement.scrollWidth") <= max(w, width)
+    box = page.locator("dialog.plan").bounding_box()
+    assert box["x"] >= 0 and box["y"] >= 0 and box["x"] + box["width"] <= w + 1 and box["y"] + box["height"] <= h + 1
+    assert page.evaluate("(e => e.scrollWidth <= e.clientWidth)(document.querySelector('.planrows'))")
+    # the last row can be reached
+    page.evaluate("document.querySelector('.planrows').scrollTop = 9999")
+    assert _in_sight(page, ".planrows dd:last-of-type")
+    # countdown and temperatures stay in view
+    assert _in_sight(page, "#count" if w > 900 else ".plancd b")
+    assert "85.7°" in page.inner_text(".plantemps") and _in_sight(page, ".plantemps")
+
+    focused = lambda: page.evaluate("'#' + document.activeElement.id")   # noqa: E731
+    for close in (lambda: page.keyboard.press("Escape"), lambda: page.click("dialog.plan button")):
+        assert page.is_visible("dialog.plan") and page.get_attribute(button, "aria-expanded") == "true"
+        close()
+        assert not page.is_visible("dialog.plan") and page.get_attribute(button, "aria-expanded") == "false"
+        assert focused() == button
+        page.keyboard.press("Enter")
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h,button", PLAN_CASES)
+@pytest.mark.parametrize("note", [PULL_NOW, NOT_SAFE])
+def test_plan_never_hides_an_alarm(browser, site, page_name, w, h, button, note):
+    shown = (".alarmcard b" if note == PULL_NOW else "#notes .note span") if w > 900 else ".planalarms div"
+    # it starts while the plan is open
+    page = _open_state(browser, site, page_name, w, h, _state(), button)
+    page.click(button)
+    page.evaluate("document.querySelector('.planrows').scrollTop = 9999")
+    _change(page, f"st.prediction.notes = [{note!r}]")
+    assert page.is_visible("dialog.plan")
+    assert note in page.locator(shown).all_inner_texts() and _in_sight(page, shown)
+    page.close()
+    # it was already on when the plan was opened
+    page = _open_state(browser, site, page_name, w, h, _state(prediction={"notes": [note]}), button)
+    page.click(button)
+    assert note in page.locator(shown).all_inner_texts() and _in_sight(page, shown)
+    page.close()
+
+
+def test_plan_for_a_chicken_has_no_sear(browser, site):
+    page = _open_state(browser, site, "phone.html", 360, 640, _chicken(), "#plan")
+    page.click("#plan")
+    page.wait_for_function("[...document.querySelectorAll('.planrows dt')].some(d => d.textContent === 'Doneness')")
+    rows = _rows(page)
+    assert rows["Cut"] == "Whole chicken" and rows["Oven start"] == "Preheated" and rows["Method"] == "Roast, then rest"
+    assert rows["Sear"] == "No sear" and "Sear preheat" not in rows
+    assert rows["Safe temperature"] == "165°F before serving"
+    assert rows["Doneness"] == "Rises to 165 while it rests: check before carving"
+    assert page.evaluate("document.documentElement.scrollWidth") <= 360
+    page.close()
+
+
+def test_open_plan_follows_changes(browser, site):
+    page = _open_state(browser, site, "phone.html", 390, 844, _state(), "#plan")
+    page.click("#plan")
+    page.wait_for_function("[...document.querySelectorAll('.planrows dt')].some(d => d.textContent === 'Doneness')")
+    _change(page, "st.oven_setpoint_f = 275; st.plan.pull_temp_f = 121; st.plan.dinner_time = null; st.roast.start_temp_f = null; "
+                  "st.roast.girth_in = null; st.profile.name = '<i>x</i>'")
+    rows = _rows(page)
+    assert rows["Oven temperature"] == "250°F planned, set to 275°F now"
+    assert rows["Pull at"] == "121°F" and "Doneness" not in rows   # the profile has no words for 121
+    assert rows["Dinner"] == "Not set" and rows["Size"] == "9.5 in long, -- around" and "Start temperature" not in rows
+    assert rows["Profile"] == "<i>x</i>"   # shown as text
+    # during the rest the last set point is not the roast's any more
+    _change(page, "st.phase = 'rest'")
+    assert _rows(page)["Oven temperature"] == "250°F"
+    # the cook ends: nothing to show
+    _change(page, "st.cook_id = null")
+    assert not page.is_visible("dialog.plan") and not page.is_visible("#plan")
     page.close()
