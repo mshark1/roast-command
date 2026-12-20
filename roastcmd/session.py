@@ -23,6 +23,7 @@ from .alerts import pull_alerts
 from .engine import STALE_AFTER, CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
+from .oven import oven_check, oven_ready_notice
 from .planner import has_sear
 from .profiles import safe_temp_f
 from .radio import RadioError  # noqa: F401  (was defined here; the radio itself is in radio.py)
@@ -281,6 +282,10 @@ class CookSession:
                     pass
             self._add_history(vars(p))
             due = pull_alerts(p, self.eng.phase_at(now), self.alerts_fired)
+            if self.eng.phase_at(now) == Phase.SETUP:
+                ready = oven_ready_notice(*oven_check(self.eng.plan, self.eng.readings, now), self.alerts_fired)
+                if ready:
+                    due.append(("warn", ready))
         self.changed("prediction")
         for level, text in due:
             self.notice(text, level)

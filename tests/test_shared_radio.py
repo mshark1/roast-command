@@ -338,3 +338,21 @@ def test_a_probe_map_with_a_name_used_twice_keeps_the_radio_off(tmp_path):
         assert r["ok"] and r["probe_ids"] == []
         ov = c.get("/api/overview").json()
         assert ov["radio"]["running"] is False and ov["probes"] == []
+
+
+def test_a_shared_air_probe_tells_both_cooks_the_oven_is_ready(two_ovens):
+    """#91's oven-ready check, with the air readings routed by the hub's radio to both cooks."""
+    import math
+    c, hub = two_ovens
+    hot = {"profile": "prime-rib-preheated", "low_oven_f": 200, "dinner_time": "2030-01-01T18:30:00-08:00"}
+    a = start(c, {**RIB, "plan": hot}, probes=["rib-1", "air-a"])
+    b = start(c, {**RIB, "plan": hot, "label": "rib2"}, probes=["loin-1", "air-a"], share=["air-a"])
+    now = datetime.now().astimezone()
+    for k in range(201):                     # 40 min: climbs at 17 F/min, then cycles around 200 F
+        m = k * 0.2
+        f = 70 + 17 * m if m < 130 / 17 else 200 + 14 * math.sin(2 * math.pi * (m - 130 / 17) / 14)
+        hear(hub, "air-a", round(f, 1), now - timedelta(minutes=40 - m))
+    for cid in (a, b):
+        hub.find(cid).predict(now, log=False)
+    ready = [n for n in hub._notices if n["text"].startswith("Oven ready")]
+    assert sorted(n["cook_id"] for n in ready) == sorted([a, b])
