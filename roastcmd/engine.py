@@ -41,6 +41,7 @@ SETTLED_RISE = 0.2
 NOWCAST_W = 0.5
 NOWCAST_GAP_F = 25.0
 STALE_AFTER = timedelta(minutes=3)   # a probe silent for longer is stale: shown as such, and the pull stops waiting for it
+MANUAL_STALE_AFTER = timedelta(minutes=10)   # a hand check is made once, so the pull waits for it longer
 
 
 def _note_kind(e: PhaseEvent) -> str:
@@ -442,10 +443,12 @@ class CookEngine:
         An old reading is lower than the meat is now, so as "the coolest probe" it would hold back
         PULL NOW for good. Age counts from the newest meat reading, not from now: typed-in cooks have
         long gaps, and when every probe goes silent their last readings must still count, or the alarm
-        would stop just then.
+        would stop just then. A hand check of a colder spot isn't repeated every few seconds like a radio
+        reading, so it counts for longer.
         """
         newest = max((r.t for r in latest.values()), default=None)
-        fresh = {pid: r for pid, r in latest.items() if newest - r.t <= STALE_AFTER}
+        fresh = {pid: r for pid, r in latest.items()
+                 if newest - r.t <= (MANUAL_STALE_AFTER if r.source == "manual" else STALE_AFTER)}
         return fresh, [r for pid, r in latest.items() if pid not in fresh]
 
     def _silent_notes(self, silent: list[Reading], now: datetime, pull_now: bool) -> list[str]:

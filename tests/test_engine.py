@@ -185,6 +185,19 @@ def test_pull_waits_three_minutes_for_a_silent_cooler_probe(age, pulls):
     assert not any("PULL NOW" in n or "last read" in n for n in _notes(eng, 201))
 
 
+@pytest.mark.parametrize("age,pulls", [(3.5, False), (10, False), (10.5, True)])
+def test_pull_waits_ten_minutes_for_a_hand_check(age, pulls):
+    """A radio probe reports every 12 s, so a hand check of a colder spot must outlast the radio limit."""
+    eng = _engine()
+    _readings(eng, "tp08s-1", [(0, 40), (100, 80), (200, 119)])
+    _readings(eng, "manual-meat-1", [(200 - age, 110)], "manual")
+    notes = _notes(eng, 200)
+    assert any(n.startswith("PULL NOW") for n in notes) == pulls
+    assert any(n.startswith("manual-meat-1 last read 110 F") for n in notes) == pulls
+    _readings(eng, "manual-meat-1", [(201, 118)], "manual")   # checked again at temperature: pull
+    assert _notes(eng, 201)[0].startswith("PULL NOW")
+
+
 def test_alarm_stays_on_when_every_probe_goes_silent():
     eng = _engine()
     _readings(eng, "tp08s-1", [(0, 40), (199, 119)])

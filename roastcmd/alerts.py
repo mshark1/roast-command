@@ -24,8 +24,9 @@ def _hm(t: datetime) -> str:
 def pull_alerts(p: Prediction, phase: Phase, fired: set[str]) -> list[tuple[str, str]]:
     """(level, text) for each pull alert that is due now. Updates ``fired`` in place.
 
-    Only during the low roast. Each alert fires once; the alarm is re-armed whenever PULL NOW goes away, and a warning is re-armed if the forecast
-    later slips well past its threshold, so a stalled roast warns again when it gets close.
+    Only during the low roast. Each alert fires once; the alarm is re-armed whenever PULL NOW goes
+    away, and a warning is re-armed if the forecast later slips well past its threshold, so a stalled
+    roast warns again when it gets close.
     """
     if phase != Phase.LOW_ROAST:
         return []
