@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast
+from .spikes import drop_spikes
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent / "data" / "cooks"
 
@@ -143,7 +144,8 @@ class CookStore:
             raise FileNotFoundError(f"No cook {cid!r} in {self.root}")
         roast = roast_from_dict(json.loads((d / "roast.json").read_text(encoding="utf-8")))
         plan = plan_from_dict(json.loads((d / "plan.json").read_text(encoding="utf-8")))
-        readings = [reading_from_dict(x) for x in self._read_jsonl(d / "readings.jsonl")]
+        # cooks logged before the live filter existed can hold spikes
+        readings = drop_spikes(reading_from_dict(x) for x in self._read_jsonl(d / "readings.jsonl"))
         events = [event_from_dict(x) for x in self._read_jsonl(d / "events.jsonl")]
         return roast, plan, readings, events
 
