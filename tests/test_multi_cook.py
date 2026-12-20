@@ -313,3 +313,77 @@ def test_only_the_first_cook_runs_the_radio(tmp_path, monkeypatch):
         assert started == [a]
         assert [x["radio"] for x in c.get("/api/overview").json()["cooks"]] == [True, False]
         assert c.get(f"/api/cooks/{b}/state").json()["radio"]["running"] is False
+
+
+def test_closing_a_cook_stops_it_outside_the_hub_lock(live, monkeypatch):
+    """Stopping a radio can take seconds; the push loop for every other cook must not wait for it."""
+    from roastcmd.session import CookSession
+    c, hub = live
+    free = []
+
+    def try_lock():
+        got = hub._mx.acquire(timeout=0.5)
+        if got:
+            hub._mx.release()
+        free.append(got)
+
+    def stop(self):              # can another thread (the push loop) take the hub lock meanwhile?
+        th = threading.Thread(target=try_lock)
+        th.start()
+        th.join()
+    monkeypatch.setattr(CookSession, "stop", stop)
+    a, b = start(c, RIB), start(c, LOIN)
+    assert c.post(f"/api/cooks/{a}/close", headers=H).json()["ok"]
+    assert cmd(c, b, "in").json()["ok"] and cmd(c, b, "done").json()["ok"]
+    start(c, {**RIB, "label": "third"})        # closes the done cook b
+    hub.set_session(None)
+    assert free == [True, True, True]
+
+
+def test_a_done_cook_closed_by_a_new_one_tells_its_pages(live):
+    c, hub = live
+    a = start(c, RIB)
+    assert cmd(c, a, "in").json()["ok"] and cmd(c, a, "done").json()["ok"]
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()
+        start(c, LOIN)
+        n = wait_for(ws, lambda m: m["type"] in ("notice", "cooks") and (m["type"] == "cooks" or m["cook_id"] == a))
+        assert n["type"] == "notice" and "was closed" in n["text"]
+        assert wait_for(ws, lambda m: m["type"] == "cooks")["cook_ids"] == hub.cook_ids()
+
+
+def test_resuming_an_active_cook_keeps_its_session(live):
+    c, hub = live
+    a, b = start(c, RIB), start(c, LOIN)
+    s = hub.find(a)
+    assert c.post("/api/cook/resume", json={"cook_id": a}, headers=H).json()["cook_id"] == a
+    assert hub.find(a) is s and hub.cook_ids() == [a, b]
+
+
+def test_a_command_for_a_cook_closed_meanwhile_is_404(live, monkeypatch):
+    c, hub = live
+    a, b = start(c, RIB), start(c, LOIN)
+    monkeypatch.setattr(hub, "find", lambda cid: None)    # closed between resolve and find
+    r = cmd(c, a, "door")
+    assert r.status_code == 404 and r.json()["cook_ids"] == [a, b]
+
+
+def test_a_stuck_socket_is_closed_when_sent_away(tmp_path):
+    import asyncio
+    from roastcmd.server.app import Client
+    hub = Hub(CookStore(tmp_path), key=KEY)
+    closed = []
+
+    class WS:
+        async def close(self, code):
+            closed.append(code)
+
+    async def go():
+        cl, ws = Client(False, "gone"), WS()
+        while not cl.q.full():
+            cl.q.put_nowait("x")
+        hub.clients[ws] = cl
+        hub._send_away(cl, ws, "bye", 4404)
+        await asyncio.sleep(0.01)
+        return ws not in hub.clients
+    assert asyncio.run(go()) and closed == [4404]

@@ -34,7 +34,7 @@ The server can run several cooks at once (#21). Each cook has its own `State`, a
 cook id. A cook is **active** while the server holds it: from when it is started or resumed until
 it is closed (`POST /api/cooks/{cook_id}/close`), or until another cook is started or resumed
 after it reached `done`. A cook that is done stays active until then, so its page still shows it
-and `undo` still works. Cooks on disk that are not active are not addressable; resume them.
+and `undo` still works. When a new cook closes it, its pages first get an `info` notice saying so. Cooks on disk that are not active are not addressable; resume them.
 
 The paths without a cook id are the ones today's pages use. They mean "the only active cook":
 
@@ -211,7 +211,7 @@ Other endpoints:
   `pull_options: [[temp_f, text], ...]` and the default for each `CookPlan` field it sets. No key needed.
   Fixture mode reads the same object from `web/fixtures/profiles.json`.
 * `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook alongside any active cooks (a cook
-  that is already active is reloaded from disk); the default is the most recent one recorded on this
+  that is already active is left as it is); the default is the most recent one recorded on this
   machine. An imported cook is resumed only by its id.
 * `GET /api/cooks/{cook_id}/export` returns the cook as a zip (`application/zip`). `?raw=1` adds the raw radio
   log, which can hold neighbours' thermometer ids. Needs the control key. Errors are `{ok, message}`: 404 for an
