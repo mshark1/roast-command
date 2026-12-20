@@ -25,7 +25,7 @@ import numpy as np
 from . import planner
 from .fit import NFIX, PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C, Fitter, FitResult, Obs, bin_readings, structural_sd_min, t0_prior
 from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
-from .oven import OvenSchedule, air_series
+from .oven import OvenSchedule, air_series, oven_check
 from .profiles import fixed_carryover_f, safe_temp_f, two_spots
 from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in,
                       roast_geometry, simulate, temp_at)
@@ -145,7 +145,8 @@ class CookEngine:
         notes = [f"Not in the oven yet. Uncalibrated estimate at {plan.low_oven_f:.0f} F "
                  f"({planner.oven_start_text(plan)}): "
                  f"{_hm(q[1])} (80% range {_hm(q[0])}-{_hm(q[2])}) from start temp "
-                 f"{(start_f if start_f is not None else 38):.0f} F."]
+                 f"{(start_f if start_f is not None else 38):.0f} F.",
+                 oven_check(plan, self.readings, now)[1]]
         pull = now + timedelta(minutes=q[1])
         rec = None
         tgt = planner.target_pull_time(plan)
