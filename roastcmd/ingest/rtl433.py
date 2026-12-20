@@ -9,8 +9,8 @@ How the radio side works (see docs/RADIO_SETUP.md for details and sources):
   emits ``{"model": "Thermopro-TP11", "id": <0-4095>, "temperature_C": .., "mic": "CRC"}``.
   Users report the 1-probe TP-07 decodes with it; TP-07S is not confirmed.
 * Both encode temperature as ``(raw - 200) / 10`` degC with a 12-bit raw value, so the
-  representable range is -20.0 .. 389.5 degC. An unplugged probe is expected to hit one end
-  of that range (exact value unverified), so values outside a plausible window are dropped.
+  representable range is -20.0 .. 389.5 degC. An unplugged probe reads exactly 320.0 degC
+  (seen on a TP-08S and a TP-07S); that and values outside a plausible window are dropped.
 * The id is random and changes whenever the transmitter batteries are replaced.
   ``AutoRelinker`` follows a transmitter to its new id automatically when that is
   unambiguous; otherwise re-run ``discover``.
@@ -81,7 +81,10 @@ DEFAULT_ARGS: tuple[str, ...] = (
 # probes 0..300 C (32..572 F). Anything outside this window is treated as "no probe".
 DEFAULT_MIN_VALID_C = -19.5
 DEFAULT_MAX_VALID_C = 330.0
-KNOWN_SENTINELS_C: frozenset[float] = frozenset({-20.0, 389.5})
+# Seen on real hardware: the TP-08S and TP-07S send exactly 320.0 C (608 F) for a jack with no
+# probe in it, also for a single packet when a plug loses contact (2026-12-19).
+UNPLUGGED_C = 320.0
+KNOWN_SENTINELS_C: frozenset[float] = frozenset({-20.0, UNPLUGGED_C, 389.5})
 
 DEFAULT_DEDUPE_WINDOW_S = 4.0
 DEFAULT_PROBE_MAP_PATH = Path("data/probes.json")

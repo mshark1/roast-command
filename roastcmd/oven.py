@@ -13,8 +13,9 @@ All temperatures here are deg F.
 """
 from __future__ import annotations
 
+from bisect import bisect_left
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import numpy as np
 
@@ -23,6 +24,7 @@ HEAT_RATE_F_PER_MIN = 12.0       # typical electric/gas oven climbing at low tem
 COOL_TAU_MIN = 60.0              # passive cooling toward room with door closed
 DOOR_DIP_FRAC = 0.30             # fraction of (oven - room) lost when door is opened ~30 s
 MAX_OFFSET_F = 60.0
+OFFSET_WINDOW_MIN = 45.0         # several thermostat cycles (they run 5 to 20 min)
 # Cold start (roast in a cold oven, then switched on): air climbs ~15 F/min (70 -> 250 F in
 # ~12 min) but the walls, which supply about half the heat by radiation, lag behind.
 COLD_HEAT_RATE_F_PER_MIN = 15.0
@@ -92,12 +94,19 @@ def nominal_air(s: OvenSchedule, steps: int, dt_s: float = 60.0, walls: bool = F
     return out
 
 
-def ambient_offset(s: OvenSchedule, nominal: np.ndarray, dt_s: float = 60.0, recent: int = 10) -> float | None:
-    """Robust oven calibration offset (ambient minus nominal), ignoring door dips."""
+def ambient_offset(s: OvenSchedule, nominal: np.ndarray, dt_s: float = 60.0, recent: int = 10,
+                   window_min: float = OFFSET_WINDOW_MIN) -> float | None:
+    """Robust oven calibration offset (ambient minus nominal), ignoring door dips.
+
+    Uses the last `recent` readings, or everything in the last `window_min` if that is more. Radio
+    probes send 5 readings a minute: 10 of them see one point of the thermostat cycle, not its mean.
+    """
     if not s.ambient:
         return None
+    since = s.ambient[-1][0] - timedelta(minutes=window_min)
+    start = max(0, min(len(s.ambient) - recent, bisect_left(s.ambient, since, key=lambda x: x[0])))
     diffs = []
-    for t, f in s.ambient[-recent:]:
+    for t, f in s.ambient[start:]:
         i = int((t - s.t_in).total_seconds() // dt_s)
         if i < 0:
             continue

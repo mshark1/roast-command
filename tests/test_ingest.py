@@ -93,7 +93,7 @@ def test_parse_time_none(value):
     assert parse_time(value) is None
 
 
-@pytest.mark.parametrize("sentinel", [-20.0, 389.5, -40.0, 500.0])
+@pytest.mark.parametrize("sentinel", [-20.0, 320.0, 389.5, -40.0, 500.0])
 def test_unplugged_probe_dropped(pm, sentinel):
     line = json.dumps({"time": "2026-12-24 14:00:01", "model": "Thermopro-TP12", "id": 56,
                        "temperature_1_C": 50.0, "temperature_2_C": sentinel, "mic": "CRC"})

@@ -1,0 +1,39 @@
+/* Plan summary button and the read-only plan it opens (web/js/plan.js), on the dashboard and the phone. */
+/* On the dashboard it reaches into the card's padding: the card is full at 1280x720 and must not push a warning out. */
+button.planline{display:flex;align-items:center;justify-content:space-between;gap:.8em;width:calc(100% + 1em);min-height:0;margin:-.35em -.5em .15em;padding:.15em .5em;
+  font-family:inherit;font-weight:400;text-align:left;color:var(--ink2);background:var(--panel2);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+button.planline::after{content:"Plan \203A";flex:none;font-weight:700;color:#9cc7f5}
+button.planline:hover{border-color:var(--p1)}
+button.planline[hidden]{display:none}
+
+/* dashboard: over the right column, beside the countdown card and never on top of it */
+dialog.plan{grid-area:2/2/4/3;justify-self:end;align-self:start;position:relative;inset:auto;z-index:20;margin:0;padding:0;
+  width:max(390px,calc(var(--u)*29));max-width:100%;height:auto;max-height:100%;overflow:hidden;flex-direction:column;
+  color:var(--ink);background:#0f1318;border:1px solid #2c4560;border-radius:8px;box-shadow:0 10px 50px #000c}
+dialog.plan[open]{display:flex}
+.planhead{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:.6em .7em .6em 1em}
+.planhead h2{margin:0;font-size:1.25em;font-weight:700;color:var(--ink)}
+.planx{min-height:44px;padding:0 1.1em;font:700 1em var(--font);color:var(--ink);background:var(--panel2);border:1px solid #3a4550;border-radius:6px;cursor:pointer}
+.planalarms,.plancd{display:none}   /* the countdown card shows these */
+.planalarms div{background:#3a0d10;border:2px solid #ff4d4d;border-radius:8px;margin:0 1em .5em;padding:.5em .7em;font-weight:700}
+.plannow{padding:0 1em .6em;color:var(--ink2)}
+.plancd{align-items:baseline;justify-content:space-between;gap:.8em}
+.plancd b{font-size:1.9em;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums}
+.plantemps{display:flex;flex-wrap:wrap;gap:.1em 1.2em;font-variant-numeric:tabular-nums}
+.plantemps b{color:var(--ink)}
+.planrows{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;margin:0;padding:.2em 1em .8em;border-top:1px solid var(--line);
+  display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);align-content:start}
+.planrows:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.planrows dt,.planrows dd{margin:0;padding:.38em 0;border-bottom:1px solid var(--grid)}
+.planrows dt{color:var(--ink2);padding-right:1.2em}
+.planrows dd{font-weight:600;overflow-wrap:anywhere}
+.planrows dt:last-of-type,.planrows dd:last-of-type{border-bottom:0}
+
+/* narrow screens: a sheet from the bottom, with the alarms and the countdown repeated in it */
+@media (max-width:900px){
+  button.planline{min-height:44px;width:100%;margin:0;padding:.25em .7em}
+  .hero button.planline{margin-bottom:.5em}
+  dialog.plan{position:fixed;inset:auto 0 0;width:100%;max-width:none;max-height:82vh;max-height:82dvh;border-radius:12px 12px 0 0;border-width:1px 0 0;font-size:16px;padding-bottom:env(safe-area-inset-bottom)}
+  .planalarms{display:block}
+  .plancd{display:flex}
+}

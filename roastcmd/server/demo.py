@@ -14,6 +14,7 @@ from ..models import Phase, PhaseEvent, ProbeRole, Reading
 from ..profiles import plan_for
 from ..session import CookSession, VirtualClock
 from ..sim import make_cook
+from ..spikes import drop_spikes
 from ..store import CookStore
 
 DEMO_PROBES = {"tp08s-1": ("meat", "probe 1"), "tp08s-2": ("meat", "probe 2"),
@@ -99,11 +100,13 @@ def replay_timeline(src: CookStore, cid: str, probes_path: str | None = None):
     if raw.exists() and not any(r.source == "rtl_433" for r in readings) and probes_path:
         from ..ingest.rtl433 import Deduper, ProbeMap, parse_line
         pm, dd = ProbeMap.load(probes_path), Deduper()
+        parsed: list[Reading] = []
         for line in raw.read_text(encoding="utf-8").splitlines():
             try:
-                readings += parse_line(line, pm, deduper=dd)
+                parsed += parse_line(line, pm, deduper=dd)
             except Exception:
                 continue
+        readings += drop_spikes(parsed)
     items = [(r.t, r) for r in readings] + [(e.t, e) for e in events]
     items.sort(key=lambda x: x[0])
     return roast, plan, items

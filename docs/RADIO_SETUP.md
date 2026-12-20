@@ -24,10 +24,11 @@ Details from the decoder source:
   representable range is **-20.0 to 389.5 °C**. Roast Command converts to °F. If you add
   `-C customary`, rtl_433 renames the keys to `temperature_1_F` and so on. The parser accepts
   either form.
-* **Unplugged probe:** The decoders have no flag for this. The raw value should land at one end
-  of the range: raw 0 = -20.0 °C, or raw 0xFFF = 389.5 °C. The parser drops anything outside
-  -19.5 to 330 °C, including those two exact values. **VERIFY:** unplug a probe and note what
-  rtl_433 prints.
+* **Unplugged probe:** The decoders have no flag for this. The TP-08S and TP-07S send exactly
+  **320.0 °C (608 °F)** for a jack with no probe in it (seen 2026-12-19 on all three jacks, and once
+  for a single packet mid-cook on a probe that was plugged in). The parser drops that value, the two
+  ends of the raw range (-20.0 and 389.5 °C) and anything outside -19.5 to 330 °C. Any other one-off
+  jump is held until the probe's next packet backs it up (`roastcmd/spikes.py`).
 * **Device id:** The TP-12/TP-08 id is 8 bits (0-255), and the TP-11 id is 12 bits (0-4095). The
   source comment says: *"the device ID changes randomly each time you replace the battery ...
   When you replace the receiver batteries or long-press its power button, it pairs with the
@@ -219,9 +220,8 @@ src.stop()
    note of the displayed temperature) is what the rtl_433 maintainers need to add support. In
    the meantime, a flex decoder could cover it. The fallback is to use the TP-07S receiver
    display and enter oven temperatures manually.
-5. Unplug each probe and note the value rtl_433 prints. If it isn't -20.0 °C or 389.5 °C, update
-   `KNOWN_SENTINELS_C` in `roastcmd/ingest/rtl433.py`. Also time the gap between packets
-   (`-M time:iso:usec`) and record it here.
+5. If an unplugged probe shows a temperature other than 320.0 °C, add that value to
+   `KNOWN_SENTINELS_C` in `roastcmd/ingest/rtl433.py`.
 
 ## 9. Live radio in the cook tool (tested 2026-12-13)
 
