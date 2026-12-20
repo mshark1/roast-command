@@ -328,7 +328,7 @@ One dongle hears one band at a time. When `data/probes.json` holds both a TP-829
 transmitters, Roast Command runs:
 
 ```
-rtl_433 -s 250k -f 915M -f 433.92M -H 45 -H 15 -R 84 -R 97 -R 259 -F json -M time:iso:usec -M level -g 40
+rtl_433 -f 915M -f 433.92M -H 45 -H 15 -s 250k -R 84 -R 97 -R 259 -F json -M time:iso:usec -M level -g 30
 ```
 
 rtl_433 stays 45 s on 915 MHz, then 15 s on 433.92 MHz, and repeats (each `-H` goes with the
@@ -352,11 +352,21 @@ What the hopping changes elsewhere:
 * The stale limit (3 min), the oven-ready check and the spike filter are unchanged; the
   measured gaps are well inside them (below).
 
-**Gain:** one `-g` applies to both bands. GAIN_NOTE
+**Gain:** one `-g` applies to both bands. At a few feet both gains decoded every packet heard; gain 30 gave the TP-08S
+a better SNR (25 dB vs 18 dB at 40, where the strong signal starts to overload) and the TP-829B the
+same (38 dB), so hopping uses `-g 30`. `--gain` still overrides it. Not yet tested with the
+transmitters at their oven positions.
 
 Measured 2026-12-20, Windows 11, Nooelec NESDR Smart v5, rtl_433 25.12, transmitters a few feet
 from the dongle (TP-829B id 5, TP-08S id 53; no TP-07S on):
 
-MEASUREMENTS
+| Run | TP-829B packets/min | worst gap | TP-08S packets/min | worst gap |
+|---|---|---|---|---|
+| 915 MHz only, `-g 40`, 2 min | 15 | 4 s | - | - |
+| 433 MHz only (today's command, `-g 30`), 2 min | - | - | 5 | 12 s |
+| Hopping 45/15 s, `-g 40`, 5 min | 11 | 20 s | 1 | 60 s |
+| Hopping 45/15 s, `-g 30`, 4 min | 12 | 16 s | 1 | 60 s |
 
-A second dongle, one per band, removes the trade-off; see ISSUE_LINK.
+No 433 MHz stay was missed in these runs, but they were short (about 9 rounds in all).
+
+A second dongle, one per band, removes the trade-off; see the issue filed with the TP-829B pull request.

@@ -8,7 +8,7 @@ Install once: `pip install -r requirements.txt` (FastAPI + uvicorn).
 
 | What | Command |
 |---|---|
-| Live cook with the ThermoPro probes | `python -m roastcmd.server --radio` (add `--gain 49.6` if the TP-07S drops out) |
+| Live cook with the ThermoPro probes | `python -m roastcmd.server --radio` (add `--gain 49.6` if the TP-07S drops out); with a TP-829B and 433 MHz probes in the map it hops between the bands, `--hop 915:45,433:15` sets the stays, see `RADIO_SETUP.md` section 10) |
 | Resume the latest cook recorded here (or the given ones) | `python -m roastcmd.server --radio --resume [COOK_ID ...]` |
 | Demo: synthetic 4-rib, cold-start 250 F cook at 60x | `python -m roastcmd.server --demo [--speed 60] [--seed 7] [--loop]` |
 | Replay a recorded cook | `python -m roastcmd.server --replay COOK_ID [--speed 60]` |

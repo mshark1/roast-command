@@ -108,7 +108,7 @@ ARGS_915: tuple[str, ...] = (
 # TP-829B carries the meat probes; the 433 MHz stay must cover at least one TP-08S / TP-07S
 # transmission (about every 12 s), so a 433 MHz probe is heard about once a cycle.
 HOP_DWELL_S: dict[str, float] = {BAND_915: 45.0, BAND_433: 15.0}
-HOP_GAIN = "40"
+HOP_GAIN = "30"  # 433 MHz SNR 25 dB at 30 vs 18 at 40, 915 MHz the same (2026-12-20)
 MIN_433_DWELL_S = 13.0
 
 # Plausibility window. The raw encoding spans -20.0..389.5 C; raw 0 (-20.0 C) and raw 0xFFF

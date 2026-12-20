@@ -6,7 +6,8 @@ set-point changes. Method: Alton Brown-style reverse sear (low oven ~200 °F to 
 rest, then a ~500 °F sear). Conventional (non-convection) oven by default. Christmas
 deadline: 2026-12-25. Smoker/stall support is explicitly deferred.
 
-Hardware: ThermoPro TP-08S (2 probes, 433 MHz RF) and TP-07S (1 probe, 433 MHz RF).
+Hardware: ThermoPro TP-08S (2 probes, 433 MHz RF), TP-07S (1 probe, 433 MHz RF) and TP-829B
+(4 probes, 915 MHz RF; with one dongle rtl_433 hops between the bands, `docs/RADIO_SETUP.md` section 10).
 Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arrive via
 `rtl_433` + an RTL-SDR dongle, or by manual entry.
 
