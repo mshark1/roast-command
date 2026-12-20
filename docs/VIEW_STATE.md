@@ -166,9 +166,11 @@ Other endpoints:
 
 The server computes these from the cook's folder each time (`roastcmd/debrief.py`), so nothing is
 saved and they work for any cook, finished or not. Times, units and errors (`{ok, message}`) are as
-above. Reading needs no key. An id that is not in the cooks folder is a 404.
+above. Reading needs no key. An id that is not in the cooks folder is a 404; a cook whose files are
+missing or can't be read is a 400 (and listed with a `problem`).
 
-* `GET /api/cooks` returns `{cooks: [...]}`, newest first. Each cook has `id`, `label`, `created`,
+* `GET /api/cooks` returns `{cooks: [...]}`, newest first. Each cook has `id`, `label`, `created` (the clock
+  time in the id, which does not say its time zone, sent as UTC: show it in UTC),
   `start` (roast in, or null), `cut_name`, `weight_lb`, `finished` (marked done), `phase`,
   `error_min` (below, or null) and `problem`: null, or why the cook's files could not be read.
 * `GET /api/cooks/{cook_id}/debrief` returns the same fields (without `error_min` and `problem`) plus:
@@ -181,7 +183,7 @@ above. Reading needs no key. An id that is not in the cooks folder is a 404.
 | `phases`, `rest` | Time in each phase. `rest.minutes` is the whole time from the pull to the sear, or to done without one |
 | `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading |
 | `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled; `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear |
-| `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven) |
+| `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
 | `notes`, `problems`, `can_control` | The free-text note; files that could not be read; whether this request had the control key |
 
   `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus

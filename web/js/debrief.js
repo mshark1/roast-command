@@ -13,7 +13,12 @@ const h = (tag, attrs, ...kids) => add(document.createElement(tag), attrs, kids)
 const s = (tag, attrs, ...kids) => add(document.createElementNS(NS, tag), attrs, kids);
 
 const cookHref = id => withKey('debrief.html?cook=' + encodeURIComponent(id));
-const day = iso => iso ? new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : 'Date unknown';
+const day = (iso, utc) => iso ? new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', ...(utc ? { timeZone: 'UTC' } : {}) }) : 'Date unknown';
+// A cook never put in the oven only has `created`: the clock time in its id, sent as UTC (roastcmd/debrief.py),
+// so it is shown in UTC to read as it was on the clock that set it up.
+const cookDay = c => c.start ? day(c.start) : day(c.created, true);
+const cookTime = c => c.start ? ampm(T(c.start)) : c.created
+  ? new Date(c.created).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }) : null;
 const mins = m => { const a = Math.round(Math.abs(m)); return a < 90 ? a + ' min' : durHM(a); };
 const deg = v => v == null ? '--' : f0(v) + '°F';
 const title = t => t ? t.replace(/^\w/, x => x.toUpperCase()) : '';
@@ -34,7 +39,7 @@ function status(text, err) { $('status').textContent = text; $('status').classNa
 function renderList(cooks) {
   $('cooks').append(...cooks.map(c => {
     const what = [title(c.cut_name), c.weight_lb != null ? c.weight_lb + ' lb' : null].filter(Boolean).join(', ');
-    const at = c.start || c.created, when = day(at) + (at ? ', ' + ampm(T(at)) : '');
+    const at = cookTime(c), when = cookDay(c) + (at ? ', ' + at : '');
     const state = c.finished ? null : c.phase === 'setup' ? 'Never put in the oven' : `Not finished: ${(PHASE_NAME[c.phase] || '--').toLowerCase()}`;
     const kids = [
       h('div', {}, h('b', {}, title(c.label) || when), c.label ? h('span', {}, when) : null),
@@ -52,11 +57,11 @@ function renderList(cooks) {
 const row = (name, value, note) => h('div', {}, h('dt', {}, name), h('dd', {}, value ?? '--'), note ? h('dd', { class: 'x' }, note) : null);
 
 function renderDebrief(d) {
-  const a = d.accuracy, name = title(d.label) || day(d.start || d.created);
+  const a = d.accuracy, name = title(d.label) || cookDay(d);
   document.title = `${name}: Roast Command debrief`;
   $('hdr').textContent = 'Debrief';
   $('title').textContent = name;
-  $('subtitle').textContent = [day(d.start || d.created), `${d.weight_lb} lb ${d.cut_name}`, d.profile.name,
+  $('subtitle').textContent = [cookDay(d), `${d.weight_lb} lb ${d.cut_name}`, d.profile.name,
     d.finished ? null : d.phase === 'setup' ? 'never put in the oven' : `not finished: ${PHASE_NAME[d.phase].toLowerCase()}`].filter(Boolean).join(' · ');
   $('problems').append(...d.problems.map(p => h('li', {}, p)));
 

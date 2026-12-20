@@ -21,8 +21,8 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
 | `roastcmd/session.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session (CLI + server), cook export and import, local web server, demo mode |
-| `roastcmd/debrief.py`, `roastcmd/server/debrief_routes.py`, `web/debrief.html` | server agent | Past cooks: list, debrief computed from a saved cook, notes |
-| `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone pages |
+| `roastcmd/debrief.py`, `roastcmd/server/debrief_routes.py` | server agent | Past cooks: list, debrief computed from a saved cook, notes |
+| `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone and past cooks pages (`debrief.html`, `js/debrief.js`, `css/debrief.css`) |
 | `web/roast3d/`, `web/vendor/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `tests/` | each agent, `tests/test_<area>.py` | pytest |
 

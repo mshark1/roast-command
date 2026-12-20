@@ -292,6 +292,19 @@ def test_abandoned_cook(store):
     assert d["gaps"] == [{"probe_id": "tp08s-1", "start": at(0), "end": at(80), "minutes": 80.0}]
 
 
+def test_abandoned_cook_ends_at_its_last_entry_of_any_kind(store):
+    # the oven probe only reported before roast in; typed-in meat readings went on for two hours
+    rs = [oven(-5, 250), oven(-1, 250)] + [meat(m, 40 + m / 4, "manual-meat-1", "manual") for m in (30, 60, 120)]
+    d = db.debrief(store, save(store, events=EVENTS[:1], readings=rs, predictions=[]))
+    assert d["gaps"] == [{"probe_id": "tp07s-1", "start": at(0), "end": at(120), "minutes": 120.0}]
+
+
+def test_cook_with_nothing_after_roast_in(store):
+    d = db.debrief(store, save(store, events=EVENTS[:1], predictions=[]))
+    assert d["oven"]["why"] == "Nothing was recorded after the roast went in."
+    assert d["phase"] == "low_roast" and d["gaps"] == []
+
+
 def test_pull_logged_before_the_roast_went_in(store):
     d = db.debrief(store, save(store, events=[ev(0, Phase.LOW_ROAST, 250), ev(-10, Phase.REST)]))
     assert d["accuracy"]["error_min"] is None and "before" in d["accuracy"]["why"]
@@ -302,6 +315,12 @@ def test_label_comes_from_the_cook_id():
     assert db.cook_label("20261224-1340-xmas-eve") == "xmas eve"
     assert db.cook_label("20261224-1340") is None
     assert db.cook_label("20261224-1340-2") is None   # the second unlabelled cook of that minute
+
+
+def test_created_is_the_clock_time_in_the_id_as_utc():
+    # the same on any server, whatever its time zone
+    assert db._created("20261224-1340-xmas") == datetime(2026, 12, 24, 13, 40, tzinfo=timezone.utc)
+    assert db._created("stray") is None
 
 
 # ------------------------------------------------------------------ list
@@ -402,4 +421,9 @@ def test_damaged_cook_is_an_error_message_not_a_crash(client, store):
     (store.path(cid) / "plan.json").write_text("{", encoding="utf-8")
     r = client.get(f"/api/cooks/{cid}/debrief")
     assert r.status_code == 400 and r.json()["ok"] is False
+    assert client.get("/api/cooks").json()["cooks"][0]["problem"]
+    # a missing file is damage too, as the list says, not "no cook"
+    (store.path(cid) / "plan.json").unlink()
+    r = client.get(f"/api/cooks/{cid}/debrief")
+    assert r.status_code == 400 and "plan.json is missing" in r.json()["message"]
     assert client.get("/api/cooks").json()["cooks"][0]["problem"]

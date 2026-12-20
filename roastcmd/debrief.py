@@ -18,7 +18,7 @@ import os
 import re
 import tempfile
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -245,7 +245,9 @@ def _oven(eng: CookEngine, t_in: datetime | None, end: datetime | None, done: da
                            "heatup_why": None, "sear_setpoint_f": None, "sear_highest_f": None}
     amb = [r for r in eng.readings if r.role == ProbeRole.AMBIENT]
     if t_in is None or end is None or end <= t_in:
-        out["why"] = "The roast was never marked in the oven." if t_in is None else "No time in the oven was recorded."
+        out["why"] = ("The roast was never marked in the oven." if t_in is None
+                      else "Nothing was recorded after the roast went in." if done is None and _logged_pull(eng) is None
+                      else "No time in the oven was recorded.")
         return out
     sched = eng.schedule(t_in)
     sps: list[tuple[datetime, float]] = []
@@ -298,10 +300,11 @@ def _oven(eng: CookEngine, t_in: datetime | None, end: datetime | None, done: da
 
 # ------------------------------------------------------------------ probes
 
-def _gaps(eng: CookEngine, t_in: datetime | None) -> list[dict[str, Any]]:
+def _gaps(eng: CookEngine, t_in: datetime | None, last_entry: datetime | None) -> list[dict[str, Any]]:
     """Silences longer than the dashboard's stale limit, from roast in until the probe was no longer
-    needed: the sear for a meat probe, done for the oven probe. Typed-in readings are not expected to
-    be regular, so they are left out."""
+    needed: the sear for a meat probe, done for the oven probe. A cook never marked done ends at its
+    last entry of any kind, typed-in readings and button presses included. Typed-in readings are not
+    expected to be regular, so they get no gaps of their own."""
     if t_in is None:
         return []
     done = eng.phase_start(Phase.DONE)
@@ -309,10 +312,9 @@ def _gaps(eng: CookEngine, t_in: datetime | None) -> list[dict[str, Any]]:
     for r in eng.readings:
         if r.source != "manual":
             by.setdefault(r.probe_id, []).append(r)
-    last = max((rs[-1].t for rs in by.values()), default=None)
     out = []
     for pid, rs in by.items():
-        end = done or last
+        end = done or last_entry or t_in
         if rs[0].role == ProbeRole.MEAT:
             end = eng.phase_start(Phase.SEAR) or end
         ts = [t_in] + [r.t for r in rs if t_in < r.t < end] + [end]
@@ -332,9 +334,11 @@ def cook_label(cook_id: str) -> str | None:
 
 
 def _created(cook_id: str) -> datetime | None:
-    """When the cook was set up, from its id (local time)."""
+    """When the cook was set up, from its id. The id holds the wall clock time of the machine that set
+    it up but not its time zone, so it is returned as that clock time in UTC, the same on any server;
+    the page shows it in UTC, which gives back the clock time in the id."""
     try:
-        return datetime.strptime(cook_id[:13], "%Y%m%d-%H%M").astimezone()
+        return datetime.strptime(cook_id[:13], "%Y%m%d-%H%M").replace(tzinfo=UTC)
     except (ValueError, OSError, OverflowError):
         return None
 
@@ -393,7 +397,7 @@ def debrief(store: CookStore, cid: str) -> dict[str, Any]:
                  "planned_min": eng.plan.rest_min},
         "temps": _temps(eng, fs, pull),
         "oven": _oven(eng, t_in, pull or done or last_entry, done),
-        "gaps": _gaps(eng, t_in),
+        "gaps": _gaps(eng, t_in, last_entry),
         "stale_after_min": _minutes(STALE_AFTER),
         "radio_probes": len({r.probe_id for r in eng.readings if r.source != "manual"}),
         "manual_readings": sum(r.source == "manual" for r in eng.readings),

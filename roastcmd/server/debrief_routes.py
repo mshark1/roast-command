@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -25,7 +26,10 @@ def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], 
 
     def load(cook_id: str) -> dict[str, Any]:
         check_id(cook_id)
-        return debrief.debrief(hub.store, cook_id)
+        try:
+            return debrief.debrief(hub.store, cook_id)
+        except FileNotFoundError as e:   # the cook is there, a file in it is not: as damaged as a bad one
+            raise ValueError(f"{Path(e.filename or '').name or 'a file'} is missing") from None
 
     def save(cook_id: str, text: Any) -> str:
         check_id(cook_id)
