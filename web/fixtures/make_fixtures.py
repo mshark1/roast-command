@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT))
 from roastcmd.engine import CookEngine  # noqa: E402
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast  # noqa: E402
 from roastcmd.profiles import catalog, display_info, plan_for  # noqa: E402
-from roastcmd.store import plan_to_dict  # noqa: E402
+from roastcmd.store import plan_to_dict, reading_to_dict  # noqa: E402
 
 TZ = timezone(timedelta(hours=-8))
 DAY = datetime(2026, 12, 24, tzinfo=TZ)
@@ -218,7 +218,7 @@ def probes(now: datetime) -> list[dict]:
         out.append({"probe_id": pid, "role": role, "label": LABELS[pid], "source": "rtl_433",
                     "last_seen": iso(last.t) if last else None,
                     "last_temp_f": last.temp_f if last else None,
-                    "stale": bool(last and (now - last.t).total_seconds() > 180)})
+                    "stale": bool(last and (now - last.t).total_seconds() > 180), "signal": None})
     return out
 
 
@@ -273,7 +273,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
         "peak_temp_f": peak,
     }
     if with_readings:
-        s["readings"] = [dc(r) for r in ALL_READ if r.t <= now]
+        s["readings"] = [reading_to_dict(r) for r in ALL_READ if r.t <= now]
     s.update(over)
     return s
 
@@ -299,7 +299,7 @@ def main():
         elif i == 1:
             msgs.append({"at": iso(f), "msg": {"type": "snapshot", "state": state(f)}})
         else:
-            rs = [dc(r) for r in ALL_READ if prev < r.t <= f]
+            rs = [reading_to_dict(r) for r in ALL_READ if prev < r.t <= f]
             if rs:
                 msgs.append({"at": iso(f), "msg": {"type": "readings", "readings": rs}})
             msgs.append({"at": iso(f), "msg": {"type": "state", "state": state(f, with_readings=False)}})

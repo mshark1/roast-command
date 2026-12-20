@@ -9,8 +9,8 @@ How the radio side works (see docs/RADIO_SETUP.md for details and sources):
   emits ``{"model": "Thermopro-TP11", "id": <0-4095>, "temperature_C": .., "mic": "CRC"}``.
   Users report the 1-probe TP-07 decodes with it; TP-07S is not confirmed.
 * Both encode temperature as ``(raw - 200) / 10`` degC with a 12-bit raw value, so the
-  representable range is -20.0 .. 389.5 degC. An unplugged probe is expected to hit one end
-  of that range (exact value unverified), so values outside a plausible window are dropped.
+  representable range is -20.0 .. 389.5 degC. An unplugged probe reads exactly 320.0 degC
+  (seen on a TP-08S and a TP-07S); that and values outside a plausible window are dropped.
 * The id is random and changes whenever the transmitter batteries are replaced.
   ``AutoRelinker`` follows a transmitter to its new id automatically when that is
   unambiguous; otherwise re-run ``discover``.
@@ -44,7 +44,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TextIO
 
-from roastcmd.models import ProbeRole, Reading
+from roastcmd.models import ProbeRole, Reading, Signal
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +67,9 @@ DEFAULT_ARGS: tuple[str, ...] = (
     "-R", "97",
     "-F", "json",
     "-M", "time:iso:usec",
+    # -M level adds rssi, snr and noise (dB, relative to the receiver's full scale) to each
+    # event, for the probe signal display (#48). Decoding is unchanged.
+    "-M", "level",
     # Fixed tuner gain: auto gain let only ~1 TP-07S packet/min through vs 4-5/min at gain 30
     # (measured 2026-12-13, NESDR Smart v5 a few feet from the transmitters). Try 49.6 if the
     # closed oven weakens the signal too much.
@@ -78,7 +81,10 @@ DEFAULT_ARGS: tuple[str, ...] = (
 # probes 0..300 C (32..572 F). Anything outside this window is treated as "no probe".
 DEFAULT_MIN_VALID_C = -19.5
 DEFAULT_MAX_VALID_C = 330.0
-KNOWN_SENTINELS_C: frozenset[float] = frozenset({-20.0, 389.5})
+# Seen on real hardware: the TP-08S and TP-07S send exactly 320.0 C (608 F) for a jack with no
+# probe in it, also for a single packet when a plug loses contact (2026-12-19).
+UNPLUGGED_C = 320.0
+KNOWN_SENTINELS_C: frozenset[float] = frozenset({-20.0, UNPLUGGED_C, 389.5})
 
 DEFAULT_DEDUPE_WINDOW_S = 4.0
 DEFAULT_PROBE_MAP_PATH = Path("data/probes.json")
@@ -103,6 +109,7 @@ class DeviceMessage:
     temps_c: dict[int, float | None]
     t: datetime | None  # absolute time from the packet, if it carried one
     raw: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
+    signal: Signal | None = field(default=None, compare=False)  # from -M level, if present
 
     @property
     def device_key(self) -> tuple[str, str, str | None]:
@@ -232,7 +239,23 @@ def parse_message(
         temps_c=dict(sorted(temps_c.items())),
         t=parse_time(obj.get("time")),
         raw=obj,
+        signal=parse_signal(obj),
     )
+
+
+def _db(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    value = float(value)
+    return value if math.isfinite(value) else None
+
+
+def parse_signal(obj: dict[str, Any]) -> Signal | None:
+    """The ``-M level`` fields of one event, or None when the line has none of them."""
+    rssi, snr, noise = _db(obj.get("rssi")), _db(obj.get("snr")), _db(obj.get("noise"))
+    if rssi is None and snr is None and noise is None:
+        return None
+    return Signal(scale="dbfs", rssi_db=rssi, snr_db=snr, noise_db=noise)
 
 
 # --------------------------------------------------------------------------------------
@@ -373,7 +396,7 @@ def message_to_readings(
         if a is None:
             continue
         out.append(Reading(t=t, probe_id=a.probe_id, role=a.role,
-                           temp_f=c_to_f(temp_c), source=SOURCE_NAME))
+                           temp_f=c_to_f(temp_c), source=SOURCE_NAME, signal=msg.signal))
     return out
 
 

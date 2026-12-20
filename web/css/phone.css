@@ -74,6 +74,10 @@ svg text{font-family:var(--font)}
 .live.off i{background:#ff4d4d}
 .dim{opacity:.45}
 
+.bar .wake{font-family:inherit;font-weight:600;font-size:12px;line-height:1;letter-spacing:.06em;white-space:nowrap;color:var(--ink3);background:none;border:1px solid #2c3541;border-radius:99px;padding:.45em .8em}
+.bar .wake.wake-on{color:#cfe3ff;border-color:#2c4560;background:#1b2633}
+.bar .wake:disabled{opacity:.6;cursor:default}
+
 /* alert sound key and alarm banner (#51, web/js/alerts.js) */
 .snd.snd-ask{border-color:var(--warn);color:var(--warn)}
 .snd.snd-on{border-color:var(--good);color:var(--good)}
@@ -86,3 +90,5 @@ svg text{font-family:var(--font)}
 .bar .keys{margin-left:auto;display:inline-flex;align-items:center;gap:8px}
 .planline{color:var(--ink3);font-size:13px;line-height:1.35;margin-top:-4px}
 .planline[hidden]{display:none}
+.wake-note{color:var(--ink3);font-size:12px;line-height:1.35;margin:-2px 0 4px}
+.wake-note[hidden]{display:none}

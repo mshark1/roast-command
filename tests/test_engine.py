@@ -11,7 +11,7 @@ from roastcmd import planner, profiles
 from roastcmd.cli import Session, create_interactive, parse_clock, split_when
 from roastcmd.engine import CookEngine
 from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast, Status
-from roastcmd.oven import OvenSchedule, nominal_air
+from roastcmd.oven import OvenSchedule, ambient_offset, nominal_air
 from roastcmd.physics import (c2f, default_params, estimate_cook_minutes, f2c, first_crossing,
                               simulate, simulate_cn, temp_at, with_fit)
 from roastcmd.profiles import CUTS, DEFAULT_PROFILE, PROFILES, Cut, display_info, get_profile, plan_for
@@ -152,6 +152,59 @@ def test_pull_now_when_probe_at_temp():
     assert any("PULL NOW" in n for n in p.notes)
 
 
+def _readings(eng, probe, points, source="rtl_433"):
+    for m, f in points:
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), probe, ProbeRole.MEAT, f, source))
+
+
+def _notes(eng, minute):
+    return eng.predict(T0 + timedelta(minutes=minute)).notes
+
+
+def test_old_typed_reading_does_not_hold_back_the_pull():   # #80
+    eng = _engine()
+    _readings(eng, "m1", [(20, 45)], "manual")
+    _readings(eng, "tp08s-1", [(m, 40 + 60 * m / 180) for m in range(0, 180, 5)])
+    assert not any("m1" in n for n in _notes(eng, 175))   # one check by hand: nothing to nag about
+    _readings(eng, "tp08s-1", [(180, 120)])
+    p = eng.predict(T0 + timedelta(minutes=180))
+    assert p.notes[0].startswith("PULL NOW: coolest meat probe reads 120 F")
+    assert p.pull_time == T0 + timedelta(minutes=180)
+    assert p.notes[1].startswith("m1 last read 45 F 160 min ago") and "colder" in p.notes[1]
+
+
+@pytest.mark.parametrize("age,pulls", [(3, False), (3.5, True)])
+def test_pull_waits_three_minutes_for_a_silent_cooler_probe(age, pulls):
+    eng = _engine()
+    _readings(eng, "tp08s-1", [(0, 40), (100, 80), (200, 119)])
+    _readings(eng, "tp08s-2", [(0, 40), (100, 75), (200 - age, 112)])
+    notes = _notes(eng, 200)
+    assert any(n.startswith("PULL NOW") for n in notes) == pulls
+    assert any(n.startswith("tp08s-2 last read 112 F") and "colder" in n for n in notes) == pulls
+    _readings(eng, "tp08s-2", [(201, 113)])   # heard again: it decides again
+    assert not any("PULL NOW" in n or "last read" in n for n in _notes(eng, 201))
+
+
+@pytest.mark.parametrize("age,pulls", [(3.5, False), (10, False), (10.5, True)])
+def test_pull_waits_ten_minutes_for_a_hand_check(age, pulls):
+    """A radio probe reports every 12 s, so a hand check of a colder spot must outlast the radio limit."""
+    eng = _engine()
+    _readings(eng, "tp08s-1", [(0, 40), (100, 80), (200, 119)])
+    _readings(eng, "manual-meat-1", [(200 - age, 110)], "manual")
+    notes = _notes(eng, 200)
+    assert any(n.startswith("PULL NOW") for n in notes) == pulls
+    assert any(n.startswith("manual-meat-1 last read 110 F") for n in notes) == pulls
+    _readings(eng, "manual-meat-1", [(201, 118)], "manual")   # checked again at temperature: pull
+    assert _notes(eng, 201)[0].startswith("PULL NOW")
+
+
+def test_alarm_stays_on_when_every_probe_goes_silent():
+    eng = _engine()
+    _readings(eng, "tp08s-1", [(0, 40), (199, 119)])
+    _readings(eng, "tp08s-2", [(0, 40), (200, 120)])
+    assert _notes(eng, 230)[0].startswith("PULL NOW: coolest meat probe reads 119 F")
+
+
 def test_phases_after_pull():
     eng = _engine()
     pull = T0 + timedelta(hours=4)
@@ -290,9 +343,9 @@ def test_sear_preheat_overlaps_rest():
 def test_recommendation_raises_when_behind_and_respects_limits():
     cen, truth = _truth_curve(r_mult=1.1, h_mult=0.8, oven=195)
     eng = _engine(dinner_h=4.0)  # tight dinner -> behind
-    for m in range(0, 100, 20):
+    for m in range(0, 140, 20):
         eng.add_reading(Reading(T0 + timedelta(minutes=m), "m1", ProbeRole.MEAT, round(cen[m]), "manual"))
-    p = eng.predict(T0 + timedelta(minutes=80))
+    p = eng.predict(T0 + timedelta(minutes=120))
     assert p.status == Status.BEHIND
     r = p.recommendation
     assert r is not None and r.oven_setpoint_f > 200
@@ -300,8 +353,38 @@ def test_recommendation_raises_when_behind_and_respects_limits():
     assert r.oven_setpoint_f % 5 == 0
     assert "gray" in r.gray_band_note.lower()
     # hysteresis: same state again -> same recommendation
-    p2 = eng.predict(T0 + timedelta(minutes=81))
+    p2 = eng.predict(T0 + timedelta(minutes=121))
     assert p2.recommendation.oven_setpoint_f == r.oven_setpoint_f
+
+
+def test_no_oven_advice_until_the_forecast_settles():
+    """On the first real cook the app said "lower to 170 F" 20 min in, then took it back."""
+    cen, _ = _truth_curve(r_mult=1.1, h_mult=0.8, oven=195)
+    eng = _engine(dinner_h=4.0)  # tight dinner: there is advice to give
+    advised = []
+    for m in range(0, 150, 5):
+        t = T0 + timedelta(minutes=m)
+        eng.add_reading(Reading(t, "m1", ProbeRole.MEAT, round(cen[m], 1), "manual"))
+        p = eng.predict(t)
+        waiting = any("Oven advice starts when" in n for n in p.notes)
+        if cen[m] < 40 + 0.15 * 78:
+            assert p.recommendation is None and p.status == Status.INSUFFICIENT_DATA, m
+            assert waiting == (m >= 20), m
+        if cen[m] > 40 + 0.25 * 78:
+            assert p.status != Status.INSUFFICIENT_DATA and not waiting, m
+            advised.append(p.recommendation.oven_setpoint_f)
+    assert max(advised) > 200
+
+
+def test_settling_waits_for_the_coolest_probe():
+    cen, _ = _truth_curve()
+    eng = _engine()
+    for m in range(0, 61, 10):
+        for pid, f in (("m1", cen[m]), ("m2", cen[m] + m * 0.5)):
+            eng.add_reading(Reading(T0 + timedelta(minutes=m), pid, ProbeRole.MEAT, float(f), "manual"))
+    settle = 40 + 0.2 * 78
+    assert cen[60] < settle - 3 and cen[60] + 30 > settle + 3
+    assert eng.predict(T0 + timedelta(minutes=60)).recommendation is None
 
 
 def test_status_classification():
@@ -694,3 +777,40 @@ def test_new_chicken_cook(tmp_path, monkeypatch, capsys):
     assert plan == plan_for("roast-chicken") and roast == CHICKEN
     out = capsys.readouterr().out
     assert "breast" in out and "no sear" in out
+
+
+# ---------------------------------------------------------------- oven offset with radio probes
+
+def _cycling_oven(every_min, end_min=120, offset=-5.0):  # stays clear of the -30 F door filter
+    amb = []
+    for i in range(int(end_min / every_min) + 1):
+        m = i * every_min
+        amb.append((T0 + timedelta(minutes=m), 200 + offset + 18 * np.sin(2 * np.pi * m / 14)))
+    return amb
+
+
+def test_radio_offset_is_the_mean_of_the_thermostat_cycle():
+    """Ten radio packets cover two minutes: the offset used to swing with the thermostat."""
+    amb, seen = _cycling_oven(0.2), []
+    for m in range(60, 120, 2):
+        s = OvenSchedule(T0, [(T0, 200.0)], ambient=[a for a in amb if a[0] <= T0 + timedelta(minutes=m)])
+        seen.append(ambient_offset(s, np.full(200, 200.0)))
+    # 45 min is not a whole number of cycles, so a little of the +/-18 F swing is left
+    assert max(abs(x + 5) for x in seen) < 9
+    short = [ambient_offset(OvenSchedule(T0, [(T0, 200.0)], ambient=amb[:m * 5]), np.full(200, 200.0), window_min=0)
+             for m in range(60, 120, 2)]
+    assert max(short) - min(short) > 25  # what it did before
+
+
+def test_sparse_manual_offset_still_uses_the_last_ten_readings():
+    amb = _cycling_oven(20, end_min=400)
+    s = OvenSchedule(T0, [(T0, 200.0)], ambient=amb)
+    want = float(np.median([f - 200 for _, f in amb[-10:]]))
+    assert ambient_offset(s, np.full(500, 200.0)) == pytest.approx(want)
+
+
+def test_radio_readings_do_not_change_the_simulated_cook():
+    a, b = make_cook(101), make_cook(101, radio=True)
+    assert (a.truth_pull, a.roast, a.plan) == (b.truth_pull, b.roast, b.plan)
+    amb = [r.t for r in b.readings if r.role == ProbeRole.AMBIENT]
+    assert max(y - x for x, y in zip(amb, amb[1:])) <= timedelta(seconds=13)
