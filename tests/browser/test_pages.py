@@ -177,6 +177,9 @@ def test_plan_opens_and_closes(browser, site, page_name, w, h, button):
     page = _open_state(browser, site, page_name, w, h, _state(can_control=False), button)
     if w <= 900:
         assert page.locator(button).bounding_box()["height"] >= 44
+    # with a wide fallback font the dashboard header alone is wider than 1280px; the plan must not add to that
+    width = page.evaluate("document.documentElement.scrollWidth")
+    assert w > 900 or width <= w
     page.focus(button)
     page.keyboard.press("Enter")
     page.wait_for_function("[...document.querySelectorAll('.planrows dt')].some(d => d.textContent === 'Doneness')")
@@ -188,7 +191,7 @@ def test_plan_opens_and_closes(browser, site, page_name, w, h, button):
         "Sear preheat": "15 min, during the rest", "Dinner": "7:00 PM"}
     # read-only: closing is the only thing to press
     assert page.locator("dialog.plan").locator("button, input, select, a").count() == 1
-    assert page.evaluate("document.documentElement.scrollWidth") <= w
+    assert page.evaluate("document.documentElement.scrollWidth") <= max(w, width)
     box = page.locator("dialog.plan").bounding_box()
     assert box["x"] >= 0 and box["y"] >= 0 and box["x"] + box["width"] <= w + 1 and box["y"] + box["height"] <= h + 1
     assert page.evaluate("(e => e.scrollWidth <= e.clientWidth)(document.querySelector('.planrows'))")
