@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from .alerts import pull_alerts
-from .engine import CookEngine
+from .engine import STALE_AFTER, CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .planner import has_sear
@@ -33,7 +33,6 @@ PROBES = {
     "m2": ("manual-meat-2", ProbeRole.MEAT),
     "o": ("manual-ambient-1", ProbeRole.AMBIENT), "a": ("manual-ambient-1", ProbeRole.AMBIENT),
 }
-STALE_AFTER = timedelta(minutes=3)
 HISTORY_EVERY = timedelta(minutes=5)
 HISTORY_KEYS = ("computed_at", "pull_time", "pull_time_lo", "pull_time_hi", "dinner_ready_time")
 
