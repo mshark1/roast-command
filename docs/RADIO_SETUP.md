@@ -33,7 +33,7 @@ Details from the decoder source:
   source comment says: *"the device ID changes randomly each time you replace the battery ...
   When you replace the receiver batteries or long-press its power button, it pairs with the
   first device ID it hears."* **Change one transmitter's batteries at a time;** the cook tool
-  can often follow the new id (section 9), and otherwise re-run `discover`. A
+  asks whether a new id is yours (section 9); otherwise re-run `discover`. A
   neighbor's TP-08/TP-12/TP-20 shows up with the same `model` and a different `id`.
 * **Repeats and interval:** Each transmission is a burst of repeated rows: 3 on the TP08, 16-17
   on the TP12, and 4 on the TP11. rtl_433 usually reports one event per burst. It can report
@@ -167,7 +167,7 @@ Flags:
 | `--input file.jsonl` | Works from a recording instead of a live radio. |
 
 **After changing transmitter batteries, one at a time, run discover again** unless the cook tool
-followed the new id (section 9). The id changes. Until you do,
+asked about the new id and you accepted it (section 9). The id changes. Until you do,
 `listen` logs a warning: "heard unmapped Thermopro-TP12 id=...".
 
 ## 6. Watch live readings
@@ -204,7 +204,7 @@ src.stop()
 | No ThermoPro lines | Is the transmitter on? Check that the receiver shows temps. Try running without `-R` (all decoders); this is a known workaround in issue #1941. Try `-Y classic`. Try `-f 915M` in case your unit is a 915 MHz variant. |
 | Lots of missed packets with the transmitter right beside the dongle | Move it 1-3 m away. Use a USB extension cable. Collapse the antenna. |
 | Temperature jumps to "unplugged" | The probe jack is loose, or a cable got pinched in the oven door. The parser drops these values. |
-| Readings stop after a battery change | The id changed. The cook tool usually follows it (section 9); if it warns instead, re-run `discover`. |
+| Readings stop after a battery change | The id changed. The cook tool asks whether the new id is yours after 10 min (section 9); if it warns instead, re-run `discover`. |
 | TP-07S never decodes | See section 8. |
 
 ## 8. Verifying TP-07S (and anything else uncertain) once the dongle arrives
@@ -244,12 +244,12 @@ python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --
 * The raw radio data is saved to `data/cooks/<id>/rtl433_raw.jsonl`.
 * **Battery changes.** **Change one transmitter's batteries at a time, and only while it is
   switched on in the cook tool's sight:** let the tool hear it first, then swap the batteries
-  and switch it straight back on. That is the case the tool can follow safely. A wrong guess
-  would show another roast's (or a neighbor's) temperature as this probe's, so whenever it is
-  unsure it warns and waits for you to re-run `discover` (hot-water test).
+  and switch it straight back on. That is the case the tool can recognise. A wrong match
+  would show another roast's (or a neighbor's) temperature as this probe's, so **the tool never
+  switches a probe to a new transmitter on its own: it asks you** (decided by mshark1, #102).
+  When it is unsure, it warns and waits for you to re-run `discover` (hot-water test).
 
-  A ThermoPro under a new id is adopted, and `data/probes.json` rewritten, when all of these
-  hold:
+  It asks about a ThermoPro under a new id when all of these hold:
   * the old id has been silent for 10 min. A probe shows as stale after 3 min; normal
     dropouts (closed oven, the weaker TP-07S) last a minute or two, and a few minutes at
     worst. Until then the probe has no readings, but it does show as stale;
@@ -262,22 +262,34 @@ python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --
     readings carry on where the old ones left off: within 20 F for a meat probe, 80 F for an
     oven probe.
 
-  **A mapped transmitter that hasn't been heard since the tool started is never followed.**
+  **A mapped transmitter that hasn't been heard since the tool started is never asked about.**
   There is nothing to check its temperatures against: it might be a second cook's TP-08S
-  that isn't switched on yet, and a neighbor's could be adopted in its place. Switch every
+  that isn't switched on yet, and a neighbor's could look like it. Switch every
   mapped transmitter on before starting, or remove unused ones from `data/probes.json`. This
   also blocks following a battery change of another transmitter of the same model, and
   changing batteries before starting the tool always needs `discover`.
 
-  Each adoption shows a notice naming the old and new id. The old id is remembered until the
-  tool stops: if it is heard again, the guess was wrong, so its probes link back to it, the
-  map is saved again and a warning says so.
+  **The question** is an alarm, for example: "tp08s-1 and tp08s-2 have been silent 12 min; a
+  new transmitter 118 is reading 131 F and 133 F. Is it yours? (It would replace
+  Thermopro-TP12 id 53.) Answer relink yes or relink no." Check the new readings against the
+  roast (or do the hot-water test on that probe), then answer:
+  * in the CLI, type `relink yes` or `relink no` (add the new id if more than one question is
+    open: `relink yes 118`);
+  * on the dashboard or phone page (with the control key), press **Accept** or **Not mine**.
+
+  Until you answer, the new transmitter's readings are held, not shown, and the probe shows
+  as stale. **Accept** switches the probe to the new id, saves `data/probes.json` and adds
+  the held readings (with the radio's next packet). **Not mine** drops them and ignores that
+  id until the tool stops. If the old id is heard again before you answer, the question is
+  withdrawn and the held readings dropped. After an Accept, the old id is remembered until the
+  tool stops: if it is heard again, its probes link back to it, the map is saved again and a
+  warning says so. `listen` has no way to answer, so there it only warns.
 * **Several transmitters of one model** (say two TP-08S and two TP-07S). If only one of them
   has gone quiet, the new id is matched to that one by the rules above. If two or more have, the
-  new id is adopted only when each went quiet at most 5 min before it appeared, and its first
+  new id is a match only when each went quiet at most 5 min before it appeared, and its first
   readings carry on from exactly one of them and clearly not from the others: every other
   one must miss the 20 F / 80 F limit, and miss it by at least a quarter of that limit more
-  (5 F meat, 20 F oven) than the best match. The 5 min limit is there because a roast keeps
+  (5 F meat, 20 F oven) than the best match. Only then is it asked about. The 5 min limit is there because a roast keeps
   rising while its transmitter is silent, so older readings would favour whichever roast was
   hotter. Otherwise the tool warns once and waits. That decision holds while the same ones stay
   silent, for up to 30 min. Not yet tested with real hardware (#99).

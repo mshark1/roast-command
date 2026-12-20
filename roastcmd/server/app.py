@@ -272,12 +272,29 @@ class Hub:
             if ev["type"] == "readings":
                 sl.readings.extend(ev["readings"])
             elif ev["type"] == "notice":
-                self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
-                                      "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name})
+                n = {"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
+                     "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name}
+                if ev.get("relink"):
+                    n["relink"] = ev["relink"]
+                self._notices.append(n)
             else:
                 sl.dirty = True
                 if ev.get("reason") in ("event", "plan", "undo"):
                     sl.predict_now = True
+
+    def answer_relink(self, body: dict) -> str:
+        """Answer the radio's question after a battery change: {model, old_id, new_id, accept}.
+        ValueError for a bad body; LookupError when no cook has the radio."""
+        if not isinstance(body.get("accept"), bool):
+            raise ValueError("accept must be true or false")
+        ids = {k: body.get(k) for k in ("model", "old_id", "new_id")}
+        if not all(isinstance(v, (str, int)) and str(v) for v in ids.values()):
+            raise ValueError("model, old_id and new_id are required")
+        with self._mx:
+            owner = next((sl.session for sl in self.slots.values() if sl.session.radio is not None), None)
+        if owner is None:
+            raise LookupError("the radio is off")
+        return owner.answer_relink(body["accept"], str(ids["model"]), str(ids["old_id"]), str(ids["new_id"]))
 
     def notice(self, text: str, level: str = "info", cook_id: str | None = None) -> None:
         s = self.find(cook_id) if cook_id else None
@@ -773,6 +790,18 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
         except (TypeError, KeyError) as e:  # the cook's files are there but do not load
             return j({"ok": False, "message": f"cook could not be loaded: {e}"}, 400)
         return j({"ok": True, "message": f"resumed {cid}", "cook_id": cid})
+
+    @app.post("/api/radio/relink")
+    async def post_relink(request: Request):
+        if not has_key(key_of(request)):
+            return j({"ok": False, "message": "control key required"}, 403)
+        try:
+            msg = await asyncio.to_thread(hub.answer_relink, await body_of(request))
+        except LookupError as e:
+            return j({"ok": False, "message": str(e)}, 404)
+        except ValueError as e:
+            return j({"ok": False, "message": str(e)}, 400)
+        return j({"ok": True, "message": msg})
 
     @app.get("/api/profiles")
     async def get_profiles():

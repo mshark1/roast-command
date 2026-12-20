@@ -12,8 +12,8 @@ How the radio side works (see docs/RADIO_SETUP.md for details and sources):
   representable range is -20.0 .. 389.5 degC. An unplugged probe reads exactly 320.0 degC
   (seen on a TP-08S and a TP-07S); that and values outside a plausible window are dropped.
 * The id is random and changes whenever the transmitter batteries are replaced.
-  ``AutoRelinker`` follows a transmitter to its new id automatically when that is
-  unambiguous; otherwise re-run ``discover``.
+  ``AutoRelinker`` spots a likely new id and asks the person before following it;
+  otherwise re-run ``discover``.
 
 Layers in this module:
 
@@ -38,6 +38,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -438,13 +439,26 @@ def parse_line(
 # Battery-change auto-detection
 # --------------------------------------------------------------------------------------
 
+@dataclass
+class RelinkProposal:
+    """A newcomer that looks like ``old_id`` after a battery change, waiting for the user."""
+
+    model: str
+    old_id: str
+    new_id: str
+    detail: dict[str, Any]
+    held: deque[Reading]
+    last_held: tuple[datetime, dict[int, float | None]] | None = None
+
+
 class AutoRelinker:
-    """Follows a transmitter to its new random id after a battery change.
+    """Asks before following a transmitter to its new random id after a battery change.
 
     ThermoPro transmitters pick a new random id whenever their batteries are replaced. A wrong
-    guess would show another roast's (or a neighbor's) temperature as this probe's, so the rules
-    err on the side of warning and waiting. A ThermoPro of a model we have mapped that shows up
-    under an unknown id (the newcomer) is adopted only if all of these hold:
+    guess would show another roast's (or a neighbor's) temperature as this probe's, so the map is
+    never changed on its own: the person is asked (decided by mshark1 on #102). A ThermoPro of a
+    model we have mapped that shows up under an unknown id (the newcomer) is proposed as the
+    replacement only if all of these hold:
 
     * it has sent at least ``confirm_packets`` separate transmissions within
       ``confirm_window_s`` (a single burst can produce several rtl_433 events), and it is the
@@ -464,11 +478,21 @@ class AutoRelinker:
     A refusal warns once and holds while the same candidates stay silent (for at most
     ``recent_s``): decided once, on the newcomer's first readings.
 
-    On adoption every assignment for the old id is rewritten to the new id, the probe map is
-    saved (when ``save_path`` is set), and ``on_relink(model, old_id, new_id)`` is called (or,
-    without ``on_relink``, ``on_warning`` with a notice naming both ids). The old id is kept as
-    an alias for this run: if it is heard again, the guess was wrong, so its probes link back
-    to it, the map is saved again and ``on_warning`` says so.
+    A newcomer that passes is a ``RelinkProposal``: ``on_propose(model, old_id, new_id, detail)``
+    is called (without ``on_propose``, ``on_warning`` gets the question, and nothing is adopted
+    unless ``accept`` is called). Its readings are held, at most ``hold_max``, under the old
+    id's probe ids and not emitted. The proposal is withdrawn, and its readings dropped, if the
+    old id is heard again.
+
+    ``accept(model, old_id, new_id)`` rewrites every assignment for the old id to the new id,
+    saves the probe map (when ``save_path`` is set), calls ``on_relink(model, old_id, new_id)``
+    and releases the held readings: the source yields them before its next message. The old id
+    is kept as an alias for this run: if it is heard again, its probes link back to it, the map
+    is saved again and ``on_warning`` says so. ``reject(model, old_id, new_id)`` drops the held
+    readings and ignores the new id for this run.
+
+    Thread-safe: the radio thread calls ``consider`` and ``heard_mapped``, and a UI thread
+    ``accept``, ``reject`` and ``pending``.
     """
 
     def __init__(
@@ -486,6 +510,8 @@ class AutoRelinker:
         save_path: str | Path | None = None,
         on_relink: Callable[[str, str, str], None] | None = None,
         on_warning: Callable[[str], None] | None = None,
+        on_propose: Callable[[str, str, str, dict[str, Any]], None] | None = None,
+        hold_max: int = 2000,
     ):
         self.probe_map = probe_map
         self.silence_s = silence_s
@@ -504,6 +530,12 @@ class AutoRelinker:
         self.save_path = None if save_path is None else Path(save_path)
         self.on_relink = on_relink
         self.on_warning = on_warning
+        self.on_propose = on_propose
+        self.hold_max = hold_max  # held readings per proposal: about 3 h of a TP-08S's two probes
+        self.lock = threading.RLock()
+        self.proposals: dict[tuple[str, str], RelinkProposal] = {}  # (model, new id) -> proposal
+        self.ignored: set[tuple[str, str]] = set()  # (model, new id) the person said isn't theirs
+        self._released: list[Reading] = []
         self.started: datetime | None = None
         self.last_heard: dict[tuple[str, str], datetime] = {}
         self.candidates: dict[tuple[str, str], list[datetime]] = {}
@@ -527,11 +559,91 @@ class AutoRelinker:
             self.on_warning(text)
 
     def heard_mapped(self, msg: DeviceMessage, t: datetime, readings: Iterable[Reading]) -> None:
-        if self.started is None:
-            self.started = t
-        self.last_heard[(msg.model, msg.id)] = t
-        for r in readings:
-            self.last_temp[r.probe_id] = (t, r.temp_f)
+        with self.lock:
+            if self.started is None:
+                self.started = t
+            self.last_heard[(msg.model, msg.id)] = t
+            for r in readings:
+                self.last_temp[r.probe_id] = (t, r.temp_f)
+            for k, pr in list(self.proposals.items()):
+                if pr.model == msg.model and pr.old_id == msg.id:
+                    del self.proposals[k]
+                    self._warn(f"{pr.model} id={pr.old_id} is back on the air, so id {pr.new_id} is not "
+                               f"its replacement: the question about id {pr.new_id} is withdrawn and "
+                               f"its {len(pr.held)} held readings dropped.")
+
+    # -- proposals: the person decides --------------------------------------------------
+
+    def pending(self) -> list[dict[str, Any]]:
+        """Open proposals: [{model, old_id, new_id, detail}], oldest first."""
+        with self.lock:
+            return [{"model": p.model, "old_id": p.old_id, "new_id": p.new_id, "detail": dict(p.detail)}
+                    for p in self.proposals.values()]
+
+    def _proposal(self, model: str, old_id: str, new_id: str) -> RelinkProposal:
+        pr = self.proposals.get((model, str(new_id)))
+        if pr is None or pr.old_id != str(old_id):
+            raise KeyError(f"no open question about {model} id {new_id} replacing id {old_id} "
+                           "(answered already, or the old id came back)")
+        return pr
+
+    def accept(self, model: str, old_id: str, new_id: str) -> int:
+        """The person confirmed the newcomer is theirs. Returns how many held readings are
+        released (the source yields them before its next message). KeyError if not open."""
+        with self.lock:
+            pr = self._proposal(model, old_id, new_id)
+            del self.proposals[(pr.model, pr.new_id)]
+            moved = frozenset(x.probe_id for x in self.probe_map.assignments
+                              if x.model == pr.model and x.id == pr.old_id)
+            self.probe_map.assignments = [
+                replace(x, id=pr.new_id) if (x.model == pr.model and x.id == pr.old_id) else x
+                for x in self.probe_map.assignments
+            ]
+            self.aliases[(pr.model, pr.old_id)] = moved
+            if pr.held:
+                self.last_heard[(pr.model, pr.new_id)] = pr.held[-1].t
+            for k in [k for k in self.candidates if k[0] == pr.model]:
+                del self.candidates[k]
+            self._released.extend(pr.held)
+            self._save()
+            log.warning("%s: new id %s replaces %s for %s (confirmed); probe map updated. If id %s "
+                        "comes back, its probes link back to it.", pr.model, pr.new_id, pr.old_id,
+                        ", ".join(sorted(moved)), pr.old_id)
+            n = len(pr.held)
+        if self.on_relink is not None:
+            self.on_relink(pr.model, pr.old_id, pr.new_id)
+        return n
+
+    def reject(self, model: str, old_id: str, new_id: str) -> int:
+        """The person said the newcomer isn't theirs: drop its held readings and ignore it for
+        this run. Returns how many readings were dropped. KeyError if not open."""
+        with self.lock:
+            pr = self._proposal(model, old_id, new_id)
+            del self.proposals[(pr.model, pr.new_id)]
+            self.ignored.add((pr.model, pr.new_id))
+            self.candidates.pop((pr.model, pr.new_id), None)
+            log.warning("%s id=%s is not ours (per the user); ignoring it", pr.model, pr.new_id)
+            return len(pr.held)
+
+    def take_released(self) -> list[Reading]:
+        """Readings released by ``accept``, oldest first, once."""
+        with self.lock:
+            out, self._released = self._released, []
+            return out
+
+    def _hold(self, pr: RelinkProposal, msg: DeviceMessage, t: datetime) -> None:
+        if pr.last_held is not None and pr.last_held[1] == msg.temps_c \
+                and 0 <= (t - pr.last_held[0]).total_seconds() < self.min_packet_gap_s:
+            return  # the same burst again
+        pr.last_held = (t, dict(msg.temps_c))
+        for probe, temp_c in msg.temps_c.items():
+            if temp_c is None:
+                continue
+            a = next((x for x in self.probe_map.assignments
+                      if x.model == pr.model and x.id == pr.old_id and x.probe == probe), None)
+            if a is not None:
+                pr.held.append(Reading(t=t, probe_id=a.probe_id, role=a.role, temp_f=c_to_f(temp_c),
+                                       source=SOURCE_NAME, signal=msg.signal))
 
     def _mapped_ids(self, model: str) -> set[str]:
         return {a.id for a in self.probe_map.assignments if a.model == model and a.id is not None}
@@ -638,7 +750,18 @@ class AutoRelinker:
         return True
 
     def consider(self, msg: DeviceMessage, t: datetime) -> bool:
-        """Called for an unmapped message. Returns True if the map now covers it."""
+        """Called for an unmapped message. Returns True if the map now covers it (an old id
+        linking back); a newcomer is never adopted here, only proposed (see ``accept``)."""
+        with self.lock:
+            return self._consider(msg, t)
+
+    def _consider(self, msg: DeviceMessage, t: datetime) -> bool:
+        if (msg.model, msg.id) in self.ignored:
+            return False
+        pr = self.proposals.get((msg.model, msg.id))
+        if pr is not None:
+            self._hold(pr, msg, t)
+            return False
         if self.started is None:
             self.started = t
         if not msg.is_thermopro:
@@ -686,26 +809,31 @@ class AutoRelinker:
         if old is None:
             self._undecided[undecided] = t
             return False
-        moved = frozenset(x.probe_id for x in self.probe_map.assignments
-                          if x.model == msg.model and x.id == old)
-        self.probe_map.assignments = [
-            replace(x, id=msg.id) if (x.model == msg.model and x.id == old) else x
-            for x in self.probe_map.assignments
-        ]
-        self.aliases[(msg.model, old)] = moved
-        self.last_heard[key] = t
-        for k in [k for k in self.candidates if k[0] == msg.model]:
-            del self.candidates[k]
-        self._save()
-        text = (f"{msg.model}: new id {msg.id} replaces {old} (battery change?) for "
-                f"{', '.join(sorted(moved))}; probe map updated. If id {old} comes back, its probes "
-                "link back to it.")
-        log.warning(text)
-        if self.on_relink is not None:
-            self.on_relink(msg.model, old, msg.id)
-        elif self.on_warning is not None:
-            self.on_warning(text)
-        return True
+        if any(p.model == msg.model and p.old_id == old for p in self.proposals.values()):
+            return False  # already asking about another newcomer for it
+        probes = [x for x in self.probe_map.assignments if x.model == msg.model and x.id == old]
+        last = self.last_heard.get((msg.model, old))
+        detail = {
+            "probe_ids": [x.probe_id for x in probes],
+            "silent_s": round((t - last).total_seconds()) if last else None,
+            "new_f": {x.probe_id: c_to_f(c) for x in probes
+                      if (c := msg.temps_c.get(x.probe)) is not None},
+            "last_f": {x.probe_id: self.last_temp[x.probe_id][1] for x in probes if x.probe_id in self.last_temp},
+        }
+        pr = RelinkProposal(msg.model, old, msg.id, detail, deque(maxlen=self.hold_max))
+        self.proposals[(msg.model, msg.id)] = pr
+        self._hold(pr, msg, t)
+        temps = ", ".join(f"{k} {v:.0f} F" for k, v in detail["new_f"].items()) or "no temperature"
+        mins = f"{detail['silent_s'] // 60} min" if detail["silent_s"] is not None else "since startup"
+        log.warning("%s id=%s looks like id %s after a battery change (silent %s, now %s); asking",
+                    msg.model, msg.id, old, mins, temps)
+        if self.on_propose is not None:
+            self.on_propose(msg.model, old, msg.id, detail)
+        else:
+            self._warn(f"{msg.model} id={msg.id} looks like id {old} ({', '.join(detail['probe_ids'])}) "
+                       f"after a battery change: silent {mins}, a new transmitter reads {temps}. "
+                       "Not switching on its own: re-run discover (hot-water test) if it is yours.")
+        return False
 
 
 # --------------------------------------------------------------------------------------
@@ -897,6 +1025,8 @@ class Rtl433Source:
 
     def __iter__(self) -> Iterator[Reading]:
         for msg, t in self.iter_messages():
+            if self.relinker is not None:
+                yield from self.relinker.take_released()  # accepted: older than this message
             if not self.probe_map.knows_device(msg):
                 if self.relinker is None or not self.relinker.consider(msg, t):
                     self._note_unmapped(msg)

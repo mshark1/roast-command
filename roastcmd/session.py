@@ -6,6 +6,7 @@ everything a UI needs to show is returned as text or sent to listeners as events
     {"type": "readings", "readings": [Reading, ...]}
     {"type": "state", "reason": str}            # events / plan / prediction / probe health changed
     {"type": "notice", "id": str, "level": "info"|"warn"|"alarm", "text": str, "t": datetime}
+        # plus "relink": {"model", "old_id", "new_id"} on the question after a battery change
 
 Listeners are called from whatever thread caused the change (radio thread, demo driver, caller);
 they must be quick and thread-safe. All session state is guarded by one RLock (`session.lock`).
@@ -70,6 +71,11 @@ class VirtualClock:
         return seconds / self.speed
 
 
+def _and(items: list[str]) -> str:
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+
+
 class RadioError(RuntimeError):
     pass
 
@@ -117,9 +123,9 @@ class CookSession:
             except Exception:  # a broken UI must not break the cook
                 pass
 
-    def notice(self, text: str, level: str = "info") -> None:
+    def notice(self, text: str, level: str = "info", **extra: Any) -> None:
         self.emit({"type": "notice", "id": f"n{next(self._ids)}", "level": level, "text": text,
-                   "t": self.now()})
+                   "t": self.now(), **extra})
 
     def changed(self, reason: str) -> None:
         self.emit({"type": "state", "reason": reason})
@@ -366,11 +372,12 @@ class CookSession:
             self.radio_labels = {a.probe_id: a.label for a in pm.assignments if a.label}
 
         def relinked(model: str, old: str, new: str) -> None:
-            self.notice(f"{model} changed id {old} -> {new} (new batteries?). Following it; "
-                        f"probe map updated.")
+            self.notice(f"{model} id {new} now reads the probes of id {old}, as you confirmed; "
+                        f"probe map updated. If id {old} comes back, its probes go back to it.")
 
         relinker = AutoRelinker(pm, save_path=probes_path, on_relink=relinked,
-                                on_warning=lambda t: self.notice(t, "warn"))
+                                on_warning=lambda t: self.notice(t, "warn"),
+                                on_propose=self._relink_proposed)
         args = list(DEFAULT_ARGS)
         if gain is not None:
             args[args.index("-g") + 1] = f"{gain:g}"
@@ -408,9 +415,53 @@ class CookSession:
                 self.radio_dropped.add(pid)
                 self.notice(f"nothing from {pid} for {int((now - since).total_seconds()) // 60} min "
                             "(out of range, probe unplugged, or batteries?). "
-                            "New batteries are picked up automatically.", "warn")
+                            "After new batteries you'll be asked about the new transmitter.", "warn")
                 self.changed("probe")
         return True
+
+    # A new transmitter id after a battery change is only followed when the person says so
+    # (decided by mshark1 on #102): AutoRelinker proposes, the person answers.
+    def _relink_proposed(self, model: str, old: str, new: str, detail: dict[str, Any]) -> None:
+        names = detail.get("probe_ids") or [f"{model} id {old}"]
+        temps = [f"{v:.0f} F" for v in (detail.get("new_f") or {}).values()]
+        silent = detail.get("silent_s")
+        self.notice(f"{_and(names)} {'has' if len(names) == 1 else 'have'} been silent "
+                    f"{'since startup' if silent is None else f'{silent // 60} min'}; a new transmitter "
+                    f"{new} is reading {_and(temps) or 'nothing yet'}. Is it yours? (It would replace "
+                    f"{model} id {old}.) Answer relink yes or relink no.", "alarm",
+                    relink={"model": model, "old_id": old, "new_id": new})
+
+    def relink_pending(self) -> list[dict[str, Any]]:
+        relinker = getattr(self.radio, "relinker", None)
+        return relinker.pending() if relinker is not None else []
+
+    def answer_relink(self, accept: bool, model: str | None = None, old_id: str | None = None,
+                      new_id: str | None = None) -> str:
+        """Answer the question after a battery change. With no ids, the only open question.
+        Raises LookupError when there is nothing to answer, ValueError when it is ambiguous."""
+        relinker = getattr(self.radio, "relinker", None)
+        if relinker is None:
+            raise LookupError("the radio is off")
+        open_ = [p for p in relinker.pending()
+                 if (model is None or p["model"] == model) and (old_id is None or p["old_id"] == str(old_id))
+                 and (new_id is None or p["new_id"] == str(new_id))]
+        if not open_:
+            raise LookupError("no open question about a new transmitter")
+        if len(open_) > 1:
+            raise ValueError("several open questions; name the new id: "
+                             + ", ".join(f"{p['new_id']} (replacing {p['old_id']})" for p in open_))
+        p = open_[0]
+        names = _and(p["detail"].get("probe_ids") or [])
+        try:
+            if accept:
+                n = relinker.accept(p["model"], p["old_id"], p["new_id"])
+                return f"confirmed: id {p['new_id']} now reads {names}; {n} held readings added."
+            n = relinker.reject(p["model"], p["old_id"], p["new_id"])
+        except KeyError as e:  # answered from another page, or the old id came back meanwhile
+            raise LookupError(str(e.args[0]) if e.args else "question no longer open") from e
+        self.notice(f"Id {p['new_id']} ignored as not yours; {n} of its readings dropped. "
+                    f"Still waiting for id {p['old_id']} on {names}.", "info")
+        return f"id {p['new_id']} ignored as not yours; still waiting for id {p['old_id']} on {names}."
 
     def stop_radio(self) -> None:
         self._stop.set()

@@ -98,6 +98,11 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     other's pages: `cook_id` and `cook_name` say which cook it is about (null: about none, e.g.
     the server). The text does not name the cook; with several cooks, pages should show
     `cook_name` with it. `id` is unique across cooks.
+    After a battery change the radio never switches a probe to a new transmitter on its own: it
+    asks with an `alarm` notice that also has `"relink": {"model": str, "old_id": str, "new_id": str}`.
+    Pages with the control key show **Accept** / **Not mine** on it, which call
+    `POST /api/radio/relink` (below); the CLI answers with `relink yes` / `relink no`. The question
+    isn't part of State, so a page opened after the notice doesn't show it.
   `readings` and `state` go only to sockets of their cook, and to bare sockets while it is the
   only active cook.
 * Clients keep the reading history themselves: the snapshot, then appended `readings`
@@ -227,6 +232,12 @@ Other endpoints:
   `{ok, message, cook_id, original_id}`. `cook_id` differs from `original_id` when that id was taken;
   `original_id` is null if the zip does not name one. It does not change the live cook or push a `state`.
   Needs the control key. Errors are `{ok, message}`: 400 for a bad zip, 413 over 32 MB or if its files are too big.
+* `POST /api/radio/relink` with `{"model": str, "old_id": str, "new_id": str, "accept": bool}` answers
+  the radio's question after a battery change (the `relink` notice). `accept: true` switches the old id's
+  probes to the new id, saves the probe map and adds the readings held while asking; `false` drops them and
+  ignores the new id until the server stops. Returns `{ok, message}`; needs the control key (403). 400 for a
+  bad body; 404 when the radio is off or there is no such open question (answered already, or the old id
+  came back). The radio belongs to one cook, so no cook id is needed.
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:
   `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}]}`.

@@ -404,11 +404,19 @@ def _tp11(t, dev_id, c):
                         "id": dev_id, "temperature_C": c, "mic": "CRC"})
 
 
-def _run(lines, pm, tmp_path=None, **kw):
+def _run(lines, pm, tmp_path=None, answer=None, **kw):
+    """Replay ``lines``. Returns (readings, proposals as (model, old id, new id)). ``answer``
+    "yes" / "no" answers each proposal at once, as a person tapping Accept / Not mine would."""
     import io
     events = []
+
+    def propose(m, o, n, detail):
+        events.append((m, o, n))
+        if answer is not None:
+            (rl.accept if answer == "yes" else rl.reject)(m, o, n)
+
     rl = AutoRelinker(pm, save_path=(tmp_path / "probes.json") if tmp_path else None,
-                      on_relink=lambda m, o, n: events.append((m, o, n)), **kw)
+                      on_propose=propose, **kw)
     src = _Src(pm, input_stream=io.StringIO("\n".join(lines) + "\n"), relinker=rl)
     return list(src), events
 
@@ -423,7 +431,7 @@ def test_relink_after_battery_change_mid_cook(tmp_path):
     # batteries swapped: a new id with continuous temperatures from 4 min on; it is adopted once
     # the old id has been silent for 10 min and the new one has sent 6 transmissions
     lines += [_tp12(T0 + _td(minutes=4, seconds=12 * i), 118, 40.5, 41.5) for i in range(60)]
-    readings, events = _run(lines, pm, tmp_path, on_warning=warnings.append)
+    readings, events = _run(lines, pm, tmp_path, answer="yes", on_warning=warnings.append)
     assert events == [("Thermopro-TP12", "53", "118")] and warnings == []
     assert sum(r.probe_id == "tp08s-1" for r in readings) >= 5 + 3
     assert all(r.t >= T0.astimezone() + _td(seconds=48 + 600) for r in readings
@@ -514,7 +522,7 @@ def test_two_tp08s_one_swaps_batteries_mid_cook(tmp_path):
         lines.append(_tp12(_at(12 * i + 5), 54, 50.5, 51.5))
         if i >= 25:  # back 3 min later under a new id, carrying on from 40/41 C
             lines.append(_tp12(_at(12 * i), 118, 40.5, 41.5))
-    readings, events = _run(lines, pm, tmp_path)
+    readings, events = _run(lines, pm, tmp_path, answer="yes")
     assert events == [("Thermopro-TP12", "53", "118")]
     assert _ids(pm, "Thermopro-TP12") == {"rib-1": "118", "rib-2": "118", "loin-1": "54", "loin-2": "54"}
     assert sum(r.probe_id == "rib-1" and r.temp_f > 104.5 for r in readings) >= 8
@@ -548,7 +556,7 @@ def _both_silent(loin_c, newcomer_c, **kw):
         lines.append(_tp12(_at(12 * i), 53, 40.0, 40.0))
         lines.append(_tp12(_at(12 * i + 5), 54, loin_c, loin_c))
     lines += [_tp12(_at(300 + 12 * i), 118, newcomer_c, newcomer_c) for i in range(60)]
-    _, events = _run(lines, pm, on_warning=warnings.append, **kw)
+    _, events = _run(lines, pm, answer="yes", on_warning=warnings.append, **kw)
     return events, warnings, pm
 
 
@@ -608,7 +616,7 @@ def test_one_of_two_tp07s_air_probes_swaps_batteries(tmp_path):
         lines.append(_tp11(_at(12 * i + 6), 1913, 230.0))
         if i >= 25:  # oven A's probe is back under a new id; the door was opened (about 50 F lower)
             lines.append(_tp11(_at(12 * i), 3001, 80.0))
-    readings, events = _run(lines, pm, tmp_path)
+    readings, events = _run(lines, pm, tmp_path, answer="yes")
     assert events == [("Thermopro-TP11", "1912", "3001")]
     assert _ids(pm, "Thermopro-TP11") == {"oven-a": "3001", "oven-b": "1913"}
     saved = _json.loads((tmp_path / "probes.json").read_text())
@@ -680,7 +688,7 @@ def test_review_old_id_returning_links_its_probes_back(tmp_path):
         lines.append(_tp12(_at(12 * i + 4), 54, 50.0, 50.0))
         if 12 * i + 8 >= 200:
             lines.append(_tp12(_at(12 * i + 8), 118, 40.5, 40.5))  # 104.9 F
-    readings, events = _run(lines, pm, tmp_path, on_warning=warnings.append)
+    readings, events = _run(lines, pm, tmp_path, answer="yes", on_warning=warnings.append)
     assert events == [("Thermopro-TP12", "53", "118")]
     assert len(warnings) == 1 and "id=53 is back on the air" in warnings[0]
     assert _ids(pm, "Thermopro-TP12") == {"rib-1": "53", "rib-2": "53", "loin-1": "54", "loin-2": "54"}
@@ -689,6 +697,125 @@ def test_review_old_id_returning_links_its_probes_back(tmp_path):
     saved = _json.loads((tmp_path / "probes.json").read_text())
     assert {p["probe_id"]: p["id"] for p in saved["probes"] if p["model"] == "Thermopro-TP12"} == {
         "rib-1": 53, "rib-2": 53, "loin-1": 54, "loin-2": 54}
+
+# ------------------------------------- ask before switching (decided by mshark1 on #102)
+
+def _asking(pm, tmp_path=None, **kw):
+    props, warnings = [], []
+    rl = AutoRelinker(pm, save_path=(tmp_path / "probes.json") if tmp_path else None,
+                      on_propose=lambda m, o, n, d: props.append((m, o, n, d)),
+                      on_warning=warnings.append, **kw)
+    return rl, props, warnings
+
+
+def _feed(rl, pm, lines):
+    import io
+    return list(_Src(pm, input_stream=io.StringIO("\n".join(lines) + "\n"), relinker=rl))
+
+
+def _rib_swap(start_s, end_s, rib_back_from=None):
+    """Rib's TP-08S (53, 40/41 C) goes quiet at 108 s; a new id 118 (40.5/41.5 C) transmits from
+    300 s; the loin's (54) transmits throughout. ``rib_back_from``: 53 is heard again from then."""
+    lines = []
+    for s in range(start_s, end_s, 12):
+        if s < 120 or (rib_back_from is not None and s >= rib_back_from):
+            lines.append(_tp12(_at(s), 53, 40.0, 41.0))
+        if s >= 300:
+            lines.append(_tp12(_at(s + 1), 118, 40.5, 41.5))
+        lines.append(_tp12(_at(s + 5), 54, 50.0, 51.0))
+    return lines
+
+
+def test_battery_change_is_asked_about_and_its_readings_held():
+    pm = _six_probe_map()
+    rl, props, warnings = _asking(pm)
+    readings = _feed(rl, pm, _rib_swap(0, 1200))
+    assert [p[:3] for p in props] == [("Thermopro-TP12", "53", "118")]
+    detail = props[0][3]
+    assert detail["probe_ids"] == ["rib-1", "rib-2"]
+    assert detail["silent_s"] >= 600 and detail["new_f"] == {"rib-1": 104.9, "rib-2": 106.7}
+    assert detail["last_f"] == {"rib-1": 104.0, "rib-2": 105.8}
+    assert _ids(pm, "Thermopro-TP12")["rib-1"] == "53"  # not switched on its own
+    assert not any(r.probe_id.startswith("rib") and r.t > T0.astimezone() + _td(seconds=120) for r in readings)
+    assert [p["new_id"] for p in rl.pending()] == ["118"] and warnings == []
+
+
+def test_without_a_proposal_handler_it_only_warns():
+    pm = _six_probe_map()
+    warnings = []
+    rl = AutoRelinker(pm, on_warning=warnings.append)
+    readings = _feed(rl, pm, _rib_swap(0, 1200))
+    assert len(warnings) == 1 and "Not switching on its own" in warnings[0] and "id 53" in warnings[0]
+    assert _ids(pm, "Thermopro-TP12")["rib-1"] == "53"
+    assert not any(r.probe_id == "rib-1" and r.temp_f > 104.5 for r in readings)
+
+
+def test_accept_switches_and_releases_the_held_readings(tmp_path):
+    pm = _six_probe_map()
+    relinked = []
+    rl, props, _ = _asking(pm, tmp_path, on_relink=lambda m, o, n: relinked.append((m, o, n)))
+    _feed(rl, pm, _rib_swap(0, 1200))
+    n = rl.accept("Thermopro-TP12", "53", "118")
+    assert n == 2 * len(range(708, 1200, 12))  # both probes, from the question on
+    assert relinked == [("Thermopro-TP12", "53", "118")]
+    assert _ids(pm, "Thermopro-TP12") == {"rib-1": "118", "rib-2": "118", "loin-1": "54", "loin-2": "54"}
+    saved = _json.loads((tmp_path / "probes.json").read_text())
+    assert {p["probe_id"]: p["id"] for p in saved["probes"] if p["probe_id"].startswith("rib")} == {
+        "rib-1": 118, "rib-2": 118}
+    later = _feed(rl, pm, _rib_swap(1200, 1500))
+    rib = [r for r in later if r.probe_id == "rib-1"]
+    held = rib[:n // 2]
+    assert [r.t for r in held] == sorted(r.t for r in held)
+    assert held[0].t == T0.astimezone() + _td(seconds=709) and held[-1].t < T0.astimezone() + _td(seconds=1200)
+    assert later[:n] == sorted(later[:n], key=lambda r: r.t)  # released before the next message
+    assert all(r.temp_f == 104.9 for r in rib) and len(rib) > n // 2
+    assert rl.pending() == []
+
+
+def test_reject_drops_the_held_readings_and_ignores_the_id():
+    pm = _six_probe_map()
+    rl, props, _ = _asking(pm)
+    _feed(rl, pm, _rib_swap(0, 1200))
+    assert rl.reject("Thermopro-TP12", "53", "118") == 2 * len(range(708, 1200, 12))
+    later = _feed(rl, pm, _rib_swap(1200, 2400))
+    assert not any(r.probe_id.startswith("rib") for r in later)
+    assert len(props) == 1 and rl.pending() == []
+    assert _ids(pm, "Thermopro-TP12")["rib-1"] == "53"
+    with pytest.raises(KeyError):
+        rl.accept("Thermopro-TP12", "53", "118")
+
+
+def test_question_is_withdrawn_when_the_old_id_comes_back():
+    pm = _six_probe_map()
+    rl, props, warnings = _asking(pm)
+    _feed(rl, pm, _rib_swap(0, 1200))
+    later = _feed(rl, pm, _rib_swap(1200, 1500, rib_back_from=1200))
+    assert rl.pending() == [] and len(props) == 1
+    assert len(warnings) == 1 and "id=53 is back on the air" in warnings[0] and "withdrawn" in warnings[0]
+    rib = [r for r in later if r.probe_id == "rib-1"]
+    assert rib and all(r.temp_f == 104.0 for r in rib)  # 53's, never 118's
+    assert _ids(pm, "Thermopro-TP12")["rib-1"] == "53"
+    with pytest.raises(KeyError):
+        rl.accept("Thermopro-TP12", "53", "118")
+
+
+def test_review_neighbour_after_12_min_silence_is_held_not_shown():
+    # #102 review (22:06): 54 silent 12+ min, a neighbour within 20 F of its last reading.
+    # It passes every check, so it is asked about, but its readings never reach the loin probes.
+    pm = _six_probe_map()
+    rl, props, _ = _asking(pm)
+    lines = []
+    for s in range(0, 1800, 12):
+        lines.append(_tp12(_at(s), 53, 40.0, 40.0))
+        if s >= 300:
+            lines.append(_tp12(_at(s + 2), 200, 52.0, 52.0))  # 125.6 F vs the loin's 122 F
+        if s < 120:
+            lines.append(_tp12(_at(s + 5), 54, 50.0, 50.0))
+    readings = _feed(rl, pm, lines)
+    assert [p[:3] for p in props] == [("Thermopro-TP12", "54", "200")]
+    loin = [r for r in readings if r.probe_id.startswith("loin")]
+    assert loin and all(r.temp_f == 122.0 and r.t < T0.astimezone() + _td(seconds=120) for r in loin)
+    assert _ids(pm, "Thermopro-TP12")["loin-1"] == "54"
 
 # --------------------------------------------------------------------------------------
 # Signal level (-M level, #48)

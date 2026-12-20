@@ -1,5 +1,7 @@
 // Commands: POST /api/command etc. with X-Roast-Key (docs/VIEW_STATE.md "Commands").
 import { KEY, FIXTURE, store, localNotice } from './state.js';
+import { esc } from './util.js';
+import { silence } from './alerts.js';
 
 async function post(path, body) {
   if (FIXTURE) {
@@ -34,6 +36,26 @@ export function command(cmd, args = {}, t = null) {
   return post('/api/command', { cmd, args, t: iso });
 }
 export const startCook = body => post('/api/cook', body);
+
+// After a battery change the radio asks before following a new transmitter id: an alarm notice
+// with `relink` {model, old_id, new_id} (docs/VIEW_STATE.md). These add its two answer buttons.
+export function relinkButtons(n, canControl) {
+  if (!n.relink || n.answered || !canControl) return '';
+  const b = (ok, label) => `<button type="button" class="relink-btn" data-nid="${esc(n.id)}" data-ok="${ok}">${label}</button>`;
+  return `<span class="relink">${b(1, 'Accept')}${b(0, 'Not mine')}</span>`;
+}
+export function bindRelinkButtons(el) {
+  el.addEventListener('click', async e => {
+    const btn = e.target.closest('.relink-btn');
+    if (!btn) return;
+    const n = store.view.notices.find(x => x.id === btn.dataset.nid);
+    if (!n || !n.relink) return;
+    el.querySelectorAll(`.relink-btn[data-nid="${CSS.escape(n.id)}"]`).forEach(x => { x.disabled = true; });
+    const j = await post('/api/radio/relink', { ...n.relink, accept: btn.dataset.ok === '1' });
+    if (j.ok) { n.answered = true; silence(); }
+    localNotice(j.ok ? 'info' : 'warn', j.message || (j.ok ? 'answered' : 'not answered'));
+  });
+}
 export const resumeCook = cookId => post('/api/cook/resume', cookId ? { cook_id: cookId } : {});
 
 // Cook profiles and their defaults: {default, profiles: [...]} (roastcmd/profiles.py catalog()).
