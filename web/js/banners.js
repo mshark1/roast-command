@@ -150,7 +150,17 @@ const RECENT_MS = 6 * 3600000;   // an old finished cook opened later is not new
 
 export function initBanners(store, { mount, after, overlay } = {}) {
   const h = ensureHost();
-  if (overlay) h.classList.add('over');
+  if (overlay) {
+    h.classList.add('over');
+    // the overlay starts under the page header, so it never covers the header's keys (COOKS, FULL, CONTROL...) however many rows the header has
+    const top = document.querySelector('header.top');
+    if (top) {
+      const place = () => h.style.setProperty('--over-top', Math.round(top.getBoundingClientRect().bottom + 6) + 'px');
+      place();
+      if (window.ResizeObserver) new ResizeObserver(place).observe(top);
+      window.addEventListener('resize', place);
+    }
+  }
   else if (after) after.after(h); else if (mount) mount.prepend(h);
   const seen = () => { try { return sessionStorage.getItem(SEEN) || ''; } catch (e) { return ''; } };
   const markSeen = id => { try { sessionStorage.setItem(SEEN, id); } catch (e) { /* storage blocked */ } };
