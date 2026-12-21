@@ -686,8 +686,8 @@ def test_a_notice_from_another_cook_names_it(browser, live):
     assert "Top loin, low and slow: PULL NOW: the core is at 125 F" in page.inner_text(".banners")   # the banner names the cook too
     # its own notice carries no name
     hub.notice("tp08s-1 silent for 3 min", "warn", a)
-    page.wait_for_function("document.querySelector('#notes').textContent.includes('silent for 3 min')", timeout=10000)
-    assert "Prime rib" not in page.inner_text("#notes")
+    page.wait_for_function("document.querySelector('.banners').textContent.includes('silent for 3 min')", timeout=10000)
+    assert "Prime rib" not in page.inner_text(".banner-warn")   # server warnings show as banners now
     assert not problems, problems
     page.close()
 
