@@ -355,7 +355,7 @@
    "probe_hint": "in the center of the thickest part of the meat, between two ribs and not touching bone",
    "probe2_hint": null,
    "length_hint": "along the backbone",
-   "girth_hint": "around the meat and the ribs against it, not around bare bone tips",
+   "girth_hint": "around the meat and the ribs against it, with the tape under any untrimmed bone ends, not around their tips",
    "example": [
     5.0,
     8.0,

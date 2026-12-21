@@ -74,7 +74,8 @@ CUTS = {c.id: c for c in (
     Cut("pork_rib_roast", "bone-in pork rib roast", safe_temp_f=145.0, carryover_f=5.0,
         probe_hint="in the center of the thickest part of the meat, between two ribs and not touching bone",
         length_hint="along the backbone",
-        girth_hint="around the meat and the ribs against it, not around bare bone tips", example=(5.0, 8.0, 15.5)),
+        girth_hint="around the meat and the ribs against it, with the tape under any untrimmed bone ends, "
+                   "not around their tips", example=(5.0, 8.0, 15.5)),
     # Boneless center-cut loin: lean, long and even. The example is a 4.2 lb roast at the thickness of the
     # 3-4 lb, 8-9 in roasts America's Test Kitchen asks for. Its roundness is 0.90: a loin is nearly round, so a
     # tape pulled tight or a short length soon reads past 1, where the engine ignores the weight. Hence the hints.

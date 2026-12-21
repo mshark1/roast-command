@@ -83,6 +83,8 @@ summary{cursor:pointer;color:var(--ink2);font-weight:600;min-height:32px}
 .go button:disabled{opacity:.45;cursor:not-allowed}
 .msg{min-height:1.4em;color:var(--ink2)}.msg.err{color:var(--warn)}
 .offline{color:var(--warn);font-size:14px}
+.girthWarn{display:block;margin-top:4px;color:var(--warn);font-weight:400;font-size:14px}
+.girthWarn[hidden]{display:none}
 input[type=text]{font-size:18px}
 a.back{color:var(--ink2);text-decoration:none;font-weight:600}
 .safety{margin:12px 0 0;color:var(--ink3);font-size:14px;max-width:46ch}
