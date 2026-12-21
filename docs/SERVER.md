@@ -11,6 +11,7 @@ Install once: `pip install -r requirements.txt` (FastAPI + uvicorn).
 | Live cook with the ThermoPro probes | `python -m roastcmd.server --radio` (add `--gain 49.6` if the TP-07S drops out) |
 | Resume the latest cook recorded here (or the given ones) | `python -m roastcmd.server --radio --resume [COOK_ID ...]` |
 | Demo: synthetic 4-rib, cold-start 250 F cook at 60x | `python -m roastcmd.server --demo [--speed 60] [--seed 7] [--loop]` |
+| Demo with two simulated cooks on one clock (below) | `python -m roastcmd.server --demo --cooks 2 [--shared-oven]` |
 | Replay a recorded cook | `python -m roastcmd.server --replay COOK_ID [--speed 60]` |
 
 Other options: `--host` (default `0.0.0.0`, all interfaces), `--port` (8433), `--exe` (rtl_433
@@ -103,6 +104,42 @@ later, `sear` when both the rest and the preheat are over, then `done`. After th
 holds, or with `--loop` it starts a new cook. Replay does the same with
 `data/cooks/<id>/readings.jsonl` and `events.jsonl` (and the cook folder's `rtl433_raw.jsonl`, for old
 cooks whose readings file has no radio readings), into a temp copy.
+
+### Two-cook demo
+
+`--demo --cooks 2` runs two simulated cooks on one virtual clock, for a rehearsal of a two-oven
+cook. Both are made by `sim.make_cook`; nothing in them was measured.
+
+| Cook | Profile | Probes |
+|---|---|---|
+| `demo-rib` | `prime-rib-cold-start`, 4 ribs | `rib-1`, `rib-2`, oven air `rib-air` |
+| `demo-loin` | `top-loin-low-slow` (the simulated roast is made boneless, `top_loin`) | `loin-1`, `loin-2`, oven air `loin-air` |
+
+The pork rib roast and pork loin profiles are not on this branch, so the demo uses these two.
+The readings go through a simulated radio (`demo.SimRadio`) and the same routing as rtl_433:
+each probe is assigned to its cook, and `GET /api/overview` lists both cooks with their probes.
+`--cooks 1` (the default) is the one-cook demo above, unchanged.
+
+`--shared-oven` puts both cooks in one oven: one air probe, `oven-air`, held by both cooks. The
+loin then uses the rib roast's set point (250 F) and cold start. The air probe follows the rib
+roast's oven the whole time, so it does not show the loin's own sear.
+
+`--loop` starts both cooks over 10 minutes after the last item. `--seed` picks the rib roast; the
+loin uses `seed + 500`.
+
+### Replay check
+
+```
+python -m roastcmd.server.replay_check COOK_ID [--data data/cooks] [--every 5]
+```
+
+Replays a recorded cook alone, as `--replay` does, and then next to a second, simulated cook (a top
+loin) with the radio readings routed by probe assignment. The simulated cook also runs alone. Both
+cooks predict every `--every` minutes on every run, and the check exits 1 if either cook's
+predictions differ between alone and side by side. It checks both directions: the recorded cook
+must not pick up the other cook's readings, and the simulated cook, standing in for a live one,
+must not pick up the recorded cook's. It reads the cook and writes only to a temp folder.
+`tests/test_two_cook_demo.py` does the same with a simulated cook.
 
 ## Copying a cook to another machine
 
