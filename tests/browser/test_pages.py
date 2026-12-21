@@ -1093,6 +1093,34 @@ def test_setup_checks_the_girth_against_weight_and_length(browser, site, profile
     if warns:
         assert "usually about" in warn.inner_text()
         if girth > 15:
-            assert "untrimmed bone ends" in warn.inner_text()
+            assert "over bone ends" in warn.inner_text()
     assert not problems, problems
     page.close()
+
+
+def test_setup_girth_warning_waits_for_the_girth(browser, site):
+    """Typing only the weight leaves the example girth in the box: no warning yet (#145 review)."""
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    page.fill("#weight", "5")             # prime rib example 9.6 lb / 9.5 in / 23 in: 23 in is 39% over for 5 lb
+    page.wait_for_timeout(100)
+    assert not page.locator("#girthWarn").is_visible()
+    page.fill("#girth", "23")
+    page.wait_for_timeout(100)
+    assert page.locator("#girthWarn").is_visible()
+    assert not problems, problems
+    page.close()
+
+
+def test_depth_figures_keep_the_fitted_radius_after_the_pull(browser, site):
+    """After the pull there is no profile or fitted radius: the held profile keeps the radius it came with."""
+    page = browser.new_page(viewport={"width": 1512, "height": 860})
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=_state()))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("/1 IN/.test(document.querySelector('#figs').textContent)")
+    live = page.inner_text("#figs")
+    _change(page, "st.prediction = {...st.prediction, computed_at: '2026-12-24T18:00:00-08:00', profile: [], "
+                  "fitted_params: {phase: 'done'}}; st.roast = {...st.roast, girth_in: 30};")
+    page.wait_for_function("/LAST MODEL/.test(document.querySelector('#figs').textContent)")
+    held = page.inner_text("#figs")
+    page.close()
+    assert held.replace("LAST MODEL", "").split() == live.split(), (live, held)

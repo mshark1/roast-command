@@ -108,13 +108,14 @@ function expectedGirth() {
 }
 function checkGirth() {
   const g = expectedGirth(), el = $('girthWarn');
-  const off = g != null && SIZE.some(k => typed.has(k)) && Math.abs(st.girth / g - 1) > GIRTH_TOL;
+  // only once the cook has typed a girth: the box comes last, so earlier it still holds the example
+  const off = g != null && typed.has('girth') && Math.abs(st.girth / g - 1) > GIRTH_TOL;
   el.hidden = !off;
   if (!off) { el.textContent = ''; return; }
   const usual = `A ${prof.cut_name} of ${st.weight} lb and ${st.length} in is usually about ${g.toFixed(1)} in around.`;
-  el.textContent = st.girth > g
-    ? ` ${usual} Check the girth${prof.girth_hint ? `, ${prof.girth_hint}` : ''}, and the length.`
-    : ` ${usual} Check the girth, the weight and the length.`;
+  el.textContent = st.girth > g && prof.bone_in
+    ? `${usual} If the tape went over bone ends, measure around the meat only. Also check the weight and length.`
+    : `${usual} Check the girth, the weight and the length.`;
 }
 
 function render(pv, stale) {

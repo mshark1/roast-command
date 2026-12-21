@@ -198,7 +198,9 @@ Notes for page builders:
   sear_min` after the pull. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
 * `prediction.profile` is `[[depth_fraction, temp_f], ...]` with 0 = surface and
-  1 = thermal center. The 3D cutaway colors from it.
+  1 = thermal center. The 3D cutaway colors from it. The fraction is of the model's effective radius,
+  `prediction.fitted_params.effective_radius_in`, not of `roast.girth_in / 2π`: depth in inches =
+  fraction × that radius. It is missing before the first fit and after the pull (#122).
 * `prediction.core_forecast` is `[[iso, temp_f], ...]`. There is no per-point
   uncertainty yet, so draw the cone from `pull_time_lo` and `pull_time_hi` only, and
   label it as the pull-time range.
