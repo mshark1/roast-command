@@ -236,7 +236,7 @@ pushed `state` update.
 | `setpoint` | `{"setpoint_f": n}` | `sp 225` |
 | `door` | `{}` | `door` |
 | `reading` | `{"probe": "m"\|"m2"\|"o", "temp_f": n}` | manual reading |
-| `dinner` | `{"time": "18:30"}` | `dinner 18:30` |
+| `dinner` | `{"time": "2030-01-01T18:30:00-08:00"}` | `dinner 18:30` (pages send ISO with the browser's offset; a bare `"18:30"` is read in the server's timezone) |
 | `pulltemp` | `{"temp_f": n}` | `pulltemp 120` |
 | `undo` | `{}` | `undo` |
 
