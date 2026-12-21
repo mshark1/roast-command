@@ -2,7 +2,11 @@
 .banners{display:flex;flex-direction:column;gap:8px;font-family:var(--font)}
 .banners:empty{display:none}
 .banners.over{position:fixed;top:8px;left:50%;transform:translateX(-50%);width:min(760px,calc(100% - 24px));z-index:60;pointer-events:none}
-.banners.over .banner{pointer-events:auto;box-shadow:0 6px 24px #000a}
+.banners.over{max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain}
+/* where the header keys (COOKS, FULL, CONTROL...) would sit under a centred overlay, it moves left and leaves them reachable */
+@media (min-width:901px) and (max-width:1500px){.banners.over{left:12px;transform:none;width:min(760px,calc(100% - 380px))}}
+.banners.over .banner,.banners.over .banner-more{pointer-events:auto}
+.banners.over .banner{box-shadow:0 6px 24px #000a}
 .ph .banners{position:sticky;top:0;z-index:50}
 .banner{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 14px;border-radius:8px;border:1px solid var(--bc);border-left-width:6px;background:var(--bb);color:var(--ink);font-size:max(15px,calc(var(--u,1vw)*1.05));line-height:1.35}
 .banner-tag{display:flex;align-items:center;gap:6px;color:var(--bc);letter-spacing:.12em;font-size:.82em}
@@ -18,5 +22,8 @@
 .banner-alarm .banner-tag{color:#fff}
 .banner-alarm button{color:var(--crit);background:#fff;border-color:#fff}
 .banner-complete{--bc:var(--good);--bb:#10281c}
-.banner-more{color:var(--ink3);font-size:13px;text-align:right}
+.banner a{color:inherit;text-decoration:underline;text-underline-offset:.15em;font-weight:700}
+.banner a:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.banner-more{align-self:flex-end;flex:none;min-height:44px;padding:0 16px;font:inherit;font-size:14px;font-weight:700;letter-spacing:.04em;color:var(--ink);background:var(--bb,#10202f);border:1px solid var(--ink3);border-radius:6px;cursor:pointer}
+.banner-more:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 @media (max-width:600px){.banner button{flex:1 1 100%}}

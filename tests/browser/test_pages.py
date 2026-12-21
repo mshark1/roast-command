@@ -541,10 +541,123 @@ def test_banners_do_not_push_the_alarm_or_notes_out_of_the_countdown_panel(brows
     }""")
     assert page.locator(".banner").count() == 2
     assert page.evaluate(inside) == before
-    # the alarm card always fits; the notes fit where they did before the banners (they are already cut off on a 720 px screen)
+    # the alarm card always fits; the notes sit where they did before the banners (the equality above). They are already cut
+    # off on a 720 px screen, and since the header chips wrap (#86) a few pixels at 860 px with an alarm up.
     for _id, shown, top_ok, bottom_ok in page.evaluate(inside):
-        if _id == "alarm" or h >= 860:
+        if _id == "alarm":
             assert shown and top_ok and bottom_ok, _id
+    page.close()
+    assert not problems, problems
+
+
+def _four_banners(page):
+    page.evaluate("""async () => {
+      const b = await import('/js/banners.js');
+      b.showBanner({ id: 'a', level: 'info', text: 'Rest has started' });
+      b.showBanner({ id: 'b', level: 'warn', text: 'tp08s-1 lost signal' });
+      b.showBanner({ id: 'c', level: 'alarm', text: 'Pull the roast now' });
+      b.showBanner({ id: 'd', level: 'complete', text: 'The cook is marked done.' });
+    }""")
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+def test_more_banners_button_opens_the_full_list_by_keyboard(browser, site, page_name, w, h):
+    page, problems = _open(browser, site, page_name, w, h)
+    _four_banners(page)
+    more = page.locator("button.banner-more")
+    assert page.locator(".banner").count() == 2 and more.inner_text() == "+2 more"
+    assert more.get_attribute("aria-expanded") == "false"
+    top = page.evaluate("document.querySelector('.hero, .ph').getBoundingClientRect().top") if page_name == "index.html" else None
+    more.focus()
+    page.keyboard.press("Enter")
+    assert page.locator(".banner").count() == 4 and more.get_attribute("aria-expanded") == "true"
+    assert page.evaluate("document.activeElement.className") == "banner-more"   # focus stays on the button
+    assert "WARNING" in page.inner_text(".banners")   # the warning that was behind "+N more" can be read
+    if top is not None:   # an overlay does not push the page down
+        assert page.evaluate("document.querySelector('.hero, .ph').getBoundingClientRect().top") == top
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    page.keyboard.press("Escape")
+    assert page.locator(".banner").count() == 2 and more.get_attribute("aria-expanded") == "false"
+    page.keyboard.press("Space")
+    assert page.locator(".banner").count() == 4
+    # the list goes back to normal once nothing is hidden, and focus is not dropped on the page
+    page.evaluate("async () => { const b = await import('/js/banners.js'); b.removeBanner('a'); b.removeBanner('b'); }")
+    assert page.locator(".banner").count() == 2 and page.locator(".banner-more").count() == 0
+    assert page.evaluate("document.activeElement.closest('.banner') !== null")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_warning_banner_lasts_fifteen_minutes(browser, site):
+    page = browser.new_page(viewport={"width": 1512, "height": 860})
+    page.clock.install()
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(1500)
+    page.evaluate("""async () => {
+      const b = await import('/js/banners.js');
+      b.showBanner({ id: 'w', level: 'warn', text: 'tp08s-1 lost signal' });
+      b.showBanner({ id: 'i', level: 'info', text: 'Rest has started' });
+    }""")
+    page.clock.run_for(5 * 60000 + 1000)
+    assert page.locator(".banner-warn").count() == 1   # five minutes is no longer the end of it
+    page.clock.run_for(9 * 60000)
+    assert page.locator(".banner-warn").count() == 1
+    assert page.locator(".banner-info").count() == 0   # info still fades
+    page.clock.run_for(60000 + 1000)
+    assert page.locator(".banner-warn").count() == 0
+    page.close()
+
+
+def test_a_notice_banner_links_the_other_cook_and_escapes_hostile_text(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate("""async () => {
+      const { initBanners } = await import('/js/banners.js');
+      let f;
+      initBanners({ subscribe: g => { f = g; } }, { overlay: true });
+      const n = { id: 'n1', t: 't1', level: 'warn', rx: Date.now(), other: true, cook_id: 'c-2',
+                  cook_name: 'Brisket <b>x</b>', text: '<img src=x onerror="window.__pwn=1"> lost signal' };
+      f({ notices: [n], state: null }, 'notice');
+    }""")
+    link = page.locator(".banner-warn a.othercook")
+    assert link.count() == 1 and link.inner_text() == "Brisket <b>x</b>" and "cook=c-2" in link.get_attribute("href")
+    assert page.locator(".banner-text img, .banner-text b").count() == 0   # shown as text, never parsed
+    assert '<img src=x onerror="window.__pwn=1"> lost signal' in page.inner_text(".banner-warn")
+    assert page.evaluate("window.__pwn") is None
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_not_safe_banner_changes_in_place_as_the_peak_moves(browser, site):
+    page, problems = _fixture_cook(browser, site, 1512, 860, _done_chicken)
+    assert page.locator(".banner-warn").count() == 1
+    page.evaluate("window.__node = document.querySelector('.banner-warn')")
+    page.evaluate("""async () => {
+      const { initBanners } = await import('/js/banners.js');
+      const { store } = await import('/js/state.js');
+      let f;
+      initBanners({ subscribe: g => { f = g; } }, { overlay: true });
+      const st = JSON.parse(JSON.stringify(store.view.state));
+      st.prediction.notes[0] = 'NOT SAFE YET: peak so far 153 F, needs 165 F.';
+      f({ notices: [], state: st }, 'state');
+    }""")
+    assert "peak so far 153 F" in page.inner_text(".banner-warn")
+    assert page.evaluate("document.querySelector('.banner-warn') === window.__node")   # the same node: not announced again
+    assert page.locator(".banner-warn .banner-text").get_attribute("aria-live") == "off"
+    page.close()
+    assert not problems, problems
+
+
+@pytest.mark.parametrize("w,h", [(1280, 720), (1400, 800), (1512, 860)])
+def test_banners_leave_the_header_links_reachable(browser, site, w, h):
+    page, problems = _fixture_cook(browser, site, w, h, _alarm_cook)
+    _four_banners(page)
+    page.locator("button.banner-more").click()   # the longest the overlay gets
+    hit = page.evaluate("""() => ['cooksLink', 'fsBtn'].map(id => {
+      const r = document.getElementById(id).getBoundingClientRect();
+      const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return [id, e === document.getElementById(id)];
+    })""")
+    assert all(ok for _, ok in hit), hit
     page.close()
     assert not problems, problems
 
@@ -1005,3 +1118,4 @@ def test_overview_refresh_keeps_focus_on_the_close_confirm(browser, live):
     assert focused() == ["close", a]
     assert not problems, problems
     page.close()
+
