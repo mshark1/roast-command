@@ -9,8 +9,9 @@ Install once: `pip install -r requirements.txt` (FastAPI + uvicorn).
 | What | Command |
 |---|---|
 | Live cook with the ThermoPro probes | `python -m roastcmd.server --radio` (add `--gain 49.6` if the TP-07S drops out) |
-| Resume the latest cook recorded here (or a given one) | `python -m roastcmd.server --radio --resume [COOK_ID]` |
+| Resume the latest cook recorded here (or the given ones) | `python -m roastcmd.server --radio --resume [COOK_ID ...]` |
 | Demo: synthetic 4-rib, cold-start 250 F cook at 60x | `python -m roastcmd.server --demo [--speed 60] [--seed 7] [--loop]` |
+| Demo with two simulated cooks on one clock (below) | `python -m roastcmd.server --demo --cooks 2 [--shared-oven]` |
 | Replay a recorded cook | `python -m roastcmd.server --replay COOK_ID [--speed 60]` |
 
 Other options: `--host` (default `0.0.0.0`, all interfaces), `--port` (8433), `--exe` (rtl_433
@@ -18,17 +19,128 @@ path), `--probes` (`data/probes.json`), `--data` (cooks directory; replay reads 
 writes to a temp dir unless given).
 
 Live mode without `--resume` starts with no cook (`cook_id: null`); start one from the setup
-page (`POST /api/cook`). The radio starts with the cook, and readings go to
-`data/cooks/<id>/` exactly as with the CLI. If rtl_433 fails, the server keeps running: you get
-a notice, `radio.running` turns false, and manual readings still work.
+page (`POST /api/cook`). With `--radio`, rtl_433 starts with the server, and each probe's readings
+go to `data/cooks/<id>/` of the cook that holds the probe (below). If rtl_433 fails, the server
+keeps running: you get a notice, `radio.running` turns false, and manual readings still work. Starting
+or resuming a cook tries the radio again.
+
+## Several cooks at once
+
+Starting or resuming a cook adds it to the ones already running; it no longer replaces them
+(a cook that is already `done` is closed then). Each cook has its own commands, state, socket and
+forecast schedule, so a slow forecast for one never delays the other (`docs/VIEW_STATE.md`,
+"Several cooks"). `GET /api/overview` lists the active cooks; `POST /api/cooks/{id}/close` stops
+holding one without changing its files.
+
+The dashboard and phone pages take a cook id (`/?cook=<id>`, `/phone.html?cook=<id>`). Opened without
+one they work as before while one cook is active; with two they go to the overview, `/cooks.html`,
+which links to each cook's pages. The setup page picks the new cook's probes when other cooks are running.
+
+### One radio, probes assigned to cooks
+
+The server runs one rtl_433 for every cook. `data/probes.json` says which transmitter is which
+probe (unchanged); the server says which cook holds each probe:
+
+* `POST /api/cook` takes the cook's probe ids: `{"probes": ["rib-1", "rib-2", "air-a"], ...}`.
+  If it names none and no other cook is running, the cook gets every probe in the map, as before.
+  With another cook running it must name them (`[]` for none).
+* A probe another running cook holds is refused (409) unless the request says `"move": [id]`, or,
+  for an oven air probe in an oven both cooks share, `"share": [id]`. A meat probe is in one cook only.
+* `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`
+  changes one during a cook. Readings already logged stay with the cook that had the probe then: they
+  stay in its fit and chart, but from the move on its pull no longer waits for that probe, and it gives
+  no warnings about it (`CookEngine.released`).
+* Resuming a cook gives it back exactly the probes it holds in the log, even none. A cook from before
+  assignments existed, resumed on its own, gets every probe.
+* `GET /api/overview` lists every probe with the cooks holding it and its last reading.
+
+Each cook warns about its own probes going quiet; a stopped radio is one notice for everyone.
+
+Files in `data/radio/` (gitignored, next to `data/cooks/`):
+
+| File | What |
+|---|---|
+| `assignments.jsonl` | Each cook's chosen probes when it starts (even none), then every change of which cook holds which probe, with its time. Read at startup, so a restart (then `--resume`) gives each cook its probes back. |
+| `unassigned.jsonl` | Readings from probes in the map that no running cook holds. They never enter a cook. |
+| `rtl433_raw-YYYY-MM-DD.jsonl` | Everything rtl_433 printed, one file a day. Cooks from before keep theirs in their own folder. |
+
+The CLI (`python -m roastcmd.cli ... --radio`) runs the same radio for its one cook, which gets
+every probe, and also writes its raw log to `data/radio/`.
+
+After a restart, `--resume A B` (or `--ask-resume`, which offers every unfinished cook from the last
+24 h) brings back several cooks.
+
+### Two roasts in two ovens
+
+Example: a pork rib roast in one oven and a pork loin in the other, each with two meat probes and its
+own oven air probe.
+
+1. **Map the probes once**, with the server stopped: `docs/RADIO_SETUP.md`, section 5, "Two ovens, two
+   of each model". Name them after the roast and oven, for example `rib-1`, `rib-2`, `air-rib`,
+   `loin-1`, `loin-2`, `air-loin`.
+2. **Start the server** with the launcher, `Roast Command.cmd`. It starts the radio and opens the
+   control page. Keep its window open for the whole cook.
+3. **Check the overview** (`/cooks.html`, from the pages work in #109): all six probes should show a
+   temperature, each marked unassigned for now. If one is missing, check that its transmitter is on.
+4. **Set up the first cook** on the setup page. Under probes, tick only its three: `rib-1`, `rib-2`
+   and `air-rib`. (With more than one air probe in the map, the setup page starts with nothing ticked,
+   so you choose; #109.) Start it.
+5. **Set up the second cook** the same way with `loin-1`, `loin-2` and `air-loin`. A probe the first
+   cook holds is refused unless you say to move it. For two roasts in **one** oven, tick the
+   same air probe for both and choose to share it.
+6. **Phones:** open the overview on each phone and tap its cook, or open `/phone.html?cook=<id>`.
+   Alarms from either cook show on every page, with the cook's name.
+7. **If a probe moves** (you put `rib-2` into the loin), reassign it: `POST /api/probes/assign` with
+   `{"probe_id": "rib-2", "cook_id": "<loin's id>", "action": "move"}`, or from the overview once the
+   pages offer it. Its earlier readings stay with the rib roast, and the rib roast's pull no longer
+   waits for it.
+8. **After a restart** (the PC rebooted, the window was closed): run the launcher again and answer
+   `y`. It offers every unfinished cook from the last 24 h, and each cook gets back exactly the
+   probes it had.
 
 Demo mode drives `sim.make_cook` through the same session on a virtual clock. Readings arrive as
 if from the radio (`tp08s-1`, `tp08s-2`, `tp07s-1`, source `sim`), and the phase events fire on
 their own: `in` 3 min after start, `pull` when the simulated probe hits 118 F, `preheat` 2 min
 later, `sear` when both the rest and the preheat are over, then `done`. After that the demo
 holds, or with `--loop` it starts a new cook. Replay does the same with
-`data/cooks/<id>/readings.jsonl` and `events.jsonl` (and `rtl433_raw.jsonl` when the readings file
-has no radio readings), into a temp copy.
+`data/cooks/<id>/readings.jsonl` and `events.jsonl` (and the cook folder's `rtl433_raw.jsonl`, for old
+cooks whose readings file has no radio readings), into a temp copy.
+
+### Two-cook demo
+
+`--demo --cooks 2` runs two simulated cooks on one virtual clock, for a rehearsal of a two-oven
+cook. Both are made by `sim.make_cook`; nothing in them was measured.
+
+| Cook | Profile | Probes |
+|---|---|---|
+| `demo-rib` | `prime-rib-cold-start`, 4 ribs | `rib-1`, `rib-2`, oven air `rib-air` |
+| `demo-loin` | `top-loin-low-slow` (the simulated roast is made boneless, `top_loin`) | `loin-1`, `loin-2`, oven air `loin-air` |
+
+The pork rib roast and pork loin profiles are not on this branch, so the demo uses these two.
+The readings go through a simulated radio (`demo.SimRadio`) and the same routing as rtl_433:
+each probe is assigned to its cook, and `GET /api/overview` lists both cooks with their probes.
+`--cooks 1` (the default) is the one-cook demo above, unchanged.
+
+`--shared-oven` puts both cooks in one oven: one air probe, `oven-air`, held by both cooks. The
+loin then uses the rib roast's set point (250 F) and cold start. The air probe follows the rib
+roast's oven the whole time, so it does not show the loin's own sear.
+
+`--loop` starts both cooks over 10 minutes after the last item. `--seed` picks the rib roast; the
+loin uses `seed + 500`.
+
+### Replay check
+
+```
+python -m roastcmd.server.replay_check COOK_ID [--data data/cooks] [--every 5]
+```
+
+Replays a recorded cook alone, as `--replay` does, and then next to a second, simulated cook (a top
+loin) with the radio readings routed by probe assignment. The simulated cook also runs alone. Both
+cooks predict every `--every` minutes on every run, and the check exits 1 if either cook's
+predictions differ between alone and side by side. It checks both directions: the recorded cook
+must not pick up the other cook's readings, and the simulated cook, standing in for a live one,
+must not pick up the recorded cook's. It reads the cook and writes only to a temp folder.
+`tests/test_two_cook_demo.py` does the same with a simulated cook.
 
 ## Copying a cook to another machine
 
@@ -41,7 +153,8 @@ The server does the same with `GET /api/cooks/{id}/export` and `POST /api/cooks/
 control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 
 * The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it can hold a neighbour's
-  thermometer ids. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
+  thermometer ids. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
+  reading or event to 5 min after its last), or from the cook's folder for a cook from before. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
 * The cook's notes from the past cooks page (`notes.txt`) go with it.
 * An import never replaces or merges with a cook. If the id is taken, the cook gets a new one (`...-2`).
 * An imported cook has an `imported.json` in its folder, with its original id and the import time. "Resume
@@ -53,7 +166,7 @@ control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 ## Desktop launcher and staying awake
 
 `Roast Command.cmd` runs `python -m roastcmd.server --radio --ask-resume --open`: it offers to
-resume a cook from the last 24 h that never reached `done`, and opens the control page.
+resume the cooks from the last 24 h that never reached `done`, and opens the control page.
 
 It uses `py -3.14`, not `python`: in a terminal where another project's virtual environment is
 active, `python` is that environment's and fails with `No module named 'fastapi'`.
@@ -72,7 +185,7 @@ At startup the server prints:
 
 Open the control URL on the device you will command from (the laptop or your phone). Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
-`--key` to fix it. Pages: `/` command center, `/setup.html`, `/phone.html`,
+`--key` to fix it. Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
 `/debrief.html` (past cooks), `/assets/...`.
 
 ## Phones on the LAN, and Windows Firewall
@@ -91,7 +204,7 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
 
 ## Behavior notes
 
-* Predictions: live, at most every 30 s or right after a command. Demo and replay, every
+* Predictions, for each cook on its own: live, at most every 30 s or right after a command. Demo and replay, every
   virtual minute. `prediction_history` keeps one point per 5 (virtual) minutes. Resuming a cook
   refills it from `predictions.jsonl`. Nothing is added once the cook is done.
 * Readings go out in batches, at most once a second. `state` goes out on every change and at
@@ -103,6 +216,6 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
 * `peak_temp_f` comes from the engine (`fitted_params.peak_temp_f`). Before the pull it is the
   planned pull temperature plus the predicted rise. After it, the engine refits the readings up to
   the logged pull and adds the rise to the temperature at that moment, so an early or late pull
-  counts and a resumed cook gives the same number. It is null for chicken, whose carryover is a
+  counts and a resumed cook gives the same number. It is null for chicken and pork, whose carryover is a
   fixed rule of thumb (`profiles.Cut.carryover_f`) and not a prediction.
 * Example of real demo output mid-cook: `docs/examples/state_demo.json`.

@@ -32,7 +32,8 @@ Details from the decoder source:
 * **Device id:** The TP-12/TP-08 id is 8 bits (0-255), and the TP-11 id is 12 bits (0-4095). The
   source comment says: *"the device ID changes randomly each time you replace the battery ...
   When you replace the receiver batteries or long-press its power button, it pairs with the
-  first device ID it hears."* **Re-run `discover` after every transmitter battery change.** A
+  first device ID it hears."* **Change one transmitter's batteries at a time;** Roast Command
+  asks whether a new id is yours (section 9); otherwise re-run `discover`. A
   neighbor's TP-08/TP-12/TP-20 shows up with the same `model` and a different `id`.
 * **Repeats and interval:** Each transmission is a burst of repeated rows: 3 on the TP08, 16-17
   on the TP12, and 4 on the TP11. rtl_433 usually reports one event per burst. It can report
@@ -165,8 +166,44 @@ Flags:
 | `--all` | Also shows non-ThermoPro devices. |
 | `--input file.jsonl` | Works from a recording instead of a live radio. |
 
-**After changing transmitter batteries, run discover again.** The id changes. Until you do,
+**After changing transmitter batteries, one at a time, run discover again** unless Roast Command
+asked about the new id and you accepted it (section 9). The id changes. Until you do,
 `listen` logs a warning: "heard unmapped Thermopro-TP12 id=...".
+
+### Two ovens, two of each model
+
+For two roasts in two ovens you need six probes: in each oven a TP-08S (two meat probes) and a
+TP-07S (oven air). Map them once, before the cook:
+
+1. **Stop the Roast Command server first** (close its window). It holds the dongle from the moment
+   it starts, and discover can't use the dongle while the server has it.
+2. Switch on all four transmitters with every probe plugged in, and run discover **without**
+   `--auto`:
+   ```powershell
+   python -m roastcmd.ingest.rtl433 discover --exe C:\rtl_433\rtl_433.exe --seconds 180
+   ```
+   You will see two `Thermopro-TP12` rows per id (one id per TP-08S) and one `Thermopro-TP11` row
+   per TP-07S.
+3. Hot-water test **one probe at a time**: dip it, watch which row climbs, and write down which
+   roast or oven it is for. Do all six.
+4. When it asks, give each probe a name that says what it is for, and a label:
+
+   | probe_id | role | label (example) |
+   |---|---|---|
+   | `rib-1` | meat | rib roast, center |
+   | `rib-2` | meat | rib roast, thick end |
+   | `air-rib` | ambient | oven with the rib roast |
+   | `loin-1` | meat | pork loin, center |
+   | `loin-2` | meat | pork loin, end |
+   | `air-loin` | ambient | oven with the loin |
+
+   A name can be used once only: if you type one that is taken, it asks again. (A map file with a name
+   used twice is refused when it is loaded, because the two probes' readings would be mixed.)
+5. Then start the server (`docs/SERVER.md`, "Two roasts in two ovens").
+
+`discover --auto` names them `tp08s-1` to `tp08s-4` and `tp07s-1`, `tp07s-2`. That works, but the
+names don't say which roast or oven a probe is in, which is easy to get wrong when you tick probes for
+each cook.
 
 ## 6. Watch live readings
 
@@ -202,7 +239,7 @@ src.stop()
 | No ThermoPro lines | Is the transmitter on? Check that the receiver shows temps. Try running without `-R` (all decoders); this is a known workaround in issue #1941. Try `-Y classic`. Try `-f 915M` in case your unit is a 915 MHz variant. |
 | Lots of missed packets with the transmitter right beside the dongle | Move it 1-3 m away. Use a USB extension cable. Collapse the antenna. |
 | Temperature jumps to "unplugged" | The probe jack is loose, or a cable got pinched in the oven door. The parser drops these values. |
-| Readings stop after a battery change | The id changed. Re-run `discover`. |
+| Readings stop after a battery change | The id changed. The cook tool asks whether the new id is yours after 10 min (section 9); if it warns instead, re-run `discover`. |
 | TP-07S never decodes | See section 8. |
 
 ## 8. Verifying TP-07S (and anything else uncertain) once the dongle arrives
@@ -239,12 +276,71 @@ python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --
   3 min, you get a warning.
 * Put the meat probes in the roast before starting: meat readings before `in` count as the
   starting temperature.
-* The raw radio data is saved to `data/cooks/<id>/rtl433_raw.jsonl`.
-* **Battery changes are picked up automatically.** A ThermoPro under a new id is adopted, and
-  `data/probes.json` rewritten, when all of these hold:
-  * the old id has been silent for 2 min (or was never heard since startup);
-  * the new one has sent at least 2 separate transmissions;
-  * it is the only unknown transmitter of that model on the air;
-  * if the old id was heard recently, its temperatures carry on where the old ones left off.
+* The raw radio data is saved to `data/radio/rtl433_raw-YYYY-MM-DD.jsonl`, one file a day for
+  every cook (older cooks have theirs in `data/cooks/<id>/rtl433_raw.jsonl`). `python -m
+  roastcmd.archive export COOK_ID --raw` cuts it to one cook.
+* With the web server, one radio serves several cooks, and each probe belongs to a cook (two ovens:
+  each its own meat probes and air probe; one oven: the air probe shared). See `docs/SERVER.md`,
+  "One radio, probes assigned to cooks".
+* **Battery changes.** **Change one transmitter's batteries at a time, and only while it is
+  switched on in the cook tool's sight:** let the tool hear it first, then swap the batteries
+  and switch it straight back on. That is the case the tool can recognise. A wrong match
+  would show another roast's (or a neighbor's) temperature as this probe's, so **the tool never
+  switches a probe to a new transmitter on its own: it asks you** (decided by mshark1, #102).
+  When it is unsure, it warns and waits for you to re-run `discover` (hot-water test).
 
-  Otherwise the tool warns and you re-run `discover` (hot-water test).
+  It asks about a ThermoPro under a new id when all of these hold:
+  * the old id has been silent for 10 min. A probe shows as stale after 3 min; normal
+    dropouts (closed oven, the weaker TP-07S) last a minute or two, and a few minutes at
+    worst. Until then the probe has no readings, but it does show as stale;
+  * the old id wasn't heard after the new id's first transmission (a transmitter can't be on
+    the air under two ids at once, so one that was is a neighbor's);
+  * the new one has sent at least 6 separate transmissions in 5 min (it sends about 5 a
+    minute, and the TP-07S got 4-5 a minute through in testing), and it is the only unknown
+    transmitter of that model on the air;
+  * the old id was heard in the 30 min before the new one appeared, and the new id's first
+    readings carry on where the old ones left off: within 20 F for a meat probe, 80 F for an
+    oven probe.
+
+  **A mapped transmitter that hasn't been heard since the tool started is never asked about.**
+  There is nothing to check its temperatures against: it might be a second cook's TP-08S
+  that isn't switched on yet, and a neighbor's could look like it. Switch every
+  mapped transmitter on before starting, or remove unused ones from `data/probes.json`. This
+  also blocks following a battery change of another transmitter of the same model, and
+  changing batteries before starting the tool always needs `discover`.
+
+  **The question** is an alarm, for example: "tp08s-1 and tp08s-2 have been silent 12 min, and a
+  new transmitter, id 118, is on the air: tp08s-1 was 118 F, new id 118 reads 131 F; tp08s-2 was
+  120 F, new id 118 reads 133 F. Is it yours? (It would replace
+  Thermopro-TP12 id 53.) Answer relink yes or relink no." Check the new readings against the
+  roast (or do the hot-water test on that probe), then answer:
+  * in the CLI, type `relink yes` or `relink no` (add the new id if more than one question is
+    open: `relink yes 118`);
+  * on the dashboard or phone page (with the control key), press **Accept** or **Not mine**.
+
+  With the web server the question goes to every cook that holds one of those probes (a shared
+  oven-air probe: both cooks, once each), or to everyone when no cook holds them. The page shows
+  it until it is answered, also after a reload. Answering on one page answers it for all.
+
+  **A question nobody answers** is looked at again after 20 min. If the new transmitter is still
+  on the air, the question is raised again (a new alarm, with its current readings), and its
+  readings stay held. If it has gone quiet, the question is withdrawn and its readings dropped,
+  so another new id (the real one, say, if the first was a neighbor's) can be asked about. While
+  a question is open, no other new id is asked about for that old id.
+
+  Until you answer, the new transmitter's readings are held, not shown, and the probe shows
+  as stale. **Accept** switches the probe to the new id, saves `data/probes.json` and adds
+  the held readings (with the radio's next packet). **Not mine** drops them and ignores that
+  id until the tool stops. If the old id is heard again before you answer, the question is
+  withdrawn and the held readings dropped. After an Accept, the old id is remembered until the
+  tool stops: if it is heard again, its probes link back to it, the map is saved again and a
+  warning says so. `listen` has no way to answer, so there it only warns.
+* **Several transmitters of one model** (say two TP-08S and two TP-07S). If only one of them
+  has gone quiet, the new id is matched to that one by the rules above. If two or more have, the
+  new id is a match only when each went quiet at most 5 min before it appeared, and its first
+  readings carry on from exactly one of them and clearly not from the others: every other
+  one must miss the 20 F / 80 F limit, and miss it by at least a quarter of that limit more
+  (5 F meat, 20 F oven) than the best match. Only then is it asked about. The 5 min limit is there because a roast keeps
+  rising while its transmitter is silent, so older readings would favour whichever roast was
+  hotter. Otherwise the tool warns once and waits. That decision holds while the same ones stay
+  silent, for up to 30 min. Not yet tested with real hardware (#99).

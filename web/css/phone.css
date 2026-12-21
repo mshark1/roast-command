@@ -66,6 +66,7 @@ svg text{font-family:var(--font)}
 .alarm{background:#3a0d10;border:2px solid #ff4d4d;border-radius:10px;padding:12px 14px;font-weight:700;font-size:20px}
 .pr.stale{border-color:var(--warn)}.pr.stale .t{color:var(--ink3)}
 .pr .x b{color:#1b1300;background:var(--warn);border-radius:3px;padding:0 .3em}
+.pr .x b.lk.ok,.pr .x b.lk.typed,.pr .x b.lk.out{color:var(--ink3);background:none;padding:0;font-weight:600}
 .note.info svg circle{stroke:#6f7c8b}
 .rec.info{border-color:#2c4560;background:#14202d}.rec.info .k{color:#9cc7f5}
 .rec .row{display:flex;gap:8px}.rec .row button{flex:1}
@@ -73,6 +74,10 @@ svg text{font-family:var(--font)}
 .nocook a{display:block;text-align:center;margin-top:10px;padding:14px;border-radius:8px;background:var(--p1);color:#fff;font-weight:700;text-decoration:none}
 .live.off i{background:#ff4d4d}
 .dim{opacity:.45}
+
+.bar .wake{font-family:inherit;font-weight:600;font-size:12px;line-height:1;letter-spacing:.06em;white-space:nowrap;color:var(--ink3);background:none;border:1px solid #2c3541;border-radius:99px;padding:.45em .8em}
+.bar .wake.wake-on{color:#cfe3ff;border-color:#2c4560;background:#1b2633}
+.bar .wake:disabled{opacity:.6;cursor:default}
 
 /* alert sound key and alarm banner (#51, web/js/alerts.js) */
 .snd.snd-ask{border-color:var(--warn);color:var(--warn)}
@@ -94,3 +99,17 @@ svg text{font-family:var(--font)}
 .bar .keys{margin-left:auto;display:inline-flex;align-items:center;gap:8px}
 .planline{color:var(--ink3);font-size:13px;line-height:1.35;margin-top:-4px}
 .planline[hidden]{display:none}
+.wake-note{color:var(--ink3);font-size:12px;line-height:1.35;margin:-2px 0 4px}
+.wake-note[hidden]{display:none}
+
+/* several cooks (#100): the cook's name, a link to the overview, another cook's name on its alarms */
+.cookname{font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.cookname[hidden],.cookslink[hidden]{display:none}
+.cookslink{color:#9cc7f5;font-weight:600;font-size:14px;text-decoration:none;padding:10px 4px;margin:-10px 0}
+a.othercook{color:inherit;text-decoration:underline;font-weight:700}
+
+/* the battery-change question (#102) */
+.relink{display:flex;gap:10px;margin-top:10px}
+.relink-btn{font:inherit;font-size:18px;font-weight:700;padding:8px 16px;border-radius:8px;border:2px solid #fff;background:#fff;color:#3a0d10}
+.relink-btn[data-ok="0"]{background:transparent;color:#fff}
+.relink-btn:disabled{opacity:.5}

@@ -11,6 +11,7 @@ Meat properties, oven error, surface heat and drying are drawn at random, as in 
 
 It is a simulation too, not a measurement: no bones, no fat cap, and the surface heat during the rest and the
 sear is an assumption. A logged cook overrules it. A hollow or jointed cut (chicken) can't be checked.
+For a solid cut with a fixed carryover the rise only has to be at least that much: the fixed value is meant to be low.
 """
 from __future__ import annotations
 
@@ -151,7 +152,7 @@ def app_carryover(roast: Roast, plan, r: Run) -> float:
 def check(profile: Profile, size: tuple[float, float, float] | None = None, n: int = 20) -> dict:
     """Simulate `n` cooks. Returns the numbers and a list of warnings."""
     cut = CUTS[profile.cut]
-    if cut.carryover_f is not None:
+    if cut.probe2_hint is not None:      # two muscles that heat differently: not one solid piece
         raise ValueError(f"{cut.name}: not a solid piece, so it can't be simulated")
     weight, length, girth = size or cut.example
     roast = Roast(weight, length, girth, bone_in=False, start_temp_f=38, cut=profile.cut)
@@ -179,7 +180,11 @@ def check(profile: Profile, size: tuple[float, float, float] | None = None, n: i
         warn(f"the rest is {wait} min, but the center is within {SETTLED_F:.0f} F of its peak after {slow:.0f}")
     if wait < out["settled_min"][0] - 5:
         warn(f"the rest is {wait} min, but the center is still rising until about {out['settled_min'][1]:.0f}")
-    if abs(out["app_rise_f"][1] - out["rise_f"][1]) > CARRY_TOL_F:
+    if cut.carryover_f is not None:
+        if out["rise_f"][0] < cut.carryover_f:
+            warn(f"the profile counts on +{cut.carryover_f:.0f} F during the rest, but the simulation gives "
+                 f"as little as +{out['rise_f'][0]:.0f}")
+    elif abs(out["app_rise_f"][1] - out["rise_f"][1]) > CARRY_TOL_F:
         warn(f"the app expects +{out['app_rise_f'][1]:.0f} F during the rest, the simulation +{out['rise_f'][1]:.0f}")
     if not out["app_pull_min"][0] <= out["pull_min"][1] <= out["app_pull_min"][2]:
         warn("the simulated roast time is outside the app's 80% range")
