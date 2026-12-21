@@ -52,11 +52,15 @@ function render() {
   if (!keyEl) return;
   const on = want && ready();
   const state = !want ? 'off' : on ? 'on' : 'ask';
+  // volume 0 or the Warning switch off leaves pull warnings silent; the alarm still sounds (never below ALARM_FLOOR)
+  const alarmOnly = on && (prefs.volume <= 0 || !prefs.levels.warn);
   const label = !want ? 'Sound off. Alerts are silent. Tap to turn sound on.'
+    : alarmOnly ? 'Sound on, but only the alarm sounds: ' + (prefs.volume <= 0 ? 'volume is 0' : 'warnings are switched off in settings') + '. Tap to turn sound off.'
     : on ? 'Sound on. Alerts play a sound. Tap to turn sound off.' : 'Sound not enabled yet. Tap once so this screen can play alert sounds.';
   keyEl.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[state]}</svg>`;
   keyEl.classList.toggle('snd-on', on);
   keyEl.classList.toggle('snd-ask', want && !on);
+  keyEl.classList.toggle('snd-alarm', alarmOnly);
   keyEl.setAttribute('aria-pressed', String(on));
   keyEl.setAttribute('aria-label', label);
   keyEl.title = label;
@@ -85,7 +89,7 @@ function startAlarm(text) {
 
 // What the settings panel needs from here: the on/off state, and a way to hear a level.
 export const soundApi = {
-  isOn: () => want,
+  isOn: () => want && ready(),   // what the key shows: before the first tap it asks to be enabled, so the switch is off too
   set: v => { if (!v) { setWant(false); render(); return; } setWant(true); audio(); setTimeout(() => { if (ready()) chime(); render(); }, 60); },
   preview: (level, set) => { const a = audio(); if (a && ready()) play(a, level, set); else if (a) setTimeout(() => { if (ready()) play(a, level, set); }, 80); },
 };
@@ -109,6 +113,7 @@ function onNotice(view) {
 }
 
 export function initAlerts(store, { mount, keyClass = '', group = false } = {}) {
+  window.addEventListener('rc-prefs', render);   // volume or Warning changed in the settings: the key's label follows
   keyEl = document.createElement('button');
   keyEl.type = 'button';
   keyEl.className = (keyClass + ' snd').trim();

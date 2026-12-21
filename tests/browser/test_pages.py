@@ -361,11 +361,59 @@ def test_prefs_keep_only_values_of_the_right_type(browser, site, raw, volume, wa
     page.close()
 
 
-def test_header_keeps_warning_chips_at_1280(browser, site):
-    page, _ = _open(browser, site, "index.html", 1280, 800)
-    assert page.evaluate("[...document.querySelectorAll('#ann span.ok')].every(e => getComputedStyle(e).display === 'none')")
-    page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"w\">PROBE STALE ×1</span><span class=\"a\">RADIO STOP</span>')")
-    assert page.locator("#ann span.w").is_visible() and page.locator("#ann span.a").is_visible()
+@pytest.mark.parametrize("w", [1280, 1512])
+@pytest.mark.parametrize("wide_font", [False, True])
+def test_header_keeps_warning_chips_whole(browser, site, w, wide_font):
+    page, _ = _open(browser, site, "index.html", w, 800)
+    if wide_font:   # CI has no Bahnschrift: the fallback font is wider
+        page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
+        page.wait_for_timeout(300)
+    page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"a\">RADIO STOP</span><span class=\"w\">PROBE STALE ×1</span><span class=\"w\">DATA STALE</span>')")
+    chips = page.locator("#ann span.w, #ann span.a")
+    assert chips.count() == 3
+    for i in range(3):
+        chip = chips.nth(i)
+        assert chip.is_visible()
+        assert chip.evaluate("e => e.scrollWidth <= e.clientWidth"), chip.inner_text()
+        assert chip.evaluate("e => { const a = document.getElementById('ann').getBoundingClientRect(), r = e.getBoundingClientRect(); return r.left >= a.left - 1 && r.right <= a.right + 1 && r.top >= a.top - 1 && r.bottom <= a.bottom + 1; }"), chip.inner_text()
+    # nothing is pushed off the screen: the keys and the page both still fit
+    assert page.evaluate("document.documentElement.scrollWidth") <= w
+    assert page.locator(".cog").bounding_box()["x"] + page.locator(".cog").bounding_box()["width"] <= w
+    page.close()
+
+
+def test_speaker_key_says_when_only_the_alarm_sounds(browser, site):
+    for saved, why in (('{"volume":0}', "volume is 0"), ('{"levels":{"warn":false}}', "warnings are switched off")):
+        page = _with_settings(browser, site, saved)
+        page.click("header.top .snd")   # first tap: the page may now play sound
+        page.wait_for_timeout(500)
+        if page.evaluate("document.querySelector('header.top .snd').classList.contains('snd-ask')"):
+            page.close()
+            pytest.skip("this browser would not start audio")
+        label = page.get_attribute("header.top .snd", "aria-label")
+        assert "only the alarm sounds" in label and why in label, label
+        assert page.get_attribute("header.top .snd", "title") == label
+        # changing it in the settings updates the key without a reload
+        page.click(".cog")
+        page.locator("input[aria-label='Volume']").fill("60")
+        page.locator("input[aria-label='Warning makes a sound']").check()
+        assert page.get_attribute("header.top .snd", "aria-label").startswith("Sound on. Alerts play a sound.")
+        page.close()
+
+
+def test_sound_switch_agrees_with_the_key_before_the_first_tap(browser, site):
+    page = _with_settings(browser, site, "{}")
+    assert "not enabled" in page.get_attribute("header.top .snd", "aria-label")
+    page.evaluate("document.querySelector('.cog').click()")   # a pointer press would unlock the audio first
+    assert not page.locator("input[aria-label='Sound on']").is_checked()
+    page.close()
+
+
+def test_alarm_note_says_the_sound_switch_applies(browser, site):
+    page = _with_settings(browser, site, "{}")
+    page.click(".cog")
+    note = page.locator(".set-note", has_text="alarm").inner_text()
+    assert note == "An alarm always shows its banner. It sounds unless Sound is off."
     page.close()
 
 

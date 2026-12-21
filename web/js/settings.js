@@ -75,7 +75,7 @@ export function initSettings({ mount, keyClass = '', group = false, sound } = {}
       const c = check(prefs.levels[k], v => { prefs.levels[k] = v; save(); }, name + ' makes a sound');
       box.append(row(name, hint, el('div', { className: 'set-ctl' }, test, c), c));
     }
-    box.append(el('p', { className: 'set-note', textContent: 'An alarm always shows its banner and always sounds; it has no switch.' }));
+    box.append(el('p', { className: 'set-note', textContent: 'An alarm always shows its banner. It sounds unless Sound is off.' }));
 
     box.append(el('h3', { textContent: 'Sound set' }));
     const now = currentSet();
