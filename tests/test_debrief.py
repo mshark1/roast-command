@@ -340,6 +340,36 @@ def test_list_is_newest_first_and_survives_damaged_cooks(store):
     assert all(c["problem"] for c in cooks[2:])
 
 
+def test_list_reuses_entries_until_a_cook_changes(store, monkeypatch):
+    # #138: the list is not rebuilt, or the forecasts re-read, for a cook whose files have not changed
+    a, b = save(store, label="a"), save(store, label="b", when=T0 + timedelta(days=1))
+    reads = []
+    real = store.load_predictions
+    monkeypatch.setattr(store, "load_predictions", lambda cid: reads.append(cid) or real(cid))
+    first = db.list_cooks(store)
+    assert sorted(reads) == sorted([a, b])
+    reads.clear()
+    assert db.list_cooks(store) == first and reads == []
+    # changing one cook's files rebuilds that entry only
+    path = store.path(a) / "predictions.jsonl"
+    path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    again = db.list_cooks(store)
+    assert reads == [a] and again == first
+    # an entry handed out is a copy: changing it does not change the next list
+    again[0]["label"] = "changed"
+    assert db.list_cooks(store)[0]["label"] != "changed"
+
+
+def test_list_follows_a_cook_that_is_damaged_and_then_removed(store):
+    cid = save(store, label="x")
+    assert db.list_cooks(store)[0]["problem"] is None
+    (store.path(cid) / "plan.json").write_text("[]", encoding="utf-8")
+    assert db.list_cooks(store)[0]["problem"]            # the cached good entry is not served for changed files
+    import shutil
+    shutil.rmtree(store.path(cid))
+    assert db.list_cooks(store) == []
+
+
 def test_list_and_debrief_agree(store):
     cid = save(store)
     assert db.list_cooks(store)[0]["error_min"] == db.debrief(store, cid)["accuracy"]["error_min"]
