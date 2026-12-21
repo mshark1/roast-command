@@ -1,6 +1,6 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY } from './state.js';
-import { command, bindControlVisibility, relinkButtons, bindRelinkButtons } from './commands.js';
+import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
 import { MIN, T, $, esc, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
 import { initAlerts } from './alerts.js';
@@ -121,7 +121,8 @@ function recentNotices() { return V.notices.filter(n => Date.now() - n.rx < 15 *
 function renderAdvice(d) {
   const { P, st } = d;
   const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(a => `<b>${esc(a)}</b>`)
-    .concat(recentNotices().filter(n => n.level === 'alarm' && !n.answered).map(n => `<b${n.relink ? ' class="ask"' : ''}>${esc(n.text)}${relinkButtons(n, st.can_control)}</b>`));
+    .concat(recentNotices().filter(n => n.level === 'alarm' && !n.relink).map(n => `<b>${esc(n.text)}</b>`))
+    .concat(relinkQuestions(st).map(q => `<b class="ask">${esc(q.text)}${relinkButtons(q, st.can_control)}</b>`));
   $('alarm').innerHTML = alarms.length ? `<div class="alarmcard">${alarms.join('')}</div>` : '';
   const r = P.recommendation;
   const recKey = r ? r.action + '|' + r.oven_setpoint_f : '';

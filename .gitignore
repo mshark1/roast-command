@@ -5,4 +5,5 @@ data/cooks/*
 !data/cooks/.gitkeep
 *.blend1
 data/probes.json
+data/radio/
 cook-*.zip

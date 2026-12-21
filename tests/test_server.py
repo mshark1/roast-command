@@ -32,7 +32,8 @@ def check_state(st, readings=True):
         assert isinstance(st[k], TOP[k]), (k, st[k])
     datetime.fromisoformat(st["now"])
     assert st["mode"] in ("live", "demo", "replay") and st["phase"] in PHASES
-    assert set(st["radio"]) == {"enabled", "running", "gain", "last_packet"}
+    assert set(st["radio"]) == {"enabled", "running", "gain", "last_packet", "relink"}
+    assert isinstance(st["radio"]["relink"], list)
     for p in st["probes"]:
         assert set(p) == {"probe_id", "role", "label", "source", "last_seen", "last_temp_f", "stale", "signal"}
         assert p["role"] in ("meat", "ambient") and isinstance(p["stale"], bool)
@@ -382,34 +383,12 @@ def test_new_cook_cannot_name_cookers_yet(live, cookers):
     assert set(hub.store.root.iterdir()) == before  # no half-written cook for resume to pick up
 
 
-def test_radio_relink_question_and_answer(live):
-    from collections import deque
-    from types import SimpleNamespace
-
-    from roastcmd.ingest.rtl433 import AutoRelinker, ProbeMap, RelinkProposal
+def test_radio_relink_needs_the_key_and_a_radio(live):
+    """The hub's radio answers it: tests/test_shared_radio.py has the question and its answers."""
     c, hub = live
     h = {"X-Roast-Key": KEY}
     body = {"model": "Thermopro-TP12", "old_id": "53", "new_id": "118", "accept": True}
     assert c.post("/api/radio/relink", json=body).status_code == 403
     assert c.post("/api/radio/relink", json=body, headers=h).status_code == 404  # no radio
-    assert c.post("/api/cook", json=COOK, headers=h).json()["ok"]
-    s = hub.session
-    pm = ProbeMap.from_dict({"version": 1, "probes": [
-        {"model": "Thermopro-TP12", "id": 53, "probe": 1, "probe_id": "tp08s-3", "role": "meat"}]})
-    rl = AutoRelinker(pm)
-    rl.proposals[("Thermopro-TP12", "118")] = RelinkProposal(
-        "Thermopro-TP12", "53", "118", {"probe_ids": ["tp08s-3"]}, deque())
-    s.radio = SimpleNamespace(relinker=rl, stop=lambda timeout=None: None)
-    with c.websocket_connect(f"/ws?key={KEY}") as ws:
-        s._relink_proposed("Thermopro-TP12", "53", "118",
-                           {"probe_ids": ["tp08s-3"], "silent_s": 725, "new_f": {"tp08s-3": 131.2}})
-        n = wait_for(ws, lambda m: m["type"] == "notice" and m.get("relink"))
-    assert n["level"] == "alarm" and n["cook_id"] == s.cid
-    assert n["relink"] == {"model": "Thermopro-TP12", "old_id": "53", "new_id": "118"}
-    assert n["text"].startswith("tp08s-3 has been silent 12 min; a new transmitter 118 is reading 131 F. Is it yours?")
     assert c.post("/api/radio/relink", json={**body, "accept": "yes"}, headers=h).status_code == 400
     assert c.post("/api/radio/relink", json={**body, "new_id": ""}, headers=h).status_code == 400
-    r = c.post("/api/radio/relink", json=body, headers=h)
-    assert r.status_code == 200 and r.json()["ok"] and "id 118 now reads tp08s-3" in r.json()["message"]
-    assert pm.assignments[0].id == "118"
-    assert c.post("/api/radio/relink", json=body, headers=h).status_code == 404  # answered already

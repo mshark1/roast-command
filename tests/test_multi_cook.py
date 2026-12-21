@@ -291,55 +291,6 @@ def test_demo_keeps_one_cook_and_lets_another_start(tmp_path):
         assert c.get(f"/api/cooks/{demo[0]}/state").json()["mode"] == "demo"
 
 
-def test_only_the_first_cook_runs_the_radio(tmp_path, monkeypatch):
-    """Until #98 shares the radio: one rtl_433, owned by the first cook started with it."""
-    from roastcmd.session import CookSession
-    started = []
-
-    def fake_start(self, exe, probes, gain=None):
-        started.append(self.cid)
-        self.radio, self.radio_running = object(), True
-        return []
-    monkeypatch.setattr(CookSession, "start_radio", fake_start)
-    monkeypatch.setattr(CookSession, "stop", lambda self: setattr(self, "radio_running", False))
-    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key=KEY, radio={"exe": "x", "probes": "p"})
-    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
-        a = start(c, RIB)
-        with c.websocket_connect(f"/ws?cook={a}") as ws:
-            ws.receive_json()
-            b = start(c, LOIN)
-            n = wait_for(ws, lambda m: m["type"] == "notice" and m["cook_id"] == b)
-            assert "reading probes for cook " + a in n["text"] and n["level"] == "warn"
-        assert started == [a]
-        assert [x["radio"] for x in c.get("/api/overview").json()["cooks"]] == [True, False]
-        assert c.get(f"/api/cooks/{b}/state").json()["radio"]["running"] is False
-
-
-def test_closing_a_cook_stops_it_outside_the_hub_lock(live, monkeypatch):
-    """Stopping a radio can take seconds; the push loop for every other cook must not wait for it."""
-    from roastcmd.session import CookSession
-    c, hub = live
-    free = []
-
-    def try_lock():
-        got = hub._mx.acquire(timeout=0.5)
-        if got:
-            hub._mx.release()
-        free.append(got)
-
-    def stop(self):              # can another thread (the push loop) take the hub lock meanwhile?
-        th = threading.Thread(target=try_lock)
-        th.start()
-        th.join()
-    monkeypatch.setattr(CookSession, "stop", stop)
-    a, b = start(c, RIB), start(c, LOIN)
-    assert c.post(f"/api/cooks/{a}/close", headers=H).json()["ok"]
-    assert cmd(c, b, "in").json()["ok"] and cmd(c, b, "done").json()["ok"]
-    start(c, {**RIB, "label": "third"})        # closes the done cook b
-    hub.set_session(None)
-    assert free == [True, True, True]
-
-
 def test_a_done_cook_closed_by_a_new_one_tells_its_pages(live):
     c, hub = live
     a = start(c, RIB)

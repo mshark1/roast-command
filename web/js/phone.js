@@ -1,6 +1,6 @@
 // Phone status view (mock-up mobile.html) on the shared data layer. Read-only unless the key grants control.
 import { store } from './state.js';
-import { command, relinkButtons, bindRelinkButtons } from './commands.js';
+import { command, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
 import { initWake } from './wake.js';
 import { initAlerts } from './alerts.js';
 import { MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
@@ -64,7 +64,8 @@ function render() {
   sv += `<path d="${FACE}" fill="none" stroke="#5a2f17" stroke-width="4"/>${roast.bone_in !== false ? '<ellipse cx="124" cy="96" rx="12" ry="7" fill="#efe4cc"/>' : ''}<circle cx="82" cy="64" r="4" fill="${C('--p1')}" stroke="#0b0e12" stroke-width="2"/>`;
   $('slice').innerHTML = sv;
   // alarm
-  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(esc).concat(V.notices.filter(n => n.level === 'alarm' && !n.answered && Date.now() - n.rx < 15 * 60000).map(n => esc(n.text) + relinkButtons(n, st.can_control)));
+  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(esc).concat(V.notices.filter(n => n.level === 'alarm' && !n.relink && Date.now() - n.rx < 15 * 60000).map(n => esc(n.text)))
+    .concat(relinkQuestions(st).map(q => esc(q.text) + relinkButtons(q, st.can_control)));
   $('alarm').innerHTML = alarms.map(a => `<div class="alarm">${a}</div>`).join('');
   renderNext(d);
   // probes

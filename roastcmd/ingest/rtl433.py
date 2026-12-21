@@ -336,8 +336,17 @@ class ProbeMap:
 
     @classmethod
     def load(cls, path: str | Path) -> ProbeMap:
+        """Raises ValueError if two probes share a probe_id: their readings would be mixed up."""
         with open(path, encoding="utf-8") as f:
-            return cls.from_dict(json.load(f))
+            pm = cls.from_dict(json.load(f))
+        seen: dict[str, ProbeAssignment] = {}
+        for a in pm.assignments:
+            if a.probe_id in seen:
+                b = seen[a.probe_id]
+                raise ValueError(f"probe_id {a.probe_id!r} is used twice ({b.model} id={b.id} probe {b.probe} "
+                                 f"and {a.model} id={a.id} probe {a.probe}): give each probe its own name")
+            seen[a.probe_id] = a
+        return pm
 
     def save(self, path: str | Path) -> None:
         path = Path(path)
@@ -449,6 +458,8 @@ class RelinkProposal:
     detail: dict[str, Any]
     held: deque[Reading]
     last_held: tuple[datetime, dict[int, float | None]] | None = None
+    asked: datetime | None = None  # when the question was (last) raised
+    last_seen: datetime | None = None  # the newcomer's last packet
 
 
 class AutoRelinker:
@@ -484,6 +495,13 @@ class AutoRelinker:
     id's probe ids and not emitted. The proposal is withdrawn, and its readings dropped, if the
     old id is heard again.
 
+    An unanswered question is looked at again ``ask_s`` after it was raised (20 min by
+    default): if the newcomer is still on the air (heard in the last ``confirm_window_s``) it is
+    raised again, through ``on_propose``, with its held readings kept; if it has gone quiet the
+    question is withdrawn (``on_warning`` says so) and its readings dropped, so another
+    newcomer can be asked about for that old id. A missed question about a neighbor's
+    transmitter can't block the real one for good.
+
     ``accept(model, old_id, new_id)`` rewrites every assignment for the old id to the new id,
     saves the probe map (when ``save_path`` is set), calls ``on_relink(model, old_id, new_id)``
     and releases the held readings: the source yields them before its next message. The old id
@@ -512,6 +530,7 @@ class AutoRelinker:
         on_warning: Callable[[str], None] | None = None,
         on_propose: Callable[[str, str, str, dict[str, Any]], None] | None = None,
         hold_max: int = 2000,
+        ask_s: float = 1200.0,
     ):
         self.probe_map = probe_map
         self.silence_s = silence_s
@@ -532,6 +551,7 @@ class AutoRelinker:
         self.on_warning = on_warning
         self.on_propose = on_propose
         self.hold_max = hold_max  # held readings per proposal: about 3 h of a TP-08S's two probes
+        self.ask_s = ask_s
         self.lock = threading.RLock()
         self.proposals: dict[tuple[str, str], RelinkProposal] = {}  # (model, new id) -> proposal
         self.ignored: set[tuple[str, str]] = set()  # (model, new id) the person said isn't theirs
@@ -563,6 +583,7 @@ class AutoRelinker:
             if self.started is None:
                 self.started = t
             self.last_heard[(msg.model, msg.id)] = t
+            self._expire(t)
             for r in readings:
                 self.last_temp[r.probe_id] = (t, r.temp_f)
             for k, pr in list(self.proposals.items()):
@@ -755,11 +776,36 @@ class AutoRelinker:
         with self.lock:
             return self._consider(msg, t)
 
+    def _expire(self, t: datetime) -> None:
+        """Questions left unanswered for ``ask_s``: raised again while the newcomer is on the
+        air, else withdrawn."""
+        for k, pr in list(self.proposals.items()):
+            if pr.asked is None or (t - pr.asked).total_seconds() < self.ask_s:
+                continue
+            seen = pr.last_seen or pr.asked
+            if (t - seen).total_seconds() <= self.confirm_window_s:
+                pr.asked = t
+                last = self.last_heard.get((pr.model, pr.old_id))
+                pr.detail["silent_s"] = round((t - last).total_seconds()) if last else None
+                for r in pr.held:  # the newcomer's latest readings
+                    pr.detail["new_f"][r.probe_id] = r.temp_f
+                log.warning("%s id=%s: no answer yet about replacing id %s; asking again",
+                            pr.model, pr.new_id, pr.old_id)
+                if self.on_propose is not None:
+                    self.on_propose(pr.model, pr.old_id, pr.new_id, dict(pr.detail))
+                continue
+            del self.proposals[k]
+            self._warn(f"No answer about {pr.model} id {pr.new_id} replacing id {pr.old_id}, and id "
+                       f"{pr.new_id} has gone quiet: the question is withdrawn and its {len(pr.held)} "
+                       "held readings dropped. Another new id can now be asked about.")
+
     def _consider(self, msg: DeviceMessage, t: datetime) -> bool:
         if (msg.model, msg.id) in self.ignored:
             return False
+        self._expire(t)
         pr = self.proposals.get((msg.model, msg.id))
         if pr is not None:
+            pr.last_seen = t
             self._hold(pr, msg, t)
             return False
         if self.started is None:
@@ -820,7 +866,7 @@ class AutoRelinker:
                       if (c := msg.temps_c.get(x.probe)) is not None},
             "last_f": {x.probe_id: self.last_temp[x.probe_id][1] for x in probes if x.probe_id in self.last_temp},
         }
-        pr = RelinkProposal(msg.model, old, msg.id, detail, deque(maxlen=self.hold_max))
+        pr = RelinkProposal(msg.model, old, msg.id, detail, deque(maxlen=self.hold_max), asked=t, last_seen=t)
         self.proposals[(msg.model, msg.id)] = pr
         self._hold(pr, msg, t)
         temps = ", ".join(f"{k} {v:.0f} F" for k, v in detail["new_f"].items()) or "no temperature"
@@ -1179,10 +1225,14 @@ def build_probe_map(
             probe_id, role, label = default_id, default_role, ""
             if interactive:
                 say(f"\n{d.model} id={d.id} probe {probe} (now {now_txt})")
-                ans = ask(f"  probe_id [{default_id}] (or 'skip'): ").strip()
+                while True:
+                    ans = ask(f"  probe_id [{default_id}] (or 'skip'): ").strip()
+                    probe_id = ans or default_id
+                    if ans.lower() == "skip" or probe_id not in used:
+                        break
+                    say(f"  {probe_id} is already used for another probe: pick another name.")
                 if ans.lower() == "skip":
                     continue
-                probe_id = ans or default_id
                 ans = ask(f"  role meat/ambient [{default_role.value}]: ").strip().lower()
                 if ans.startswith("a"):
                     role = ProbeRole.AMBIENT

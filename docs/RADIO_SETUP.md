@@ -32,7 +32,7 @@ Details from the decoder source:
 * **Device id:** The TP-12/TP-08 id is 8 bits (0-255), and the TP-11 id is 12 bits (0-4095). The
   source comment says: *"the device ID changes randomly each time you replace the battery ...
   When you replace the receiver batteries or long-press its power button, it pairs with the
-  first device ID it hears."* **Change one transmitter's batteries at a time;** the cook tool
+  first device ID it hears."* **Change one transmitter's batteries at a time;** Roast Command
   asks whether a new id is yours (section 9); otherwise re-run `discover`. A
   neighbor's TP-08/TP-12/TP-20 shows up with the same `model` and a different `id`.
 * **Repeats and interval:** Each transmission is a burst of repeated rows: 3 on the TP08, 16-17
@@ -166,9 +166,44 @@ Flags:
 | `--all` | Also shows non-ThermoPro devices. |
 | `--input file.jsonl` | Works from a recording instead of a live radio. |
 
-**After changing transmitter batteries, one at a time, run discover again** unless the cook tool
+**After changing transmitter batteries, one at a time, run discover again** unless Roast Command
 asked about the new id and you accepted it (section 9). The id changes. Until you do,
 `listen` logs a warning: "heard unmapped Thermopro-TP12 id=...".
+
+### Two ovens, two of each model
+
+For two roasts in two ovens you need six probes: in each oven a TP-08S (two meat probes) and a
+TP-07S (oven air). Map them once, before the cook:
+
+1. **Stop the Roast Command server first** (close its window). It holds the dongle from the moment
+   it starts, and discover can't use the dongle while the server has it.
+2. Switch on all four transmitters with every probe plugged in, and run discover **without**
+   `--auto`:
+   ```powershell
+   python -m roastcmd.ingest.rtl433 discover --exe C:\rtl_433\rtl_433.exe --seconds 180
+   ```
+   You will see two `Thermopro-TP12` rows per id (one id per TP-08S) and one `Thermopro-TP11` row
+   per TP-07S.
+3. Hot-water test **one probe at a time**: dip it, watch which row climbs, and write down which
+   roast or oven it is for. Do all six.
+4. When it asks, give each probe a name that says what it is for, and a label:
+
+   | probe_id | role | label (example) |
+   |---|---|---|
+   | `rib-1` | meat | rib roast, center |
+   | `rib-2` | meat | rib roast, thick end |
+   | `air-rib` | ambient | oven with the rib roast |
+   | `loin-1` | meat | pork loin, center |
+   | `loin-2` | meat | pork loin, end |
+   | `air-loin` | ambient | oven with the loin |
+
+   A name can be used once only: if you type one that is taken, it asks again. (A map file with a name
+   used twice is refused when it is loaded, because the two probes' readings would be mixed.)
+5. Then start the server (`docs/SERVER.md`, "Two roasts in two ovens").
+
+`discover --auto` names them `tp08s-1` to `tp08s-4` and `tp07s-1`, `tp07s-2`. That works, but the
+names don't say which roast or oven a probe is in, which is easy to get wrong when you tick probes for
+each cook.
 
 ## 6. Watch live readings
 
@@ -241,7 +276,12 @@ python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --
   3 min, you get a warning.
 * Put the meat probes in the roast before starting: meat readings before `in` count as the
   starting temperature.
-* The raw radio data is saved to `data/cooks/<id>/rtl433_raw.jsonl`.
+* The raw radio data is saved to `data/radio/rtl433_raw-YYYY-MM-DD.jsonl`, one file a day for
+  every cook (older cooks have theirs in `data/cooks/<id>/rtl433_raw.jsonl`). `python -m
+  roastcmd.archive export COOK_ID --raw` cuts it to one cook.
+* With the web server, one radio serves several cooks, and each probe belongs to a cook (two ovens:
+  each its own meat probes and air probe; one oven: the air probe shared). See `docs/SERVER.md`,
+  "One radio, probes assigned to cooks".
 * **Battery changes.** **Change one transmitter's batteries at a time, and only while it is
   switched on in the cook tool's sight:** let the tool hear it first, then swap the batteries
   and switch it straight back on. That is the case the tool can recognise. A wrong match
@@ -269,13 +309,24 @@ python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --
   also blocks following a battery change of another transmitter of the same model, and
   changing batteries before starting the tool always needs `discover`.
 
-  **The question** is an alarm, for example: "tp08s-1 and tp08s-2 have been silent 12 min; a
-  new transmitter 118 is reading 131 F and 133 F. Is it yours? (It would replace
+  **The question** is an alarm, for example: "tp08s-1 and tp08s-2 have been silent 12 min, and a
+  new transmitter, id 118, is on the air: tp08s-1 was 118 F, new id 118 reads 131 F; tp08s-2 was
+  120 F, new id 118 reads 133 F. Is it yours? (It would replace
   Thermopro-TP12 id 53.) Answer relink yes or relink no." Check the new readings against the
   roast (or do the hot-water test on that probe), then answer:
   * in the CLI, type `relink yes` or `relink no` (add the new id if more than one question is
     open: `relink yes 118`);
   * on the dashboard or phone page (with the control key), press **Accept** or **Not mine**.
+
+  With the web server the question goes to every cook that holds one of those probes (a shared
+  oven-air probe: both cooks, once each), or to everyone when no cook holds them. The page shows
+  it until it is answered, also after a reload. Answering on one page answers it for all.
+
+  **A question nobody answers** is looked at again after 20 min. If the new transmitter is still
+  on the air, the question is raised again (a new alarm, with its current readings), and its
+  readings stay held. If it has gone quiet, the question is withdrawn and its readings dropped,
+  so another new id (the real one, say, if the first was a neighbor's) can be asked about. While
+  a question is open, no other new id is asked about for that old id.
 
   Until you answer, the new transmitter's readings are held, not shown, and the probe shows
   as stale. **Accept** switches the probe to the new id, saves `data/probes.json` and adds
