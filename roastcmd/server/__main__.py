@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import socket
 import sys
 import tempfile
 
 from ..cli import DEFAULT_RTL433_EXE
+from ..ingest.rtl433 import setup_logging
 from ..store import CookStore
 from .app import Hub, create_app
 from .launch import keep_awake, open_when_ready, port_in_use, unfinished_cooks
@@ -56,6 +58,9 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
     except Exception:
         pass
+    # Radio warnings (rtl_433 restarts, a dongle failing) with the time, so they line up with a cook (#143).
+    # Only roastcmd's own loggers: uvicorn keeps its own handlers and levels.
+    setup_logging(logging.INFO, logger="roastcmd")
 
     # Before touching a cook: a second server would fight the first for the radio and the log.
     if port_in_use(a.port):
