@@ -86,3 +86,19 @@ summary{cursor:pointer;color:var(--ink2);font-weight:600;min-height:32px}
 input[type=text]{font-size:18px}
 a.back{color:var(--ink2);text-decoration:none;font-weight:600}
 .safety{margin:12px 0 0;color:var(--ink3);font-size:14px;max-width:46ch}
+/* probe picker (#100): which radio probes this cook uses, with other cooks running */
+.probesec{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+.probesec .sub{margin-bottom:12px}
+.picker h3{margin:14px 0 6px;font-size:13px;letter-spacing:.08em;color:var(--ink3);text-transform:uppercase}
+.picker h3:first-child{margin-top:0}
+.pk{display:grid;grid-template-columns:28px minmax(0,1fr);gap:6px 10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:5px;background:var(--panel2);margin-bottom:6px}
+.pk.held{border-color:#2c4560}
+.pk input[type=checkbox]{width:24px;height:24px;min-height:0;padding:0;accent-color:var(--p1);cursor:pointer}
+.pk label{flex-direction:column;gap:0;color:var(--ink);font-size:16px;cursor:pointer;min-height:36px;justify-content:center}
+.pk label small{color:var(--ink3);font-weight:400;font-size:14px}
+.pk select,.pk .mv{grid-column:2}
+.pk select{font-size:15px;min-height:44px;width:auto;max-width:100%;justify-self:start;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:0 8px}
+.pk select:disabled{opacity:.45}
+.pk .mv{color:#9cc7f5;font-size:14px}
+.pk.none{margin-top:12px;border-style:dashed}
+.need{margin:8px 0 0;color:var(--warn);font-weight:600}

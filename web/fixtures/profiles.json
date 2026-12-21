@@ -45,8 +45,11 @@
    "cut_name": "prime rib",
    "has_ribs": true,
    "safe_temp_f": null,
+   "safe_spot": "the thickest part",
    "probe_hint": "in the center of the thickest part",
    "probe2_hint": null,
+   "length_hint": null,
+   "girth_hint": null,
    "example": [
     9.6,
     9.5,
@@ -97,8 +100,11 @@
    "cut_name": "prime rib",
    "has_ribs": true,
    "safe_temp_f": null,
+   "safe_spot": "the thickest part",
    "probe_hint": "in the center of the thickest part",
    "probe2_hint": null,
+   "length_hint": null,
+   "girth_hint": null,
    "example": [
     9.6,
     9.5,
@@ -149,8 +155,11 @@
    "cut_name": "prime rib",
    "has_ribs": true,
    "safe_temp_f": null,
+   "safe_spot": "the thickest part",
    "probe_hint": "in the center of the thickest part",
    "probe2_hint": null,
+   "length_hint": null,
+   "girth_hint": null,
    "example": [
     9.6,
     9.5,
@@ -201,8 +210,11 @@
    "cut_name": "prime rib",
    "has_ribs": true,
    "safe_temp_f": null,
+   "safe_spot": "the thickest part",
    "probe_hint": "in the center of the thickest part",
    "probe2_hint": null,
+   "length_hint": null,
+   "girth_hint": null,
    "example": [
     9.6,
     9.5,
@@ -241,8 +253,11 @@
    "cut_name": "whole chicken",
    "has_ribs": false,
    "safe_temp_f": 165.0,
+   "safe_spot": "the thickest breast and thigh",
    "probe_hint": "deep in the thickest part of the breast, not touching bone",
    "probe2_hint": "in the inner thigh, close to the body, not touching bone",
+   "length_hint": "the body only, neck to tail, without the legs",
+   "girth_hint": null,
    "example": [
     4.5,
     8.0,
@@ -293,12 +308,101 @@
    "cut_name": "top loin roast",
    "has_ribs": false,
    "safe_temp_f": null,
+   "safe_spot": "the thickest part",
    "probe_hint": "from the side at half the height, with the tip in the center",
    "probe2_hint": null,
+   "length_hint": null,
+   "girth_hint": null,
    "example": [
     4.8,
     7.5,
     18.5
+   ]
+  },
+  {
+   "id": "pork-rib-roast",
+   "name": "Bone-in pork rib roast",
+   "description": "Experimental: the timing has not been checked against a real pork rib roast, so go by the probe. Rack of pork in a preheated 250-degree oven, a tented rest, then a short hot sear to brown it.",
+   "pull_options": [
+    [
+     140.0,
+     "Simulated to end about 155 to 165 after the rest and sear, not yet checked on a real roast. Check that it passed 145 before carving"
+    ],
+    [
+     145.0,
+     "Already at the USDA safe minimum when it comes out. Simulated to end about 160 to 170"
+    ]
+   ],
+   "pull_temp_f": 140.0,
+   "low_oven_f": 250.0,
+   "oven_min_f": 220.0,
+   "oven_max_f": 425.0,
+   "rest_min": 30.0,
+   "rest_uncovered": false,
+   "sear_oven_f": 500.0,
+   "sear_preheat_min": 15.0,
+   "sear_min": 8.0,
+   "buffer_min": 20.0,
+   "convection": false,
+   "cold_start": false,
+   "cut": "pork_rib_roast",
+   "bone_in": true,
+   "visual": "pork_rack",
+   "cut_name": "bone-in pork rib roast",
+   "has_ribs": false,
+   "safe_temp_f": 145.0,
+   "safe_spot": "the thickest part",
+   "probe_hint": "in the center of the thickest part of the meat, between two ribs and not touching bone",
+   "probe2_hint": null,
+   "length_hint": "along the backbone",
+   "girth_hint": "around the meat and the ribs against it, not around bare bone tips",
+   "example": [
+    5.0,
+    8.0,
+    15.5
+   ]
+  },
+  {
+   "id": "pork-loin",
+   "name": "Boneless pork loin roast",
+   "description": "Experimental: the timing has not been checked against a real pork loin, so go by the probe. Boneless loin in a preheated 250-degree oven, a tented rest, then a short hot sear to brown it.",
+   "pull_options": [
+    [
+     140.0,
+     "Simulated to end about 155 to 165 after the rest and sear, not yet checked on a real roast. Check that it passed 145 before carving"
+    ],
+    [
+     145.0,
+     "Already at the USDA safe minimum when it comes out. Simulated to end about 160 to 170"
+    ]
+   ],
+   "pull_temp_f": 140.0,
+   "low_oven_f": 250.0,
+   "oven_min_f": 220.0,
+   "oven_max_f": 425.0,
+   "rest_min": 25.0,
+   "rest_uncovered": false,
+   "sear_oven_f": 500.0,
+   "sear_preheat_min": 15.0,
+   "sear_min": 8.0,
+   "buffer_min": 20.0,
+   "convection": false,
+   "cold_start": false,
+   "cut": "pork_loin",
+   "bone_in": false,
+   "visual": "pork_loin",
+   "cut_name": "boneless pork loin roast",
+   "has_ribs": false,
+   "safe_temp_f": 145.0,
+   "safe_spot": "the thickest part",
+   "probe_hint": "halfway along its length, with the tip in the center of the thickest part",
+   "probe2_hint": null,
+   "length_hint": "end to end, the whole piece and not only the tied part",
+   "girth_hint": "around the middle, between two loops of twine if it is tied, with the tape snug but not pressing in",
+   "example": [
+    4.2,
+    10.0,
+    12.5
    ]
   }
  ]
