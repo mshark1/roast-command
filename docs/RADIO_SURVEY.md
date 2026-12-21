@@ -40,7 +40,8 @@ Facts from the decoder:
 - A jack with no probe in it is left out of the line, not sent as 320 C. The survey lists such a probe as having
   no reading.
 - The alarm targets the person sets on the unit (LO and HI) are in the line too. Roast Command ignores them.
-- The band is probably 433.92 MHz, but that is from the decoder's name, not checked against the FCC filing.
+- The band is **915 MHz** for the US TP-829B, not 433.92 MHz. Mike's capture in #118 shows `freq1` 914.972 and
+  `freq2` 915.028 (an FSK unit). The TP-08S and TP-07S are 433.92 MHz, so one dongle needs a different tuning for each.
 
 **Probe count:** a four-probe kit next to the TP-08S (2) and TP-07S (1) makes seven probes in all. If the box turns out
 to say TP828B, it has two probes and the total is five.
@@ -50,7 +51,9 @@ A short capture with only the new transmitter on confirms it:
 1. Switch on only the new transmitter, with its probes plugged in, at room temperature.
 2. Record 5 minutes: `rtl_433 -M level -M time:iso:usec -F json:new-alone.jsonl`.
 3. Run `python -m roastcmd.radio_survey new-alone.jsonl`. If it says "No packets found", the unit is not
-   decoded, or it is not a 433 MHz unit this dongle can hear. Stop there and tell us what the label says.
+   decoded, or it is on a band this dongle is not tuned to. The TP-829B is on 915 MHz: record it with
+   `rtl_433 -f 915M -s 250k -M level -M time:iso:usec -F json:new-alone.jsonl` (put `-s` after `-f`). Stop there and tell
+   us what the label says if that is silent too.
 
 Roast Command needs a decoder entry for the model before it can use these probes in a cook. That is a small
 change once we have the capture: add the model to `THERMOPRO_MODELS` with its probe count, and widen the
@@ -92,6 +95,23 @@ python -m roastcmd.radio_survey new-alone.jsonl
   shows small changes in the same direction, look at the numbers instead of the word.
 
 The comparison exits with 1 when something needs checking and 0 otherwise.
+
+## When one dongle hops between bands (#118)
+
+Roast Command can tune the dongle between 915 MHz (the TP-829B) and 433.92 MHz (the TP-08S and TP-07S). While it is on
+one band it hears nothing on the other, so each transmitter is heard in bursts: about one packet a minute on a 60 second
+cycle for the 433 MHz probes, instead of one every 12 seconds. A survey of a hopping capture therefore shows long gaps and
+"lost" packets that are the hop, not the air. Keep the two apart:
+
+1. Survey each band on its own, with no hopping, for signal and overlaps: first 433.92 MHz alone, then 915 MHz alone
+   with the `-f 915M -s 250k` command above.
+2. Record one capture with hopping on, as the final check that the probes still arrive often enough. Read its gaps
+   against the hop cycle, not against the 12 second normal gap. The app's weak limit of 90 seconds (#93) leaves
+   only 30 seconds over a 60 second cycle.
+3. Two bands cannot collide with each other. The "Overlaps" count only means something between transmitters on the
+   same band.
+
+A second dongle, one per band (#119), would avoid the hop and keep both bands listening all the time.
 
 ## Things that are not covered
 
