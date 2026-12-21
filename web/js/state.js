@@ -6,7 +6,11 @@
 //
 // view = { state, series: {probe_id: [[ms, temp_f], ...]}, notices: [...], conn, mode,
 //          canControl, key, now() }
-import { T } from './util.js';
+//
+// Several cooks (docs/VIEW_STATE.md "Several cooks"): a page opened with ?cook=<id> follows that cook.
+// Without it, it follows the only active cook, as before; once two are active the server sends the
+// list of cooks and closes the socket, and the page goes to the overview (cooks.html).
+import { T, esc, withKey } from './util.js';
 
 const q = new URLSearchParams(location.search);
 if (q.get('key')) {
@@ -18,12 +22,14 @@ if (q.get('key')) {
 export const KEY = sessionStorage.getItem('roastKey') || '';
 export const FIXTURE = q.get('fixture') === '1';
 export const PLAY = FIXTURE && q.get('play') === '1';
+// the cook this page follows; '' = the only active cook
+export const COOK = q.get('cook') || '';
 const PLAY_SPEED = Math.max(1, parseFloat(q.get('speed')) || 600);
 
 const subs = new Set();
 const view = {
   state: null, series: {}, roles: {}, notices: [], conn: 'connecting', mode: FIXTURE ? (PLAY ? 'play' : 'fixture') : 'live',
-  key: KEY, get canControl() { return !!(this.state && this.state.can_control); },
+  key: KEY, cookId: COOK, overview: null, get canControl() { return !!(this.state && this.state.can_control); },
   lastMsgAt: 0, lastReadingAt: 0,
   // server clock now, ticking locally at state.speed
   now() {
@@ -63,14 +69,36 @@ function handle(msg) {
     case 'snapshot': setState(msg.state, true); emit('snapshot'); break;
     case 'state': setState(msg.state, false); emit('state'); break;
     case 'readings': addReadings(msg.readings || []); emit('readings'); break;
+    case 'cooks': sentAway = true; break;   // the socket closes next; see ws.onclose
     case 'notice':
       view.notices = view.notices.filter(n => n.id !== msg.id);
-      view.notices.push({ ...msg, rx: Date.now() });
+      view.notices.push({ ...msg, rx: Date.now(), other: isOther(msg) });
       if (view.notices.length > 40) view.notices.shift();
       emit('notice'); break;
     default: break;
   }
 }
+
+// A notice about another cook than the one on this page (notices from every cook reach every page).
+function isOther(n) {
+  const mine = view.state ? view.state.cook_id : COOK;
+  return !!n.cook_id && !!mine && n.cook_id !== mine;
+}
+// Link to a cook's page of the same kind as this one (dashboard or phone).
+export function cookHref(cookId) {
+  const page = /phone\.html$/.test(location.pathname) ? 'phone.html' : './';
+  return withKey(page + '?cook=' + encodeURIComponent(cookId));
+}
+// Notice text as HTML; a notice about another cook starts with that cook's name, linked to its page.
+export function noticeHtml(n) {
+  if (!n.other) return esc(n.text);
+  return `<a class="othercook" href="${esc(cookHref(n.cook_id))}">${esc(n.cook_name || n.cook_id)}</a>: ${esc(n.text)}`;
+}
+// The same as plain text, for places that cannot hold a link.
+export const noticeText = n => (n.other ? (n.cook_name || n.cook_id) + ': ' : '') + n.text;
+
+// The overview page lists every cook. Pages go there when the server says they must pick one.
+export function toOverview() { location.href = withKey('cooks.html'); }
 
 // Local notices (command results, connection) share the notices list.
 export function localNotice(level, text) {
@@ -80,19 +108,45 @@ export function localNotice(level, text) {
 function setConn(c) { if (view.conn !== c) { view.conn = c; emit('conn'); } }
 
 // ---------------------------------------------------------------- live
-let ws = null, backoff = 1000;
+let ws = null, backoff = 1000, sentAway = false, onCooks = toOverview;
 function connect() {
-  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws' + (KEY ? '?key=' + encodeURIComponent(KEY) : '');
+  const p = new URLSearchParams();
+  if (KEY) p.set('key', KEY);
+  if (COOK) p.set('cook', COOK);
+  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws' + (p.toString() ? '?' + p : '');
   try { ws = new WebSocket(url); } catch (e) { retry(); return; }
   ws.onopen = () => { backoff = 1000; setConn('live'); };
   ws.onmessage = ev => { try { handle(JSON.parse(ev.data)); } catch (e) { console.error('bad message', e); } };
-  ws.onclose = () => { ws = null; retry(); };
+  ws.onclose = ev => {
+    ws = null;
+    // 4409: several cooks and this page named none; 4404: this cook is not active (closed, or a wrong id)
+    if (sentAway || ev.code === 4409 || ev.code === 4404) { sentAway = false; onCooks(ev.code); return; }
+    retry();
+  };
   ws.onerror = () => { try { ws && ws.close(); } catch (e) { /* ignore */ } };
 }
 function retry() {
   setConn('lost');
   setTimeout(connect, backoff);
   backoff = Math.min(15000, backoff * 2);
+}
+
+// ---------------------------------------------------------------- overview
+// GET /api/overview (fixture: fixtures/overview.json): every active cook, resumable cooks and probes.
+export async function getOverview() {
+  const r = await fetch(FIXTURE ? 'fixtures/overview.json' : '/api/overview', { headers: KEY ? { 'X-Roast-Key': KEY } : {} });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+// Keep view.overview fresh (for the "all cooks" link and cook names); emits 'cooks'.
+let watching = false;
+export function watchCooks(everyMs = 30000) {
+  if (watching) return; watching = true;
+  const once = async () => {
+    try { view.overview = await getOverview(); emit('cooks'); } catch (e) { /* server busy or gone: try later */ }
+  };
+  once();
+  if (!FIXTURE) setInterval(once, everyMs);
 }
 
 // ---------------------------------------------------------------- fixtures
@@ -123,8 +177,10 @@ let started = false;
 export const store = {
   view,
   subscribe(fn) { subs.add(fn); if (view.state) fn(view, 'snapshot'); return () => subs.delete(fn); },
-  start() {
+  // opts.onCooks(code): what to do when the server says to pick a cook (default: go to the overview)
+  start(opts = {}) {
     if (started) return; started = true;
+    if (opts.onCooks) onCooks = opts.onCooks;
     if (FIXTURE) fixture().catch(e => { console.error(e); setConn('lost'); });
     else connect();
   },

@@ -1,5 +1,6 @@
 // Commands: POST /api/command etc. with X-Roast-Key (docs/VIEW_STATE.md "Commands").
-import { KEY, FIXTURE, store, localNotice } from './state.js';
+// A page opened with ?cook=<id> sends its commands to that cook (/api/cooks/<id>/command).
+import { KEY, FIXTURE, COOK, store, localNotice, toOverview } from './state.js';
 import { esc } from './util.js';
 import { silence } from './alerts.js';
 
@@ -18,6 +19,7 @@ async function post(path, body) {
     try { j = await r.json(); } catch (e) { /* non-JSON */ }
     if (!j) j = { ok: r.ok, message: r.ok ? 'ok' : `HTTP ${r.status}` };
     if (!r.ok && j.ok == null) j.ok = false;
+    j.status = r.status;
     // the server pushes its own warn notice for failed commands; only report transport errors here
     return j;
   } catch (e) {
@@ -33,7 +35,12 @@ export function command(cmd, args = {}, t = null) {
     const d = new Date(t), o = -d.getTimezoneOffset(), p = n => String(Math.floor(Math.abs(n))).padStart(2, '0');
     iso = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${o >= 0 ? '+' : '-'}${p(o / 60)}:${p(o % 60)}`;
   }
-  return post('/api/command', { cmd, args, t: iso });
+  const path = COOK ? `/api/cooks/${encodeURIComponent(COOK)}/command` : '/api/command';
+  return post(path, { cmd, args, t: iso }).then(r => {
+    // 409: several cooks are active and this page named none; 404: this cook is no longer active
+    if (r.status === 409 || (COOK && r.status === 404)) toOverview();
+    return r;
+  });
 }
 export const startCook = body => post('/api/cook', body);
 
@@ -59,6 +66,9 @@ export function bindRelinkButtons(el) {
   });
 }
 export const resumeCook = cookId => post('/api/cook/resume', cookId ? { cook_id: cookId } : {});
+export const closeCook = cookId => post(`/api/cooks/${encodeURIComponent(cookId)}/close`, {});
+// action: 'move' | 'share' | 'remove' (cook_id null with remove: from every cook)
+export const assignProbe = (probeId, cookId, action) => post('/api/probes/assign', { probe_id: probeId, cook_id: cookId, action });
 
 // Cook profiles and their defaults: {default, profiles: [...]} (roastcmd/profiles.py catalog()).
 export async function getProfiles() {

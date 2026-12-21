@@ -32,8 +32,9 @@ forecast schedule, so a slow forecast for one never delays the other (`docs/VIEW
 "Several cooks"). `GET /api/overview` lists the active cooks; `POST /api/cooks/{id}/close` stops
 holding one without changing its files.
 
-Today's pages do not take a cook id yet. They work as before while one cook is active. With two,
-their requests get a 409 listing the cook ids, and the pages show nothing until one cook is closed.
+The dashboard and phone pages take a cook id (`/?cook=<id>`, `/phone.html?cook=<id>`). Opened without
+one they work as before while one cook is active; with two they go to the overview, `/cooks.html`,
+which links to each cook's pages. The setup page picks the new cook's probes when other cooks are running.
 
 ### One radio, probes assigned to cooks
 
@@ -183,7 +184,8 @@ At startup the server prints:
 
 Open the control URL on the device you will command from (the laptop or your phone). Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
-`--key` to fix it. Pages: `/` command center, `/setup.html`, `/phone.html`, `/assets/...`.
+`--key` to fix it. Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
+`/assets/...`.
 
 ## Phones on the LAN, and Windows Firewall
 
