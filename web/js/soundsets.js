@@ -5,6 +5,8 @@
 // Each set has info(ctx, out), warn(ctx, out) and alarm(ctx, out); `out` is the node to feed. Sets are
 // level-matched (see TRIM_DB) so switching sets doesn't change how loud an alarm is. The choice is kept
 // in localStorage and made on sounds.html until the settings panel exists.
+import { gain } from './prefs.js';
+
 
 function env(ctx, g, t, peak, attack, dur) {
   g.gain.setValueAtTime(0, t);
@@ -128,7 +130,7 @@ export function play(ctx, level, set = currentSet()) {
   let out = ctx.destination;
   if (set !== 'plain') { if (!buses.has(ctx)) buses.set(ctx, echoBus(ctx)); out = buses.get(ctx); }
   const trim = (TRIM_DB[set] || [0, 0, 0])[['info', 'warn', 'alarm'].indexOf(level)] || 0;
-  const g = ctx.createGain(); g.gain.value = 10 ** (trim / 20); g.connect(out);
+  const g = ctx.createGain(); g.gain.value = 10 ** (trim / 20) * gain(level); g.connect(out);
   if (!bursts.has(ctx)) bursts.set(ctx, new Set());
   const live = bursts.get(ctx); live.add(g);
   setTimeout(() => live.delete(g), 5000);   // longest phrase plus its echo

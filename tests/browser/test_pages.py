@@ -309,6 +309,174 @@ def test_open_plan_follows_changes(browser, site):
     # the cook ends: nothing to show
     _change(page, "st.cook_id = null")
     assert not page.is_visible("dialog.plan") and not page.is_visible("#plan")
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("index.html", 1280, 800), ("phone.html", 390, 844)])
+def test_settings_panel_opens_saves_and_closes(browser, site, page_name, w, h):
+    page, problems = _open(browser, site, page_name, w, h)
+    assert page.is_hidden(".set-wrap")
+    # the key is on screen, not pushed off the header
+    assert page.locator(".cog").bounding_box()["x"] + page.locator(".cog").bounding_box()["width"] <= w
+    page.click(".cog")
+    assert page.is_visible(".set-wrap")
+    # the panel fits the screen on a phone
+    box = page.locator(".set-panel").bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= w
+    # a choice is saved in this browser and survives a reload
+    page.locator("input[aria-label='Info makes a sound']").check()
+    page.locator("input[aria-label='Volume']").fill("40")
+    page.keyboard.press("Escape")
+    assert page.is_hidden(".set-wrap")
+    saved = page.evaluate("JSON.parse(localStorage.getItem('rc-settings'))")
+    assert saved["levels"]["info"] is True and saved["volume"] == 40
+    page.reload()
+    page.wait_for_timeout(1500)
+    page.click(".cog")
+    assert page.locator("input[aria-label='Info makes a sound']").is_checked()
+    # the keys in the header still fit on a phone
+    if w == 390:
+        assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_settings_ignore_a_hand_edited_value(browser, site):
+    page = browser.new_page(viewport={"width": 1512, "height": 860})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    page.add_init_script("localStorage.setItem('rc-settings', '{\"volume\":\"loud\",\"levels\":5,\"vibrate\":\"yes\"}')")
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(1500)
+    page.click(".cog")
+    assert page.locator("input[aria-label='Volume']").input_value() == "80"   # the default
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_header_keys_stay_on_screen_with_a_wider_font(browser, site):
+    """CI has no Bahnschrift, so its header text is wider than on the developer machines."""
+    page = browser.new_page(viewport={"width": 1512, "height": 860})
+    page.goto(f"{site}/index.html?fixture=1")
+    page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
+    page.wait_for_timeout(1500)
+    box = page.locator(".cog").bounding_box()
+    assert box["x"] + box["width"] <= 1512
+    assert page.evaluate("document.querySelector('header.top').scrollWidth <= document.querySelector('header.top').clientWidth")
+    page.close()
+
+
+def _with_settings(browser, site, raw, w=1512, h=860):
+    page = browser.new_page(viewport={"width": w, "height": h})
+    page.add_init_script(f"localStorage.setItem('rc-settings', {json.dumps(raw)})")
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(1500)
+    return page
+
+
+def test_a_setting_never_silences_the_alarm(browser, site):
+    page = _with_settings(browser, site, '{"volume":0,"levels":{"alarm":false}}')
+    # the alarm has a floor and no switch; the other levels still follow the volume
+    assert page.evaluate("import('/js/prefs.js').then(m => [m.gain('alarm'), m.gain('warn'), m.prefs.levels.alarm])") == [0.09, 0, None]
+    page.click(".cog")
+    assert page.locator("input[aria-label='Alarm makes a sound']").count() == 0
+    page.close()
+
+
+@pytest.mark.parametrize("raw,volume,warn", [
+    ('{"volume":null}', 80, True), ('{"volume":0}', 0, True), ('{"volume":""}', 80, True), ('{"volume":false}', 80, True),
+    ('{"levels":{"warn":null}}', 80, True), ('{"levels":{"warn":0}}', 80, True), ('{"levels":{"warn":"no"}}', 80, True),
+    ('{"levels":{"warn":false}}', 80, False),
+])
+def test_prefs_keep_only_values_of_the_right_type(browser, site, raw, volume, warn):
+    page = _with_settings(browser, site, raw)
+    assert page.evaluate("import('/js/prefs.js').then(m => [m.prefs.volume, m.prefs.levels.warn])") == [volume, warn]
+    page.close()
+
+
+@pytest.mark.parametrize("w", [1280, 1512])
+@pytest.mark.parametrize("wide_font", [False, True])
+def test_header_keeps_warning_chips_whole(browser, site, w, wide_font):
+    page, _ = _open(browser, site, "index.html", w, 800)
+    if wide_font:   # CI has no Bahnschrift: the fallback font is wider
+        page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
+        page.wait_for_timeout(300)
+    page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"a\">RADIO STOP</span><span class=\"w\">PROBE STALE ×1</span><span class=\"w\">DATA STALE</span>')")
+    chips = page.locator("#ann span.w, #ann span.a")
+    assert chips.count() == 3
+    for i in range(3):
+        chip = chips.nth(i)
+        assert chip.is_visible()
+        assert chip.evaluate("e => e.scrollWidth <= e.clientWidth"), chip.inner_text()
+        assert chip.evaluate("e => { const a = document.getElementById('ann').getBoundingClientRect(), r = e.getBoundingClientRect(); return r.left >= a.left - 1 && r.right <= a.right + 1 && r.top >= a.top - 1 && r.bottom <= a.bottom + 1; }"), chip.inner_text()
+    # the cook name keeps some width: with two cooks it is how you tell the dashboards apart
+    assert page.locator("#mission").bounding_box()["width"] >= 100
+    # nothing is pushed off the screen: the keys and the page both still fit
+    assert page.evaluate("document.documentElement.scrollWidth") <= w
+    assert page.locator(".cog").bounding_box()["x"] + page.locator(".cog").bounding_box()["width"] <= w
+    page.close()
+
+
+def test_speaker_key_says_when_only_the_alarm_sounds(browser, site):
+    for saved, why in (('{"volume":0}', "volume is 0"), ('{"levels":{"warn":false}}', "warnings are switched off")):
+        page = _with_settings(browser, site, saved)
+        page.click("header.top .snd")   # first tap: the page may now play sound
+        page.wait_for_timeout(500)
+        if page.evaluate("document.querySelector('header.top .snd').classList.contains('snd-ask')"):
+            page.close()
+            pytest.skip("this browser would not start audio")
+        label = page.get_attribute("header.top .snd", "aria-label")
+        assert "only the alarm sounds" in label and why in label, label
+        assert page.get_attribute("header.top .snd", "title") == label
+        # amber like the "tap to enable" key, not the green of a key that plays everything
+        amber = page.evaluate("""() => { const t = document.createElement('i'); t.style.color = 'var(--warn)'; document.body.append(t);
+          const c = getComputedStyle(t).color; t.remove(); return [c, getComputedStyle(document.querySelector('header.top .snd')).color]; }""")
+        assert amber[0] == amber[1], amber
+        # changing it in the settings updates the key without a reload
+        page.click(".cog")
+        page.locator("input[aria-label='Volume']").fill("60")
+        page.locator("input[aria-label='Warning makes a sound']").check()
+        assert page.get_attribute("header.top .snd", "aria-label").startswith("Sound on. Alerts play a sound.")
+        page.close()
+
+
+def test_sound_switch_agrees_with_the_key_before_the_first_tap(browser, site):
+    page = _with_settings(browser, site, "{}")
+    assert "not enabled" in page.get_attribute("header.top .snd", "aria-label")
+    page.evaluate("document.querySelector('.cog').click()")   # a pointer press would unlock the audio first
+    assert not page.locator("input[aria-label='Sound on']").is_checked()
+    page.close()
+
+
+def test_alarm_note_says_the_sound_switch_applies(browser, site):
+    page = _with_settings(browser, site, "{}")
+    page.click(".cog")
+    note = page.locator(".set-note", has_text="alarm").inner_text()
+    assert note == "An alarm always shows its banner. It sounds unless Sound is off."
+    page.close()
+
+
+def test_sound_toggle_keeps_keyboard_focus(browser, site):
+    page, _ = _open(browser, site, "index.html", 1512, 860)
+    page.click(".cog")
+    box = page.locator("input[aria-label='Sound on']")
+    box.focus()
+    page.keyboard.press("Space")
+    page.wait_for_timeout(500)
+    assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "Sound on"
+    page.close()
+
+
+def test_settings_panel_is_a_dialog_that_traps_tab_and_labels_rows(browser, site):
+    page, _ = _open(browser, site, "index.html", 1512, 860)
+    page.click(".cog")
+    assert page.locator(".set-panel[role=dialog]").count() == 1
+    for _ in range(40):
+        page.keyboard.press("Tab")
+        assert page.evaluate("!!document.activeElement.closest('.set-panel')")
+    # tapping the name ticks the box
+    before = page.locator("input[aria-label='Info makes a sound']").is_checked()
+    page.locator(".set-row b", has_text="Info").click()
+    assert page.locator("input[aria-label='Info makes a sound']").is_checked() != before
     page.close()
 
 

@@ -109,7 +109,7 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     "cook_id": str|null, "cook_name": str|null}`
     for radio relinks, dropouts, a stopped radio, command errors and similar, and the pull
     alerts from `roastcmd/alerts.py` (warn about 15 and 5 min before the forecast pull, alarm
-    when the coolest meat probe reaches the pull temperature). Pages play a chime for `warn`
+    when the coolest meat probe reaches the pull temperature). Pages play a chime for `warn` (unless turned off in the settings)
     and a repeating alarm for `alarm` (`web/js/alerts.js`); `level` is the contract for that.
     Notices from **every** cook go to **every** socket, so an alarm for one cook shows on the
     other's pages: `cook_id` and `cook_name` say which cook it is about (null: about none, e.g.

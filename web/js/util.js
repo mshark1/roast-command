@@ -2,6 +2,12 @@
 export const MIN = 60000;
 export const T = s => (s == null ? null : new Date(s).getTime());
 export const $ = id => document.getElementById(id);
+// The header keys of several features share one container so they wrap together as a group on a narrow phone.
+export function keyGroup(mount) {
+  let g = mount.querySelector(':scope > .keys');
+  if (!g) { g = document.createElement('span'); g.className = 'keys'; mount.append(g); }
+  return g;
+}
 export const p2 = n => String(n).padStart(2, '0');
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const hm = ms => { if (ms == null || isNaN(ms)) return '--'; const d = new Date(ms); return (d.getHours() % 12 || 12) + ':' + p2(d.getMinutes()); };
