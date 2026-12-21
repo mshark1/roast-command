@@ -187,6 +187,16 @@ def test_dedupe_after_window_kept(pm):
     assert parse_line(line, pm, deduper=d, received_at=t0 + timedelta(seconds=14))
 
 
+def test_dedupe_steady_value_faster_than_window_still_gets_through(pm):
+    # Issue #111: a steady value repeated every 3 s must not be dropped forever.
+    d = Deduper(window_s=4)
+    t0 = datetime(2026, 12, 24, 14, 0, tzinfo=timezone.utc)
+    line = TP12_LINE.replace('"time" : "2026-12-24 14:00:01", ', "")
+    kept = [s for s in range(0, 180, 3)
+            if parse_line(line, pm, deduper=d, received_at=t0 + timedelta(seconds=s))]
+    assert kept == list(range(0, 180, 6))  # one reading per window: 0, 6, 12, ...
+
+
 def test_dedupe_is_per_device(pm):
     d = Deduper(window_s=4)
     assert parse_line(TP12_LINE, pm, deduper=d)

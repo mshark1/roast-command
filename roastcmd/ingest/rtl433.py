@@ -376,21 +376,27 @@ class Deduper:
     ThermoPro transmitters send each measurement as a burst of repeated rows; rtl_433 usually
     reports one event per burst but can report several (split bursts, multipath, a second
     receiver). A changed temperature is never treated as a duplicate.
+
+    The window is measured from the copy that was let through, not from the latest repeat, so a
+    transmitter that sends a steady value more often than every ``window_s`` still gets a
+    reading through at least once per window.
     """
 
     def __init__(self, window_s: float = DEFAULT_DEDUPE_WINDOW_S):
         self.window_s = window_s
-        self._last: dict[tuple[Any, ...], tuple[tuple[Any, ...], float]] = {}
+        # device -> (payload, time of the last copy let through)
+        self._kept: dict[tuple[Any, ...], tuple[tuple[Any, ...], float]] = {}
 
     def is_duplicate(self, msg: DeviceMessage, t: datetime) -> bool:
         payload = tuple(sorted(msg.temps_c.items()))
         ts = t.timestamp()
-        prev = self._last.get(msg.device_key)
-        self._last[msg.device_key] = (payload, ts)
-        if prev is None:
-            return False
-        prev_payload, prev_ts = prev
-        return prev_payload == payload and 0 <= ts - prev_ts <= self.window_s
+        prev = self._kept.get(msg.device_key)
+        if prev is not None:
+            prev_payload, prev_ts = prev
+            if prev_payload == payload and 0 <= ts - prev_ts <= self.window_s:
+                return True
+        self._kept[msg.device_key] = (payload, ts)
+        return False
 
 
 def message_to_readings(
