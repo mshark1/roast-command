@@ -1,13 +1,13 @@
 // Phone status view (mock-up mobile.html) on the shared data layer. Read-only unless the key grants control.
-import { store } from './state.js';
-import { command, relinkButtons, bindRelinkButtons } from './commands.js';
+import { store, COOK, noticeHtml, watchCooks } from './state.js';
+import { command, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
 import { initAlerts, soundApi } from './alerts.js';
 import { initSettings } from './settings.js';
 import { initWake } from './wake.js';
 import { MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 
 const V = store.view, C = cssVar;
-$('setupLink').href = withKey('setup.html');
+$('setupLink').href = withKey('setup.html'); $('cooksLink').href = withKey('cooks.html');
 
 function derive() {
   const st = V.state, P = st.prediction || {}, plan = st.plan || {}, roast = st.roast || {};
@@ -35,12 +35,14 @@ const NEXT = { setup: ['in', 'Roast is in · oven on'], low_roast: ['pull', 'Pul
 function render() {
   const st = V.state;
   $('lost').hidden = V.conn !== 'lost';
+  const nc = (V.overview?.cooks || []).length; $('cooksLink').hidden = !(COOK || nc > 1);
   $('live').classList.toggle('off', V.conn === 'lost');
   if (!st) return;
   $('nocook').hidden = !!st.cook_id; $('main').hidden = !st.cook_id;
   $('foot').textContent = V.mode === 'live' ? (st.can_control ? 'Live · control enabled' : 'Live · view only') : V.mode === 'play' ? 'Fixture replay' : 'Fixture data';
   if (!st.cook_id) return;
   const d = derive(), { P, plan, roast } = d;
+  $('cookName').textContent = st.cook_name || ''; $('cookName').hidden = !st.cook_name;
   $('chip').textContent = phaseName(st) + (st.oven_setpoint_f != null ? ' · ' + f0(st.oven_setpoint_f) + '°F' : '');
   $('countL').textContent = target(d)[0];
   $('pa').innerHTML = d.phase === 'low_roast' || d.phase === 'setup' ? `Pull at ${ampm(d.pull)} <span>at ${f0(plan.pull_temp_f)}°F</span>` : d.phase === 'done' ? 'Carve and enjoy' : `Pulled ${ampm(d.pt.actual.rest)}${st.peak_temp_f != null ? ` <span>· expected peak ${f1(st.peak_temp_f)}°F</span>` : ''}`;
@@ -65,7 +67,8 @@ function render() {
   sv += `<path d="${FACE}" fill="none" stroke="#5a2f17" stroke-width="4"/>${roast.bone_in !== false ? '<ellipse cx="124" cy="96" rx="12" ry="7" fill="#efe4cc"/>' : ''}<circle cx="82" cy="64" r="4" fill="${C('--p1')}" stroke="#0b0e12" stroke-width="2"/>`;
   $('slice').innerHTML = sv;
   // alarm
-  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(esc).concat(V.notices.filter(n => n.level === 'alarm' && !n.answered && Date.now() - n.rx < 15 * 60000).map(n => esc(n.text) + relinkButtons(n, st.can_control)));
+  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(esc).concat(V.notices.filter(n => n.level === 'alarm' && !n.relink && Date.now() - n.rx < 15 * 60000).map(noticeHtml))
+    .concat(relinkQuestions(st).map(q => esc(q.text) + relinkButtons(q, st.can_control)));
   $('alarm').innerHTML = alarms.map(a => `<div class="alarm">${a}</div>`).join('');
   renderNext(d);
   // probes
@@ -157,5 +160,6 @@ new ResizeObserver(() => { if (V.state && V.state.cook_id) draw(derive()); }).ob
 initWake(store, { mount: document.querySelectorAll('.ph .bar')[1] });
 initAlerts(store, { mount: document.querySelectorAll('.ph .bar')[1], group: true });
 initSettings({ mount: document.querySelectorAll('.ph .bar')[1], group: true, sound: soundApi });
+watchCooks();
 bindRelinkButtons($('alarm'));
 store.start();

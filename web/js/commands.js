@@ -1,5 +1,6 @@
 // Commands: POST /api/command etc. with X-Roast-Key (docs/VIEW_STATE.md "Commands").
-import { KEY, FIXTURE, store, localNotice } from './state.js';
+// A page opened with ?cook=<id> sends its commands to that cook (/api/cooks/<id>/command).
+import { KEY, FIXTURE, COOK, store, localNotice, toOverview } from './state.js';
 import { esc } from './util.js';
 import { silence } from './alerts.js';
 
@@ -18,6 +19,7 @@ async function post(path, body) {
     try { j = await r.json(); } catch (e) { /* non-JSON */ }
     if (!j) j = { ok: r.ok, message: r.ok ? 'ok' : `HTTP ${r.status}` };
     if (!r.ok && j.ok == null) j.ok = false;
+    j.status = r.status;
     // the server pushes its own warn notice for failed commands; only report transport errors here
     return j;
   } catch (e) {
@@ -33,30 +35,40 @@ export function command(cmd, args = {}, t = null) {
     const d = new Date(t), o = -d.getTimezoneOffset(), p = n => String(Math.floor(Math.abs(n))).padStart(2, '0');
     iso = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${o >= 0 ? '+' : '-'}${p(o / 60)}:${p(o % 60)}`;
   }
-  return post('/api/command', { cmd, args, t: iso });
+  const path = COOK ? `/api/cooks/${encodeURIComponent(COOK)}/command` : '/api/command';
+  return post(path, { cmd, args, t: iso }).then(r => {
+    // 409: several cooks are active and this page named none; 404: this cook is no longer active
+    if (r.status === 409 || (COOK && r.status === 404)) toOverview();
+    return r;
+  });
 }
 export const startCook = body => post('/api/cook', body);
 
 // After a battery change the radio asks before following a new transmitter id: an alarm notice
-// with `relink` {model, old_id, new_id} (docs/VIEW_STATE.md). These add its two answer buttons.
-export function relinkButtons(n, canControl) {
-  if (!n.relink || n.answered || !canControl) return '';
-  const b = (ok, label) => `<button type="button" class="relink-btn" data-nid="${esc(n.id)}" data-ok="${ok}">${label}</button>`;
+// with `relink` {model, old_id, new_id}, and the open question in State `radio.relink`
+// (docs/VIEW_STATE.md). Pages show the questions from State, so a reloaded page still has them
+// and two cooks' pages show one question once; these add its two answer buttons.
+export function relinkQuestions(st) { return (st && st.radio && st.radio.relink) || []; }
+export function relinkButtons(q, canControl) {
+  if (!canControl) return '';
+  const b = (ok, label) => `<button type="button" class="relink-btn" data-model="${esc(q.model)}" data-old="${esc(q.old_id)}" data-new="${esc(q.new_id)}" data-ok="${ok}">${label}</button>`;
   return `<span class="relink">${b(1, 'Accept')}${b(0, 'Not mine')}</span>`;
 }
 export function bindRelinkButtons(el) {
   el.addEventListener('click', async e => {
     const btn = e.target.closest('.relink-btn');
     if (!btn) return;
-    const n = store.view.notices.find(x => x.id === btn.dataset.nid);
-    if (!n || !n.relink) return;
-    el.querySelectorAll(`.relink-btn[data-nid="${CSS.escape(n.id)}"]`).forEach(x => { x.disabled = true; });
-    const j = await post('/api/radio/relink', { ...n.relink, accept: btn.dataset.ok === '1' });
-    if (j.ok) { n.answered = true; silence(); }
+    const { model, old: old_id, new: new_id } = btn.dataset;
+    el.querySelectorAll('.relink-btn').forEach(x => { if (x.dataset.new === new_id && x.dataset.model === model) x.disabled = true; });
+    const j = await post('/api/radio/relink', { model, old_id, new_id, accept: btn.dataset.ok === '1' });
+    if (j.ok) silence();
     localNotice(j.ok ? 'info' : 'warn', j.message || (j.ok ? 'answered' : 'not answered'));
   });
 }
 export const resumeCook = cookId => post('/api/cook/resume', cookId ? { cook_id: cookId } : {});
+export const closeCook = cookId => post(`/api/cooks/${encodeURIComponent(cookId)}/close`, {});
+// action: 'move' | 'share' | 'remove' (cook_id null with remove: from every cook)
+export const assignProbe = (probeId, cookId, action) => post('/api/probes/assign', { probe_id: probeId, cook_id: cookId, action });
 
 // Cook profiles and their defaults: {default, profiles: [...]} (roastcmd/profiles.py catalog()).
 export async function getProfiles() {

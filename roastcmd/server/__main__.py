@@ -34,6 +34,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--speed", type=float, default=60.0, help="demo/replay time multiplier")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--loop", action="store_true", help="demo/replay: start over after done")
+    ap.add_argument("--cooks", type=int, choices=(1, 2), default=1,
+                    help="demo: how many simulated cooks, on one clock (2: a rib roast and a top loin)")
+    ap.add_argument("--shared-oven", action="store_true",
+                    help="demo with --cooks 2: both cooks in one oven, sharing its air probe")
     ap.add_argument("--resume", nargs="*", metavar="COOK_ID",
                     help="resume these cooks (default: the most recent one)")
     ap.add_argument("--ask-resume", action="store_true",
@@ -44,6 +48,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--data", help="cooks directory (default data/cooks; replay reads from it; demo writes to a temp dir unless given)")
     ap.add_argument("--key", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
+    if a.cooks != 1 and not a.demo:
+        ap.error("--cooks is for --demo")
+    if a.shared_oven and a.cooks < 2:
+        ap.error("--shared-oven needs --demo --cooks 2")
     try:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
     except Exception:
@@ -57,11 +65,13 @@ def main(argv: list[str] | None = None) -> int:
 
     import uvicorn
     if a.demo or a.replay:
-        from .demo import demo_driver, replay_driver
+        from .demo import demo_driver, multi_demo_driver, replay_driver
         tmp = tempfile.mkdtemp(prefix="roastcmd-")
         store = CookStore(a.data if a.demo and a.data else tmp)
         hub = Hub(store, mode="demo" if a.demo else "replay", key=a.key)
-        if a.demo:
+        if a.demo and a.cooks > 1:
+            hub.driver = multi_demo_driver(hub, store, a.seed, a.speed, a.loop, a.shared_oven)
+        elif a.demo:
             hub.driver = demo_driver(hub, store, a.seed, a.speed, a.loop)
         else:
             hub.driver = replay_driver(hub, store, CookStore(a.data), a.replay, a.speed, a.probes, a.loop)

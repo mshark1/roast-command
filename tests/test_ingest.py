@@ -358,6 +358,32 @@ def test_build_probe_map_interactive():
                    ("deep", ProbeRole.MEAT, 2, "center")]
 
 
+def test_build_probe_map_asks_again_for_a_name_already_used():
+    """Two transmitters of one model (two ovens): typing rib-1 twice must not save two rib-1s."""
+    table = DiscoveryTable()
+    src = Rtl433Source(ProbeMap(), input_stream=io.StringIO(TP12_LINE + "\n" + TP11_LINE + "\n"))
+    for msg, t in src.iter_messages():
+        table.add(msg, t)
+    said = []
+    answers = iter([
+        "air-rib", "", "oven air",     # TP11
+        "rib-1", "", "",               # TP12 probe 1
+        "rib-1", "air-rib", "rib-2", "", "",   # TP12 probe 2: two names already used, then a new one
+    ])
+    pm = build_probe_map(table, interactive=True, ask=lambda _: next(answers), say=said.append)
+    assert [a.probe_id for a in pm.assignments] == ["air-rib", "rib-1", "rib-2"]
+    assert sum("already used" in x for x in said) == 2
+
+
+def test_probe_map_with_a_name_used_twice_is_refused(tmp_path, pm):
+    d = pm.to_dict()
+    d["probes"][1]["probe_id"] = d["probes"][0]["probe_id"]
+    f = tmp_path / "probes.json"
+    f.write_text(json.dumps(d), encoding="utf-8")
+    with pytest.raises(ValueError, match="'tp08s-1' is used twice"):
+        ProbeMap.load(f)
+
+
 def test_discover_cli_replay_auto(tmp_path, capsys):
     out = tmp_path / "probes.json"
     rc = rtl433.main(["discover", "--input", str(SESSION), "--auto", "--seconds", "5",

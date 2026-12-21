@@ -192,12 +192,12 @@ class Session:
         self.core = CookSession(store, cid, eng)
         self.core.add_listener(self._on_event)
         self._stop = threading.Event()
+        self.radio = None  # radio.RadioService, with --radio
 
     store = property(lambda self: self.core.store)
     cid = property(lambda self: self.core.cid)
     eng = property(lambda self: self.core.eng)
     lock = property(lambda self: self.core.lock)
-    radio = property(lambda self: self.core.radio)
     undo_stack = property(lambda self: self.core.undo_stack)
 
     # ------------------------------------------------------------------ radio
@@ -213,11 +213,17 @@ class Session:
         self.core.ingest_reading(r)
 
     def start_radio(self, exe: str, probes_path: str, refresh_min: float, gain: float | None = None) -> bool:
+        from .radio import RadioService, radio_dir
+        radio = RadioService(exe, probes_path, gain, folder=radio_dir(self.store),
+                             notice=lambda text, level, **_: self.core.notice(text, level))
+        roles, labels = radio.roles(), radio.labels()   # the CLI's one cook holds every probe
         try:
-            probes = self.core.start_radio(exe, probes_path, gain)
+            probes = radio.start(self.core.ingest_reading, on_watch=self.core.check_probes)
         except RadioError as e:
             print(f"  ! radio: {e}")
             return False
+        self.radio = radio
+        self.core.expect_probes(roles, labels, radio.started)
         threading.Thread(target=self._refresh, args=(refresh_min,), daemon=True,
                          name="radio-refresh").start()
         print(f"  radio on: {', '.join(f'{p} ({r})' for p, r in probes)}. "
@@ -227,7 +233,7 @@ class Session:
     def _refresh(self, refresh_min: float) -> None:
         last_print = time.monotonic()
         while not self._stop.wait(20):
-            if not self.core.radio_running:
+            if not self.radio.running:
                 return
             if refresh_min > 0 and time.monotonic() - last_print >= refresh_min * 60:
                 last_print = time.monotonic()
@@ -252,7 +258,8 @@ class Session:
 
     def stop_radio(self) -> None:
         self._stop.set()
-        self.core.stop_radio()
+        if self.radio is not None:
+            self.radio.stop()
 
     def current_phase(self, t: datetime) -> Phase:
         return self.eng.phase_at(t)
@@ -356,7 +363,9 @@ class Session:
                 if answer not in ("yes", "y", "no", "n"):
                     raise ValueError("usage: relink yes | relink no [new id]")
                 new_id = args[1] if len(args) > 1 else None
-                print("  " + self.core.answer_relink(answer.startswith("y"), new_id=new_id))
+                if self.radio is None:
+                    raise LookupError("the radio is off (start with --radio)")
+                print("  " + self.radio.answer_relink(answer.startswith("y"), new_id=new_id))
                 return True
             elif cmd == "plan":
                 self.show_plan(now)

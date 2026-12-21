@@ -153,10 +153,12 @@ PROFILES = (
         pull_options=((140.0, "Simulated to end about 155 to 165 after the rest and sear, not yet checked on a real "
                               "roast. Check that it passed 145 before carving"),
                       (145.0, "Already at the USDA safe minimum when it comes out. Simulated to end about 160 to 170")),
-        pull_temp_f=140.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=300.0,
+        pull_temp_f=140.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=425.0,
         # USDA asks for 145 F and then a 3 min rest. The app checks only the temperature; this rest covers the 3 min.
         rest_min=30.0, rest_uncovered=False, sear_oven_f=500.0, sear_preheat_min=15.0, sear_min=8.0,
         cut="pork_rib_roast", visual="pork_rack"),
+    # oven_max_f is 425 for both pork profiles so a hotter oven can be set. profile_check with the oven at 400
+    # (2026-12-20) rose about 25 F in the rest (140 pull -> about 172 at carving), while the app assumes 5 F: issue #120.
     # The same oven as the pork rib roast, so both can cook together. A shorter rest than the rack: the loin is thinner.
     # The rest is set for the typical 4.2 lb roast; a loin under about 3 lb settles in about 20 min (profile_check).
     Profile(
@@ -168,7 +170,7 @@ PROFILES = (
         pull_options=((140.0, "Simulated to end about 155 to 165 after the rest and sear, not yet checked on a real "
                               "roast. Check that it passed 145 before carving"),
                       (145.0, "Already at the USDA safe minimum when it comes out. Simulated to end about 160 to 170")),
-        pull_temp_f=140.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=300.0,
+        pull_temp_f=140.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=425.0,
         # USDA asks for 145 F and then a 3 min rest. The app checks only the temperature; this rest covers the 3 min.
         rest_min=25.0, rest_uncovered=False, sear_oven_f=500.0, sear_preheat_min=15.0, sear_min=8.0,
         cut="pork_loin", bone_in=False, visual="pork_loin"),

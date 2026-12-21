@@ -10,6 +10,7 @@
 import { esc, keyGroup } from './util.js';
 import { prefs } from './prefs.js';
 import { play, stopAll } from './soundsets.js';
+import { noticeText } from './state.js';
 
 const PREF = 'rc-sound';
 const ALARM_EVERY_MS = 6000;
@@ -101,7 +102,7 @@ function onNotice(view) {
     if (heard.has(nid(n))) continue;
     heard.add(nid(n));
     if (String(n.id).startsWith('local-') || Date.now() - n.rx > FRESH_MS) continue;
-    if (n.level === 'alarm') startAlarm(n.text);
+    if (n.level === 'alarm') startAlarm(noticeText(n));   // another cook's alarm starts with its name
     else if (n.level === 'warn' && want && ready() && prefs.levels.warn) chime();
     else if (n.level === 'info' && want && ready() && prefs.levels.info) { const a = audio(); if (a) play(a, 'info'); }
   }
