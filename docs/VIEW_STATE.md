@@ -14,6 +14,7 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 | `/` | Command center. This is mock-up A (`mockups/command-center.html`), wired to live data. |
 | `/setup.html` | New-cook setup and planner (mock-up `setup.html`). |
 | `/phone.html` | Phone status view (mock-up `mobile.html`). |
+| `/debrief.html` | Past cooks. With `?cook=<id>`, that cook's debrief. Its fixture is `web/fixtures/debrief.json`. |
 | `/cooks.html` | Overview of every cook (`GET /api/overview`): cards with links to each cook's pages, cooks that can be resumed, which cook holds each probe, close a cook, move or share a probe. It polls the overview and has no WebSocket, so it shows no notices and plays no alarm sound: alarms sound on each cook's dashboard and phone pages. It does show the radio's open battery-change questions (`radio.relink`) with **Accept** / **Not mine**. |
 | `/roast3d/demo.html` | Standalone 3D viewer demo (3D agent). |
 | `/assets/*` | The repository's `assets/` folder (glb and cross-section JSON). |
@@ -286,3 +287,34 @@ Other endpoints:
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:
   `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}]}`.
+
+## Past cooks
+
+The server computes these from the cook's folder each time (`roastcmd/debrief.py`), so nothing is
+saved and they work for any cook, finished or not. Times, units and errors (`{ok, message}`) are as
+above. Reading needs no key. An id that is not in the cooks folder is a 404; a cook whose files are
+missing or can't be read is a 400 (and listed with a `problem`).
+
+* `GET /api/cooks` returns `{cooks: [...]}`, newest first. Each cook has `id`, `label`, `created` (the clock
+  time in the id, which does not say its time zone, sent as UTC: show it in UTC),
+  `start` (roast in, or null), `cut_name`, `weight_lb`, `finished` (marked done), `phase`,
+  `error_min` (below, or null) and `problem`: null, or why the cook's files could not be read.
+* `GET /api/cooks/{cook_id}/debrief` returns the same fields (without `error_min` and `problem`) plus:
+
+| Field | What |
+|---|---|
+| `accuracy` | The headline. `error_min` is the error of the last forecast at or before `halfway` between roast in and pull. Also that `forecast`, and `in_window`: was the pull inside its 80% window |
+| `forecast` | `points`, at most one per 5 min for the chart, and `checkpoints` at 0, 25, 50, 75 and 100% of the way to the pull. Each has `computed_at`, `pull_time`, `pull_time_lo`, `pull_time_hi`, `error_min` |
+| `pull`, `dinner` | `t` (actual), `target`, `late_min`. The pull also has `reached`: when the coolest meat probe first read the pull temperature |
+| `phases`, `rest` | Time in each phase. `rest.minutes` is the whole time from the pull to the sear, or to done without one |
+| `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading |
+| `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled; `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear |
+| `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
+| `notes`, `problems`, `can_control` | The free-text note; files that could not be read; whether this request had the control key |
+
+  `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus
+  target: + means it happened late. A null value has its reason in the `why` beside it.
+  Only forecasts made during the low roast and before the logged pull count. The targets come from
+  the plan as it was last saved. Alarms are not recorded, so they are not reported.
+* `POST /api/cooks/{cook_id}/notes` (control key) takes `{"text": str}`, at most 10,000 characters, and
+  replaces the note in the cook's `notes.txt`. It returns `{ok, message, notes}` with the text as saved.

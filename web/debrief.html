@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roast Command past cooks</title>
+<link rel="stylesheet" href="css/debrief.css">
+</head>
+<body>
+<header>
+  <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#338ced" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" fill="#c42a3a"/><circle cx="12" cy="12" r="2" fill="#eef2f6"/></svg>Roast Command</div>
+  <span class="where" id="hdr">Past cooks</span>
+  <span class="sp"></span>
+  <a class="nav" id="allLink" href="debrief.html" hidden>← All cooks</a>
+  <a class="nav" id="backLink" href="./">Command center →</a>
+</header>
+<p class="status" id="status" role="status">Loading…</p>
+
+<main id="list" hidden>
+  <h1>Past cooks</h1>
+  <p class="sub">Open a cook to compare its forecast with what happened.</p>
+  <ul class="cooks" id="cooks"></ul>
+</main>
+
+<main id="debrief" class="deb" hidden>
+  <div class="title"><h1 id="title"></h1><p class="sub" id="subtitle"></p><ul class="problems" id="problems"></ul></div>
+
+  <section class="p big" aria-labelledby="accH">
+    <h2 id="accH">Forecast accuracy</h2>
+    <div class="a" id="acc">--</div>
+    <p id="accP"></p>
+  </section>
+
+  <section class="p chartp" aria-labelledby="chartH">
+    <h2 id="chartH">Forecast pull time through the cook</h2>
+    <div class="legend" id="legend" hidden><span><i class="kl"></i>Forecast pull</span><span><i class="kb"></i>80% window</span><span id="legAct"><i class="kr"></i>Actual pull</span></div>
+    <div class="chart" id="chart" tabindex="0" role="img" aria-label="Forecast pull time through the cook"></div>
+    <p class="why" id="chartWhy"></p>
+    <table class="tbl" id="points" hidden><thead><tr><th>Forecast made</th><th>Pull at</th><th>80% window</th><th>Error</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="p" aria-labelledby="timeH"><h2 id="timeH">On time?</h2><dl id="times"></dl></section>
+  <section class="p" aria-labelledby="phaseH"><h2 id="phaseH">Time in each phase</h2><dl id="phases"></dl><p class="why" id="phaseNote"></p></section>
+  <section class="p" aria-labelledby="tempH"><h2 id="tempH">Final temperatures</h2><dl id="temps"></dl><p class="why" id="tempNote"></p></section>
+  <section class="p" aria-labelledby="ovenH"><h2 id="ovenH">The oven</h2><dl id="oven"></dl><p class="why" id="ovenNote"></p></section>
+  <section class="p" aria-labelledby="probeH"><h2 id="probeH">Probes and readings</h2><dl id="probes"></dl><p class="why" id="probeNote"></p></section>
+  <section class="p wide2" aria-labelledby="notesH">
+    <h2 id="notesH">Notes</h2>
+    <p class="notes" id="notesText" hidden></p>
+    <form id="notesForm" hidden>
+      <textarea id="notes" rows="6" maxlength="10000" aria-labelledby="notesH" placeholder="What would you change next time?"></textarea>
+      <div class="go"><button type="submit" id="saveBtn">Save notes</button><span id="saveMsg" role="status"></span></div>
+    </form>
+  </section>
+</main>
+<script type="module" src="js/debrief.js"></script>
+</body>
+</html>

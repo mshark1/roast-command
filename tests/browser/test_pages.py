@@ -68,6 +68,8 @@ CASES = [
     ("index.html", 1512, 860),
     ("phone.html", 390, 844),
     ("setup.html", 1280, 900),
+    ("debrief.html", 1440, 900),
+    ("debrief.html", 390, 844),
     ("sounds.html", 1280, 900),
 ]
 
@@ -110,6 +112,36 @@ def test_phone_shows_the_cook(browser, site):
     # nothing may push the page wider than the phone
     assert page.evaluate("document.documentElement.scrollWidth") <= 390 + 1
     page.close()
+
+
+@pytest.mark.parametrize("w,h", [(1440, 900), (390, 844)])
+def test_past_cooks_opens_a_debrief(browser, site, w, h):
+    page, problems = _open(browser, site, "debrief.html", w, h)
+    assert page.locator("#cooks li").count() >= 2
+    page.locator("#cooks a").first.click()
+    page.wait_for_selector("#debrief:not([hidden])")
+    page.wait_for_timeout(300)   # the chart draws once its size is known
+    assert "fixture=1" in page.url and "cook=" in page.url
+    assert page.inner_text("#acc").strip() not in ("", "--")
+    assert page.locator("#chart svg path").count() >= 2, "no forecast line and window"
+    assert page.locator("#points tbody tr").count() == 5
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    shots = os.environ.get("BROWSER_SHOTS")
+    if shots:
+        page.screenshot(path=str(Path(shots) / f"debrief-cook-{w}x{h}.png"), full_page=True)
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_unfinished_cooks_open_too(browser, site):
+    page, problems = _open(browser, site, "debrief.html", 1440, 900)
+    links = page.eval_on_selector_all("#cooks a", "as => as.map(a => a.href)")
+    for url in links[1:]:
+        page.goto(url)
+        page.wait_for_selector("#debrief:not([hidden])")
+        assert page.inner_text("#acc").strip() == "--" and page.inner_text("#accP").strip()
+    page.close()
+    assert not problems, "\n".join(problems)
 
 
 # ---------------------------------------------------------------- read-only plan (#61)

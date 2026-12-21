@@ -1,0 +1,429 @@
+"""Post-cook debrief: the numbers from a saved cook, checked by hand, and the past-cooks endpoints."""
+import json
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from roastcmd import debrief as db
+from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
+from roastcmd.profiles import plan_for
+from roastcmd.server.app import Hub, create_app, jsonable
+from roastcmd.session import CookSession, RealClock
+from roastcmd.store import CookStore
+
+TZ = timezone(timedelta(hours=-8))
+T0 = datetime(2026, 3, 1, 12, 0, tzinfo=TZ)   # roast in
+KEY = "k3y"
+H = {"X-Roast-Key": KEY}
+
+
+def at(m):
+    return T0 + timedelta(minutes=m)
+
+
+def ev(m, phase, sp=None, note=""):
+    return PhaseEvent(at(m), phase, sp, note)
+
+
+def meat(m, f, pid="tp08s-1", source="rtl_433"):
+    return Reading(at(m), pid, ProbeRole.MEAT, f, source)
+
+
+def oven(m, f, source="rtl_433"):
+    return Reading(at(m), "tp07s-1", ProbeRole.AMBIENT, f, source)
+
+
+def forecast(m, pull_m, half=10, phase="low_roast", peak=None):
+    """A predictions.jsonl record made at minute m that says the pull is at minute pull_m, +/- half."""
+    return {"computed_at": at(m).isoformat(), "pull_time": at(pull_m).isoformat(),
+            "pull_time_lo": at(pull_m - half).isoformat(), "pull_time_hi": at(pull_m + half).isoformat(),
+            "fitted_params": {"phase": phase, "peak_temp_f": peak}}
+
+
+# in at 0, pull at 200, sear preheat at 202, sear at 230, done at 240
+EVENTS = [ev(0, Phase.LOW_ROAST, 250), ev(200, Phase.REST), ev(202, Phase.SEAR_PREHEAT, 550),
+          ev(230, Phase.SEAR), ev(240, Phase.DONE)]
+FORECASTS = [forecast(-5, 190, phase="setup"), forecast(0, 180), forecast(50, 230), forecast(95, 212, 15),
+             forecast(105, 205), forecast(150, 198), forecast(199, 200, 0, peak=125.0),
+             forecast(200, 200, 0, phase="rest"), forecast(210, 200, 0, phase="sear_preheat")]
+
+
+def save(store, events=EVENTS, readings=(), predictions=FORECASTS, plan=None, roast=None, label="t", when=T0):
+    cid = store.create(roast or Roast(9, 9, 19, ribs=4), plan or plan_for(), when, label)
+    for e in events:
+        store.append_event(cid, e)
+    for r in readings:
+        store.append_reading(cid, r)
+    for p in predictions:
+        store._append(cid, "predictions.jsonl", p)
+    return cid
+
+
+@pytest.fixture
+def store(tmp_path):
+    return CookStore(tmp_path / "cooks")
+
+
+# ------------------------------------------------------------------ forecast against actual
+
+def test_headline_is_the_last_forecast_at_or_before_halfway(store):
+    a = db.debrief(store, save(store))["accuracy"]
+    assert a["halfway"] == at(100)
+    assert a["forecast"]["computed_at"] == at(95)         # not the one at 105
+    assert a["error_min"] == 12.0                         # said 212, pulled at 200: too late
+    assert a["in_window"] is True and a["why"] is None    # 197 to 227
+
+
+def test_forecast_made_exactly_halfway_counts(store):
+    a = db.debrief(store, save(store, predictions=[forecast(10, 150), forecast(100, 188)]))["accuracy"]
+    assert a["error_min"] == -12.0 and a["in_window"] is False  # 178 to 198
+
+
+def test_only_forecasts_between_in_and_pull_count(store):
+    f = db.debrief(store, save(store))["forecast"]
+    assert [p["computed_at"] for p in f["points"]] == [at(m) for m in (0, 50, 95, 105, 150, 199)]
+    assert [(c["fraction"], c["computed_at"], c["error_min"]) for c in f["checkpoints"]] == [
+        (0.0, at(0), -20.0), (0.25, at(50), 30.0), (0.5, at(95), 12.0), (0.75, at(150), -2.0), (1.0, at(199), 0.0)]
+
+
+def test_backdated_pull_drops_the_forecasts_made_after_it(store):
+    # pulled at 200, but the button was pressed at 212 and backdated: the app was still forecasting
+    late = [forecast(m, m + 5) for m in (200, 205, 211)]
+    f = db.debrief(store, save(store, predictions=FORECASTS[:7] + late))["forecast"]
+    assert f["points"][-1]["computed_at"] == at(199)
+
+
+def test_forecasts_made_while_a_wrong_button_was_in_effect_do_not_count(store):
+    # pull pressed at 90 by mistake and undone at 97: those "forecasts" are just the logged time
+    wrong = [forecast(m, 90, 0, phase="rest") for m in (90, 96)]
+    # and an `in` pressed an hour early and undone: forecasts of a cook that had not started
+    early = [forecast(-60, 130), forecast(-59, 131)]
+    a = db.debrief(store, save(store, predictions=early + FORECASTS[:3] + wrong + FORECASTS[4:]))
+    assert a["accuracy"]["forecast"]["computed_at"] == at(50) and a["accuracy"]["error_min"] == 30.0
+    assert a["forecast"]["points"][0]["computed_at"] == at(0)
+
+
+def test_session_undo_is_what_the_debrief_sees(store):
+    cid = save(store, events=EVENTS[:1], predictions=FORECASTS[:3])
+    s = CookSession(store, cid, store.load_engine(cid))
+    s.add_event(Phase.REST, at(60))
+    s.undo()
+    s.add_event(Phase.REST, at(200))
+    assert db.debrief(store, cid)["pull"]["t"] == at(200)
+
+
+def test_chart_has_at_most_one_point_per_five_minutes_and_keeps_the_checkpoints(store):
+    many = [forecast(m / 2, 200) for m in range(0, 400)]
+    f = db.debrief(store, save(store, predictions=many))["forecast"]
+    times = [p["computed_at"] for p in f["points"]]
+    assert len(times) <= 200 / 5 + 5 and times == sorted(times)
+    assert {c["computed_at"] for c in f["checkpoints"]} <= set(times)
+
+
+def test_damaged_forecast_records_are_skipped(store):
+    naive = {**forecast(90, 200), "computed_at": "2026-03-01T13:30:00"}
+    bad = [7, {}, {"fitted_params": 3}, {**forecast(80, 1), "pull_time": None}, {**forecast(81, 1), "pull_time": "x"}, naive]
+    cid = save(store, predictions=bad + FORECASTS)
+    with open(store.path(cid) / "predictions.jsonl", "a", encoding="utf-8") as f:
+        f.write('{"computed_at": "2026-')   # torn last line
+    assert db.debrief(store, cid)["accuracy"]["error_min"] == 12.0
+    (store.path(cid) / "predictions.jsonl").write_bytes(b"\xff\xfe\x00")
+    d = db.debrief(store, cid)
+    assert d["accuracy"]["error_min"] is None and d["problems"] and d["pull"]["t"] == at(200)
+
+
+# ------------------------------------------------------------------ on time, phases
+
+def test_pull_dinner_and_phases(store):
+    plan = plan_for(dinner_time=at(270))  # rest 30, sear 10, buffer 20: planned pull at 210
+    d = db.debrief(store, save(store, plan=plan))
+    assert d["pull"]["target"] == at(210) and d["pull"]["late_min"] == -10.0
+    assert d["dinner"]["t"] == at(240) and d["dinner"]["late_min"] == -30.0
+    assert [(p["phase"], p["minutes"]) for p in d["phases"]] == [
+        ("low_roast", 200.0), ("rest", 2.0), ("sear_preheat", 28.0), ("sear", 10.0)]
+    assert d["rest"] == {"minutes": 30.0, "planned_min": 30.0}
+    assert d["finished"] is True
+
+
+def test_door_and_setpoint_events_are_not_phase_changes(store):
+    extra = [ev(60, Phase.LOW_ROAST, 225, "setpoint"), ev(70, Phase.LOW_ROAST, note="door"),
+             ev(205, Phase.SEAR_PREHEAT, note="door")]
+    d = db.debrief(store, save(store, events=EVENTS + extra))
+    assert [p["minutes"] for p in d["phases"]] == [200.0, 2.0, 28.0, 10.0]
+    assert d["door_openings"] == 2 and d["start"] == at(0)
+
+
+def test_probe_reaching_pull_temperature(store):
+    # both probes must be there; the cooler one gets to 118 at 186
+    rs = [meat(179, 109), meat(180, 119, "tp08s-2"), meat(181, 110), meat(183, 121, "tp08s-2"), meat(184, 117), meat(186, 118)]
+    p = db.debrief(store, save(store, readings=rs))["pull"]
+    assert p["reached"] == at(186) and p["reached_why"] is None
+    # one typed-in reading from early on does not hold it back
+    p = db.debrief(store, save(store, readings=[meat(20, 50, "manual-meat-1", "manual"), *rs]))["pull"]
+    assert p["reached"] == at(186)
+    # a cooler probe silent for more than 3 min is not waited for, as in the engine
+    p = db.debrief(store, save(store, readings=[meat(180, 110), meat(183, 119, "tp08s-2"), meat(184, 120, "tp08s-2")]))["pull"]
+    assert p["reached"] == at(184)
+    p = db.debrief(store, save(store, readings=[meat(199, 112), meat(205, 119)]))["pull"]
+    assert p["reached"] is None and "118" in p["reached_why"]
+
+
+# ------------------------------------------------------------------ temperatures
+
+def test_carryover_is_the_observed_rise_and_leaves_out_the_sear(store):
+    rs = [meat(199, 118.5), meat(210, 123), meat(220, 125.5), meat(229, 124), meat(232, 140), meat(241, 70)]
+    t = db.debrief(store, save(store, readings=rs))["temps"]
+    (p,) = t["probes"]
+    assert (p["at_pull_f"], p["peak_f"], p["peak_t"], p["carryover_f"]) == (118.5, 125.5, at(220), 7.0)
+    assert p["still_rising"] is False
+    assert t["forecast_peak_f"] == 125.0   # from the last forecast before the pull, kept apart
+
+
+def test_peak_cut_short_by_the_sear_says_so(store):
+    (p,) = db.debrief(store, save(store, readings=[meat(199, 118), meat(215, 121), meat(229, 124)]))["temps"]["probes"]
+    assert p["peak_f"] == 124 and p["still_rising"] is True
+
+
+def test_probe_without_readings_around_the_pull_or_in_the_rest(store):
+    # typed in: radio readings this far apart and this different would be dropped as spikes (spikes.py)
+    rs = [meat(150, 100, "manual-meat-1", "manual"), meat(210, 122, "manual-meat-1", "manual"),
+          meat(199, 119, "manual-meat-2", "manual"), meat(235, 180, "manual-meat-2", "manual")]
+    a, b = db.debrief(store, save(store, readings=rs))["temps"]["probes"]
+    assert a["at_pull_f"] is None and a["carryover_f"] is None and a["peak_f"] == 122 and a["why"]
+    assert b["at_pull_f"] == 119 and b["peak_f"] is None and b["carryover_f"] is None and b["why"]
+
+
+def chicken(store, peak, **kw):
+    events = [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(85, Phase.DONE)]
+    return db.debrief(store, save(store, events=events, plan=plan_for("roast-chicken"),
+                                  roast=Roast(4.5, 8, 17, bone_in=False, cut="chicken"),
+                                  readings=[meat(69, 160), meat(80, peak), meat(90, 190)],
+                                  predictions=[forecast(30, 75)], **kw))
+
+
+def test_cook_without_a_sear(store):
+    d = chicken(store, 166)
+    assert [p["phase"] for p in d["phases"]] == ["low_roast", "rest"] and d["rest"]["minutes"] == 15.0
+    assert d["accuracy"]["error_min"] == 5.0
+    assert d["temps"]["probes"][0]["peak_f"] == 166     # the one after done does not count
+    assert d["temps"]["forecast_peak_f"] is None
+    assert d["temps"]["reached_safe"] is True and d["temps"]["safe_temp_f"] == 165
+    assert d["oven"]["sear_setpoint_f"] is None
+    assert chicken(store, 164)["temps"]["reached_safe"] is False
+
+
+# ------------------------------------------------------------------ oven
+
+def test_oven_against_the_set_point(store):
+    rs = [oven(m, 235) for m in range(0, 15)] + [oven(m, 260) for m in range(15, 100)]     # set to 250
+    rs += [oven(m, 250) for m in range(100, 115)] + [oven(m, 233) for m in range(115, 200)]  # set to 225
+    rs += [oven(m, 480 + m - 210) for m in range(210, 240)] + [oven(250, 600)]
+    events = EVENTS + [ev(100, Phase.LOW_ROAST, 225, "setpoint")]
+    o = db.debrief(store, save(store, events=events, readings=rs, plan=plan_for(cold_start=False)))["oven"]
+    assert [(p["setpoint_f"], p["start"], p["end"], p["read_f"]) for p in o["periods"]] == [
+        (250, at(0), at(100), 260), (225, at(100), at(200), 233)]
+    assert o["offset_f"] == 9.0    # 85 readings 10 over, 85 readings 8 over
+    assert o["cold_start"] is False and o["heatup_min"] is None and o["heatup_why"] is None
+    assert o["sear_setpoint_f"] == 550 and o["sear_highest_f"] == 509
+
+
+def test_cold_start_heat_up_time(store):
+    rs = [oven(-1, 70)] + [oven(m, 70 + 12 * m) for m in range(0, 30)]
+    o = db.debrief(store, save(store, readings=rs))["oven"]
+    assert o["heatup_min"] == 15.0 and o["heatup_setpoint_f"] == 250     # 70 + 12 * 15 = 250; 14 gives 238
+
+
+@pytest.mark.parametrize("rs, why", [
+    ([], "No oven probe"), ([oven(m, 200) for m in range(0, 190)], "never read"),
+    # the reading at 91 confirms the jump at 90, which spikes.py would otherwise drop
+    ([oven(90, 250)], "while it heated"), ([oven(2, 80), oven(90, 250), oven(91, 251)], "while it heated"),
+    ([oven(-1, 250), oven(0, 250)], "already hot")])
+def test_cold_start_without_the_readings_to_tell(store, rs, why):
+    o = db.debrief(store, save(store, readings=rs))["oven"]
+    assert o["heatup_min"] is None and why in o["heatup_why"]
+
+
+# ------------------------------------------------------------------ probes
+
+def test_probe_gaps(store):
+    rs = [meat(m, 60) for m in range(-2, 230) if not 50 < m < 60]         # silent 50 to 60
+    rs += [oven(m, 250) for m in range(4, 241) if not (m in (101, 102) or m > 236)]   # 0-4, 100-103 (exactly 3), 236-240
+    rs += [meat(30, 80, "manual-meat-1", "manual"), meat(120, 90, "manual-meat-1", "manual")]
+    d = db.debrief(store, save(store, readings=rs))
+    assert [(g["probe_id"], g["start"], g["end"], g["minutes"]) for g in d["gaps"]] == [
+        ("tp07s-1", at(0), at(4), 4.0), ("tp08s-1", at(50), at(60), 10.0), ("tp07s-1", at(236), at(240), 4.0)]
+    assert d["manual_readings"] == 2 and d["radio_probes"] == 2
+
+
+def test_gap_after_a_jump_ends_at_the_first_good_reading(store):
+    # CookStore.load drops radio spikes (spikes.py). After a silence the meat may really have moved on:
+    # the first reading back is kept once the next one confirms it, so the gap still ends there.
+    rs = [meat(m, 60 + m / 2) for m in range(0, 51)] + [meat(m, 90 + m / 2) for m in range(60, 100)]
+    assert db.debrief(store, save(store, readings=rs))["gaps"][0]["end"] == at(60)
+    # a bad packet as the first reading back is dropped: the silence lasted until the next good one
+    rs = [meat(m, 60 + m / 2) for m in range(0, 51)] + [meat(60, 400)] + [meat(m, 60 + m / 2) for m in range(61, 100)]
+    (g,) = db.debrief(store, save(store, readings=rs))["gaps"][:1]
+    assert (g["start"], g["end"]) == (at(50), at(61))
+
+
+# ------------------------------------------------------------------ incomplete cooks
+
+def test_empty_cook(store):
+    d = db.debrief(store, save(store, events=[], predictions=[forecast(0, 180, phase="setup")]))
+    assert d["phase"] == "setup" and d["finished"] is False and d["start"] is None
+    assert d["accuracy"]["error_min"] is None and d["accuracy"]["why"]
+    assert d["forecast"]["points"] == [] and d["phases"] == [] and d["gaps"] == []
+    json.dumps(jsonable(d))
+
+
+def test_abandoned_cook(store):
+    # opened again two days later: the server forecasts again, and that must not stretch the chart
+    # the reading at 81 confirms the jump at 80, which spikes.py would otherwise drop
+    cid = save(store, events=EVENTS[:1], readings=[meat(0, 40), meat(80, 70), meat(81, 70.2)],
+               predictions=[forecast(0, 180), forecast(80, 190), forecast(2900, 3000)])
+    d = db.debrief(store, cid)
+    assert [p["computed_at"] for p in d["forecast"]["points"]] == [at(0), at(80)]
+    assert d["forecast"]["points"][0]["error_min"] is None and d["forecast"]["checkpoints"] == []
+    assert d["accuracy"]["error_min"] is None and "No pull" in d["accuracy"]["why"]
+    assert d["phases"] == [{"phase": "low_roast", "start": at(0), "end": None, "minutes": None}]
+    assert d["temps"]["why"] and d["dinner"]["late_min"] is None
+    assert d["gaps"] == [{"probe_id": "tp08s-1", "start": at(0), "end": at(80), "minutes": 80.0}]
+
+
+def test_abandoned_cook_ends_at_its_last_entry_of_any_kind(store):
+    # the oven probe only reported before roast in; typed-in meat readings went on for two hours
+    rs = [oven(-5, 250), oven(-1, 250)] + [meat(m, 40 + m / 4, "manual-meat-1", "manual") for m in (30, 60, 120)]
+    d = db.debrief(store, save(store, events=EVENTS[:1], readings=rs, predictions=[]))
+    assert d["gaps"] == [{"probe_id": "tp07s-1", "start": at(0), "end": at(120), "minutes": 120.0}]
+
+
+def test_cook_with_nothing_after_roast_in(store):
+    d = db.debrief(store, save(store, events=EVENTS[:1], predictions=[]))
+    assert d["oven"]["why"] == "Nothing was recorded after the roast went in."
+    assert d["phase"] == "low_roast" and d["gaps"] == []
+
+
+def test_pull_logged_before_the_roast_went_in(store):
+    d = db.debrief(store, save(store, events=[ev(0, Phase.LOW_ROAST, 250), ev(-10, Phase.REST)]))
+    assert d["accuracy"]["error_min"] is None and "before" in d["accuracy"]["why"]
+    json.dumps(jsonable(d))
+
+
+def test_label_comes_from_the_cook_id():
+    assert db.cook_label("20261224-1340-xmas-eve") == "xmas eve"
+    assert db.cook_label("20261224-1340") is None
+    assert db.cook_label("20261224-1340-2") is None   # the second unlabelled cook of that minute
+
+
+def test_created_is_the_clock_time_in_the_id_as_utc():
+    # the same on any server, whatever its time zone
+    assert db._created("20261224-1340-xmas") == datetime(2026, 12, 24, 13, 40, tzinfo=timezone.utc)
+    assert db._created("stray") is None
+
+
+# ------------------------------------------------------------------ list
+
+def test_list_is_newest_first_and_survives_damaged_cooks(store):
+    old = save(store, label="old")
+    new = save(store, events=[replace(e, t=e.t + timedelta(days=1)) for e in EVENTS[:1]], predictions=[],
+               label="new", when=T0 + timedelta(days=1))
+    for i, (name, text) in enumerate((("roast.json", "{"), ("plan.json", "[]"), ("events.jsonl", '{"t": 1}\n'))):
+        cid = save(store, label=f"bad{i}", when=T0 - timedelta(days=i + 1))
+        (store.path(cid) / name).write_text(text, encoding="utf-8")
+    (store.root / "stray").mkdir()
+    cooks = db.list_cooks(store)
+    assert [c["id"] for c in cooks[:2]] == [new, old] and len(cooks) == 5
+    assert cooks[1]["error_min"] == 12.0 and cooks[1]["finished"] is True and cooks[1]["problem"] is None
+    assert cooks[0]["finished"] is False and cooks[0]["error_min"] is None
+    assert all(c["problem"] for c in cooks[2:])
+
+
+def test_list_and_debrief_agree(store):
+    cid = save(store)
+    assert db.list_cooks(store)[0]["error_min"] == db.debrief(store, cid)["accuracy"]["error_min"]
+
+
+# ------------------------------------------------------------------ endpoints
+
+@pytest.fixture
+def client(store, tmp_path):
+    (tmp_path / "web").mkdir()
+    hub = Hub(store, key=KEY, clock=RealClock())
+    with TestClient(create_app(hub, web_dir=tmp_path / "web", assets_dir=tmp_path / "assets")) as c:
+        yield c
+
+
+def test_endpoints_read_without_a_key(client, store):
+    cid = save(store)
+    assert [c["id"] for c in client.get("/api/cooks").json()["cooks"]] == [cid]
+    d = client.get(f"/api/cooks/{cid}/debrief").json()
+    assert d["accuracy"]["error_min"] == 12.0 and d["can_control"] is False
+    assert client.get(f"/api/cooks/{cid}/debrief", headers=H).json()["can_control"] is True
+
+
+def test_notes_need_the_key_and_are_saved_with_the_cook(client, store):
+    cid = save(store)
+    url = f"/api/cooks/{cid}/notes"
+    r = client.post(url, json={"text": "x"})
+    assert r.status_code == 403 and r.json()["ok"] is False
+    assert not (store.path(cid) / "notes.txt").exists()
+    text = "oven runs hot <b>\r\npulled 2 °F early"
+    r = client.post(url, json={"text": text}, headers=H)
+    assert r.json() == {"ok": True, "message": "notes saved", "notes": "oven runs hot <b>\npulled 2 °F early"}
+    assert client.get(f"/api/cooks/{cid}/debrief").json()["notes"] == "oven runs hot <b>\npulled 2 °F early"
+    assert client.post(url, json={"text": ""}, headers=H).json()["ok"]
+    assert client.get(f"/api/cooks/{cid}/debrief").json()["notes"] == ""
+    assert sorted(p.name for p in store.path(cid).iterdir()) == [
+        "events.jsonl", "notes.txt", "plan.json", "predictions.jsonl", "readings.jsonl", "roast.json"]
+
+
+@pytest.mark.parametrize("content, status", [
+    (b"", 400), (b"[]", 400), (b'{"text": 5}', 400), (b'{"text": "\\ud800"}', 400), (b"\xff", 400),
+    (json.dumps({"text": "a" * 10_001}).encode(), 400), (b" " * 70_000, 413)])
+def test_notes_that_cannot_be_saved(client, store, content, status):
+    cid = save(store)
+    (store.path(cid) / "notes.txt").write_text("keep me", encoding="utf-8")
+    r = client.post(f"/api/cooks/{cid}/notes", content=content, headers=H)
+    assert r.status_code == status and r.json()["ok"] is False and r.json()["message"]
+    assert db.read_notes(store.path(cid)) == "keep me"
+
+
+def test_failed_save_keeps_the_old_note(client, store, monkeypatch):
+    cid = save(store)
+    db.write_notes(store.path(cid), "keep me")
+
+    def fail(*a):
+        raise PermissionError(13, "in use")
+    monkeypatch.setattr(db.os, "replace", fail)
+    r = client.post(f"/api/cooks/{cid}/notes", json={"text": "new"}, headers=H)
+    assert r.status_code == 500 and r.json()["ok"] is False
+    assert db.read_notes(store.path(cid)) == "keep me"
+    assert not list(store.path(cid).glob("*.tmp"))
+
+
+def test_cook_id_cannot_leave_the_cooks_folder(client, store, tmp_path):
+    cid = save(store)
+    outside = tmp_path / "outside"
+    store.path(cid).rename(outside)      # a whole, valid cook, next to the cooks folder
+    for bad in ("..%5Coutside", "%2E%2E%2Foutside", "..", "%2E%2E", "C:%5C", "C:", str(outside).replace("\\", "%5C").replace("/", "%2F"),
+                "nope", "%00", "."):
+        r = client.get(f"/api/cooks/{bad}/debrief")
+        assert r.status_code == 404, bad
+        r = client.post(f"/api/cooks/{bad}/notes", json={"text": "x"}, headers=H)
+        assert r.status_code in (404, 405), bad
+    assert not (outside / "notes.txt").exists() and not (tmp_path / "notes.txt").exists()
+
+
+def test_damaged_cook_is_an_error_message_not_a_crash(client, store):
+    cid = save(store)
+    (store.path(cid) / "plan.json").write_text("{", encoding="utf-8")
+    r = client.get(f"/api/cooks/{cid}/debrief")
+    assert r.status_code == 400 and r.json()["ok"] is False
+    assert client.get("/api/cooks").json()["cooks"][0]["problem"]
+    # a missing file is damage too, as the list says, not "no cook"
+    (store.path(cid) / "plan.json").unlink()
+    r = client.get(f"/api/cooks/{cid}/debrief")
+    assert r.status_code == 400 and "plan.json is missing" in r.json()["message"]
+    assert client.get("/api/cooks").json()["cooks"][0]["problem"]
