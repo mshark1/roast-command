@@ -4,7 +4,7 @@ import { command, relinkButtons, bindRelinkButtons, relinkQuestions } from './co
 import { initAlerts, soundApi } from './alerts.js';
 import { initSettings } from './settings.js';
 import { initWake } from './wake.js';
-import { MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, linkStatus, ageText, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 
 const V = store.view, C = cssVar;
 $('setupLink').href = withKey('setup.html'); $('cooksLink').href = withKey('cooks.html');
@@ -74,9 +74,10 @@ function render() {
   // probes
   const col = {}; d.meat.forEach((p, i) => { col[p.probe_id] = C(i ? '--p2' : '--p1'); });
   $('probes').innerHTML = (st.probes || []).map(p => {
-    const age = p.last_seen ? Math.round((d.now - T(p.last_seen)) / 1000) : null;
-    const out = p.stale && probeOutExpected(st, p);
-    return `<div class="pr${p.stale && !out ? ' stale' : ''}${out ? ' dim' : ''}"><div class="n"><i style="background:${col[p.probe_id] || C('--oven')}"></i>${esc(p.label || p.probe_id)}</div><div class="t">${f1(d.lastOf(p.probe_id))}°</div><div class="x">${out ? 'out · ' : p.stale ? '<b>STALE</b> ' : ''}${age == null ? 'no data' : age < 120 ? age + 's ago' : Math.round(age / 60) + ' min ago'}</div></div>`;
+    const ln = linkStatus(st, p, d.now, V.series[p.probe_id]), out = ln.state === 'out';
+    const snr = p.signal && p.signal.scale === 'dbfs' && p.signal.snr_db != null ? ` · ${f0(p.signal.snr_db)} dB` : '';
+    const sig = snr ? ` title="signal ${f0(p.signal.snr_db)} dB over noise"` : '';
+    return `<div class="pr${ln.state === 'lost' || ln.state === 'none' ? ' stale' : ''}${out ? ' dim' : ''}"><div class="n"><i style="background:${col[p.probe_id] || C('--oven')}"></i>${esc(p.label || p.probe_id)}</div><div class="t">${f1(d.lastOf(p.probe_id))}°</div><div class="x"${sig}><b class="lk ${ln.state}">${esc(ln.text.toUpperCase())}</b> ${ln.state === 'none' || ln.age == null ? '' : ageText(ln.age)}${ln.state === 'out' || ln.state === 'old' ? '' : snr}</div></div>`;
   }).join('');
   const notes = warnNotes(P.notes, 2);
   $('notes').innerHTML = notes.map(n => `<div class="note"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="#ffb020" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="#ffb020" stroke-width="2.4" stroke-linecap="round"/></svg><span>${esc(n)}</span></div>`).join('');
