@@ -20,7 +20,7 @@ const LEVEL = {
   alarm: { word: 'ALARM', icon: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>' },
   complete: { word: 'COMPLETE', icon: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>' },
 };
-const ORDER = { alarm: 0, complete: 1, warn: 2, info: 3 };
+const ORDER = { alarm: 0, warn: 1, complete: 2, info: 3 };   // a new warning must not go behind a finished-cook banner
 
 const items = new Map();   // id -> { id, level, title, text, facts, actions, born }
 const nodes = new Map();   // id -> its element, kept while the banner stays so a role=alert node is not replaced
@@ -30,6 +30,8 @@ function ensureHost() {
   if (!host) {
     host = document.createElement('div');
     host.className = 'banners';
+    // Escape closes the open list from anywhere inside it, and focus goes back to the "+N more" button
+    host.addEventListener('keydown', e => { if (e.key === 'Escape' && expanded) { expanded = false; render(); if (more) more.focus(); } });
     document.body.prepend(host);
   }
   return host;
@@ -61,7 +63,6 @@ function moreButton() {
   more.type = 'button';
   more.className = 'banner-more';
   more.onclick = () => { expanded = !expanded; render(); };
-  more.addEventListener('keydown', e => { if (e.key === 'Escape' && expanded) { expanded = false; render(); } });
   return more;
 }
 

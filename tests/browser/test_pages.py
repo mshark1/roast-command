@@ -420,6 +420,8 @@ def test_header_keeps_warning_chips_whole(browser, site, w, wide_font):
         assert chip.is_visible()
         assert chip.evaluate("e => e.scrollWidth <= e.clientWidth"), chip.inner_text()
         assert chip.evaluate("e => { const a = document.getElementById('ann').getBoundingClientRect(), r = e.getBoundingClientRect(); return r.left >= a.left - 1 && r.right <= a.right + 1 && r.top >= a.top - 1 && r.bottom <= a.bottom + 1; }"), chip.inner_text()
+    # the cook name keeps some width: with two cooks it is how you tell the dashboards apart
+    assert page.locator("#mission").bounding_box()["width"] >= 100
     # nothing is pushed off the screen: the keys and the page both still fit
     assert page.evaluate("document.documentElement.scrollWidth") <= w
     assert page.locator(".cog").bounding_box()["x"] + page.locator(".cog").bounding_box()["width"] <= w
@@ -437,6 +439,10 @@ def test_speaker_key_says_when_only_the_alarm_sounds(browser, site):
         label = page.get_attribute("header.top .snd", "aria-label")
         assert "only the alarm sounds" in label and why in label, label
         assert page.get_attribute("header.top .snd", "title") == label
+        # amber like the "tap to enable" key, not the green of a key that plays everything
+        amber = page.evaluate("""() => { const t = document.createElement('i'); t.style.color = 'var(--warn)'; document.body.append(t);
+          const c = getComputedStyle(t).color; t.remove(); return [c, getComputedStyle(document.querySelector('header.top .snd')).color]; }""")
+        assert amber[0] == amber[1], amber
         # changing it in the settings updates the key without a reload
         page.click(".cog")
         page.locator("input[aria-label='Volume']").fill("60")
@@ -580,6 +586,12 @@ def test_more_banners_button_opens_the_full_list_by_keyboard(browser, site, page
     assert page.locator(".banner").count() == 2 and more.get_attribute("aria-expanded") == "false"
     page.keyboard.press("Space")
     assert page.locator(".banner").count() == 4
+    # Escape works from a button inside the list too, and focus goes back to "+N more"
+    page.locator(".banner button").first.focus()
+    page.keyboard.press("Escape")
+    assert page.locator(".banner").count() == 2 and page.evaluate("document.activeElement.className") == "banner-more"
+    page.keyboard.press("Enter")
+    assert page.locator(".banner").count() == 4
     # the list goes back to normal once nothing is hidden, and focus is not dropped on the page
     page.evaluate("async () => { const b = await import('/js/banners.js'); b.removeBanner('a'); b.removeBanner('b'); }")
     assert page.locator(".banner").count() == 2 and page.locator(".banner-more").count() == 0
@@ -590,7 +602,7 @@ def test_more_banners_button_opens_the_full_list_by_keyboard(browser, site, page
 
 def test_a_warning_banner_lasts_fifteen_minutes(browser, site):
     page = browser.new_page(viewport={"width": 1512, "height": 860})
-    page.clock.install()
+    page.clock.install()   # fast_forward jumps the clock; run_for would fire every animation frame of the 3D view and take minutes
     page.goto(f"{site}/index.html?fixture=1")
     page.wait_for_timeout(1500)
     page.evaluate("""async () => {
@@ -598,12 +610,12 @@ def test_a_warning_banner_lasts_fifteen_minutes(browser, site):
       b.showBanner({ id: 'w', level: 'warn', text: 'tp08s-1 lost signal' });
       b.showBanner({ id: 'i', level: 'info', text: 'Rest has started' });
     }""")
-    page.clock.run_for(5 * 60000 + 1000)
+    page.clock.fast_forward(5 * 60000 + 1000)
     assert page.locator(".banner-warn").count() == 1   # five minutes is no longer the end of it
-    page.clock.run_for(9 * 60000)
+    page.clock.fast_forward(9 * 60000)
     assert page.locator(".banner-warn").count() == 1
     assert page.locator(".banner-info").count() == 0   # info still fades
-    page.clock.run_for(60000 + 1000)
+    page.clock.fast_forward(60000 + 1000)
     assert page.locator(".banner-warn").count() == 0
     page.close()
 
@@ -675,6 +687,9 @@ def test_a_new_banner_does_not_replace_the_alarm_node(browser, site):
 
 
 # ---------------------------------------------------------------- probe link status (#48)
+    page.close()
+
+
 def test_link_status_of_a_probe(browser, site):
     page, _ = _open(browser, site, "phone.html", 390, 844)
     got = page.evaluate("""async () => {
