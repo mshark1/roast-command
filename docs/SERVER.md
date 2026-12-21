@@ -155,6 +155,7 @@ control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 * The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it can hold a neighbour's
   thermometer ids. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
   reading or event to 5 min after its last), or from the cook's folder for a cook from before. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
+* The cook's notes from the past cooks page (`notes.txt`) go with it.
 * An import never replaces or merges with a cook. If the id is taken, the cook gets a new one (`...-2`).
 * An imported cook has an `imported.json` in its folder, with its original id and the import time. "Resume
   the latest cook" (`--resume`, `--ask-resume`, the API and the CLI) skips it; replay it, or resume it by id.
@@ -185,7 +186,7 @@ At startup the server prints:
 Open the control URL on the device you will command from (the laptop or your phone). Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
 `--key` to fix it. Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
-`/assets/...`.
+`/debrief.html` (past cooks), `/assets/...`.
 
 ## Phones on the LAN, and Windows Firewall
 

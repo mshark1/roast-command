@@ -1,7 +1,7 @@
 // Setup page: new-cook form, live plan preview (GET /api/plan_preview), start / resume.
 import { store, KEY, FIXTURE, getOverview } from './state.js';
 import { startCook, resumeCook, planPreview, getProfiles } from './commands.js';
-import { MIN, T, $, p2, esc, ampm, durHM, withKey, postPullMin, hasSear, cookLabel } from './util.js';
+import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
 
 // Example measurements, replaced by the chosen cut's until the cook enters their own. The method fields (METHOD) are filled in from the chosen cook profile.
 const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38 };
@@ -67,15 +67,7 @@ $('backLink').href = withKey('./'); $('cooksLink').href = withKey('cooks.html');
 // dinner "HH:MM" -> ms (today, or tomorrow if already past), from the server clock when known
 function dinnerMs() {
   const v = $('dinner').value; if (!v) return null;
-  const [h, m] = v.split(':').map(Number);
-  const now = store.view.state ? store.view.now() : Date.now();
-  const d = new Date(now); d.setHours(h, m || 0, 0, 0);
-  if (d.getTime() < now) d.setDate(d.getDate() + 1);
-  return d.getTime();
-}
-function isoLocal(ms) {
-  const d = new Date(ms), o = -d.getTimezoneOffset(), s = o >= 0 ? '+' : '-';
-  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:00${s}${p2(Math.floor(Math.abs(o) / 60))}:${p2(Math.abs(o) % 60)}`;
+  return nextClock(v, store.view.state ? store.view.now() : Date.now());
 }
 // rough stand-in when the planner endpoint is unreachable (fixture / static hosting)
 function localPreview(din) {
@@ -308,7 +300,7 @@ function body() {
   const label = $('label').value.trim();
   return {
     roast: { weight_lb: st.weight, length_in: st.length, girth_in: st.girth, bone_in: !!st.bone, ribs: prof.has_ribs ? st.ribs : null, start_temp_f: st.start, cut: prof.cut },
-    plan: { profile: prof.id, pull_temp_f: st.pull, dinner_time: $('dinner').value || null, low_oven_f: st.oven, cold_start: !!st.cold, rest_min: st.rest, rest_uncovered: !!st.uncovered, sear_oven_f: st.searF, sear_preheat_min: st.pre, sear_min: st.sear, buffer_min: st.buffer, convection: !!st.conv },
+    plan: { profile: prof.id, pull_temp_f: st.pull, dinner_time: dinnerMs() != null ? isoLocal(dinnerMs()) : null, low_oven_f: st.oven, cold_start: !!st.cold, rest_min: st.rest, rest_uncovered: !!st.uncovered, sear_oven_f: st.searF, sear_preheat_min: st.pre, sear_min: st.sear, buffer_min: st.buffer, convection: !!st.conv },
     ...(label ? { label } : {}),
     ...probeBody(),
   };
@@ -326,6 +318,8 @@ $('startBtn').addEventListener('click', async () => {
     return;
   }
   const r = await startCook(body());
+  // the dashboard asks once whether the dinner time the plan got is right (#130)
+  if (r.ok) sessionStorage.setItem('roastCheckDinner', r.cook_id);
   if (r.ok && !FIXTURE) { location.href = cookPage(r.cook_id); return; }
   $('startBtn').textContent = 'Start cook'; gate();
   msg(r.ok ? r.message || 'ok' : plainError(r), !r.ok);

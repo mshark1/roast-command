@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from roastcmd import archive, cli
+from roastcmd import archive, cli, debrief
 from roastcmd.archive import ArchiveError, TooLarge, export_cook, import_cook, is_imported, own_cooks
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.profiles import plan_for
@@ -114,6 +114,25 @@ def test_half_written_lines_and_nan_are_cleaned(tmp_path):
     import_cook(dst, export_cook(src, cid))
     assert dst.load(cid) == src.load(cid)
     assert dst.load_predictions(cid) == [{**p, "minutes_vs_target": None}]
+
+
+def test_notes_travel_with_the_cook(tmp_path):
+    src = CookStore(tmp_path / "a")
+    cid = make_cook(src)
+    assert archive.NOTES == debrief.NOTES_FILE
+    assert archive.NOTES not in zipfile.ZipFile(io.BytesIO(export_cook(src, cid))).namelist()   # none written yet
+    debrief.write_notes(src.path(cid), "oven runs hot\npulled 2 °F early")
+    dst = CookStore(tmp_path / "b")
+    import_cook(dst, export_cook(src, cid))
+    assert debrief.debrief(dst, cid)["notes"] == "oven runs hot\npulled 2 °F early"
+    # a note edited by hand in another encoding still exports, as the debrief shows it
+    (src.path(cid) / archive.NOTES).write_bytes(b"caf\xe9")
+    cid2 = import_cook(dst, export_cook(src, cid)).cook_id
+    assert debrief.read_notes(dst.path(cid2)) == debrief.read_notes(src.path(cid)) == "caf\ufffd"
+
+
+def test_notes_that_are_not_text_are_refused(tmp_path, good):
+    refused(tmp_path, zipped({**good[0], archive.NOTES: b"\xff"}), "notes.txt")
 
 
 def test_export_while_the_cook_is_being_logged(tmp_path):

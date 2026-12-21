@@ -21,7 +21,8 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
 | `roastcmd/session.py`, `roastcmd/radio.py`, `roastcmd/radio_survey.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session and radio (CLI + server), cook export and import, local web server, demo mode |
-| `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone pages |
+| `roastcmd/debrief.py`, `roastcmd/server/debrief_routes.py` | server agent | Past cooks: list, debrief computed from a saved cook, notes |
+| `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone and past cooks pages (`debrief.html`, `js/debrief.js`, `css/debrief.css`) |
 | `web/roast3d/`, `web/vendor/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `tests/` | each agent, `tests/test_<area>.py` | pytest |
 
@@ -55,9 +56,12 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 - Radio readings pass `spikes.SpikeFilter` in `CookSession.ingest_reading`: a jump waits for the probe's next
   reading, so one bad packet never reaches the engine, the log or the pages. `CookStore.load` applies it to old logs.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
-  `events.jsonl`, `predictions.jsonl`. Every cook gets logged so it can be replayed in the backtester.
+  `events.jsonl`, `predictions.jsonl`, and `notes.txt` once someone writes a note. Every cook gets logged so it can be replayed in the backtester.
   The raw rtl_433 log is shared by all cooks in `data/radio/rtl433_raw-YYYY-MM-DD.jsonl`; `archive.export_cook(raw=True)`
   cuts it to the cook's time span. Cooks from before have `rtl433_raw.jsonl` in their own folder instead.
   A cook imported from another machine also has `imported.json` (`archive.is_imported`); anything that picks
   "the latest cook" must use `archive.own_cooks`, which leaves those out.
+- Forecast accuracy of a cook is one number: `debrief.debrief(store, cook_id)["accuracy"]["error_min"]`, the signed error
+  (forecast minus actual, minutes) of the last forecast made at or before halfway between roast in and the logged pull.
+  It reads the forecasts shown on the day, and is None without a pull. The debrief is computed when opened, never saved.
 - Server <-> browser: see `docs/VIEW_STATE.md`.
