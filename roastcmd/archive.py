@@ -4,7 +4,8 @@
     python -m roastcmd.archive import FILE
 
 The raw radio log can hold a neighbour's thermometer ids (docs/RADIO_SETUP.md), so it is only
-exported on request. A zip to import can come from anyone: it is read and checked completely, in
+exported on request. It is kept for every cook together in `data/radio/`, and the export takes the
+lines from the cook's time span; a cook from before that keeps its own `rtl433_raw.jsonl`. A zip to import can come from anyone: it is read and checked completely, in
 memory, before anything is written, and it never replaces a cook that is already there. Imported cooks are
 marked by an `imported.json` in their folder, and "resume the latest cook" skips them.
 """
@@ -174,6 +175,11 @@ def export_cook(store: CookStore, cid: str, raw: bool = False, now: datetime | N
     with lock or nullcontext():
         files = {n: _read_object(d / n) for n in REQUIRED}
         files |= {n: (d / n).read_bytes() for n in names}
+    if raw and RAW not in names:
+        files[RAW] = _raw_from_radio_log(store, cid)
+        if len(files[RAW]) > MAX_FILE[RAW] or sum(map(len, files.values())) > MAX_TOTAL:
+            raise TooLarge("this cook is too big to export with the raw radio log")
+        names.append(RAW)
     for n in names:
         files[n] = _clean_log(n, files[n])
     now = now or datetime.now().astimezone()
@@ -186,6 +192,16 @@ def export_cook(store: CookStore, cid: str, raw: bool = False, now: datetime | N
     if len(out) > MAX_ZIP:
         raise TooLarge("this cook is too big to export")
     return out
+
+
+def _raw_from_radio_log(store: CookStore, cid: str, margin: timedelta = timedelta(minutes=5)) -> bytes:
+    """The lines of the shared raw radio log (data/radio/) from this cook's first to last record."""
+    from .radio import radio_dir, raw_lines_between
+    _, _, readings, events = store.load(cid)
+    times = [r.t for r in readings] + [e.t for e in events]
+    if not times:
+        return b""
+    return "".join(raw_lines_between(radio_dir(store), min(times) - margin, max(times) + margin)).encode("utf-8")
 
 
 # ---------------------------------------------------------------------- import

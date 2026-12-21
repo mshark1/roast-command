@@ -9,6 +9,7 @@
 //   initAlerts(store, { mount: element, keyClass: 'tbtn' });   // group: true puts the key in the shared .keys container
 import { esc } from './util.js';
 import { play, stopAll } from './soundsets.js';
+import { noticeText } from './state.js';
 
 const PREF = 'rc-sound';
 const ALARM_EVERY_MS = 6000;
@@ -93,7 +94,7 @@ function onNotice(view) {
     if (heard.has(nid(n))) continue;
     heard.add(nid(n));
     if (String(n.id).startsWith('local-') || Date.now() - n.rx > FRESH_MS) continue;
-    if (n.level === 'alarm') startAlarm(n.text);
+    if (n.level === 'alarm') startAlarm(noticeText(n));   // another cook's alarm starts with its name
     else if (n.level === 'warn' && want && ready()) chime();
   }
 }
