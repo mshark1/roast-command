@@ -121,6 +121,30 @@ export function restEnd(st, pt) {
 }
 // Meat probes are pulled before the sear: silence then is expected, not a fault.
 export const probeOutExpected = (st, p) => p.role === 'meat' && ['sear', 'done'].includes(st.phase);
+// Link status of one probe: 'ok', 'weak', 'lost', 'none' (never heard), 'typed' (manual), 'old' (manual, past
+// manualOldS) or 'out' (silence expected).
+// Measured on the 2026-12-19 cook (rtl_433, about 1,370 readings per probe): the normal gap is 12 s, the longest gap
+// was 36 s on each TP-08S and 48 s on the TP-07S, and no gap reached 90 s. So weakGapS (90 s) is about seven missed
+// packets in a row. The log has no signal levels (recorded before #57), so weakSnrDb is still a guess (#48).
+// lostGapS repeats the server's STALE_AFTER and manualOldS repeats MANUAL_STALE_AFTER (roastcmd/engine.py): change them together.
+export const LINK = { weakGapS: 90, lostGapS: 180, weakSnrDb: 10, manualOldS: 600 };
+// `series` is this probe's readings, [[ms, temp_f], ...] (V.series[p.probe_id]). last_seen only changes when a state
+// message arrives and new readings do not trigger one, so the age uses the newer of last_seen and the last reading.
+export function linkStatus(st, p, nowMs, series) {
+  const seen = Math.max(p.last_seen ? T(p.last_seen) : -Infinity, series && series.length ? series[series.length - 1][0] : -Infinity);
+  const age = Number.isFinite(seen) ? Math.round((nowMs - seen) / 1000) : null;
+  if (p.source === 'manual') return age != null && age >= LINK.manualOldS ? { state: 'old', text: 'typed in · old', age } : { state: 'typed', text: 'typed in', age };
+  // Pulled for the sear: silence is the plan, so decide this before the age checks.
+  if (probeOutExpected(st, p) && (p.stale || age == null || age >= LINK.weakGapS)) return { state: 'out', text: 'out', age };
+  if (age == null) return { state: 'none', text: 'not heard', age };
+  // lost is the server's call (p.stale, silent > STALE_AFTER); the page's own count only grades weak.
+  if (p.stale) return { state: 'lost', text: 'lost', age };
+  // Levels compare only within one scale (CONTRACT.md); the limit is for rtl_433 (dbfs).
+  const snr = p.signal && p.signal.scale === 'dbfs' ? p.signal.snr_db : null;
+  if (age >= LINK.weakGapS || (snr != null && snr < LINK.weakSnrDb)) return { state: 'weak', text: 'weak', age };
+  return { state: 'ok', text: 'connected', age };
+}
+export const ageText = a => { if (a == null) return 'no data'; a = Math.max(0, a); return a < 120 ? a + 's ago' : Math.round(a / 60) + ' min ago'; };
 // Short cook label from the cook id ("2026-12-24_1340_xmas" / "20261213-1230-demo").
 export function cookLabel(id) {
   const parts = String(id || '').split(/[_-]/).filter(x => x && !/^\d+$/.test(x));
