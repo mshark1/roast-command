@@ -185,7 +185,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
                  "probe_ids": ["tp08s-1", "tp08s-2"], "text": "tp08s-1 and tp08s-2 have been silent 12 min, ..." } ] },
                                      // enabled/running/gain: the server's one radio. last_packet: the last
                                      // radio reading from a probe this cook holds (no cook: from any probe)
-  "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, and for chicken and pork
+  "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, for chicken,
+                                     // and for pork until it has risen in the rest (see below)
 }
 ```
 
@@ -210,8 +211,13 @@ Notes for page builders:
   for a typed-in reading. A note (a warning, with "colder" in it) names a probe left out.
 * `peak_temp_f` is a prediction for the coolest meat probe, in every phase: label it "expected", not
   "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
-  raised if that probe reads higher during the rest; sear readings do not count. It is null for cuts
-  with a fixed carryover (chicken, pork): that is a rule of thumb, so show `profile.safe_temp_f` instead.
+  never below what that probe has read in the rest; sear readings do not count. Once the probe has
+  rested 5 min and risen 2 F since the pull, it follows the probe: the model's rest curve is scaled to
+  the rise read so far, and a note says "Expected peak ~X F around HH:MM". It is null for a bird
+  (chicken), and for a cut with a fixed carryover (pork) until then: before that the carryover is a
+  rule of thumb, so show `profile.safe_temp_f`. A predicted peak never clears a "NOT SAFE" note: that
+  goes by readings only. The server keeps predicting after `done` while an unseared rest may still be
+  rising (`rest_min` + 45 min from the pull), so the value keeps moving after a cook is marked done.
 * `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`. It stays `insufficient_data`, with no
   `recommendation`, until the coolest meat probe is a fifth of the way from its start to the pull temp;
   a note says at what temperature advice starts.

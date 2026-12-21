@@ -311,6 +311,22 @@ def test_open_plan_follows_changes(browser, site):
     assert not page.is_visible("dialog.plan") and not page.is_visible("#plan")
 
 
+def test_main_page_shows_the_expected_peak_in_the_rest_and_after_done(browser, site):
+    page = _open_state(browser, site, "index.html", 1512, 860, _state(), "#pullat")
+    sub = lambda: page.inner_text("#pullat")
+    assert "expected peak" not in sub()
+    _change(page, "st.phase = 'rest'; st.peak_temp_f = 167.2; "
+                  "st.events.push({t: new Date(Date.now() - 6 * 60000).toISOString(), phase: 'rest', oven_setpoint_f: null, note: ''})")
+    assert "expected peak 167°F" in sub()
+    _change(page, "st.phase = 'done'; st.events.push({t: new Date().toISOString(), phase: 'done', oven_setpoint_f: null, note: ''})")
+    assert "Carve and enjoy" in sub() and "expected peak 167°F" in sub()   # marked done early: still resting
+    _change(page, "st.events.splice(-1, 0, {t: new Date(Date.now() - 60000).toISOString(), phase: 'sear', oven_setpoint_f: null, note: ''})")
+    assert "expected peak" not in sub()                                       # seared: the rest peak no longer applies
+    _change(page, "st.phase = 'rest'; st.peak_temp_f = null; st.events = st.events.filter(e => !['sear', 'done'].includes(e.phase))")
+    assert "expected peak" not in sub()
+    page.close()
+
+
 @pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("index.html", 1280, 800), ("phone.html", 390, 844)])
 def test_settings_panel_opens_saves_and_closes(browser, site, page_name, w, h):
     page, problems = _open(browser, site, page_name, w, h)
