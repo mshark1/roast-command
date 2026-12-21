@@ -724,3 +724,85 @@ def test_overview_refresh_keeps_focus_on_the_close_confirm(browser, live):
     assert focused() == ["close", a]
     assert not problems, problems
     page.close()
+
+
+# ---------------------------------------------------------------- dinner time at the start of a cook (#130)
+def test_setup_dinner_time_starts_blank(browser, site):
+    """A missed entry gives no target, never a believable default dinner time."""
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    assert page.input_value("#dinner") == ""
+    assert "Set a dinner time" in page.inner_text("#sched")
+    page.close()
+    assert not problems, problems
+
+
+def _dashboard_after_start(browser, site, state, flag):
+    """The dashboard as the setup page opens it, with the flag the setup page leaves for the started cook."""
+    page = browser.new_page(viewport={"width": 1512, "height": 860}, timezone_id="America/Los_Angeles")
+    page.add_init_script(f"sessionStorage.setItem('roastCheckDinner', {json.dumps(flag)})")
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=state))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    return page
+
+
+def test_dashboard_asks_once_about_the_dinner_time_of_a_new_cook(browser, site):
+    st = _state()
+    page = _dashboard_after_start(browser, site, st, st["cook_id"])
+    page.wait_for_selector("#modal:not([hidden])")
+    assert page.inner_text("#modalQ") == "Dinner on the table at 7:00 PM. Is that right?"
+    assert page.inner_text("#modalOk") == "Keep 7:00 PM" and page.inner_text("#modalNo") == "Change"
+    assert page.evaluate("sessionStorage.getItem('roastCheckDinner')") is None   # asked once
+    page.click("#modalNo")
+    assert page.is_hidden("#modal")
+    assert "open" in page.get_attribute("#drawer", "class")
+    assert page.input_value("#dinIn") == "19:00" and page.evaluate("document.activeElement.id") == "dinIn"
+    # the control panel's buttons are back to their usual words
+    page.click("#dinBtn")
+    assert page.inner_text("#modalOk") == "Yes" and page.inner_text("#modalNo") == "Cancel"
+    page.close()
+
+
+def test_dashboard_offers_to_set_a_missing_dinner_time(browser, site):
+    st = _state(plan={"dinner_time": None})
+    page = _dashboard_after_start(browser, site, st, st["cook_id"])
+    page.wait_for_selector("#modal:not([hidden])")
+    assert page.inner_text("#modalQ").startswith("No dinner time is set")
+    page.click("#modalNo")                                   # "No target": nothing else happens
+    assert page.is_hidden("#modal") and "open" not in (page.get_attribute("#drawer", "class") or "")
+    page.close()
+    page = _dashboard_after_start(browser, site, st, st["cook_id"])
+    page.wait_for_selector("#modal:not([hidden])")
+    page.click("#modalOk")                                   # "Set dinner time": the drawer, empty field
+    assert "open" in page.get_attribute("#drawer", "class") and page.input_value("#dinIn") == ""
+    page.close()
+
+
+def test_dashboard_does_not_ask_for_another_cook(browser, site):
+    page = _dashboard_after_start(browser, site, _state(), "some-other-cook")
+    page.wait_for_timeout(500)
+    assert page.is_hidden("#modal")
+    assert page.evaluate("sessionStorage.getItem('roastCheckDinner')") == "some-other-cook"
+    page.close()
+
+
+@pytest.mark.parametrize("keys,sent,asked", [
+    ("0530P", "17:30", "Dinner on the table at 5:30 PM. Is that right?"),
+    ("0530", None, "No dinner time is set"),                 # AM/PM left blank: no time, and the dashboard asks
+])
+def test_typed_dinner_time_reaches_the_cook(browser, live_one_oven, keys, sent, asked):
+    """Type the time the way a cook does and click Start without leaving the field."""
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    bodies = _cook_posts(page)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    page.focus("#dinner")
+    page.keyboard.type(keys)
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*", timeout=15000)
+    assert bodies[-1]["plan"]["dinner_time"] == sent
+    page.wait_for_selector("#modal:not([hidden])", timeout=15000)
+    assert page.inner_text("#modalQ").startswith(asked)
+    assert not problems, problems
+    page.close()

@@ -326,6 +326,8 @@ $('startBtn').addEventListener('click', async () => {
     return;
   }
   const r = await startCook(body());
+  // the dashboard asks once whether the dinner time the plan got is right (#130)
+  if (r.ok) sessionStorage.setItem('roastCheckDinner', r.cook_id);
   if (r.ok && !FIXTURE) { location.href = cookPage(r.cook_id); return; }
   $('startBtn').textContent = 'Start cook'; gate();
   msg(r.ok ? r.message || 'ok' : plainError(r), !r.ok);
