@@ -787,7 +787,7 @@ def test_dashboard_does_not_ask_for_another_cook(browser, site):
 
 
 @pytest.mark.parametrize("keys,sent,asked", [
-    ("0530P", "17:30", "Dinner on the table at 5:30 PM. Is that right?"),
+    ("0530P", "17:30", "at 5:30 PM. Is that right?"),        # "tomorrow at" when the run is after 5:30 PM
     ("0530", None, "No dinner time is set"),                 # AM/PM left blank: no time, and the dashboard asks
 ])
 def test_typed_dinner_time_reaches_the_cook(browser, live_one_oven, keys, sent, asked):
@@ -803,6 +803,49 @@ def test_typed_dinner_time_reaches_the_cook(browser, live_one_oven, keys, sent, 
     page.wait_for_url("**/?cook=*", timeout=15000)
     assert (bodies[-1]["plan"]["dinner_time"] or "")[11:16] == (sent or "")   # local clock time, with the browser's offset
     page.wait_for_selector("#modal:not([hidden])", timeout=15000)
-    assert page.inner_text("#modalQ").startswith(asked)
+    assert asked in page.inner_text("#modalQ")
+    assert not problems, problems
+    page.close()
+
+
+def test_dashboard_escape_leaves_the_dinner_time_alone(browser, site):
+    st = _state()
+    page = _dashboard_after_start(browser, site, st, st["cook_id"])
+    page.wait_for_selector("#modal:not([hidden])")
+    page.keyboard.press("Escape")
+    assert page.is_hidden("#modal") and "open" not in (page.get_attribute("#drawer", "class") or "")
+    page.close()
+
+
+def test_changing_dinner_after_start_sends_the_browser_offset(browser, live_one_oven):
+    """Change on the confirm, then the dinner control: the server stores the time the browser meant,
+    whatever its own timezone (#133 review)."""
+    from datetime import datetime
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    cmds: list[dict] = []
+    page.on("request", lambda r: cmds.append(json.loads(r.post_data)) if r.url.endswith("/command") and r.method == "POST" else None)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    page.fill("#dinner", "17:30")
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*", timeout=15000)
+    cid = page.url.split("cook=")[1].split("&")[0]
+    page.wait_for_selector("#modal:not([hidden])", timeout=15000)
+    page.click("#modalNo")                                   # Change
+    page.fill("#dinIn", "18:15")
+    page.click("#dinBtn")
+    assert "6:15 PM?" in page.inner_text("#modalQ")
+    page.click("#modalOk")
+    sent = None
+    for _ in range(50):
+        sent = next((c for c in cmds if c.get("cmd") == "dinner"), None)
+        if sent and hub.find(cid).eng.plan.dinner_time == datetime.fromisoformat(sent["args"]["time"]):
+            break
+        page.wait_for_timeout(100)
+    assert sent, cmds
+    t = sent["args"]["time"]
+    assert t[11:16] == "18:15" and t[19] in "+-", t     # local clock time with the browser's offset
+    assert hub.find(cid).eng.plan.dinner_time == datetime.fromisoformat(t)
     assert not problems, problems
     page.close()

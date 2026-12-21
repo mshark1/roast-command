@@ -1,7 +1,7 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
-import { MIN, T, $, p2, esc, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
 import { initAlerts } from './alerts.js';
 
@@ -505,11 +505,14 @@ new ResizeObserver(() => { drawT(); drawE(); }).observe($('tplot'));
 new ResizeObserver(() => drawE()).observe($('eplot'));
 
 // ------------------------------------------------------------------ controls
-function confirmBox(q, ok = 'Yes', no = 'Cancel') {
+// Escape answers `escaped` (Cancel's false unless a prompt says otherwise)
+let modalEsc = null;
+function confirmBox(q, ok = 'Yes', no = 'Cancel', escaped = false) {
   return new Promise(res => {
     $('modalQ').textContent = q; $('modalOk').textContent = ok; $('modalNo').textContent = no;
     $('modal').hidden = false; $('modalOk').focus();
-    const done = v => { $('modal').hidden = true; $('modalOk').onclick = $('modalNo').onclick = null; res(v); };
+    const done = v => { $('modal').hidden = true; $('modalOk').onclick = $('modalNo').onclick = modalEsc = null; res(v); };
+    modalEsc = () => done(escaped);
     $('modalOk').onclick = () => done(true); $('modalNo').onclick = () => done(false);
   });
 }
@@ -535,10 +538,11 @@ function checkDinner() {
   const id = sessionStorage.getItem('roastCheckDinner'), st = V.state;
   if (!id || !st || st.cook_id !== id || !st.plan || !V.canControl || !$('modal').hidden) return;
   sessionStorage.removeItem('roastCheckDinner');
-  const dinner = T(st.plan.dinner_time);
-  const q = dinner != null ? `Dinner on the table at ${ampm(dinner)}. Is that right?` : 'No dinner time is set, so there is no put-in or latest-pull time. Set one?';
-  confirmBox(q, dinner != null ? 'Keep ' + ampm(dinner) : 'Set dinner time', dinner != null ? 'Change' : 'No target').then(ok => {
-    if (ok === (dinner != null)) return;
+  const dinner = T(st.plan.dinner_time), day = dinner != null ? dayWord(dinner, V.now()) : '';
+  const q = dinner != null ? `Dinner on the table ${day ? day + ' ' : ''}at ${ampm(dinner)}. Is that right?` : 'No dinner time is set, so there is no put-in or latest-pull time. Set one?';
+  // Escape (null) leaves things as they are, like Keep or No target
+  confirmBox(q, dinner != null ? 'Keep ' + ampm(dinner) : 'Set dinner time', dinner != null ? 'Change' : 'No target', null).then(ok => {
+    if (ok == null || ok === (dinner != null)) return;
     const t = new Date(dinner ?? V.now());
     $('dinIn').value = dinner != null ? p2(t.getHours()) + ':' + p2(t.getMinutes()) : '';
     $('drawer').classList.add('open'); $('dinIn').focus();
@@ -556,12 +560,17 @@ $('phaseBtns').addEventListener('click', e => {
 $('spBtn').onclick = () => { const v = parseFloat($('spIn').value); if (isNaN(v)) return toast('Enter a set point'); run('setpoint', { setpoint_f: v }, 'Set point ' + v + '°F', `Oven set point to ${v}°F?`).then(() => { $('spIn').value = ''; }); };
 $('doorBtn').onclick = () => run('door', {}, 'Door logged');
 $('rdBtn').onclick = () => { const v = parseFloat($('rdTemp').value); if (isNaN(v)) return toast('Enter a temperature'); run('reading', { probe: $('rdProbe').value, temp_f: v }, 'Reading ' + v + '°F').then(() => { $('rdTemp').value = ''; }); };
-$('dinBtn').onclick = () => { const v = $('dinIn').value; if (!v) return toast('Pick a time'); run('dinner', { time: v }, 'Dinner ' + v, `Change the dinner target to ${v}?`); };
+$('dinBtn').onclick = () => {
+  const v = $('dinIn').value; if (!v) return toast('Pick a time');
+  // send the browser's offset: a bare "HH:MM" is read in the server's timezone
+  const t = nextClock(v, V.now()), day = dayWord(t, V.now()), when = (day ? day + ' ' : '') + ampm(t);
+  run('dinner', { time: isoLocal(t) }, 'Dinner ' + when, `Change the dinner target to ${when}?`);
+};
 $('ptBtn').onclick = () => { const v = parseFloat($('ptIn').value); if (isNaN(v)) return toast('Enter a pull temp'); run('pulltemp', { temp_f: v }, 'Pull temp ' + v + '°F', `Change the pull temperature to ${v}°F?`).then(() => { $('ptIn').value = ''; }); };
 $('undoBtn').onclick = () => run('undo', {}, 'Undo', 'Undo the most recent phase, oven, door or manual-reading entry?');
 $('ctlBtn').onclick = () => { $('drawer').classList.add('open'); };
 $('drawerX').onclick = () => { $('drawer').classList.remove('open'); };
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('drawer').classList.remove('open'); if (!$('modal').hidden) $('modalNo').click(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('drawer').classList.remove('open'); if (!$('modal').hidden && modalEsc) modalEsc(); } });
 $('rec').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const P = V.state.prediction, r = P && P.recommendation;

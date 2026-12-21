@@ -8,6 +8,12 @@ export const hm = ms => { if (ms == null || isNaN(ms)) return '--'; const d = ne
 export const ampm = ms => ms == null || isNaN(ms) ? '--' : hm(ms) + (new Date(ms).getHours() < 12 ? ' AM' : ' PM');
 export const hms = s => { if (s == null || isNaN(s)) return '-:--:--'; s = Math.max(0, Math.round(s)); return Math.floor(s / 3600) + ':' + p2(Math.floor(s / 60) % 60) + ':' + p2(s % 60); };
 export const clock = ms => { const d = new Date(ms); return (d.getHours() % 12 || 12) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) + (d.getHours() < 12 ? ' AM' : ' PM'); };
+// "HH:MM" from a time field -> ms at its next occurrence after now (today, or tomorrow if already past)
+export const nextClock = (hhmm, now) => { const [h, m] = hhmm.split(':').map(Number); const d = new Date(now); d.setHours(h, m || 0, 0, 0); if (d.getTime() < now) d.setDate(d.getDate() + 1); return d.getTime(); };
+// ms -> ISO time with the browser's offset, so the server never reads a clock time in its own timezone
+export const isoLocal = ms => { const d = new Date(ms), o = -d.getTimezoneOffset(), s = o >= 0 ? '+' : '-'; return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:00${s}${p2(Math.floor(Math.abs(o) / 60))}:${p2(Math.abs(o) % 60)}`; };
+// '' for today, 'tomorrow' or a weekday otherwise (local dates)
+export const dayWord = (ms, now) => { const a = new Date(ms), b = new Date(now); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); const n = Math.round((a - b) / 86400000); return n === 0 ? '' : n === 1 ? 'tomorrow' : a.toLocaleDateString(undefined, { weekday: 'long' }); };
 export const hhmmss = ms => { const d = new Date(ms); return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()); };
 export const f1 = v => (v == null || isNaN(v) ? '--' : Number(v).toFixed(1));
 export const f0 = v => (v == null || isNaN(v) ? '--' : Math.round(v).toString());
