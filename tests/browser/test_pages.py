@@ -376,6 +376,8 @@ def test_header_keeps_warning_chips_whole(browser, site, w, wide_font):
         assert chip.is_visible()
         assert chip.evaluate("e => e.scrollWidth <= e.clientWidth"), chip.inner_text()
         assert chip.evaluate("e => { const a = document.getElementById('ann').getBoundingClientRect(), r = e.getBoundingClientRect(); return r.left >= a.left - 1 && r.right <= a.right + 1 && r.top >= a.top - 1 && r.bottom <= a.bottom + 1; }"), chip.inner_text()
+    # the cook name keeps some width: with two cooks it is how you tell the dashboards apart
+    assert page.locator("#mission").bounding_box()["width"] >= 100
     # nothing is pushed off the screen: the keys and the page both still fit
     assert page.evaluate("document.documentElement.scrollWidth") <= w
     assert page.locator(".cog").bounding_box()["x"] + page.locator(".cog").bounding_box()["width"] <= w
@@ -393,6 +395,10 @@ def test_speaker_key_says_when_only_the_alarm_sounds(browser, site):
         label = page.get_attribute("header.top .snd", "aria-label")
         assert "only the alarm sounds" in label and why in label, label
         assert page.get_attribute("header.top .snd", "title") == label
+        # amber like the "tap to enable" key, not the green of a key that plays everything
+        amber = page.evaluate("""() => { const t = document.createElement('i'); t.style.color = 'var(--warn)'; document.body.append(t);
+          const c = getComputedStyle(t).color; t.remove(); return [c, getComputedStyle(document.querySelector('header.top .snd')).color]; }""")
+        assert amber[0] == amber[1], amber
         # changing it in the settings updates the key without a reload
         page.click(".cog")
         page.locator("input[aria-label='Volume']").fill("60")

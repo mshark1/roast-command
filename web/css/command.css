@@ -182,6 +182,7 @@ button.danger{background:#3a0d10;border-color:var(--crit);color:#fff}
 /* alert sound key and alarm banner (#51, web/js/alerts.js) */
 .snd.snd-ask{border-color:var(--warn);color:var(--warn)}
 .snd.snd-on{border-color:var(--good);color:var(--good)}
+.snd.snd-alarm{border-color:var(--warn);color:var(--warn)}   /* sound is on, but only the alarm sounds */
 .snd-banner{position:fixed;left:0;right:0;top:0;z-index:50;display:flex;gap:1em;align-items:center;padding:.8em 1.2em;background:var(--crit);color:#fff;font-weight:600;box-shadow:0 4px 20px rgba(0,0,0,.5)}
 .snd-banner[hidden]{display:none}
 .snd-banner b{letter-spacing:.12em}

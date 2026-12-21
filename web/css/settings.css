@@ -27,7 +27,7 @@ header.top .tbtn,header.top .cog,header.top .snd{flex-shrink:0}
 @media (max-width:1360px){header.top .ann span:not(.w):not(.a){display:none}}
 /* the cook name gives way first; the chips keep their text, and if the row is still too wide they wrap to a second line */
 @media (min-width:901px){
-  header.top .mission{min-width:0;flex-shrink:1000}
+  header.top .mission{min-width:10em;flex-shrink:1000}   /* the name never goes to nothing: with two cooks it tells them apart */
   header.top .ann{flex:0 .001 auto;flex-wrap:wrap;min-width:min-content;padding-right:1px}
   /* on a tight screen with a warning showing, the cook name takes its own line so the chips and keys keep their room */
   @media (max-width:1360px){header.top:has(.ann .w,.ann .a){flex-wrap:wrap}header.top:has(.ann .w,.ann .a) .mission{order:5;width:100%;flex:none}}
