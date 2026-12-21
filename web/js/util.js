@@ -70,6 +70,10 @@ export function warnNotes(notes, max) {
   return unsafe.concat(warn.filter(n => !unsafe.includes(n)).slice(0, Math.max(0, max - unsafe.length)));
 }
 
+// A cut with a safe minimum whose readings have not reached it (the server's "NOT SAFE" note, which goes by
+// readings only). An expected peak never replaces the safe temperature while this is true.
+export const notYetSafe = st => !!st.profile?.safe_temp_f && ((st.prediction || {}).notes || []).some(n => /^NOT SAFE/i.test(n));
+
 // How the roast rests, for use after "rest" or "resting" (plans without the field rest uncovered).
 export const restStyle = plan => plan.rest_uncovered === false ? 'tented with foil' : 'uncovered';
 // One-line description of what kind of cook this is, from the plan alone (#61): the oven start, the low roast

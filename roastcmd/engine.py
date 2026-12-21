@@ -118,13 +118,13 @@ class CookEngine:
 
     def rest_rising(self, now: datetime) -> bool:
         """True while a roast that was pulled and not seared may still be rising in the rest: up to the
-        end of the model's rest curve (rest_min + 45 min after the pull). Marking a cook done early must
+        end of the model's rest curve (planner.REST_CURVE_EXTRA_MIN past rest_min). Marking a cook done early must
         not freeze its expected peak."""
         pull = self.phase_start(Phase.REST) or self.phase_start(Phase.SEAR_PREHEAT)
         sear = self.phase_start(Phase.SEAR)
         if pull is None or (sear is not None and sear <= now):
             return False
-        return now < pull + timedelta(minutes=self.plan.rest_min + 45)
+        return now < pull + timedelta(minutes=self.plan.rest_min + planner.REST_CURVE_EXTRA_MIN)
 
     def schedule(self, t_in: datetime) -> OvenSchedule:
         sps: list[tuple[datetime, float]] = []

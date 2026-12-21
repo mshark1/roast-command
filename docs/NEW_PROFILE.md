@@ -143,9 +143,11 @@ It simulates the roast, rest and sear in 3D. Run it for a small, a typical and a
   so ask.
 - **`carryover_f`:** set a fixed, cautious value for any cut with a `safe_temp_f`. The model's own estimate
   is far too high in a hot oven: about +26 F for the chicken, where 5-10 F is typical (#29). A solid 4 lb roast
-  from a 375 F oven comes out just as high. Showing it would be false reassurance. A fixed value also turns off the predicted peak, and it
-  is needed for the warning about a pull temperature that is too low. Take the low end of the rise your sources
-  measured.
+  from a 375 F oven comes out just as high. Showing it would be false reassurance. A fixed value also turns off the
+  model's predicted peak until the rest: the peak then shows only once the probe has rested 5 min and risen 2 F,
+  scaled to that rise (`engine.LIVE_PEAK_*`), and never in place of the safe temperature while the readings are
+  under it. A bird (a cut with `probe2_hint`) never gets one. The fixed value is also needed for the warning about
+  a pull temperature that is too low. Take the low end of the rise your sources measured.
 - **Pull options:** for a cut with a `safe_temp_f`, every option must reach it with `carryover_f` added, and
   one option should already be there at the pull. Say in the text that it has to be checked.
 - **No new claims:** the app reports what a probe read. It never says that food is safe.
@@ -249,7 +251,8 @@ boxes to a small and a large piece.
    - p50 for the example size is inside the published times;
    - the advice does not mention ribs, a sear or a breast that the cut does not have;
    - a pull temperature that is too low is flagged, and the rest waits for `safe_temp_f`;
-   - there is no predicted peak with a fixed carryover;
+   - there is no predicted peak with a fixed carryover before the rest, and none in the rest until the probe
+     has risen (none at all for a bird);
    - the default cook is not shown as "(changed)", and the description says "Experimental";
    - the CLI's new-cook questions.
 3. Run:

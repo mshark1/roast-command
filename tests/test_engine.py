@@ -274,9 +274,13 @@ def test_peak_temp_rises_with_the_probe_but_not_another_one():
     rest = _peak(e, _PULL + 1)
     e.add_reading(Reading(T0 + timedelta(minutes=_PULL + 10), "hot", ProbeRole.MEAT, rest + 9, "manual"))
     assert _peak(e, _PULL + 11) == rest
-    # the pull probe passing the model's peak 12 min in: rising faster than the model, so the peak goes past it
+    # the pull probe passing the model's peak 12 min in: rising faster than the model, so the peak goes past
+    # it, by the scale between its rise and the model's (no reading near the pull: it builds on the fitted one)
     e.add_reading(Reading(T0 + timedelta(minutes=_PULL + 12), "m1", ProbeRole.MEAT, rest + 3, "manual"))
-    assert _peak(e, _PULL + 13) >= rest + 3
+    _, fitted, rise = e._rest_model(T0 + timedelta(minutes=_PULL))
+    k = min(2.0, (rest + 3 - fitted) / rise[12])
+    assert _peak(e, _PULL + 13) == pytest.approx(fitted + k * rise.max(), abs=0.06)
+    assert _peak(e, _PULL + 13) > rest + 3
 
 
 def test_peak_temp_survives_resume_and_follows_undo(tmp_path):
@@ -883,10 +887,12 @@ def test_pork_expected_peak_follows_the_rest_readings():
     assert p.fitted_params["peak_temp_f"] == pytest.approx(140 + 0.7 * rise.max(), abs=0.6)
     peak_t = (pull + timedelta(minutes=int(np.argmax(rise)))).strftime("%H:%M")
     assert any(n.startswith("Expected peak ~") and peak_t in n for n in p.notes)
-    # a predicted peak never clears the safety warning: that goes by readings only
-    eng2, pull2, _ = _pork_pulled(scale=0.15, upto=12)
-    p2 = eng2.predict(pull2 + timedelta(minutes=12))
-    assert p2.fitted_params["peak_temp_f"] is None or any("NOT SAFE YET" in n for n in p2.notes)
+    # a predicted peak past 145 never clears the safety warning while the readings are under it
+    eng2, pull2, _ = _pork_pulled(scale=0.7, upto=5)
+    p2 = eng2.predict(pull2 + timedelta(minutes=5))
+    assert p2.fitted_params["peak_temp_f"] > 145
+    assert max(r.temp_f for r in eng2.readings if r.t >= pull2) < 145
+    assert any(n.startswith("NOT SAFE YET") for n in p2.notes)
 
 
 def test_pork_expected_peak_waits_for_five_minutes_and_two_degrees():
