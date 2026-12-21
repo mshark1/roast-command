@@ -213,6 +213,21 @@ def test_plan_opens_and_closes(browser, site, page_name, w, h, button):
     page.close()
 
 
+def test_plan_says_nothing_for_typed_readings_but_says_old(browser, site):
+    page = _open_state(browser, site, "phone.html", 390, 844, _state(), "#plan")
+    page.click("#plan")
+    temps = lambda: page.inner_text(".plantemps")   # noqa: E731
+    _change(page, "const p = st.probes[0]; p.source = 'manual'; p.stale = true; p.last_seen = st.now")
+    first = page.locator(".plantemps span").first.inner_text()
+    assert "typed" not in first and "weak" not in first, first
+    # the readings count too: drop this probe's series so only last_seen is left
+    _change(page, "const p = st.probes[0]; p.last_seen = new Date(Date.parse(st.now) - 7200e3).toISOString()")
+    page.evaluate("async () => { const { store } = await import('/js/state.js'); store.view.series[store.view.state.probes[0].probe_id] = []; }")
+    _change(page, "")
+    assert "typed in · old" in page.locator(".plantemps span").first.inner_text(), temps()
+    page.close()
+
+
 @pytest.mark.parametrize("page_name,w,h,button", PLAN_CASES)
 @pytest.mark.parametrize("note", [PULL_NOW, NOT_SAFE])
 def test_plan_never_hides_an_alarm(browser, site, page_name, w, h, button, note):
@@ -263,6 +278,52 @@ def test_open_plan_follows_changes(browser, site):
     _change(page, "st.cook_id = null")
     assert not page.is_visible("dialog.plan") and not page.is_visible("#plan")
     page.close()
+
+
+# ---------------------------------------------------------------- probe link status (#48)
+def test_link_status_of_a_probe(browser, site):
+    page, _ = _open(browser, site, "phone.html", 390, 844)
+    got = page.evaluate("""async () => {
+      const { linkStatus, ageText } = await import('/js/util.js');
+      const now = Date.parse('2026-12-24T16:12:00-08:00'), ago = s => new Date(now - s * 1000).toISOString();
+      const st = { phase: 'low_roast' }, rf = { role: 'meat', source: 'rtl_433', stale: false };
+      const s = (p, st2 = st, series) => linkStatus(st2, { ...rf, ...p }, now, series).state;
+      const recent = [[now - 40000, 120], [now - 20000, 121]], old = [[now - 200000, 120]];
+      return {
+        fresh: s({ last_seen: ago(10) }),
+        strong: s({ last_seen: ago(10), signal: { scale: 'dbfs', snr_db: 22 } }),
+        faint: s({ last_seen: ago(10), signal: { scale: 'dbfs', snr_db: 4 } }),
+        slow: s({ last_seen: ago(100) }),
+        lost: s({ last_seen: ago(200), stale: true }),
+        never: s({ last_seen: null }),
+        typed: s({ source: 'manual', last_seen: ago(120), stale: true }),
+        typedOld: s({ source: 'manual', last_seen: ago(7200), stale: true }),
+        pulledQuiet: s({ last_seen: ago(100) }, { phase: 'sear' }),
+        pulledHeard: s({ last_seen: ago(20) }, { phase: 'sear' }),
+        otherScale: s({ last_seen: ago(10), signal: { scale: 'dbm', snr_db: 2 } }),
+        pulled: s({ last_seen: ago(900), stale: true }, { phase: 'sear' }),
+        ovenLost: s({ role: 'ambient', last_seen: ago(900), stale: true }, { phase: 'sear' }),
+        newReading: s({ last_seen: ago(100) }, st, recent),
+        bothOld: s({ last_seen: ago(100) }, st, old),
+        ages: [ageText(-5), ageText(5), ageText(300), ageText(null)],
+      };
+    }""")
+    page.close()
+    assert got == {"fresh": "ok", "strong": "ok", "faint": "weak", "slow": "weak", "lost": "lost",
+                   "never": "none", "typed": "typed", "typedOld": "old", "pulled": "out",
+                   "pulledQuiet": "out", "pulledHeard": "ok", "otherScale": "ok", "ovenLost": "lost",
+                   "newReading": "ok", "bothOld": "weak", "ages": ["0s ago", "5s ago", "5 min ago", "no data"]}
+
+
+def test_phone_probe_cards_show_the_link_status(browser, site):
+    page, _ = _open(browser, site, "phone.html", 390, 844)
+    words = page.eval_on_selector_all("#probes .lk", "els => els.map(e => e.textContent)")
+    text = page.inner_text("#probes")
+    page.close()
+    # The fixture's clock is fixed and the page's virtual clock starts at it: two clean links and
+    # Meat 2, whose signal (6 dB over noise) is under the limit.
+    assert words == ["CONNECTED", "WEAK", "CONNECTED"], words
+    assert "6 dB" in text, text
 
 
 # ---------------------------------------------------------------- several cooks (#100)
