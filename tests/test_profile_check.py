@@ -30,9 +30,14 @@ def test_heat_balance_and_steady_state():
     assert np.allclose(block.step(np.full(T.shape, 20.0), 20.0, 14.0, 0.0), 20.0)
 
 
+# The simulation's section is the weight divided by the length, so it can't show a taper: a 2.5 lb tri-tip, 2 in thick at
+# the probe and thin at the ends, simulates as 1.2 in thick all through. It is checked as an even piece 2 in thick.
+SIM_SIZE = {"tri-tip": (3.56, 11.0, 12.9)}
+
+
 @pytest.mark.parametrize("profile", [p for p in PROFILES if CUTS[p.cut].probe2_hint is None], ids=lambda p: p.id)
 def test_profile_agrees_with_the_simulation(profile):
-    assert pc.check(profile, n=8)["warnings"] == []
+    assert pc.check(profile, SIM_SIZE.get(profile.id), n=8)["warnings"] == []
 
 
 def test_a_rest_meant_for_a_thicker_roast_is_flagged():
