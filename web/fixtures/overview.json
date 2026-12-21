@@ -1,0 +1,138 @@
+{
+ "now": "2026-12-24T16:12:00-08:00",
+ "speed": 1,
+ "mode": "demo",
+ "can_control": true,
+ "radio": {
+  "enabled": true,
+  "running": true,
+  "gain": 30,
+  "last_packet": "2026-12-24T16:12:00-08:00",
+   "relink": []
+ },
+ "probes": [
+  {
+   "probe_id": "tp08s-1",
+   "role": "meat",
+   "label": "Meat 1",
+   "cook_ids": [
+    "2026-12-24_1340_xmas"
+   ],
+   "last_seen": "2026-12-24T16:12:00-08:00",
+   "last_temp_f": 85.7
+  },
+  {
+   "probe_id": "tp08s-2",
+   "role": "meat",
+   "label": "Meat 2",
+   "cook_ids": [
+    "2026-12-24_1340_xmas"
+   ],
+   "last_seen": "2026-12-24T16:11:04-08:00",
+   "last_temp_f": 91.2
+  },
+  {
+   "probe_id": "tp07s-1",
+   "role": "ambient",
+   "label": "Oven air",
+   "cook_ids": [
+    "2026-12-24_1340_xmas"
+   ],
+   "last_seen": "2026-12-24T16:11:09-08:00",
+   "last_temp_f": 244.7
+  },
+  {
+   "probe_id": "tp08s-3",
+   "role": "meat",
+   "label": "Loin center",
+   "cook_ids": [
+    "2026-12-24_1455_loin"
+   ],
+   "last_seen": "2026-12-24T16:11:40-08:00",
+   "last_temp_f": 104.3
+  },
+  {
+   "probe_id": "tp08s-4",
+   "role": "meat",
+   "label": "Loin end",
+   "cook_ids": [
+    "2026-12-24_1455_loin"
+   ],
+   "last_seen": "2026-12-24T16:11:25-08:00",
+   "last_temp_f": 111.8
+  },
+  {
+   "probe_id": "tp07s-2",
+   "role": "ambient",
+   "label": "Oven B air",
+   "cook_ids": [
+    "2026-12-24_1455_loin"
+   ],
+   "last_seen": "2026-12-24T16:11:20-08:00",
+   "last_temp_f": 226.0
+  },
+  {
+   "probe_id": "tp07s-3",
+   "role": "ambient",
+   "label": "Spare air",
+   "cook_ids": [],
+   "last_seen": "2026-12-24T16:06:00-08:00",
+   "last_temp_f": 68.0
+  }
+ ],
+ "cooks": [
+  {
+   "cook_id": "2026-12-24_1340_xmas",
+   "name": "Prime rib, medium-rare",
+   "phase": "low_roast",
+   "profile": {
+    "id": "prime-rib-cold-start",
+    "name": "Prime rib, medium-rare",
+    "cut": "prime_rib",
+    "cut_name": "prime rib",
+    "safe_temp_f": null,
+    "visual": "rib_roast"
+   },
+   "meat_f": 85.7,
+   "oven_f": 244.7,
+   "oven_setpoint_f": 250.0,
+   "pull_temp_f": 118.0,
+   "status": "on_track",
+   "pull_time": "2026-12-24T18:00:02.167576-08:00",
+   "dinner_ready_time": "2026-12-24T18:40:02.167576-08:00",
+   "probe_ids": [
+    "tp08s-1",
+    "tp08s-2",
+    "tp07s-1"
+   ]
+  },
+  {
+   "cook_id": "2026-12-24_1455_loin",
+   "name": "Top loin, low and slow",
+   "phase": "low_roast",
+   "profile": {
+    "id": "top-loin-low-slow",
+    "name": "Top loin, low and slow",
+    "cut": "top_loin",
+    "cut_name": "top loin roast",
+    "safe_temp_f": null,
+    "visual": "top_loin"
+   },
+   "meat_f": 104.3,
+   "oven_f": 226.0,
+   "oven_setpoint_f": 225.0,
+   "pull_temp_f": 125.0,
+   "status": "behind",
+   "pull_time": "2026-12-24T18:10:00-08:00",
+   "dinner_ready_time": "2026-12-24T18:40:00-08:00",
+   "probe_ids": [
+    "tp08s-3",
+    "tp08s-4",
+    "tp07s-2"
+   ]
+  }
+ ],
+ "resumable": [
+  "2026-12-23_1700_chicken"
+ ]
+}

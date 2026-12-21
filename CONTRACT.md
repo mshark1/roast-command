@@ -20,7 +20,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
 | `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
-| `roastcmd/session.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session (CLI + server), cook export and import, local web server, demo mode |
+| `roastcmd/session.py`, `roastcmd/radio.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session and radio (CLI + server), cook export and import, local web server, demo mode |
 | `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone pages |
 | `web/roast3d/`, `web/vendor/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `tests/` | each agent, `tests/test_<area>.py` | pytest |
@@ -41,10 +41,23 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   A source that knows how strongly a packet was received sets `Reading.signal` (`Signal`: scale, rssi,
   snr, noise). The scale names the units, so values are compared only within one source: `"dbfs"` for
   rtl_433, `"dbm"` for a future Bluetooth LE source. Manual and simulated readings leave it `None`.
+- Radio: one `rtl_433` per process, owned by the server's `Hub` (or the CLI), not by a cook: `radio.RadioService`
+  wraps `Rtl433Source`, `ProbeMap` and `AutoRelinker`. Each reading goes to the cook(s) holding its probe
+  (`radio.ProbeAssignments`, an append-only log in `data/radio/assignments.jsonl`: each cook's chosen probes,
+  then probe -> cooks changes, each from a time). A probe that leaves a cook is passed to its engine as
+  `CookEngine.released[probe_id] = time`: its readings stay in the fit, but the pull stops waiting for it then. An oven air probe may be held by several cooks; a meat probe by one. Readings from a mapped probe no
+  active cook holds go to `data/radio/unassigned.jsonl` and never into a cook. `data/probes.json` keeps its format.
+  After a battery change the radio asks before following a new transmitter id (#102): the question
+  (`RadioService.pending()`, State `radio.relink`, a notice with `relink`) goes to the cooks holding
+  those probes and is answered once, for all, at `POST /api/radio/relink`; until then the new id's
+  readings are held and reach no cook. Unanswered, it is raised again after 20 min while the new id is
+  on the air, or withdrawn once it is quiet (`AutoRelinker(ask_s=)`).
 - Radio readings pass `spikes.SpikeFilter` in `CookSession.ingest_reading`: a jump waits for the probe's next
   reading, so one bad packet never reaches the engine, the log or the pages. `CookStore.load` applies it to old logs.
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`. Every cook gets logged so it can be replayed in the backtester.
+  The raw rtl_433 log is shared by all cooks in `data/radio/rtl433_raw-YYYY-MM-DD.jsonl`; `archive.export_cook(raw=True)`
+  cuts it to the cook's time span. Cooks from before have `rtl433_raw.jsonl` in their own folder instead.
   A cook imported from another machine also has `imported.json` (`archive.is_imported`); anything that picks
   "the latest cook" must use `archive.own_cooks`, which leaves those out.
 - Server <-> browser: see `docs/VIEW_STATE.md`.

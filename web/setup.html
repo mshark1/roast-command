@@ -12,6 +12,7 @@
   <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#338ced" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" fill="#c42a3a"/><circle cx="12" cy="12" r="2" fill="#eef2f6"/></svg>Roast Command</div>
   <span style="color:var(--ink2)" id="hdr">Pre-cook setup</span>
   <span class="sp"></span>
+  <a class="back" id="cooksLink" href="cooks.html" hidden>All cooks →</a>
   <a class="back" id="backLink" href="./">Command center →</a>
   <span class="chip" id="ctlChip">View only</span>
 </header>
@@ -23,8 +24,8 @@
       <label class="wide">Cook profile<div class="in"><select id="profile" disabled><option>Loading…</option></select></div><span class="hint" id="profileHint"></span></label>
       <label><span>Weight</span><div class="in"><input id="weight" type="number" inputmode="decimal" step="0.1" min="2" max="25" value="9.6"><span>lb</span></div></label>
       <label data-ribs hidden>Ribs (bones)<div class="seg" id="ribs" role="group" aria-label="Ribs"></div></label>
-      <label><span>Length<span data-ribs hidden> along the bones</span><span data-noribs>, end to end</span></span><div class="in"><input id="length" type="number" inputmode="decimal" step="0.5" min="3" max="30" value="9.5"><span>in</span></div><span class="hint">Measure it<span data-chicken hidden>: the body only, neck to tail, without the legs</span><span data-ribs hidden>; roughly 2–2.5 in per rib</span></span></label>
-      <label>Girth at the thickest part<div class="in"><input id="girth" type="number" inputmode="decimal" step="0.5" min="8" max="40" value="23"><span>in</span></div><span class="hint">Drives cook time more than weight</span></label>
+      <label><span>Length<span data-ribs hidden> along the bones</span><span data-noribs>, end to end</span></span><div class="in"><input id="length" type="number" inputmode="decimal" step="0.5" min="3" max="30" value="9.5"><span>in</span></div><span class="hint">Measure it<span id="lengthHint"></span><span data-ribs hidden>; roughly 2–2.5 in per rib</span></span></label>
+      <label>Girth at the thickest part<div class="in"><input id="girth" type="number" inputmode="decimal" step="0.5" min="8" max="40" value="23"><span>in</span></div><span class="hint"><span id="girthHint"></span>Drives cook time more than weight</span></label>
       <div class="measure wide">
         <svg viewBox="0 0 200 150" role="img" aria-label="How to measure girth with a string">
           <ellipse cx="100" cy="132" rx="80" ry="10" fill="#000" opacity=".4"/>
@@ -62,6 +63,12 @@
         <label>Convection<div class="seg" id="conv" role="group" aria-label="Convection"><button type="button" data-v="0">Off</button><button type="button" data-v="1">On</button></div></label>
       </div>
     </details>
+    <div class="probesec" id="probeSec" aria-labelledby="probeH" hidden>
+      <h2 id="probeH">Probes for this cook</h2>
+      <p class="sub" id="probeSub"></p>
+      <div class="picker" id="picker"></div>
+      <p class="need" id="probeNeed" role="status" hidden>Tick this roast's probes, or "No radio probes", to start the cook.</p>
+    </div>
   </section>
 
   <section class="answer" aria-label="Planner answer">
@@ -85,7 +92,7 @@
       <svg viewBox="0 0 420 170" role="img" aria-label="Roast with measured dimensions" id="pic"></svg>
       <div>
         <div class="go"><button type="button" id="startBtn" disabled>Start cook</button><button type="button" class="s" id="resumeBtn">Resume last cook</button></div>
-        <p class="msg" id="msg"></p>
+        <p class="msg" id="msg" role="status"></p>
         <p class="safety">Times are estimates, not a food-safety check. Before serving, confirm the final temperature in the thickest part with a thermometer you trust.</p>
       </div>
     </div>

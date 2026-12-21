@@ -1,6 +1,7 @@
 """Build the dashboard fixtures from the real engine.
 
-    python web/fixtures/make_fixtures.py        (from the project root)
+    python web/fixtures/make_fixtures.py             (from the project root)
+    python web/fixtures/make_fixtures.py --overview  (only overview.json, from the state.json there)
 
 Writes
   web/fixtures/state.json          one mid-cook `State` (docs/VIEW_STATE.md), readings included
@@ -8,6 +9,9 @@ Writes
   web/fixtures/cook_timeline.json  {"messages": [{"at": iso, "msg": <ws message>}, ...]}
                                    a whole cook from "no cook" through done, as the WebSocket
                                    would send it: snapshot, then readings / state / notice messages.
+  web/fixtures/overview.json       GET /api/overview with two cooks: the state.json cook and a made-up
+                                   top loin in a second oven, one resumable cook, and a spare probe
+                                   that no cook holds. The loin's numbers are typed in, not computed.
 
 Readings are synthetic (cold-start oven at 250 F, two meat probes + oven air, one reading a
 minute); predictions come from `CookEngine.predict()`, so `prediction` is exactly
@@ -243,7 +247,7 @@ def schedule(now: datetime, pred: dict | None) -> list[dict]:
 def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
     if not cook:
         s = {"now": iso(now), "speed": 1, "mode": "demo", "can_control": True, "cook_id": None,
-             "phase": None, "oven_setpoint_f": None, "roast": None, "plan": None, "profile": None, "events": [],
+             "cook_name": None, "phase": None, "oven_setpoint_f": None, "roast": None, "plan": None, "profile": None, "events": [],
              "prediction": None, "prediction_history": [], "probes": [], "schedule": [],
              "radio": {"enabled": True, "running": False, "gain": 30, "last_packet": None},
              "peak_temp_f": None}
@@ -261,7 +265,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
     last_pkt = [r for r in ALL_READ if r.t <= now]
     s = {
         "now": iso(now), "speed": 1, "mode": "demo", "can_control": True, "cook_id": COOK_ID,
-        "phase": ph.value, "oven_setpoint_f": sp_at(now),
+        "cook_name": display_info(roast, plan)["name"], "phase": ph.value, "oven_setpoint_f": sp_at(now),
         "roast": dc(roast), "plan": plan_to_dict(plan), "profile": display_info(roast, plan),
         "events": [dc(e) for e in events_all if e.t <= now],
         "prediction": pred,
@@ -278,11 +282,53 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
     return s
 
 
+def overview(st: dict) -> dict:
+    """GET /api/overview for the overview page's fixture: the cook in `st`, plus a second, synthetic cook."""
+    p, probes = st["prediction"] or {}, st["probes"]
+    meat = [x["last_temp_f"] for x in probes if x["role"] == "meat" and not x["stale"]]
+    air = [x["last_temp_f"] for x in probes if x["role"] == "ambient" and not x["stale"]]
+    rib = {"cook_id": st["cook_id"], "name": st["cook_name"], "phase": st["phase"], "profile": st["profile"],
+           "meat_f": min(meat) if meat else None, "oven_f": air[-1] if air else None,
+           "oven_setpoint_f": st["oven_setpoint_f"], "pull_temp_f": st["plan"]["pull_temp_f"],
+           "status": p.get("status"), "pull_time": p.get("pull_time"), "dinner_ready_time": p.get("dinner_ready_time"),
+           "probe_ids": [x["probe_id"] for x in probes]}
+    now = datetime.fromisoformat(st["now"])
+    loin_id = "2026-12-24_1455_loin"
+    loin = {"cook_id": loin_id, "name": "Top loin, low and slow", "phase": "low_roast",
+            "profile": {"id": "top-loin-low-slow", "name": "Top loin, low and slow", "cut": "top_loin",
+                        "cut_name": "top loin roast", "safe_temp_f": None, "visual": "top_loin"},
+            "meat_f": 104.3, "oven_f": 226.0, "oven_setpoint_f": 225.0, "pull_temp_f": 125.0, "status": "behind",
+            "pull_time": iso(now + timedelta(minutes=118)), "dinner_ready_time": iso(now + timedelta(minutes=148)),
+            "probe_ids": ["tp08s-3", "tp08s-4", "tp07s-2"]}
+    seen = {x["probe_id"]: x for x in probes}
+    out_probes = [{"probe_id": x["probe_id"], "role": x["role"], "label": x["label"], "cook_ids": [st["cook_id"]],
+                   "last_seen": x["last_seen"], "last_temp_f": x["last_temp_f"]} for x in seen.values()]
+    out_probes += [
+        {"probe_id": "tp08s-3", "role": "meat", "label": "Loin center", "cook_ids": [loin_id],
+         "last_seen": iso(now - timedelta(seconds=20)), "last_temp_f": 104.3},
+        {"probe_id": "tp08s-4", "role": "meat", "label": "Loin end", "cook_ids": [loin_id],
+         "last_seen": iso(now - timedelta(seconds=35)), "last_temp_f": 111.8},
+        {"probe_id": "tp07s-2", "role": "ambient", "label": "Oven B air", "cook_ids": [loin_id],
+         "last_seen": iso(now - timedelta(seconds=40)), "last_temp_f": 226.0},
+        {"probe_id": "tp07s-3", "role": "ambient", "label": "Spare air", "cook_ids": [],
+         "last_seen": iso(now - timedelta(minutes=6)), "last_temp_f": 68.0}]
+    return {"now": st["now"], "speed": st["speed"], "mode": st["mode"], "can_control": True,
+            "radio": st["radio"], "probes": out_probes, "cooks": [rib, loin], "resumable": ["2026-12-23_1700_chicken"]}
+
+
+def write_overview(st: dict) -> None:
+    (OUT / "overview.json").write_text(json.dumps(overview(st), indent=1), encoding="utf-8")
+
+
 def main():
+    if "--overview" in sys.argv[1:]:
+        write_overview(json.loads((OUT / "state.json").read_text(encoding="utf-8")))
+        return
     (OUT / "profiles.json").write_text(json.dumps(catalog(), indent=1), encoding="utf-8")
     mid = at(16, 12)
     st = state(mid)
     (OUT / "state.json").write_text(json.dumps(st, indent=1), encoding="utf-8")
+    write_overview(st)
 
     frames = [at(13, 15), SETUP_T + timedelta(minutes=2), IN_T + timedelta(minutes=5)]
     t = IN_T + timedelta(minutes=20)
@@ -310,9 +356,11 @@ def main():
     msgs.insert(idx, {"at": iso(stale_t), "msg": {"type": "state", "state": state(stale_t, with_readings=False)}})
     for nt, nid, lvl, txt in ((DROP_A + timedelta(minutes=3), "drop", "warn", "tp08s-2 silent for 3 min (radio dropout?)"),
                               (DROP_B + timedelta(seconds=30), "relink", "info", "Radio relinked tp08s-2 after a channel hop")):
-        msgs.append({"at": iso(nt), "msg": {"type": "notice", "id": nid, "level": lvl, "text": txt, "t": iso(nt)}})
+        msgs.append({"at": iso(nt), "msg": {"type": "notice", "id": nid, "level": lvl, "text": txt, "t": iso(nt),
+                                            "cook_id": COOK_ID, "cook_name": display_info(roast, plan)["name"]}})
     msgs.append({"at": iso(DONE_T + timedelta(minutes=3)), "msg": {"type": "notice", "id": "radio-stop", "level": "alarm",
-                 "text": "Radio stopped: rtl_433 exited (dongle unplugged?)", "t": iso(DONE_T + timedelta(minutes=3))}})
+                 "text": "Radio stopped: rtl_433 exited (dongle unplugged?)", "t": iso(DONE_T + timedelta(minutes=3)),
+                 "cook_id": None, "cook_name": None}})
     # readings inside the stale window must be emitted in time order
     msgs.sort(key=lambda m: m["at"])
     (OUT / "cook_timeline.json").write_text(json.dumps({
