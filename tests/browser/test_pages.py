@@ -1049,3 +1049,50 @@ def test_changing_dinner_after_start_sends_the_browser_offset(browser, live_one_
     assert hub.find(cid).eng.plan.dinner_time == datetime.fromisoformat(t)
     assert not problems, problems
     page.close()
+
+
+def _depth_figures(browser, site, state) -> str:
+    page = browser.new_page(viewport={"width": 1512, "height": 860})
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=state))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("/1 IN/.test(document.querySelector('#figs').textContent)")
+    text = page.inner_text("#figs")
+    page.close()
+    return text
+
+
+def test_depth_figures_use_the_fitted_radius_not_the_girth(browser, site):
+    """#122: a girth taped over the bones must not move the 1 IN figure; the engine's effective radius sets it."""
+    base = _state()
+    over_bones = _state(roast={"girth_in": 30.0})
+    no_fit = _state(roast={"girth_in": 30.0})
+    no_fit["prediction"] = {**no_fit["prediction"],
+                            "fitted_params": {k: v for k, v in no_fit["prediction"]["fitted_params"].items()
+                                              if k != "effective_radius_in"}}
+    a, b, c = (_depth_figures(browser, site, s) for s in (base, over_bones, no_fit))
+    assert a == b, (a, b)
+    assert c != a, "without a fitted radius the figures fall back to girth / 2 pi"
+
+
+# The three real cooks (2026-12-19 top loin, 2026-12-20 pork rib roast and pork loin) and a retaped rib roast.
+@pytest.mark.parametrize("profile,weight,length,girth,warns", [
+    ("top-loin-low-slow", 4.8, 7.5, 18.5, False),
+    ("pork-rib-roast", 4.3, 6.5, 20.0, True),     # taped over untrimmed bones
+    ("pork-rib-roast", 4.3, 6.5, 16.5, False),
+    ("pork-loin", 4.3, 12.0, 12.0, False),
+    ("pork-loin", 4.3, 12.0, 9.0, True),          # too small for the weight: a typo somewhere
+])
+def test_setup_checks_the_girth_against_weight_and_length(browser, site, profile, weight, length, girth, warns):
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    page.select_option("#profile", profile)
+    for k, v in (("weight", weight), ("length", length), ("girth", girth)):
+        page.fill(f"#{k}", str(v))
+    page.wait_for_timeout(100)
+    warn = page.locator("#girthWarn")
+    assert warn.is_visible() == warns, warn.inner_text()
+    if warns:
+        assert "usually about" in warn.inner_text()
+        if girth > 15:
+            assert "untrimmed bone ends" in warn.inner_text()
+    assert not problems, problems
+    page.close()

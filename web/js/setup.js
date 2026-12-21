@@ -95,8 +95,31 @@ async function fetchPreview() {
   lastPreview = pv; render(pv, false);
 }
 
+// Girth check (#122). A roast of the same shape as the cut's example has a girth proportional to
+// sqrt(weight / length), so the example scaled to this weight and length is what the tape should read.
+// For top loin and the pork cuts the example agrees with the 3D model's outline within 4%; for prime rib
+// and chicken the example follows how those are taped. Off by more than GIRTH_TOL: probably a tape over
+// bone tips, or a typo in one of the three. It is a warning only; the cook can still start.
+const GIRTH_TOL = 0.15;
+function expectedGirth() {
+  if (!prof || !prof.example || !(st.weight > 0 && st.length > 0)) return null;
+  const [w0, l0, g0] = prof.example;
+  return g0 * Math.sqrt((st.weight / st.length) / (w0 / l0));
+}
+function checkGirth() {
+  const g = expectedGirth(), el = $('girthWarn');
+  const off = g != null && SIZE.some(k => typed.has(k)) && Math.abs(st.girth / g - 1) > GIRTH_TOL;
+  el.hidden = !off;
+  if (!off) { el.textContent = ''; return; }
+  const usual = `A ${prof.cut_name} of ${st.weight} lb and ${st.length} in is usually about ${g.toFixed(1)} in around.`;
+  el.textContent = st.girth > g
+    ? ` ${usual} Check the girth${prof.girth_hint ? `, ${prof.girth_hint}` : ''}, and the length.`
+    : ` ${usual} Check the girth, the weight and the length.`;
+}
+
 function render(pv, stale) {
   $('pullHint').textContent = doneness();
+  checkGirth();
   $('restLabel').textContent = prof ? `Rest (${restStyle()})` : 'Rest';
   drawPic();
   if (!pv || !prof) return;

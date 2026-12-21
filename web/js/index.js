@@ -182,13 +182,17 @@ function renderRoast(d, full) {
   let prof = (P.profile || []).slice().sort((a, b) => a[0] - b[0]), held = false;
   // after the pull the engine stops publishing a profile: keep showing the last one (per cook,
   // survives a reload) instead of letting the cut face drop to the 38 °F default
-  const pkey = 'roastProfile:' + (d.st.cook_id || '');
-  if (prof.length) { if (renderRoast.saved !== P.computed_at) { renderRoast.saved = P.computed_at; try { localStorage.setItem(pkey, JSON.stringify(prof)); } catch (e) { /* full */ } } }
-  else { try { prof = JSON.parse(localStorage.getItem(pkey) || '[]'); held = prof.length > 0; } catch (e) { prof = []; } }
+  // Depth fractions are fractions of the model's effective radius, not of girth / 2π: a tape taken
+  // over bones or around a flat cut makes girth / 2π too big and the "1 IN" figure too hot (#122).
+  // The radius is kept with the held profile, since a prediction after the pull has no fitted radius.
+  const pkey = 'roastProfile:' + (d.st.cook_id || ''), rkey = pkey + ':radius';
+  let radius = +(P.fitted_params || {}).effective_radius_in || 0;
+  if (prof.length) { if (renderRoast.saved !== P.computed_at) { renderRoast.saved = P.computed_at; try { localStorage.setItem(pkey, JSON.stringify(prof)); if (radius) localStorage.setItem(rkey, String(radius)); } catch (e) { /* full */ } } }
+  else { try { prof = JSON.parse(localStorage.getItem(pkey) || '[]'); held = prof.length > 0; radius = +localStorage.getItem(rkey) || 0; } catch (e) { prof = []; } }
+  if (!(radius > 0)) radius = (roast.girth_in || 20) / (2 * Math.PI);   // no fit yet: the tape is all there is
   const pt = plan.pull_temp_f;
   // compact depth figures (overlay, top-left of the 3D view): surface -> center strip + numbers
   if (prof.length) {
-    const radius = (roast.girth_in || 20) / (2 * Math.PI);
     const showGray = (pt == null || pt < 145) && !d.st.profile?.safe_temp_f;   // beef only: same rule as planner.shows_gray_band, from the cut
     const gray = prof.filter(([, t]) => t >= 140).pop();
     $('figs').innerHTML = `<i class="g" style="background:linear-gradient(90deg,${prof.map(([dd, t]) => heat(t, colorStops) + ' ' + (dd * 100).toFixed(0) + '%').join(',')})"></i>`
