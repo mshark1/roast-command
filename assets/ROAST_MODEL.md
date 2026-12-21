@@ -409,8 +409,8 @@ roast apply.
 | `tri_tip_cross_section.json` | `outer` and `meat` polygons at x = 0. `meat` is 2 mm inside `outer`. |
 
 - Reference size: length 0.2794 m (11 in, tip to tip), girth 0.3429 m (13.5 in): a 2.5 lb tri-tip. The section at
-  x = 0 is about 5.6 x 2 in, a flat slab with rounded edges and a flat bottom. The volume is 0.89 L, well under a
-  solid cylinder of that girth.
+  x = 0 is about 5.6 x 2 in, a flat slab with rounded edges and a flat bottom. The volume is 0.89 L, about 2.1 lb at
+  1.05 kg/L: a little under the 2.5 lb reference, and well under a solid cylinder of that girth.
 - Seen from above it is a curved triangle: a long, slightly hollow edge on Blender -Y and a blunt corner on +Y at
   x = 0, the thickest part, where the cut is. The -X arm (the solid half in the viewer) is 5.5 in long, thins to
   about 0.5 in and ends in a point that bends toward -Y. The +X arm is shorter and wider and ends in a rounded

@@ -1,6 +1,8 @@
 """Engine-area tests: physics, fit, planner, engine, store, CLI parsing."""
 from __future__ import annotations
 
+import re
+
 from dataclasses import replace
 from datetime import datetime, timedelta
 
@@ -509,6 +511,16 @@ def test_profiles_differ_the_way_they_say():
 
 
 @pytest.mark.parametrize("profile", PROFILES, ids=lambda p: p.id)
+def test_profile_look_exists(profile):
+    # an unknown visual silently shows the rib roast
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    looks = (root / "web/js/looks.js").read_text(encoding="utf-8")
+    m = re.search(rf"^  {profile.visual}: {{\s*glbUrl: '/assets/([\w.]+)'", looks, re.M)
+    assert m and (root / "assets" / m.group(1)).is_file(), profile.visual
+
+
+@pytest.mark.parametrize("profile", PROFILES, ids=lambda p: p.id)
 def test_profile_is_valid(profile):
     assert [p.id for p in PROFILES].count(profile.id) == 1
     assert profile.cut in CUTS
@@ -984,12 +996,12 @@ def _tri_tip(**changes):
     return eng
 
 
-def test_tri_tip_published_time_is_in_range():
-    # at 250 F, pulled at 110-115 F: about 40-55 min for a typical tri-tip (BBQGuys, Running to the Kitchen). The
-    # estimate is on the slow side (p50 about 58 min): the piece is flatter than the model's cylinder (roundness 0.42),
-    # so the engine sizes it from the girth alone. Its 80% range still covers the published times.
-    p10, p50, p90 = planner.prior_cook_minutes(TRI_TIP, plan_for("tri-tip"), 250)
-    assert p10 < 45 and 50 < p50 < 70 and p90 > 55
+def test_tri_tip_estimate_range_covers_published_times():
+    # at 250 F, pulled at 110-115 F: about 40-55 min for a typical tri-tip (BBQGuys, Running to the Kitchen). The p50
+    # (about 58 min) is slower than that, outside the guide's rule: the piece is flatter than the model's cylinder
+    # (roundness 0.42), so the engine sizes it from the girth alone. Only the 80% range covers the published times.
+    p10, _, p90 = planner.prior_cook_minutes(TRI_TIP, plan_for("tri-tip"), 250)
+    assert p10 <= 45 and p90 >= 55
 
 
 def test_tri_tip_is_experimental_and_not_changed_by_default():

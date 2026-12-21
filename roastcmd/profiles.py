@@ -189,9 +189,10 @@ PROFILES = (
                     "Tri-tip in a preheated 250-degree oven, a short uncovered rest, then a hot sear.",
         # The "about" figures are profile_check's for a piece 2 in thick (--size 3.56 11 12.9: its section is the weight
         # divided by the length, so the example's own size simulates a tapered piece as 1.2 in thick all through).
+        # The thin ends of a real tri-tip come out warmer: simulated as 1.2 in thick, the 110 pull carves at about 135.
         # No real cook has checked them yet.
         pull_options=((105.0, "Rare: about 125 at carving, after the rest and sear"),
-                      (110.0, "Medium-rare: about 130 at carving (recommended)"),
+                      (110.0, "Medium-rare: about 130 at carving, the thin ends warmer (recommended)"),
                       (115.0, "Medium-rare to medium: about 134 at carving"),
                       (120.0, "Medium: about 138 at carving"),
                       (125.0, "Medium: about 142 at carving")),

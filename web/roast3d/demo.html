@@ -57,7 +57,8 @@ if (q.has('bare')) document.body.classList.add('bare');
 const $ = id => document.getElementById(id);
 const CHICKEN = q.get('look') === 'chicken';   // ?look=<name in web/js/looks.js>
 const PORK = ['pork_rack', 'pork_loin'].includes(q.get('look'));
-const PULL = CHICKEN ? 160 : PORK ? 140 : q.get('look') === 'tri_tip' ? 110 : 118;
+const TRI_TIP = q.get('look') === 'tri_tip';
+const PULL = CHICKEN ? 160 : PORK ? 140 : TRI_TIP ? 110 : 118;
 const SKIN = PULL + (PORK ? 45 : 52);   // surface at the end of the low roast
 
 // Plausible reverse-sear cook (low oven, rest, sear) as a function of t in [0, 1].
