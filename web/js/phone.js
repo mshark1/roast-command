@@ -3,6 +3,7 @@ import { store, COOK, noticeHtml, watchCooks } from './state.js';
 import { command, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
 import { initAlerts, soundApi } from './alerts.js';
 import { initSettings } from './settings.js';
+import { initBanners } from './banners.js';
 import { initWake } from './wake.js';
 import { MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, linkStatus, ageText, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 
@@ -161,6 +162,7 @@ new ResizeObserver(() => { if (V.state && V.state.cook_id) draw(derive()); }).ob
 initWake(store, { mount: document.querySelectorAll('.ph .bar')[1] });
 initAlerts(store, { mount: document.querySelectorAll('.ph .bar')[1], group: true });
 initSettings({ mount: document.querySelectorAll('.ph .bar')[1], group: true, sound: soundApi });
+initBanners(store, { after: document.querySelectorAll('.ph .bar')[1] });
 watchCooks();
 bindRelinkButtons($('alarm'));
 store.start();

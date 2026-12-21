@@ -5,6 +5,7 @@ import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm,
 import { lookFor } from './looks.js';
 import { initAlerts, soundApi } from './alerts.js';
 import { initSettings } from './settings.js';
+import { initBanners } from './banners.js';
 
 const C = cssVar;
 const V = store.view;
@@ -141,9 +142,8 @@ function renderAdvice(d) {
   } else { $('rec').hidden = true; $('rec').innerHTML = ''; }
   $('status').hidden = showRec;
   const warn = warnNotes(P.notes, 3);
-  // [title, html]: the cook's own notes, then recent warn notices (another cook's start with its name and a link)
-  const lines = warn.map(n => [n, esc(n)]).concat(recentNotices().filter(n => n.level === 'warn').slice(-2).map(n => [noticeText(n), noticeHtml(n)])).slice(0, Math.max(3, warn.length));
-  $('notes').innerHTML = lines.map(([t, h]) => `<div class="note warn" title="${esc(t)}">${ICON.warn}<span>${h}</span></div>`).join('');
+  const lines = warn;   // server warnings show as banners (banners.js), not here as well
+  $('notes').innerHTML = lines.map(n => `<div class="note warn" title="${esc(n)}">${ICON.warn}<span>${esc(n)}</span></div>`).join('');
 }
 
 // ------------------------------------------------------------------ roast: 3D viewer or 2D stand-in
@@ -589,6 +589,7 @@ document.addEventListener('visibilitychange', wake); wake();
 renderLegend();
 initAlerts(store, { mount: document.querySelector('header.top'), keyClass: 'tbtn' });
 initSettings({ mount: document.querySelector('header.top'), keyClass: 'tbtn', sound: soundApi });
+initBanners(store, { overlay: true });   // over the page top: banners must not push the alarm or the NOT SAFE notes out of the countdown panel
 bindRelinkButtons($('alarm'));
 $('fsBtn').before(document.querySelector('header.top .snd'));
 watchCooks();

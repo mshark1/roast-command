@@ -353,6 +353,50 @@ def test_settings_ignore_a_hand_edited_value(browser, site):
     assert not problems, "\n".join(problems)
 
 
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+def test_banners_stack_dismiss_and_stay_on_screen(browser, site, page_name, w, h):
+    page, problems = _open(browser, site, page_name, w, h)
+    page.evaluate("""async () => {
+      const b = await import('/js/banners.js');
+      b.showBanner({ id: 'a', level: 'info', text: 'Rest has started' });
+      b.showBanner({ id: 'b', level: 'warn', text: 'About 15 min to the pull' });
+      b.showBanner({ id: 'c', level: 'alarm', text: 'Pull the roast now' });
+    }""")
+    # never more than two on screen, the alarm first, the rest counted
+    assert page.locator(".banner").count() == 2
+    assert "ALARM" in page.locator(".banner").first.inner_text()
+    assert "+1 more" in page.inner_text(".banner-more")
+    # each level carries a word, not only a colour
+    assert "WARNING" in page.locator(".banner").nth(1).inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    page.locator(".banner button").first.click()   # acknowledge the alarm
+    assert page.locator(".banner-alarm").count() == 0
+    assert page.locator(".banner").count() == 2    # the others take its place
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_complete_banner_facts_come_only_from_the_cook(browser, site):
+    # times show in the browser's zone, and CI runs in UTC, so pin the zone the test data is written in
+    ctx = browser.new_context(viewport={"width": 1512, "height": 860}, timezone_id="America/Los_Angeles")
+    page = ctx.new_page()
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(1500)
+    facts = page.evaluate("""async () => {
+      const { completeFacts } = await import('/js/banners.js');
+      const t = (h, m) => `2026-12-24T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00-08:00`;
+      const st = { plan: { dinner_time: t(19, 0), pull_temp_f: 118 }, events: [
+        { t: t(13, 40), phase: 'low_roast', note: 'In the cold oven' }, { t: t(14, 55), phase: 'low_roast', note: 'door' },
+        { t: t(16, 4), phase: 'rest', note: '' }, { t: t(18, 52), phase: 'done', note: '' }] };
+      return [completeFacts(st), completeFacts({ plan: {}, events: [{ t: t(18, 52), phase: 'done', note: '' }] })];
+    }""")
+    full, sparse = facts
+    assert full[0].startswith("In the oven at 1:40") and "Pulled at 4:04" in full[1] and "target 118" in full[1]
+    assert "8 min before the 7:00" in full[2]
+    assert len(sparse) == 1 and sparse[0].startswith("Served at 6:52")   # no pull or start event: nothing is invented
+    ctx.close()
+
+
 def test_header_keys_stay_on_screen_with_a_wider_font(browser, site):
     """CI has no Bahnschrift, so its header text is wider than on the developer machines."""
     page = browser.new_page(viewport={"width": 1512, "height": 860})
@@ -480,7 +524,204 @@ def test_settings_panel_is_a_dialog_that_traps_tab_and_labels_rows(browser, site
     page.close()
 
 
+def _fixture_cook(browser, site, w, h, mutate):
+    """The dashboard on a fixture cook that `mutate(state)` has changed before the page reads it."""
+    page = browser.new_page(viewport={"width": w, "height": h})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(str(e)))
+
+    def serve(route):
+        st = json.loads((ROOT / "web/fixtures/state.json").read_text())
+        mutate(st)
+        route.fulfill(json=st)
+    page.route("**/fixtures/state.json", serve)
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(2000)
+    return page, problems
+
+
+def _done_chicken(st, unsafe=True):
+    st["phase"] = "done"
+    st["events"].append({"t": "2026-12-24T16:00:00-08:00", "phase": "done", "oven_setpoint_f": None, "note": ""})
+    st["profile"]["safe_temp_f"] = 165
+    st["prediction"]["notes"] = (["NOT SAFE YET: peak so far 150 F, needs 165 F."] if unsafe else []) + st["prediction"]["notes"]
+
+
+def test_done_cook_that_is_not_safe_does_not_say_carve_and_enjoy(browser, site):
+    page, problems = _fixture_cook(browser, site, 1512, 860, _done_chicken)
+    text = page.inner_text(".banners")
+    assert "NOT SAFE YET" in text and "Carve and enjoy" not in text and "COMPLETE" not in text
+    assert page.locator(".banner-warn").count() == 1
+    page.close()
+    assert not problems, problems
+    page, _ = _fixture_cook(browser, site, 1512, 860, lambda st: _done_chicken(st, unsafe=False))
+    text = page.inner_text(".banners")
+    assert "Mission complete" in text and "The cook is marked done." in text and "Carve and enjoy" not in text
+    page.close()
+
+
+def _alarm_cook(st):
+    st["prediction"]["notes"] = ["PULL NOW: the coolest probe reached 118 F.", "NOT SAFE: pulling at 118 F is below 165 F."]
+
+
+@pytest.mark.parametrize("w,h", [(1512, 860), (1280, 720)])
+def test_banners_do_not_push_the_alarm_or_notes_out_of_the_countdown_panel(browser, site, w, h):
+    page, problems = _fixture_cook(browser, site, w, h, _alarm_cook)
+    inside = """() => ['alarm', 'notes'].map(id => {
+      const e = document.getElementById(id).getBoundingClientRect(), p = document.querySelector('.hero').getBoundingClientRect();
+      return [id, e.height > 0, e.top >= p.top - 1, e.bottom <= p.bottom + 1];
+    })"""
+    before = page.evaluate(inside)
+    page.evaluate("""async () => {
+      const b = await import('/js/banners.js');
+      b.showBanner({ id: 'a', level: 'info', text: 'Radio relinked' });
+      b.showBanner({ id: 'b', level: 'warn', text: 'About 15 min to the pull' });
+    }""")
+    assert page.locator(".banner").count() == 2
+    assert page.evaluate(inside) == before
+    # the alarm card always fits; the notes sit where they did before the banners (the equality above). They are already cut
+    # off on a 720 px screen, and since the header chips wrap (#86) a few pixels at 860 px with an alarm up.
+    for _id, shown, top_ok, bottom_ok in page.evaluate(inside):
+        if _id == "alarm":
+            assert shown and top_ok and bottom_ok, _id
+    page.close()
+    assert not problems, problems
+
+
+def _four_banners(page):
+    page.evaluate("""async () => {
+      const b = await import('/js/banners.js');
+      b.showBanner({ id: 'a', level: 'info', text: 'Rest has started' });
+      b.showBanner({ id: 'b', level: 'warn', text: 'tp08s-1 lost signal' });
+      b.showBanner({ id: 'c', level: 'alarm', text: 'Pull the roast now' });
+      b.showBanner({ id: 'd', level: 'complete', text: 'The cook is marked done.' });
+    }""")
+
+
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("phone.html", 390, 844)])
+def test_more_banners_button_opens_the_full_list_by_keyboard(browser, site, page_name, w, h):
+    page, problems = _open(browser, site, page_name, w, h)
+    _four_banners(page)
+    more = page.locator("button.banner-more")
+    assert page.locator(".banner").count() == 2 and more.inner_text() == "+2 more"
+    assert more.get_attribute("aria-expanded") == "false"
+    top = page.evaluate("document.querySelector('.hero, .ph').getBoundingClientRect().top") if page_name == "index.html" else None
+    more.focus()
+    page.keyboard.press("Enter")
+    assert page.locator(".banner").count() == 4 and more.get_attribute("aria-expanded") == "true"
+    assert page.evaluate("document.activeElement.className") == "banner-more"   # focus stays on the button
+    assert "WARNING" in page.inner_text(".banners")   # the warning that was behind "+N more" can be read
+    if top is not None:   # an overlay does not push the page down
+        assert page.evaluate("document.querySelector('.hero, .ph').getBoundingClientRect().top") == top
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    page.keyboard.press("Escape")
+    assert page.locator(".banner").count() == 2 and more.get_attribute("aria-expanded") == "false"
+    page.keyboard.press("Space")
+    assert page.locator(".banner").count() == 4
+    # Escape works from a button inside the list too, and focus goes back to "+N more"
+    page.locator(".banner button").first.focus()
+    page.keyboard.press("Escape")
+    assert page.locator(".banner").count() == 2 and page.evaluate("document.activeElement.className") == "banner-more"
+    page.keyboard.press("Enter")
+    assert page.locator(".banner").count() == 4
+    # the list goes back to normal once nothing is hidden, and focus is not dropped on the page
+    page.evaluate("async () => { const b = await import('/js/banners.js'); b.removeBanner('a'); b.removeBanner('b'); }")
+    assert page.locator(".banner").count() == 2 and page.locator(".banner-more").count() == 0
+    assert page.evaluate("document.activeElement.closest('.banner') !== null")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_warning_banner_lasts_fifteen_minutes(browser, site):
+    page = browser.new_page(viewport={"width": 1512, "height": 860})
+    page.clock.install()   # fast_forward jumps the clock; run_for would fire every animation frame of the 3D view and take minutes
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(1500)
+    page.evaluate("""async () => {
+      const b = await import('/js/banners.js');
+      b.showBanner({ id: 'w', level: 'warn', text: 'tp08s-1 lost signal' });
+      b.showBanner({ id: 'i', level: 'info', text: 'Rest has started' });
+    }""")
+    page.clock.fast_forward(5 * 60000 + 1000)
+    assert page.locator(".banner-warn").count() == 1   # five minutes is no longer the end of it
+    page.clock.fast_forward(9 * 60000)
+    assert page.locator(".banner-warn").count() == 1
+    assert page.locator(".banner-info").count() == 0   # info still fades
+    page.clock.fast_forward(60000 + 1000)
+    assert page.locator(".banner-warn").count() == 0
+    page.close()
+
+
+def test_a_notice_banner_links_the_other_cook_and_escapes_hostile_text(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate("""async () => {
+      const { initBanners } = await import('/js/banners.js');
+      let f;
+      initBanners({ subscribe: g => { f = g; } }, { overlay: true });
+      const n = { id: 'n1', t: 't1', level: 'warn', rx: Date.now(), other: true, cook_id: 'c-2',
+                  cook_name: 'Brisket <b>x</b>', text: '<img src=x onerror="window.__pwn=1"> lost signal' };
+      f({ notices: [n], state: null }, 'notice');
+    }""")
+    link = page.locator(".banner-warn a.othercook")
+    assert link.count() == 1 and link.inner_text() == "Brisket <b>x</b>" and "cook=c-2" in link.get_attribute("href")
+    assert page.locator(".banner-text img, .banner-text b").count() == 0   # shown as text, never parsed
+    assert '<img src=x onerror="window.__pwn=1"> lost signal' in page.inner_text(".banner-warn")
+    assert page.evaluate("window.__pwn") is None
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_not_safe_banner_changes_in_place_as_the_peak_moves(browser, site):
+    page, problems = _fixture_cook(browser, site, 1512, 860, _done_chicken)
+    assert page.locator(".banner-warn").count() == 1
+    page.evaluate("window.__node = document.querySelector('.banner-warn')")
+    page.evaluate("""async () => {
+      const { initBanners } = await import('/js/banners.js');
+      const { store } = await import('/js/state.js');
+      let f;
+      initBanners({ subscribe: g => { f = g; } }, { overlay: true });
+      const st = JSON.parse(JSON.stringify(store.view.state));
+      st.prediction.notes[0] = 'NOT SAFE YET: peak so far 153 F, needs 165 F.';
+      f({ notices: [], state: st }, 'state');
+    }""")
+    assert "peak so far 153 F" in page.inner_text(".banner-warn")
+    assert page.evaluate("document.querySelector('.banner-warn') === window.__node")   # the same node: not announced again
+    assert page.locator(".banner-warn .banner-text").get_attribute("aria-live") == "off"
+    page.close()
+    assert not problems, problems
+
+
+@pytest.mark.parametrize("w,h", [(1280, 720), (1400, 800), (1512, 860)])
+def test_banners_leave_the_header_links_reachable(browser, site, w, h):
+    page, problems = _fixture_cook(browser, site, w, h, _alarm_cook)
+    _four_banners(page)
+    page.locator("button.banner-more").click()   # the longest the overlay gets
+    hit = page.evaluate("""() => ['cooksLink', 'fsBtn'].map(id => {
+      const r = document.getElementById(id).getBoundingClientRect();
+      const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return [id, e === document.getElementById(id)];
+    })""")
+    assert all(ok for _, ok in hit), hit
+    page.close()
+    assert not problems, problems
+
+
+def test_a_new_banner_does_not_replace_the_alarm_node(browser, site):
+    page, _ = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate("""async () => {
+      const b = await import('/js/banners.js');
+      b.showBanner({ id: 'alarm', level: 'alarm', text: 'Pull the roast now' });
+      window.__node = document.querySelector('.banner-alarm');
+      b.showBanner({ id: 'x', level: 'info', text: 'Radio relinked' });
+      b.removeBanner('x');
+    }""")
+    assert page.evaluate("document.querySelector('.banner-alarm') === window.__node")
+
+
 # ---------------------------------------------------------------- probe link status (#48)
+    page.close()
+
+
 def test_link_status_of_a_probe(browser, site):
     page, _ = _open(browser, site, "phone.html", 390, 844)
     got = page.evaluate("""async () => {
@@ -711,11 +952,11 @@ def test_a_notice_from_another_cook_names_it(browser, live):
     link = page.locator(".alarmcard a.othercook")
     assert link.inner_text() == "Top loin, low and slow" and link.get_attribute("href") == f"/?cook={b}"
     assert "PULL NOW: the core is at 125 F" in page.inner_text(".alarmcard")
-    assert page.inner_text(".snd-banner span") == "Top loin, low and slow: PULL NOW: the core is at 125 F"
+    assert "Top loin, low and slow: PULL NOW: the core is at 125 F" in page.inner_text(".banners")   # the banner names the cook too
     # its own notice carries no name
     hub.notice("tp08s-1 silent for 3 min", "warn", a)
-    page.wait_for_function("document.querySelector('#notes').textContent.includes('silent for 3 min')", timeout=10000)
-    assert "Prime rib" not in page.inner_text("#notes")
+    page.wait_for_function("document.querySelector('.banners').textContent.includes('silent for 3 min')", timeout=10000)
+    assert "Prime rib" not in page.inner_text(".banner-warn")   # server warnings show as banners now
     assert not problems, problems
     page.close()
 
