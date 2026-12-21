@@ -1,6 +1,6 @@
 // Command center (mock-up A) wired to live data.
-import { store, FIXTURE, PLAY } from './state.js';
-import { command, bindControlVisibility } from './commands.js';
+import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
+import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
 import { MIN, T, $, esc, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
 import { initAlerts, soundApi } from './alerts.js';
@@ -40,7 +40,7 @@ function renderHeader(d) {
   const label = cookLabel(st.cook_id);
   const cut = st.profile?.cut_name || 'prime rib';
   const pieces = planPieces(st);
-  $('mission').textContent = [label || 'Cook', roast.ribs ? roast.ribs + '-bone ' + cut : cut, roast.weight_lb ? roast.weight_lb + ' lb' : null].filter(Boolean).join(' · ');
+  $('mission').textContent = [label || 'Cook', st.cook_name || null, st.cook_name ? (roast.ribs ? roast.ribs + ' ribs' : null) : roast.ribs ? roast.ribs + '-bone ' + cut : cut, roast.weight_lb ? roast.weight_lb + ' lb' : null].filter(Boolean).join(' · ');
   $('mission').title = [st.profile?.name, ...pieces].filter(Boolean).join('\n');
   $('planLine').textContent = pieces.join(' · '); $('planLine').hidden = !pieces.length;
   const sp = st.oven_setpoint_f;
@@ -122,8 +122,10 @@ function recentNotices() { return V.notices.filter(n => Date.now() - n.rx < 15 *
 // and warn/alarm notes as one-line annunciators; info notes only go to the log ticker
 function renderAdvice(d) {
   const { P, st } = d;
-  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(esc).concat(recentNotices().filter(n => n.level === 'alarm').map(n => esc(n.text)));
-  $('alarm').innerHTML = alarms.length ? `<div class="alarmcard">${alarms.map(a => `<b>${a}</b>`).join('')}</div>` : '';
+  const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(a => `<b>${esc(a)}</b>`)
+    .concat(recentNotices().filter(n => n.level === 'alarm' && !n.relink).map(n => `<b>${noticeHtml(n)}</b>`))
+    .concat(relinkQuestions(st).map(q => `<b class="ask">${esc(q.text)}${relinkButtons(q, st.can_control)}</b>`));
+  $('alarm').innerHTML = alarms.length ? `<div class="alarmcard">${alarms.join('')}</div>` : '';
   const r = P.recommendation;
   const recKey = r ? r.action + '|' + r.oven_setpoint_f : '';
   const showRec = !!r && recKey !== dismissedRec;
@@ -187,7 +189,7 @@ function renderRoast(d, full) {
   // compact depth figures (overlay, top-left of the 3D view): surface -> center strip + numbers
   if (prof.length) {
     const radius = (roast.girth_in || 20) / (2 * Math.PI);
-    const showGray = pt == null || pt < 145;   // past that the whole roast is above it (planner.shows_gray_band)
+    const showGray = (pt == null || pt < 145) && !d.st.profile?.safe_temp_f;   // beef only: same rule as planner.shows_gray_band, from the cut
     const gray = prof.filter(([, t]) => t >= 140).pop();
     $('figs').innerHTML = `<i class="g" style="background:linear-gradient(90deg,${prof.map(([dd, t]) => heat(t, colorStops) + ' ' + (dd * 100).toFixed(0) + '%').join(',')})"></i>`
       + (held ? '<span>LAST MODEL</span>' : '') + `<span>SURF <b>${f0(prof[0][1])}°</b></span>${showGray ? `<span>GRAY&gt;140° <b>${gray ? (gray[0] * radius).toFixed(1) : '0'} in</b></span>` : ''}<span>1 IN <b>${f0(profileAt(prof, 1 / radius))}°</b></span><span>CTR <b>${f1(prof[prof.length - 1][1])}°</b></span>`;
@@ -425,7 +427,7 @@ function renderLog(d) {
     else if (n === 'setpoint') E.push([t, 'OVEN', `set point -> ${f0(e.oven_setpoint_f)} F`]);
     else E.push([t, 'PHASE', `${e.phase}${e.oven_setpoint_f != null ? ' · set point ' + f0(e.oven_setpoint_f) + ' F' : ''}${e.note ? ' · ' + e.note : ''}`]);
   }
-  for (const n of V.notices) E.push([T(n.t) ?? now, n.level === 'alarm' ? 'ALARM' : 'NOTICE', (n.level === 'alarm' ? 'a:' : n.level === 'warn' ? 'w:' : 'i:') + n.text]);
+  for (const n of V.notices) E.push([T(n.t) ?? now, n.level === 'alarm' ? 'ALARM' : 'NOTICE', (n.level === 'alarm' ? 'a:' : n.level === 'warn' ? 'w:' : 'i:') + noticeText(n)]);
   if (st.prediction) {
     const f = P.fitted_params || {};
     E.push([T(P.computed_at), 'ENGINE', `fit updated · status ${P.status}${f.chi2_red != null ? ' · chi2 ' + f.chi2_red : ''}${P.pull_time ? ' · pull p50 ' + hm(T(P.pull_time)) : ''}`]);
@@ -457,8 +459,15 @@ function schedule(full) {
   pending = true;
   requestAnimationFrame(() => { pending = false; const f = pendingFull; pendingFull = false; render(f); });
 }
+// "COOKS" link to the overview, when this page follows one of several cooks
+function renderCooksLink() {
+  const n = (V.overview?.cooks || []).length;
+  $('cooksLink').hidden = !(COOK || n > 1);
+  $('cooksLink').textContent = n > 1 ? `COOKS ×${n}` : 'COOKS';
+}
 function render(full) {
   renderAnn();
+  renderCooksLink();
   const st = V.state;
   if (!st) return;
   $('nocook').hidden = !!st.cook_id;
@@ -546,7 +555,7 @@ $('rec').addEventListener('click', e => {
   else if (b.dataset.act === 'in') run('in', { setpoint_f: parseFloat(b.dataset.sp) }, 'Roast in', PH_Q.in);
 });
 $('fsBtn').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); };
-$('setupLink').href = withKey('setup.html'); $('setupLink2').href = withKey('setup.html');
+$('setupLink').href = withKey('setup.html'); $('setupLink2').href = withKey('setup.html'); $('cooksLink').href = withKey('cooks.html');
 bindControlVisibility();
 // keep the TV awake
 async function wake() { try { if (navigator.wakeLock && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); } catch (e) { /* not allowed */ } }
@@ -556,5 +565,7 @@ renderLegend();
 initAlerts(store, { mount: document.querySelector('header.top'), keyClass: 'tbtn' });
 initSettings({ mount: document.querySelector('header.top'), keyClass: 'tbtn', sound: soundApi });
 initBanners(store, { overlay: true });   // over the page top: banners must not push the alarm or the NOT SAFE notes out of the countdown panel
+bindRelinkButtons($('alarm'));
 $('fsBtn').before(document.querySelector('header.top .snd'));
+watchCooks();
 store.start();

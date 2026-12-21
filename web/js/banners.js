@@ -10,6 +10,7 @@
 //   initBanners(store, { mount: element });   // the banners go at the top of `mount` (or `after: element`)
 //   initBanners(store, { overlay: true });    // or float over the top of the page, so they never move the page's content
 import { esc, hm, ampm, T } from './util.js';
+import { noticeText } from './state.js';
 
 const MAX_SHOWN = 2;
 const EXPIRE_MS = { info: 15000, warn: 5 * 60000 };
@@ -124,8 +125,8 @@ export function initBanners(store, { mount, after, overlay } = {}) {
     if (why === 'notice') {
       const n = view.notices[view.notices.length - 1];
       // alarms are raised by alerts.js with their sound; command results already show a toast
-      if (n && (n.level === 'info' || n.level === 'warn') && !String(n.id).startsWith('local-') && Date.now() - n.rx < 5000) {
-        showBanner({ id: 'notice-' + n.id + '|' + n.t, level: n.level, text: n.text });
+      if (n && (n.level === 'info' || n.level === 'warn') && !n.relink && !String(n.id).startsWith('local-') && Date.now() - n.rx < 5000) {
+        showBanner({ id: 'notice-' + n.id + '|' + n.t, level: n.level, text: noticeText(n) });
       }
     }
     const st = view.state;
