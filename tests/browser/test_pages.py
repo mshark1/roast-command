@@ -499,6 +499,24 @@ def test_alarm_note_says_the_sound_switch_applies(browser, site):
     page.close()
 
 
+def test_turning_sound_off_keeps_the_alarm_banner_until_silence(browser, site):
+    # #131: the speaker key mutes sound only; SILENCE (or the alarm's 3 minutes) takes the banner away
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate("""Promise.all([import('/js/banners.js'), import('/js/alerts.js')]).then(([b, a]) => {
+      b.showBanner({ id: 'alarm', level: 'alarm', text: 'Pull the roast now', actions: [{ label: 'SILENCE', run: a.silence }] });
+      window.__alerts = a;
+    })""")
+    page.wait_for_selector(".banner-alarm")
+    page.evaluate("window.__alerts.soundApi.set(false)")   # what a press on the key does when sound is on
+    page.wait_for_timeout(200)
+    assert page.locator(".banner-alarm").count() == 1
+    assert page.locator(".snd").get_attribute("aria-pressed") == "false"
+    page.locator(".banner-alarm button", has_text="SILENCE").click()
+    assert page.locator(".banner-alarm").count() == 0
+    assert not problems, problems
+    page.close()
+
+
 def test_sound_toggle_keeps_keyboard_focus(browser, site):
     page, _ = _open(browser, site, "index.html", 1512, 860)
     page.click(".cog")
