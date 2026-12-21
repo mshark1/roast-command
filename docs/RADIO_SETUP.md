@@ -240,6 +240,7 @@ src.stop()
 | Lots of missed packets with the transmitter right beside the dongle | Move it 1-3 m away. Use a USB extension cable. Collapse the antenna. |
 | Temperature jumps to "unplugged" | The probe jack is loose, or a cable got pinched in the oven door. The parser drops these values. |
 | Readings stop after a battery change | The id changed. The cook tool asks whether the new id is yours after 10 min (section 9); if it warns instead, re-run `discover`. |
+| Radio stops for many minutes, then restarts by itself; the log says `rtl_433 gave no output for 120 s` | rtl_433 hung without exiting (a dongle that fails on USB, often "PLL not locked" lines, points at heat or weak USB power). The listener kills it after 120 s without any line and starts it again. Try a powered USB hub or a different port, and move the dongle away from the oven. |
 | TP-07S never decodes | See section 8. |
 
 ## 8. Verifying TP-07S (and anything else uncertain) once the dongle arrives
