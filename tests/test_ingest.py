@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -27,6 +28,7 @@ from roastcmd.ingest.rtl433 import (
     parse_line,
     parse_message,
     parse_time,
+    setup_logging,
 )
 from roastcmd.models import ProbeRole, Reading
 
@@ -315,6 +317,50 @@ def test_start_stop_background(pm):
     src.stop(timeout=10)
     assert not th.is_alive()
     assert len(got) >= 7
+
+
+# ---------------------------------------------------------------- log lines (#143)
+
+
+def _first_word_time(line: str) -> datetime:
+    t = datetime.fromisoformat(line.split(" ", 1)[0])
+    assert t.tzinfo is not None, line
+    return t
+
+
+@pytest.fixture
+def timestamped_log():
+    buf = io.StringIO()
+    lg = logging.getLogger("roastcmd")
+    level = lg.level
+    handler = setup_logging(logging.INFO, logger="roastcmd", stream=buf)
+    yield buf
+    lg.removeHandler(handler)
+    lg.setLevel(level)
+
+
+def test_log_lines_start_with_a_timezone_aware_time(timestamped_log):
+    before = datetime.now(timezone.utc)
+    logging.getLogger("roastcmd.ingest.rtl433").warning("rtl_433 exited with code %s", 3)
+    line = timestamped_log.getvalue().strip()
+    assert " WARNING rtl_433 exited with code 3" in line
+    assert abs((_first_word_time(line) - before).total_seconds()) < 5
+
+
+def test_setup_logging_twice_does_not_double_lines(timestamped_log):
+    setup_logging(logging.INFO, logger="roastcmd", stream=timestamped_log)
+    logging.getLogger("roastcmd.ingest.rtl433").info("once")
+    assert timestamped_log.getvalue().count("once") == 1
+
+
+def test_restart_warnings_carry_the_time(pm, timestamped_log):
+    src = Rtl433Source(pm, max_restarts=1, restart_delay_s=0, **_fake(exit_code=3))
+    list(src.iter_messages())
+    lines = timestamped_log.getvalue().splitlines()
+    started = [x for x in lines if " INFO started rtl_433" in x]
+    exited = [x for x in lines if " WARNING rtl_433 exited with code 3" in x]
+    assert len(started) == 2 and len(exited) == 2
+    assert all(_first_word_time(x) for x in started + exited)
 
 
 # ---------------------------------------------------------------- discover
