@@ -308,7 +308,7 @@ function body() {
   const label = $('label').value.trim();
   return {
     roast: { weight_lb: st.weight, length_in: st.length, girth_in: st.girth, bone_in: !!st.bone, ribs: prof.has_ribs ? st.ribs : null, start_temp_f: st.start, cut: prof.cut },
-    plan: { profile: prof.id, pull_temp_f: st.pull, dinner_time: $('dinner').value || null, low_oven_f: st.oven, cold_start: !!st.cold, rest_min: st.rest, rest_uncovered: !!st.uncovered, sear_oven_f: st.searF, sear_preheat_min: st.pre, sear_min: st.sear, buffer_min: st.buffer, convection: !!st.conv },
+    plan: { profile: prof.id, pull_temp_f: st.pull, dinner_time: dinnerMs() != null ? isoLocal(dinnerMs()) : null, low_oven_f: st.oven, cold_start: !!st.cold, rest_min: st.rest, rest_uncovered: !!st.uncovered, sear_oven_f: st.searF, sear_preheat_min: st.pre, sear_min: st.sear, buffer_min: st.buffer, convection: !!st.conv },
     ...(label ? { label } : {}),
     ...probeBody(),
   };

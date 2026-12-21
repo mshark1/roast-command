@@ -801,7 +801,7 @@ def test_typed_dinner_time_reaches_the_cook(browser, live_one_oven, keys, sent, 
     page.keyboard.type(keys)
     page.click("#startBtn")
     page.wait_for_url("**/?cook=*", timeout=15000)
-    assert bodies[-1]["plan"]["dinner_time"] == sent
+    assert (bodies[-1]["plan"]["dinner_time"] or "")[11:16] == (sent or "")   # local clock time, with the browser's offset
     page.wait_for_selector("#modal:not([hidden])", timeout=15000)
     assert page.inner_text("#modalQ").startswith(asked)
     assert not problems, problems
