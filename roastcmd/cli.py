@@ -22,6 +22,7 @@ Inside a cook, type `help` for commands. Quick reference:
 from __future__ import annotations
 
 import argparse
+import logging
 import re
 import sys
 import threading
@@ -38,6 +39,7 @@ from .physics import roast_geometry
 from .profiles import CUTS, DEFAULT_PROFILE, PROFILES, Profile, display_info, plan_for
 from .session import PROBES, CookSession, RadioError, fmt_t, now_local
 from .store import CookStore
+from .ingest.rtl433 import setup_logging
 
 DEFAULT_RTL433_EXE = r"C:\rtl_433\rtl_433.exe" if Path(r"C:\rtl_433\rtl_433.exe").exists() else "rtl_433"
 PHASE_CMDS = {"in": Phase.LOW_ROAST, "pull": Phase.REST, "rest": Phase.REST,
@@ -467,6 +469,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--refresh", type=float, default=5.0,
                     help="with --radio, reprint the prediction every N minutes (0 = never)")
     a = ap.parse_args(argv)
+    # Radio warnings (rtl_433 restarts, a dongle failing) with the time, as in the server (#143).
+    setup_logging(logging.INFO, logger="roastcmd")
 
     def run(s: Session) -> None:
         if a.radio and not s.start_radio(a.exe, a.probes, a.refresh, a.gain):

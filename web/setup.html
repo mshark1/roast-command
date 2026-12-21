@@ -25,7 +25,7 @@
       <label><span>Weight</span><div class="in"><input id="weight" type="number" inputmode="decimal" step="0.1" min="1.5" max="25" value="9.6"><span>lb</span></div></label>
       <label data-ribs hidden>Ribs (bones)<div class="seg" id="ribs" role="group" aria-label="Ribs"></div></label>
       <label><span>Length<span data-ribs hidden> along the bones</span><span data-noribs>, end to end</span></span><div class="in"><input id="length" type="number" inputmode="decimal" step="0.5" min="3" max="30" value="9.5"><span>in</span></div><span class="hint">Measure it<span id="lengthHint"></span><span data-ribs hidden>; roughly 2–2.5 in per rib</span></span></label>
-      <label>Girth at the thickest part<div class="in"><input id="girth" type="number" inputmode="decimal" step="0.5" min="8" max="40" value="23"><span>in</span></div><span class="hint"><span id="girthHint"></span>Drives cook time more than weight</span></label>
+      <label>Girth at the thickest part<div class="in"><input id="girth" type="number" inputmode="decimal" step="0.5" min="8" max="40" value="23"><span>in</span></div><span class="hint"><span id="girthHint"></span>Drives cook time more than weight</span><span class="girthWarn" id="girthWarn" role="status" hidden></span></label>
       <div class="measure wide">
         <svg viewBox="0 0 200 150" role="img" aria-label="How to measure girth with a string">
           <ellipse cx="100" cy="132" rx="80" ry="10" fill="#000" opacity=".4"/>
