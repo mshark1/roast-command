@@ -31,3 +31,18 @@ def test_radio_readings_feed_engine_and_store(tmp_path):
     p = s.eng.predict(now)
     assert time.perf_counter() - t0 < 3.0
     assert p.pull_time is not None
+
+
+def test_cli_timestamps_roastcmd_log_lines(tmp_path, capsys):
+    # #143: `python -m roastcmd new --radio` runs the same rtl_433 source as the server; its
+    # warnings carry the time too.
+    import logging
+
+    from roastcmd import cli
+    from roastcmd.ingest.rtl433 import TimestampFormatter
+
+    assert cli.main(["list", "--data", str(tmp_path / "cooks")]) == 0
+    lg = logging.getLogger("roastcmd")
+    marked = [h for h in lg.handlers if getattr(h, "_roastcmd_timestamped", False)]
+    assert len(marked) == 1 and isinstance(marked[0].formatter, TimestampFormatter)
+    assert lg.getEffectiveLevel() == logging.INFO

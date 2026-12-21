@@ -330,13 +330,10 @@ def _first_word_time(line: str) -> datetime:
 
 @pytest.fixture
 def timestamped_log():
+    """A buffer the `roastcmd` loggers write to; conftest puts the logger back afterwards."""
     buf = io.StringIO()
-    lg = logging.getLogger("roastcmd")
-    level = lg.level
-    handler = setup_logging(logging.INFO, logger="roastcmd", stream=buf)
-    yield buf
-    lg.removeHandler(handler)
-    lg.setLevel(level)
+    setup_logging(logging.INFO, logger="roastcmd", stream=buf)
+    return buf
 
 
 def test_log_lines_start_with_a_timezone_aware_time(timestamped_log):
