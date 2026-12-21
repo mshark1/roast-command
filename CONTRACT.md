@@ -20,7 +20,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
 | `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
-| `roastcmd/session.py`, `roastcmd/radio.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session and radio (CLI + server), cook export and import, local web server, demo mode |
+| `roastcmd/session.py`, `roastcmd/radio.py`, `roastcmd/radio_survey.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session and radio (CLI + server), cook export and import, local web server, demo mode |
 | `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone pages |
 | `web/roast3d/`, `web/vendor/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `tests/` | each agent, `tests/test_<area>.py` | pytest |

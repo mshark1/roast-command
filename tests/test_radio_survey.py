@@ -63,6 +63,15 @@ def test_unplugged_jacks_are_counted_apart_from_temperatures():
     assert s.unplugged[2] == len(ls) and 2 not in s.probes
 
 
+def test_minus_20_c_is_a_bad_reading_not_minus_4_f():
+    ls = [line(t, temperature_2_C=-20.0) for t in range(0, 100, 12)]
+    stats, _, _ = stats_of(ls)
+    s = next(iter(stats.values()))
+    assert s.unplugged[2] == len(ls) and 2 not in s.probes
+    text = rs.format_survey(stats, {})
+    assert "-4 F" not in text and "bad reading" in text
+
+
 def test_lines_without_a_usable_time_are_skipped_and_counted():
     ls = [line(0), '{"model": "Thermopro-TP12", "id": 1, "time": "@0.2s", "temperature_1_C": 20}', "not json", '{"count": 3}']
     stats, packets, skipped = stats_of(ls)
@@ -104,6 +113,24 @@ def test_too_few_packets_is_said_not_judged():
     a = stats_of([line(t) for t in range(0, 60, 12)])[0]
     lines, flagged = rs.compare(a, a)
     assert "too few packets" in lines[0]
+    assert not flagged
+
+
+def test_a_quiet_neighbour_is_not_flagged_but_a_real_probe_is():
+    mine = ("Thermopro-TP12", 12, 22.0)
+    base = stats_of(capture({56: mine, 7: ("Thermopro-TP11", 600, 18.0)}))[0]   # 7 heard only twice
+    trial = stats_of(capture({56: mine}, seed=2))[0]
+    lines, flagged = rs.compare(base, trial)
+    assert not flagged and "Only in the baseline" in "\n".join(lines)
+    base = stats_of(capture({56: mine, 7: ("Thermopro-TP11", 15, 18.0)}))[0]
+    assert rs.compare(base, trial)[1]
+
+
+def test_overlap_lines_name_the_channel():
+    ls = [line(t, dev_id=5, channel=1) for t in (0, 12)] + [line(t + 0.2, dev_id=5, channel=2) for t in (0, 12)]
+    _, packets, _ = stats_of(ls)
+    text = rs.format_survey(rs.device_stats(packets), rs.overlaps(packets))
+    assert "#5 ch1 and Thermopro-TP12 #5 ch2" in text
 
 
 def test_main_reads_files_and_sets_the_exit_code(tmp_path, capsys):
@@ -117,3 +144,24 @@ def test_main_reads_files_and_sets_the_exit_code(tmp_path, capsys):
     assert rs.main([str(base), str(bad)]) == 1
     assert rs.main([str(tmp_path / "missing.jsonl")]) == 2
     assert "COMPARISON" in capsys.readouterr().out
+
+
+def test_no_packets_found_exits_1(tmp_path):
+    f = tmp_path / "empty.jsonl"
+    f.write_text('{"count": 3}\n', encoding="utf-8")
+    assert rs.main([str(f)]) == 1
+
+
+def test_a_utf8_bom_does_not_lose_the_first_line(tmp_path):
+    f = tmp_path / "bom.jsonl"
+    f.write_text("\n".join([line(0), line(12)]), encoding="utf-8-sig")
+    packets, skipped = rs._read(str(f))
+    assert len(packets) == 2 and skipped == 0
+
+
+def test_a_utf16_file_is_named_as_such(tmp_path, capsys):
+    f = tmp_path / "ps.jsonl"
+    f.write_text("\n".join([line(0), line(12)]), encoding="utf-16")
+    assert rs.main([str(f)]) == 2
+    err = capsys.readouterr().err
+    assert "UTF-16" in err and "-F json:file.jsonl" in err and "time:iso:usec" not in err

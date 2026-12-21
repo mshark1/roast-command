@@ -29,7 +29,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable
 
-from .ingest.rtl433 import _TEMP_KEY, parse_time
+from .ingest.rtl433 import parse_message, parse_signal, parse_time
 
 # A burst is repeated rows of one transmission; rtl_433 can report it more than once.
 BURST_S = 1.0
@@ -42,7 +42,6 @@ OVERLAP_S = 0.5
 RATE_DROP = 0.10      # fewer than 90% of the baseline's packets per minute
 SNR_DROP_DB = 3.0     # median signal over noise down by this much
 MIN_PACKETS = 20      # fewer than this and a rate or median means little
-UNPLUGGED_C = 320.0   # what a ThermoPro sends for a jack with no probe in it
 
 
 @dataclass
@@ -52,7 +51,7 @@ class Packet:
     rssi: float | None
     snr: float | None
     noise: float | None
-    temps_c: dict[int, float]
+    temps_c: dict[int, float | None]   # None: a reading rtl433.py rejects (no probe, -20 C, 389.5 C, 320 C)
 
 
 @dataclass
@@ -70,16 +69,16 @@ class DeviceStats:
     snr_p10: float | None
     noise_med: float | None
     probes: dict[int, tuple[float, float]] = field(default_factory=dict)   # index -> (min C, max C)
-    unplugged: dict[int, int] = field(default_factory=dict)                # index -> packets at 320 C
+    unplugged: dict[int, int] = field(default_factory=dict)                # index -> packets with no usable reading
 
     @property
     def name(self) -> str:
-        model, dev_id, channel = self.key
-        return f"{model} #{dev_id}" + (f" ch{channel}" if channel is not None else "")
+        return _name(self.key)
 
 
-def _num(v) -> float | None:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+def _name(key: tuple[str, str, str | None]) -> str:
+    model, dev_id, channel = key
+    return f"{model} #{dev_id}" + (f" ch{channel}" if channel is not None else "")
 
 
 def read_packets(lines: Iterable[str]) -> tuple[list[Packet], int]:
@@ -120,13 +119,12 @@ def read_packets(lines: Iterable[str]) -> tuple[list[Packet], int]:
         if key in last and t - last[key] < BURST_S:
             continue   # a repeat of the same burst
         last[key] = t
-        temps = {}
-        for k, v in obj.items():
-            m = _TEMP_KEY.match(k)
-            n = _num(v)
-            if m and n is not None:
-                temps[int(m.group(1)) if m.group(1) else 1] = n if m.group(2) == "C" else (n - 32.0) * 5.0 / 9.0
-        out.append(Packet(key, t, _num(obj.get("rssi")), _num(obj.get("snr")), _num(obj.get("noise")), temps))
+        # parse_message knows the temperature keys and which readings are not real probe values
+        # (it returns None for a model with no temperature at all, which is still a transmitter).
+        msg = parse_message(obj)
+        sig = parse_signal(obj)
+        out.append(Packet(key, t, sig.rssi_db if sig else None, sig.snr_db if sig else None,
+                          sig.noise_db if sig else None, dict(msg.temps_c) if msg else {}))
     return out, skipped
 
 
@@ -156,7 +154,7 @@ def device_stats(packets: list[Packet]) -> dict[tuple, DeviceStats]:
         unplugged: dict[int, int] = defaultdict(int)
         for p in ps:
             for i, c in p.temps_c.items():
-                if abs(c - UNPLUGGED_C) < 0.05:
+                if c is None:
                     unplugged[i] += 1
                     continue
                 lo, hi = probes.get(i, (c, c))
@@ -209,14 +207,14 @@ def format_survey(stats: dict[tuple, DeviceStats], pairs: dict, skipped: int = 0
         for i in sorted(set(s.probes) | set(s.unplugged)):
             rng = s.probes.get(i)
             lines.append(f"  probe {i}: " + (f"{rng[0] * 9 / 5 + 32:.0f} to {rng[1] * 9 / 5 + 32:.0f} F" if rng else "no reading")
-                         + (f", {s.unplugged[i]} packets read as unplugged" if s.unplugged.get(i) else ""))
+                         + (f", {s.unplugged[i]} packets with no probe or a bad reading" if s.unplugged.get(i) else ""))
         if s.packets < MIN_PACKETS:
             lines.append(f"  only {s.packets} packets: too few to say much (want {MIN_PACKETS} or more)")
     if pairs:
         lines.append("")
         lines.append(f"Sent within {OVERLAP_S} s of each other (may have collided):")
         for (a, b), n in sorted(pairs.items(), key=lambda kv: -kv[1]):
-            lines.append(f"  {a[0]} #{a[1]} and {b[0]} #{b[1]}: {n} times")
+            lines.append(f"  {_name(a)} and {_name(b)}: {n} times")
     return "\n".join(lines)
 
 
@@ -229,7 +227,8 @@ def compare(base: dict[tuple, DeviceStats], trial: dict[tuple, DeviceStats]) -> 
     for k in both:
         a, b = base[k], trial[k]
         notes = []
-        if a.packets < MIN_PACKETS or b.packets < MIN_PACKETS:
+        too_few = a.packets < MIN_PACKETS or b.packets < MIN_PACKETS
+        if too_few:   # said, not judged: not a reason to flag
             notes.append(f"too few packets to judge ({a.packets} and {b.packets})")
         else:
             if a.per_min > 0 and b.per_min < a.per_min * (1 - RATE_DROP):
@@ -238,7 +237,8 @@ def compare(base: dict[tuple, DeviceStats], trial: dict[tuple, DeviceStats]) -> 
                 notes.append(f"median snr fell {a.snr_med:.1f} -> {b.snr_med:.1f} dB")
             if b.missed > a.missed and a.span_s > 0 and b.span_s > 0 and b.missed / b.span_s > 2 * a.missed / a.span_s + 1 / 600:
                 notes.append(f"estimated lost packets rose {a.missed} -> {b.missed}")
-        flagged |= bool(notes)
+        if not too_few:
+            flagged |= bool(notes)
         lines.append(f"{a.name}: " + ("CHECK: " + "; ".join(notes) if notes else "no change beyond the limits")
                      + f"  [rate {a.per_min:.1f} -> {b.per_min:.1f}/min, snr {_f(a.snr_med)} -> {_f(b.snr_med)} dB, "
                        f"longest gap {_f(a.longest_gap_s)} -> {_f(b.longest_gap_s)} s]")
@@ -249,19 +249,29 @@ def compare(base: dict[tuple, DeviceStats], trial: dict[tuple, DeviceStats]) -> 
     gone = sorted(set(base) - set(trial), key=lambda k: base[k].name)
     if gone:
         lines.append("Only in the baseline (not heard in the trial): " + ", ".join(base[k].name for k in gone))
-        flagged = True
+        # Only a transmitter the baseline heard often enough is missed; a neighbour's is not.
+        missing = [base[k].name for k in gone if base[k].packets >= MIN_PACKETS]
+        if missing:
+            lines.append("Missing from the trial, heard %d or more times in the baseline: " % MIN_PACKETS + ", ".join(missing))
+            flagged = True
     return lines, flagged
 
 
 def _read(path: str) -> tuple[list[Packet], int]:
     if path == "-":
         return read_packets(sys.stdin)
-    with open(path, encoding="utf-8", errors="replace") as fh:
+    with open(path, "rb") as fh:
+        if fh.read(2) in (b"\xff\xfe", b"\xfe\xff"):
+            raise ValueError(f"{path}: the file looks like UTF-16 (PowerShell > writes that). "
+                             "Record with -F json:file.jsonl instead of redirecting with >")
+    with open(path, encoding="utf-8-sig", errors="replace") as fh:   # utf-8-sig: a BOM must not hide line 1
         return read_packets(fh)
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Survey a capture from rtl_433: signal, gaps, overlaps; compare two captures")
+    ap = argparse.ArgumentParser(
+        description="Survey a capture from rtl_433: signal, gaps, overlaps; compare two captures",
+        epilog="Exit code: 0 fine, 1 something to check or no packets found, 2 usage error, missing or unreadable file.")
     ap.add_argument("capture", help="rtl_433 JSON lines file ('-' for stdin); with a second file, the baseline")
     ap.add_argument("trial", nargs="?", help="the capture to compare against the baseline")
     ns = ap.parse_args(argv)
@@ -269,19 +279,24 @@ def main(argv: list[str] | None = None) -> int:
         if p and p != "-" and not Path(p).is_file():
             print(f"No such file: {p}", file=sys.stderr)
             return 2
-    packets, skipped = _read(ns.capture)
+    try:
+        packets, skipped = _read(ns.capture)
+        tread = _read(ns.trial) if ns.trial else None
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
     stats = device_stats(packets)
     print(("BASELINE\n" if ns.trial else "") + format_survey(stats, overlaps(packets), skipped))
     if ns.trial:
-        tpackets, tskipped = _read(ns.trial)
+        tpackets, tskipped = tread
         tstats = device_stats(tpackets)
         print("\nTRIAL\n" + format_survey(tstats, overlaps(tpackets), tskipped))
         lines, flagged = compare(stats, tstats)
         print("\nCOMPARISON (limits are provisional: rate -%d%%, snr -%.0f dB)" % (RATE_DROP * 100, SNR_DROP_DB))
         print("\n".join(lines))
         print("\n" + ("Something to check above." if flagged else "Nothing beyond the limits."))
-        return 1 if flagged else 0
-    return 0
+        return 1 if flagged or not stats or not tstats else 0
+    return 0 if stats else 1
 
 
 if __name__ == "__main__":

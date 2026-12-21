@@ -1,7 +1,7 @@
 # Trying a new probe set on the radio
 
 Use this before a cook with a new kind of probe, a new place for the receiver, or more probes than
-before (for example the TP828B next to the TP-08S and TP-07S). It
+before (for example the TP-829B next to the TP-08S and TP-07S). It
 answers three questions with numbers: is the new set heard, how strong and steady is its signal,
 and does it disturb the probes we already use?
 
@@ -24,9 +24,9 @@ rtl_433 -M level -M time:iso:usec -F json:capture.jsonl
 
 ## What the new kit should look like to the radio
 
-The kit was described as a TP828B with four probes. In `rtl_433`'s source (`thermopro_tp82xb.c`) the TP828B has two probes
-and the four-probe unit is the TP829 / TP829B, so it is most likely a TP829B. Read the model off the transmitter or
-the box. The capture below says which decoder hears it.
+The kit is a TP-829B with four probes, on 915 MHz, decoded by `rtl_433 -R 259`. The 2-probe TP828B is `-R 267`.
+In `rtl_433`'s source (`thermopro_tp82xb.c`) the TP828B has two probes and the four-probe unit is the TP829 / TP829B.
+Read the model off the transmitter or the box if in doubt; the capture below says which decoder hears it.
 
 | Model | Probes | `rtl_433` decoder | `model` in the JSON | Per probe |
 |---|---|---|---|---|
@@ -40,11 +40,11 @@ Facts from the decoder:
 - A jack with no probe in it is left out of the line, not sent as 320 C. The survey lists such a probe as having
   no reading.
 - The alarm targets the person sets on the unit (LO and HI) are in the line too. Roast Command ignores them.
-- The band is **915 MHz** for the US TP-829B, not 433.92 MHz. Mike's capture in #118 shows `freq1` 914.972 and
+- The band is **915 MHz** for the US TP-829B, not 433.92 MHz. mshark1's capture in #118 shows `freq1` 914.972 and
   `freq2` 915.028 (an FSK unit). The TP-08S and TP-07S are 433.92 MHz, so one dongle needs a different tuning for each.
 
-**Probe count:** a four-probe kit next to the TP-08S (2) and TP-07S (1) makes seven probes in all. If the box turns out
-to say TP828B, it has two probes and the total is five.
+**Probe count:** a four-probe kit next to the TP-08S (2) and TP-07S (1) makes seven probes in all. A TP828B would have two
+probes and make five.
 
 A short capture with only the new transmitter on confirms it:
 
@@ -67,7 +67,7 @@ All with the transmitters where they will be on the day, and the same distance t
 |---|---|---|---|
 | `baseline.jsonl` | the TP-08S and TP-07S only, as in a cook | 20 | what "normal" is today |
 | `new-alone.jsonl` | the new transmitter only | 10 | its own signal and timing (the 5-minute check above can be the first part of this) |
-| `all.jsonl` | all of them together | 30 | the full set as it will be used |
+| `all.jsonl` | all the transmitters on one band together (the TP-829B is on 915 MHz and is not in this file, see below) | 30 | the full set as it will be used |
 | `all-oven.jsonl` | all of them with the probes and the TP-07S in the closed oven, door shut | 30 | what it will be like in a cook |
 
 Then:
@@ -94,24 +94,16 @@ python -m roastcmd.radio_survey new-alone.jsonl
   These limits are guesses; no one has measured what a real disturbance looks like. If everything
   shows small changes in the same direction, look at the numbers instead of the word.
 
-The comparison exits with 1 when something needs checking and 0 otherwise.
+The TP-829B is surveyed on its own at 915 MHz (`new-alone.jsonl`) and is not part of `all.jsonl`.
 
-## When one dongle hops between bands (#118)
+Exit codes: 0 fine, 1 something to check or no packets found, 2 usage error or a missing or unreadable file
+(including a UTF-16 file). A transmitter heard in the baseline but not the trial counts as something to check only if
+the baseline heard it at least 20 times; too few packets to judge is said, not flagged.
 
-Roast Command can tune the dongle between 915 MHz (the TP-829B) and 433.92 MHz (the TP-08S and TP-07S). While it is on
-one band it hears nothing on the other, so each transmitter is heard in bursts: about one packet a minute on a 60 second
-cycle for the 433 MHz probes, instead of one every 12 seconds. A survey of a hopping capture therefore shows long gaps and
-"lost" packets that are the hop, not the air. Keep the two apart:
+## Hopping between bands (future work)
 
-1. Survey each band on its own, with no hopping, for signal and overlaps: first 433.92 MHz alone, then 915 MHz alone
-   with the `-f 915M -s 250k` command above.
-2. Record one capture with hopping on, as the final check that the probes still arrive often enough. Read its gaps
-   against the hop cycle, not against the 12 second normal gap. The app's weak limit of 90 seconds (#93) leaves
-   only 30 seconds over a 60 second cycle.
-3. Two bands cannot collide with each other. The "Overlaps" count only means something between transmitters on the
-   same band.
-
-A second dongle, one per band (#119), would avoid the hop and keep both bands listening all the time.
+Hopping one dongle between 915 MHz and 433.92 MHz (#118) and a second dongle, one per band (#119), are on hold.
+Nothing here depends on either; this survey is for one band at a time.
 
 ## Things that are not covered
 
