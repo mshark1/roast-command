@@ -122,8 +122,11 @@ export const probeOutExpected = (st, p) => p.role === 'meat' && ['sear', 'done']
 // packets in a row. The log has no signal levels (recorded before #57), so weakSnrDb is still a guess (#48).
 // lostGapS repeats the server's STALE_AFTER and manualOldS repeats MANUAL_STALE_AFTER (roastcmd/engine.py): change them together.
 export const LINK = { weakGapS: 90, lostGapS: 180, weakSnrDb: 10, manualOldS: 600 };
-export function linkStatus(st, p, nowMs) {
-  const age = p.last_seen ? Math.round((nowMs - T(p.last_seen)) / 1000) : null;
+// `series` is this probe's readings, [[ms, temp_f], ...] (V.series[p.probe_id]). last_seen only changes when a state
+// message arrives and new readings do not trigger one, so the age uses the newer of last_seen and the last reading.
+export function linkStatus(st, p, nowMs, series) {
+  const seen = Math.max(p.last_seen ? T(p.last_seen) : -Infinity, series && series.length ? series[series.length - 1][0] : -Infinity);
+  const age = Number.isFinite(seen) ? Math.round((nowMs - seen) / 1000) : null;
   if (p.source === 'manual') return age != null && age >= LINK.manualOldS ? { state: 'old', text: 'typed in · old', age } : { state: 'typed', text: 'typed in', age };
   // Pulled for the sear: silence is the plan, so decide this before the age checks.
   if (probeOutExpected(st, p) && (p.stale || age == null || age >= LINK.weakGapS)) return { state: 'out', text: 'out', age };
@@ -135,7 +138,7 @@ export function linkStatus(st, p, nowMs) {
   if (age >= LINK.weakGapS || (snr != null && snr < LINK.weakSnrDb)) return { state: 'weak', text: 'weak', age };
   return { state: 'ok', text: 'connected', age };
 }
-export const ageText = a => a == null ? 'no data' : a < 120 ? a + 's ago' : Math.round(a / 60) + ' min ago';
+export const ageText = a => { if (a == null) return 'no data'; a = Math.max(0, a); return a < 120 ? a + 's ago' : Math.round(a / 60) + ' min ago'; };
 // Short cook label from the cook id ("2026-12-24_1340_xmas" / "20261213-1230-demo").
 export function cookLabel(id) {
   const parts = String(id || '').split(/[_-]/).filter(x => x && !/^\d+$/.test(x));

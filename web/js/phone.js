@@ -3,7 +3,7 @@ import { store, COOK, noticeHtml, watchCooks } from './state.js';
 import { command, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
 import { initWake } from './wake.js';
 import { initAlerts } from './alerts.js';
-import { MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, linkStatus, ageText, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, linkStatus, ageText, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 
 const V = store.view, C = cssVar;
 $('setupLink').href = withKey('setup.html'); $('cooksLink').href = withKey('cooks.html');
@@ -73,7 +73,7 @@ function render() {
   // probes
   const col = {}; d.meat.forEach((p, i) => { col[p.probe_id] = C(i ? '--p2' : '--p1'); });
   $('probes').innerHTML = (st.probes || []).map(p => {
-    const ln = linkStatus(st, p, d.now), out = ln.state === 'out';
+    const ln = linkStatus(st, p, d.now, V.series[p.probe_id]), out = ln.state === 'out';
     const snr = p.signal && p.signal.scale === 'dbfs' && p.signal.snr_db != null ? ` · ${f0(p.signal.snr_db)} dB` : '';
     const sig = snr ? ` title="signal ${f0(p.signal.snr_db)} dB over noise"` : '';
     return `<div class="pr${ln.state === 'lost' || ln.state === 'none' ? ' stale' : ''}${out ? ' dim' : ''}"><div class="n"><i style="background:${col[p.probe_id] || C('--oven')}"></i>${esc(p.label || p.probe_id)}</div><div class="t">${f1(d.lastOf(p.probe_id))}°</div><div class="x"${sig}><b class="lk ${ln.state}">${esc(ln.text.toUpperCase())}</b> ${ln.state === 'none' || ln.age == null ? '' : ageText(ln.age)}${ln.state === 'out' || ln.state === 'old' ? '' : snr}</div></div>`;
