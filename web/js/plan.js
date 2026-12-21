@@ -7,7 +7,7 @@
 // the alarms, "NOT SAFE" notes and countdown at its top, outside the part that scrolls.
 import { store } from './state.js';
 import { getProfiles } from './commands.js';
-import { T, $, ampm, f0, f1, hasSear, restStyle, noteLevel, warnNotes, probeOutExpected } from './util.js';
+import { T, $, ampm, f0, f1, hasSear, restStyle, noteLevel, warnNotes, linkStatus } from './util.js';
 
 const V = store.view, trigger = document.querySelector('.planline');
 const el = (tag, cls, text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; return e; };
@@ -85,7 +85,7 @@ function render() {
   const warn = [...(V.conn === 'lost' ? ['CONNECTION LOST · RECONNECTING'] : []), ...alarmTexts, ...warnNotes(notes, 0)];   // 0: only the NOT SAFE notes
   fill(alarms, [...new Set(warn)], t => el('div', '', t));
   const last = p => { const s = V.series[p.probe_id]; return s && s.length ? s[s.length - 1][1] : p.last_temp_f; };
-  fill(temps, (st.probes || []).map(p => [cap(String(p.label || p.probe_id)), f1(last(p)) + '°', p.stale ? (probeOutExpected(st, p) ? ' out' : ' stale') : '']),
+  fill(temps, (st.probes || []).map(p => [cap(String(p.label || p.probe_id)), f1(last(p)) + '°', (l => l.state === 'ok' || l.state === 'typed' ? '' : ' ' + l.text)(linkStatus(st, p, V.now(), V.series[p.probe_id])) ]),
     ([n, t, s]) => { const e = el('span', '', n + ' '); e.append(el('b', '', t), s); return e; });
   fill(list, rows(st), ([k, v]) => [el('dt', '', k), el('dd', '', v)]);
   tick();
