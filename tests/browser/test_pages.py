@@ -683,7 +683,7 @@ def test_a_notice_from_another_cook_names_it(browser, live):
     link = page.locator(".alarmcard a.othercook")
     assert link.inner_text() == "Top loin, low and slow" and link.get_attribute("href") == f"/?cook={b}"
     assert "PULL NOW: the core is at 125 F" in page.inner_text(".alarmcard")
-    assert page.inner_text(".snd-banner span") == "Top loin, low and slow: PULL NOW: the core is at 125 F"
+    assert "Top loin, low and slow: PULL NOW: the core is at 125 F" in page.inner_text(".banners")   # the banner names the cook too
     # its own notice carries no name
     hub.notice("tp08s-1 silent for 3 min", "warn", a)
     page.wait_for_function("document.querySelector('#notes').textContent.includes('silent for 3 min')", timeout=10000)
