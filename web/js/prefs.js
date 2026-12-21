@@ -20,7 +20,10 @@ function load() {
 }
 export const prefs = load();
 // another tab of this browser (the TV and the phone view) follows a change without a reload
-window.addEventListener('storage', e => { if (e.key === PREF) Object.assign(prefs, load()); });
-export function save() { try { localStorage.setItem(PREF, JSON.stringify(prefs)); } catch (e) { /* storage blocked */ } }
+window.addEventListener('storage', e => { if (e.key === PREF) Object.assign(prefs, load()); window.dispatchEvent(new Event('rc-prefs')); });
+export function save() {
+  try { localStorage.setItem(PREF, JSON.stringify(prefs)); } catch (e) { /* storage blocked */ }
+  window.dispatchEvent(new Event('rc-prefs'));
+}
 // 0-100 on the slider; the gain follows a curve so the middle of the slider is a middle volume
 export const gain = level => (Math.max(prefs.volume, level === 'alarm' ? ALARM_FLOOR : 0) / 100) ** 2;
