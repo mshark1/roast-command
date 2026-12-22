@@ -123,7 +123,7 @@ def hooks(install: bool) -> int:
             return 1
         git("config", "core.hooksPath", HOOKS)
         print("Hooks on: pre-push runs `check.py --quick`, commit-msg checks the subject. "
-              f"Skip once with --no-verify.")
+              "Skip once with --no-verify.")
     elif current == HOOKS:
         git("config", "--unset", "core.hooksPath")
         print("Hooks off.")
