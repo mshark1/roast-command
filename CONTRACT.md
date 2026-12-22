@@ -32,6 +32,11 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 - Cook profiles: `profiles.plan_for(profile_id, **changes)` makes a `CookPlan`. The values are copied into
   the cook, so editing a profile never changes a saved cook; only its name and 3D look are looked up by id
   (`CookPlan.profile`). To add one, follow `docs/NEW_PROFILE.md`. `CookPlan.sear_min` 0 means no sear (`planner.has_sear`). `CookPlan.rest_uncovered` is the rest style; don't infer it from `cold_start`.
+- Serving temperature: `CookPlan.serve_temp_f` (None = pull at `pull_temp_f` as entered) is the coolest meat probe's
+  temperature at the end of the rest, before any sear. When it is set, `CookEngine.predict` works out `pull_temp_f`
+  again on every call until the pull and writes it to the plan, so everything else keeps reading `pull_temp_f`. The rise
+  it counts on is per cut (`profiles.Cut.serve_rise_share`, `serve_min_pull_f`); chicken can't have one. Typing a pull
+  temp clears it (`CookSession.set_pull_temp`). `limits.check_cook` refuses one below the cut's safe temperature.
 - Cookers: `Cooker` is an oven, smoker or grill. A cook can use several: `CookPlan.cookers` pairs each phase spent
   in a cooker with a cooker id, saved in `plan.json` as `{"low_roast": "smoker", "sear": "kitchen-oven"}` and
   left out when empty (one unnamed oven). Model only so far: nothing stores `Cooker` records, the engine ignores

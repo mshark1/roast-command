@@ -211,6 +211,17 @@ def simulate(p: ThermalParams, T0_c, air_c: np.ndarray, dt: float = 60.0,
     return Z @ m.V.T
 
 
+def end_map(p: ThermalParams, air_c: np.ndarray, dt: float = 60.0) -> tuple[np.ndarray, np.ndarray]:
+    """(M, c) with ``simulate(p, T0, air_c, dt)[-1] == M @ T0 + c`` for any field T0.
+
+    The model is linear in its start field, so the end of the same rest from many different fields (one for
+    every minute the roast could be pulled) is one matrix product instead of a simulation each.
+    """
+    m = _modal(p)
+    M = (m.V * np.exp(-m.lam * dt * len(air_c))) @ (m.V.T * m.C)
+    return M, simulate(p, 0.0, air_c, dt)[-1]
+
+
 def simulate_cn(p: ThermalParams, T0_c, air_c: np.ndarray, dt: float = 60.0,
                 t_offset_s: float = 0.0, evap: bool = True) -> np.ndarray:
     """Reference Crank-Nicolson stepper (same discretisation). Used for tests."""

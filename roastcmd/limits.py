@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from .models import CookPlan, Roast
+from .profiles import cut_name, safe_temp_f, serve_rise_share
 
 PULL_TEMP_F = (90, 210)
 SETPOINT_F = (60, 700)       # 60-ish allows logging "oven off" as room temperature
@@ -20,10 +21,10 @@ MAX_BACKDATE = timedelta(hours=48)
 
 ROAST_LIMITS = {"weight_lb": (0.5, 60), "length_in": (1, 60), "girth_in": (4, 80), "ribs": (0, 14),
                 "start_temp_f": (20, 100)}
-PLAN_LIMITS = {"pull_temp_f": PULL_TEMP_F, "low_oven_f": SETPOINT_F, "oven_min_f": SETPOINT_F,
+PLAN_LIMITS = {"pull_temp_f": PULL_TEMP_F, "serve_temp_f": PULL_TEMP_F, "low_oven_f": SETPOINT_F, "oven_min_f": SETPOINT_F,
                "oven_max_f": SETPOINT_F, "sear_oven_f": SETPOINT_F, "rest_min": MINUTES,
                "sear_preheat_min": MINUTES, "sear_min": MINUTES, "buffer_min": MINUTES}
-OPTIONAL = ("ribs", "start_temp_f")
+OPTIONAL = ("ribs", "start_temp_f", "serve_temp_f")
 
 
 def check_number(name: str, v: Any, limits: tuple[float, float]) -> None:
@@ -43,6 +44,8 @@ def check_cook(roast: Roast, plan: CookPlan) -> None:
             v = getattr(obj, name)
             if v is not None or name not in OPTIONAL:
                 check_number(name, v, lim)
+    if plan.serve_temp_f is not None:
+        check_serve_temp(roast.cut, plan.serve_temp_f)
     for obj, name in ((roast, "bone_in"), (plan, "convection"), (plan, "cold_start"),
                       (plan, "rest_uncovered")):
         if not isinstance(getattr(obj, name), bool):
@@ -53,6 +56,16 @@ def check_cook(roast: Roast, plan: CookPlan) -> None:
         raise ValueError("dinner_time must be a time")
     if plan.cookers != ():  # no cooker records to check the ids against yet (#22)
         raise ValueError("cookers cannot be set yet")
+
+
+def check_serve_temp(cut: str, f: float) -> None:
+    """Raise ValueError if this cut can't be planned from a serving temperature of f."""
+    check_number("serve_temp_f", f, PULL_TEMP_F)
+    if serve_rise_share(cut) is None:
+        raise ValueError(f"serve_temp_f can't be used for {cut_name(cut)}: set pull_temp_f")
+    safe = safe_temp_f(cut)
+    if safe is not None and f < safe:
+        raise ValueError(f"serve_temp_f {f:g} is not safe: {cut_name(cut)} must reach {safe:g}")
 
 
 def check_when(t: datetime, now: datetime) -> None:
