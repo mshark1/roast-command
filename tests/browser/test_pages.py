@@ -1451,4 +1451,29 @@ def test_confirm_box_is_a_dialog_that_holds_and_returns_focus(browser, site):
     page.keyboard.press("Escape")
     assert page.is_hidden("#modal")
     assert page.evaluate(focus) == "dinBtn"                  # back on the button that asked
+    assert "open" in page.get_attribute("#drawer", "class") and page.is_visible("#dinBtn")   # still on screen
+    page.keyboard.press("Escape")                            # with no box open, Escape closes the drawer as before
+    assert "open" not in page.get_attribute("#drawer", "class")
+    page.close()
+
+
+def test_holding_enter_on_a_confirmed_button_asks_once(browser, site):
+    """Auto-repeat must not press Yes and reopen the box from the button focus returns to (#160 review)."""
+    st = _state(can_control=True)
+    page = browser.new_page(viewport={"width": 1512, "height": 860}, timezone_id="America/Los_Angeles")
+    sent = []
+    page.route("**/api/command", lambda r: (sent.append(r.request.post_data), r.fulfill(json={"ok": True, "message": ""}))[1])
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    page.click("#ctlBtn")
+    page.focus("#undoBtn")
+    for _ in range(12):
+        page.keyboard.down("Enter")                          # no key up between: the second on is an auto-repeat
+        page.wait_for_timeout(30)
+    assert page.is_visible("#modal") and sent == []          # asked once, still waiting for a real answer
+    page.keyboard.up("Enter")
+    page.click("#modalNo")
+    page.wait_for_timeout(200)
+    assert sent == [] and page.is_hidden("#modal")
     page.close()
