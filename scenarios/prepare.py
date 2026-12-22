@@ -109,6 +109,8 @@ def collect(folder: Path, here: Path = HERE) -> list[str]:
         return k.startswith(("scripts/", "cooks/")) and k.split("/")[1].removesuffix(".json") not in start["redo"]
 
     problems = [f"{k} was deleted" for k in given if k not in theirs]
+    problems += [f"{k} changed here since the folder was made: make a new folder, so the cook fits the story"
+                 for k, was in given.items() if k.startswith("stories/") and (k not in ours or digest(ours[k]) != was)]
     changed = []
     for k, data in theirs.items():
         same_as_given = given.get(k) == digest(data)

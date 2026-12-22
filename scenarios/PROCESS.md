@@ -27,8 +27,8 @@ Commands are for Windows and Git Bash, from the repo root of your own worktree.
 py -3.14 scenarios/prepare.py new 163 172
 ```
 
-It makes a folder outside the repo with the stories you name, the finished ones as examples, the format, the brief and the simulator, checks that nothing in it
-mentions the app, and prints the commands for steps 2 and 3.
+It makes a folder outside the repo with the stories you name, the finished ones as examples, the format, the brief and the
+simulator, checks that nothing in it mentions the app, and prints the commands for steps 2 and 3.
 
 **2. Make the cook.** Run the printed command in the background. It starts a separate Claude with no project files or memory.
 The pilot gave one agent three stories
@@ -54,7 +54,8 @@ py -3.14 scenarios/prepare.py collect FOLDER
 py -3.14 -m pytest -q scenarios/tests
 ```
 
-`collect` copies nothing if a finished cook changed, or if a file changed both here and there. Commit now, before going on.
+`collect` copies nothing if a finished cook changed, or if a file changed both here and there, or if a story
+changed here since the folder was made. Change the story's status in `README.md` to "Cook made". Commit now, before going on.
 
 **5. Set up the app.** Add `app_setup/<story>.json`: the `profile` and `pull_f` this cook would pick, and `why`. Use the app's
 own choices, in `roastcmd/profiles.py`, not the reading at which the script takes the food out. `make_cook` in `run_app.py` also
@@ -78,7 +79,8 @@ their results changed.
 **7. Judge it.** Write `results/<story>.md` like the others: each helper question, for both kits, with the time and
 the app's words. Say what depends on your choices. Give credit for weak hints, and say why they were weak.
 
-**8. Open a PR.** Change the story's status to "Judged" in `README.md`. Run `py -3.14 -m pytest -q tests/test_scenarios.py scenarios/tests` and `ruff check`. Put the results table
+**8. Open a PR.** In `README.md`, change the story's status to "Judged", link its results page and
+empty its "What is new" cell. Run `py -3.14 -m pytest -q tests/test_scenarios.py scenarios/tests` and `ruff check`. Put the results table
 in the PR. Do not file issues for what the app got wrong unless asked: list them in the results file.
 
 ## Working at the same time as others

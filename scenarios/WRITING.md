@@ -4,14 +4,13 @@ Short stories about people cooking a roast and what happens to their plan. They 
 
 All the people and cooks are invented. Times and temperatures are plausible estimates, not logged data: do not use them to check prediction accuracy.
 
-Each story is one file in `stories/`, listed in the table in [README.md](README.md). To turn one into a simulated cook, see
-[PROCESS.md](PROCESS.md).
+Each story is one file in `stories/`, listed in the table in [README.md](README.md). To turn one into a simulated cook, see [PROCESS.md](PROCESS.md).
 
 Once a story has a script in `scripts/`, do not change it: the cook was built from its exact words. Write a new story instead.
 
 ## The steps
 
-**1. Look for a gap.** Read the titles and themes of the existing stories in `stories/`. Pick a mix of skill, complexity, food and problem that is missing. The same problem with a new name and a different roast is not a new scenario.
+**1. Look for a gap.** Read the titles and themes of the existing stories in `stories/`. Pick a mix of skill, complexity, food and problem that is missing. The same problem with a new name and a different roast is not a new story.
 
 **2. Write the story.** Use the present tense and plain language, usually 80 to 250 words. Include:
 
@@ -46,12 +45,11 @@ Once a story has a script in `scripts/`, do not change it: the cook was built fr
 
 An **event** is something that happens after the cooking plan is made and changes the plan or what the cook believes: a text, a surprising reading, a power cut. Facts known from the start, such as having only one oven, are not events.
 
-In a scenario with several events, make them affect each other. A second event is worth adding when it makes the answer to the first one wrong or harder.
+In a story with several events, make them affect each other. A second event is worth adding when it makes the answer to the first one wrong or harder.
 
 ## Template
 
-Name the file `stories/a-few-words.md`, in lower case with hyphens and no number. Add a row for it to the table in
-[README.md](README.md), with the fields copied exactly and the status "Not started". A test checks both.
+Name the file `stories/a-few-words.md`, in lower case with hyphens and no number. Add a row for it to the table in [README.md](README.md), with the fields copied exactly and the status "Not started". A test checks both.
 
 ```markdown
 # Scenario: A few words

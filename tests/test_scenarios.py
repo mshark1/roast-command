@@ -93,6 +93,15 @@ def test_collect_does_not_overwrite_a_change_made_here(folders, name, why):
         prepare.collect(there, here)
 
 
+def test_collect_refuses_a_cook_whose_story_changed_here(folders):
+    here, there = folders
+    (there / "scripts/1-new.json").write_text("{}", encoding="utf-8")
+    (here / "stories/176-lights-out.md").write_text("changed", encoding="utf-8")
+    with pytest.raises(ValueError, match="fits the story"):
+        prepare.collect(there, here)
+    assert not (here / "scripts/1-new.json").exists()
+
+
 def test_collect_reports_deleted_files(folders):
     here, there = folders
     (there / OLD).unlink()
@@ -135,28 +144,38 @@ def test_new_refuses_the_wrong_story(checkout, stories, redo, why):
         prepare.new(stories, redo)
 
 
-@pytest.mark.parametrize("path", STORIES, ids=lambda p: p.stem)
-def test_every_story_follows_the_template_and_is_in_the_table(path):
+def title_and_fields(path):
     text = path.read_text(encoding="utf-8")
-    assert not prepare.LEAK.search(text)
-    title = re.match(r"# Scenario: (.+)\n", text)[1]
-    fields = dict(re.findall(r"^- \*\*(\w+):\*\* (.+)$", text, re.MULTILINE))
-    assert list(fields) == ["Skill", "Complexity", "Events", "Food", "Cooker", "Themes"]
+    title = re.match(r"# Scenario: (.+)\n", text)
+    return title and title[1], dict(re.findall(r"^- \*\*(\w+):\*\* (.+)$", text, re.MULTILINE))
+
+
+@pytest.mark.parametrize("path", STORIES, ids=lambda p: p.stem)
+def test_every_story_follows_the_template(path):
+    text = path.read_text(encoding="utf-8")
+    title, fields = title_and_fields(path)
+    assert title, "the first line must be `# Scenario: A few words`"
+    assert not prepare.LEAK.search(text), "a story must not mention the app"
+    assert list(fields) == ["Skill", "Complexity", "Events", "Food", "Cooker", "Themes"], "see the template in WRITING.md"
     assert fields["Skill"] in ("first-timer", "occasional", "confident", "expert")
     events = int(fields["Events"])
-    assert fields["Complexity"] == ("simple" if events < 2 else "moderate" if events < 4 else "complex")
-    assert "\n## Story\n" in text and "\n## Good outcome\n" in text
+    assert fields["Complexity"] == ("simple" if events < 2 else "moderate" if events < 4 else "complex"), "see Complexity in WRITING.md"
+    assert "\n## Story\n" in text and "\n## Good outcome\n" in text, "a section is missing"
 
+
+@pytest.mark.parametrize("path", STORIES, ids=lambda p: p.stem)
+def test_the_table_matches_the_story(path):
+    title, fields = title_and_fields(path)
     rows = [line for line in (FOLDER / "README.md").read_text(encoding="utf-8").splitlines()
             if f"](stories/{path.name})" in line]
-    assert len(rows) == 1
+    assert len(rows) == 1, "each story needs one row in the table in scenarios/README.md"
     cells = [c.strip() for c in rows[0].strip("|").split("|")]
     number = re.match(r"\d+-", path.name)
     assert cells[0] == f"[{number[0][:-1] + ' ' if number else ''}{title}](stories/{path.name})"
     assert cells[1:6] == [fields[k] for k in ("Skill", "Complexity", "Food", "Cooker", "Themes")]
     status = ("Judged" if (FOLDER / "results" / path.name).exists() else
               "Cook made" if path.stem in SCRIPTS else "Not started")
-    assert cells[6].startswith(status)
+    assert cells[6].startswith(status), f"the status in scenarios/README.md should be {status!r}"
 
 
 def test_the_table_lists_no_missing_stories():
