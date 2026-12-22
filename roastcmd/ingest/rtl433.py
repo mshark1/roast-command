@@ -938,17 +938,20 @@ class Rtl433NotFound(RuntimeError):
 
 
 class _SilenceWatch:
-    """Kills an rtl_433 process that has printed nothing for `timeout_s` but has not exited.
+    """Kills an rtl_433 process that has gone silent: it printed at least one line, then none for `timeout_s`.
 
-    A dongle that fails on USB can leave rtl_433 running and silent (#142). Any line counts, from any
-    device, so a quiet probe is not mistaken for a dead radio. Killing the process ends the read loop in
-    `Rtl433Source._iter_subprocess`, which restarts it through the usual path.
+    A dongle that fails on USB can leave rtl_433 running and silent (#142). The watch starts at the first line
+    of a run, not at launch: rtl_433 runs with only the ThermoPro decoders (`-R`), so before a probe is switched
+    on it prints nothing at all and that is not a hang. (After the last probe goes off it does look like one,
+    and costs one restart; the new run is idle again and is left alone.) The time is since the last line was
+    read, so a consumer that is slow to ask for the next one counts as silence too. Killing the process ends
+    the read loop in `Rtl433Source._iter_subprocess`, which restarts it through the usual path.
     """
 
     def __init__(self, proc: subprocess.Popen[str], timeout_s: float | None,
                  kill: Callable[[subprocess.Popen[str]], None]):
         self.fired = False
-        self._last = time.monotonic()
+        self._last: float | None = None
         self._done = threading.Event()
         self._thread: threading.Thread | None = None
         if timeout_s is not None and timeout_s > 0:
@@ -968,7 +971,8 @@ class _SilenceWatch:
                kill: Callable[[subprocess.Popen[str]], None]) -> None:
         tick = min(1.0, timeout_s / 4)
         while not self._done.wait(tick):
-            if time.monotonic() - self._last > timeout_s:
+            last = self._last
+            if last is not None and time.monotonic() - last > timeout_s:
                 self.fired = True
                 kill(proc)
                 return
@@ -1103,7 +1107,7 @@ class Rtl433Source:
             if self._stop.is_set():
                 return
             if watch.fired:
-                log.warning("rtl_433 gave no output for %.0f s; killed it to restart; last stderr: %s",
+                log.warning("rtl_433 printed nothing for %.0f s after its last line; killed it to restart; last stderr: %s",
                             self.silence_timeout_s, " | ".join(stderr_tail[-5:]) or "(none)")
             else:
                 log.warning("rtl_433 exited with code %s; last stderr: %s", proc.returncode,
