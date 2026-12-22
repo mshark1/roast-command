@@ -30,7 +30,7 @@
    "number": 168,
    "title": "The number that doesn't make sense",
    "status": "partial",
-   "gaps": "Run through the app ([result](https://github.com/mshark1/roast-command/blob/master/scenarios/results/168-suspicious-reading.md)): a jump from 118 to 149 F is accepted once a second reading agrees and sounds \"Pull the roast now\"; if the cook then takes the pork out, the app says \"Reached 145 F at the probe\" from the slipped probe while the middle is at 127 F. The typed-in jump warning (\"typo?\", `session.py`) exists but has no test."
+   "gaps": "Run through the app ([result](https://github.com/mshark1/roast-command/blob/master/scenarios/results/168-suspicious-reading.md)): a jump that meat cannot make by heating is called out with what to check, and after the pull it does not count as safe until a hand check (#194). Still missing: it does not say outright to leave the pork in, and the 3 minutes at 145 F are not timed."
   },
   {
    "number": 169,

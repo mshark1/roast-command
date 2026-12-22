@@ -221,6 +221,10 @@ Notes for page builders:
 * The coolest meat probe decides "PULL NOW", but only among probes heard within 3 minutes of the newest
   meat reading, the same limit as `probes[].stale`, or within 10 minutes
   for a typed-in reading. A note (a warning, with "colder" in it) names a probe left out.
+* A meat probe that rises faster than meat heats may have moved (`spikes.moved_probes`, #194). A `warn` notice
+  says so once. "PULL NOW" still appears, with what to check. After the pull the note stays "NOT SAFE YET"
+  until a typed-in reading from another thermometer: if it agrees with the probe, the probe counts again;
+  if not, the typed-in readings and the other probes decide.
 * `peak_temp_f` is a prediction for one probe, the coolest meat probe (after the pull: the coolest at the
   pull; the others don't change it), in every phase: label it "expected", not "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   never below what that probe has read in the rest; sear readings do not count. Once the probe has

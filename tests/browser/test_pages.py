@@ -205,6 +205,24 @@ def _in_sight(page, selector: str) -> bool:
     })""", selector)
 
 
+def test_debrief_says_why_a_moved_probe_does_not_count(browser, site):
+    page, problems = _open(browser, site, "debrief.html", 1440, 900)
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=_moved_probe(r.fetch().json())))
+    page.reload()
+    page.locator("#list a").first.click()
+    page.wait_for_selector("#debrief:not([hidden])")
+    text = page.inner_text("#temps")
+    assert "tp08s-1 jumped 23 F" in text and "At every meat probe" not in text
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def _moved_probe(fixture):
+    for d in fixture["debriefs"].values():
+        d["temps"].update(safe_temp_f=145, reached_safe=None, safe_why="tp08s-1 jumped 23 F at 17:30 and may have moved.")
+    return fixture
+
+
 @pytest.mark.parametrize("page_name,w,h,button", PLAN_CASES)
 def test_plan_opens_and_closes(browser, site, page_name, w, h, button):
     page = _open_state(browser, site, page_name, w, h, _state(can_control=False), button)

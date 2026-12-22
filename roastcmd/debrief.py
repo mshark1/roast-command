@@ -202,11 +202,13 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
     """
     safe_f = profiles.safe_temp_f(eng.roast.cut)
     out: dict[str, Any] = {"probes": [], "forecast_peak_f": fs[-1].peak_temp_f if fs and pull else None,
-                           "safe_temp_f": safe_f, "reached_safe": None, "why": None}
+                           "safe_temp_f": safe_f, "reached_safe": None,
+                           "safe_why": None, "why": None}
     if pull is None:
         out["why"] = "No pull was logged."
         return out
     end = eng.phase_start(Phase.SEAR) or eng.phase_start(Phase.DONE)
+    trusted, moves = eng.probe_moves(end)   # without the readings of a probe that may have moved (#194)
     highest = []
     for pid in eng.meat_probe_ids():
         rs = [r for r in eng.readings if r.probe_id == pid]
@@ -227,12 +229,17 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
             "still_rising": bool(peak and at_pull and end and peak.temp_f > at_pull.temp_f
                                  and end - peak.t <= STALE_AFTER),
             "why": why})
-        seen = [r.temp_f for r in (at_pull, peak) if r is not None]
-        if seen:
+        counted = {id(r) for r in (at_pull, *rest)}
+        seen = [r.temp_f for r in trusted if id(r) in counted]
+        if seen and pid not in moves:
             highest.append(max(seen))
     if not out["probes"]:
         out["why"] = "No meat readings."
-    if safe_f is not None and highest:
+    doubt = next((m for m in moves.values() if not m.checked), None)
+    if safe_f is not None and doubt is not None:
+        out["safe_why"] = (f"{doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {doubt.t:%H:%M} and may have "
+                           "moved. No other thermometer reading was entered to check it.")
+    elif safe_f is not None and highest:
         out["reached_safe"] = min(highest) >= safe_f
     return out
 
