@@ -1456,3 +1456,15 @@ def test_dashboard_probe_chip_and_log_use_the_phone_words(browser, site):
     assert "PROBE LOST ×1" in lost and "lost" in log
     typed, log = chip(source="manual", stale=True)           # a typed-in reading is not "stale" after 3 min
     assert "PROBE LOST" not in typed and "typed in" in log
+
+
+def test_a_warning_chip_does_not_push_a_food_safety_note_out_of_the_countdown_card(browser, site):
+    """#161 review: with a wider font the chip wraps the header to a second row; the note must still be in sight."""
+    note = "NOT SAFE to serve yet: the coolest probe reads 150 F"
+    page = _open_state(browser, site, "index.html", 1280, 720, _state(prediction={"notes": [note]}), "#planLine")
+    page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
+    page.wait_for_timeout(300)
+    assert page.locator("#ann span.w").count() >= 1            # the fixture's weak probe is showing
+    page.click("#planLine")
+    assert note in page.locator("#notes .note span").all_inner_texts() and _in_sight(page, "#notes .note span")
+    page.close()
