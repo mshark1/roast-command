@@ -394,7 +394,7 @@ def _early_cook(dinner_h):
 
 
 def test_a_clearly_late_cook_is_behind_before_the_forecast_settles():
-    """On the 2026-12-20 pork rib roast the app said nothing for 46 min while 50-80 min behind (#123)."""
+    """On the 2026-12-20 pork rib roast the app gave no advice for 50 min while 50-80 min behind (#123)."""
     eng, p = _early_cook(dinner_h=3.0)
     assert p.pull_time_lo > planner.target_pull_time(eng.plan) + timedelta(minutes=20)
     assert p.status == Status.BEHIND
@@ -435,6 +435,17 @@ def test_settling_waits_for_the_coolest_probe():
     settle = 40 + 0.2 * 78
     assert cen[60] < settle - 3 and cen[60] + 30 > settle + 3
     assert eng.predict(T0 + timedelta(minutes=60)).recommendation is None
+
+
+@pytest.mark.parametrize("current, late", [(325, True), (250, True), (150, False)])
+def test_advice_never_goes_the_wrong_way_outside_the_plan_limits(current, late):
+    """The oven can be set above the plan's max (or below its min): a late cook must not be told to lower it."""
+    plan = CookPlan(dinner_time=T0 + timedelta(hours=8), oven_min_f=170, oven_max_f=250)
+    pull = planner.target_pull_time(plan) + timedelta(minutes=60 if late else -60)
+    out = lambda sp: planner.SetpointOutcome(sp, pull + timedelta(minutes=current - sp), 0.5)
+    r = planner.recommend(plan, T0, current, pull, 200.0, out, None, True)
+    assert r.oven_setpoint_f == current and r.action.startswith("Keep")
+    assert ("already as hot as the plan allows" in r.reason) == late
 
 
 def test_status_classification():

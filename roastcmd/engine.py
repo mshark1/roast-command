@@ -38,7 +38,8 @@ DISAGREE_F = 5.0
 # temp. Before that the forecast is mostly the prior: in 40 simulated radio cooks 60 of 355 oven
 # changes advised earlier pointed the wrong way, against 1 of 559 later.
 # One exception: a cook that is late even at the early end of the range (p10) is called behind sooner (#123).
-# In 160 simulated cooks p10 was more than 10 min later than the true pull in 1 of 1226 such early forecasts.
+# In 160 simulated cooks (forecasts every 5 min with radio probes, else at each manual reading) p10 was more
+# than 10 min later than the true pull in 1 of 1226 such early forecasts.
 SETTLED_RISE = 0.2
 NOWCAST_W = 0.5
 NOWCAST_GAP_F = 25.0
