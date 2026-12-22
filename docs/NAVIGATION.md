@@ -63,8 +63,7 @@ question: links are enough.
 
 ### 3. Where it goes
 
-- **Phone (up to 600 px wide):** a bottom bar, on every page including setup, cooks and past cooks (so
-  those pages are the same on a phone as on the oven-side page), as #56 proposed, because the phone is used
+- **Phone (up to 600 px wide):** a bottom bar, on every page, setup, cooks and past cooks included, as #56 proposed, because the phone is used
   one-handed at the oven. Alerts and banners stay above it. It must not cover the plan or the alarm card; the existing
   banner overlay (#87) already starts under the header, so the bar takes the other edge.
 - **Laptop and TV dashboard:** the dashboard header is full (see #84, #86), so it gets one **Menu** key
