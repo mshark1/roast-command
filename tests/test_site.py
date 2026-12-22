@@ -29,7 +29,7 @@ def test_the_viewer_cuts_use_models_that_are_built_and_that_the_dashboard_has(tm
     out = _build(tmp_path)
     js = (out / "site.js").read_text(encoding="utf-8")
     files = re.findall(r"(?:glb|json): '([^']+)'", js)
-    assert len(files) == 10
+    assert len(files) == 12
     for f in files:
         assert (out / f).is_file(), f
     looks = (ROOT / "web" / "js" / "looks.js").read_text(encoding="utf-8")

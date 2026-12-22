@@ -12,6 +12,7 @@ const CHICKEN_STOPS = [{ f: 35, color: '#05054d' }, { f: 60, color: '#0040ff' },
 export const CUTS = [
   { id: 'rib_roast', name: 'Prime rib', glb: 'assets/roast_retro.glb', json: 'assets/roast_retro_cross_section.json', pull: 118, size: [7.5, 21] },
   { id: 'top_loin', name: 'Top loin', glb: 'assets/top_loin.glb', json: 'assets/top_loin_cross_section.json', pull: 118, size: [7.5, 18.5] },
+  { id: 'tri_tip', name: 'Tri-tip', glb: 'assets/tri_tip.glb', json: 'assets/tri_tip_cross_section.json', pull: 110, size: [11, 13.5], experimental: true },
   { id: 'pork_rack', name: 'Pork rib roast', glb: 'assets/pork_rack.glb', json: 'assets/pork_rack_cross_section.json', pull: 140, size: [8, 15.5], stops: PORK_STOPS, experimental: true },
   { id: 'pork_loin', name: 'Pork loin', glb: 'assets/pork_loin.glb', json: 'assets/pork_loin_cross_section.json', pull: 140, size: [10, 12.5], stops: PORK_STOPS, experimental: true },
   { id: 'chicken', name: 'Roast chicken', glb: 'assets/chicken.glb', json: 'assets/chicken_cross_section.json', pull: 160, size: [8, 17], stops: CHICKEN_STOPS, experimental: true },

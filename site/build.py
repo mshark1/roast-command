@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCREENS = ("index-live.png", "phone-live.png", "setup-fixture.png", "cooks-fixture.png")
-MODELS = ("roast_retro", "top_loin", "pork_rack", "pork_loin", "chicken")
+MODELS = ("roast_retro", "top_loin", "tri_tip", "pork_rack", "pork_loin", "chicken")
 
 
 def build(out: Path) -> Path:
