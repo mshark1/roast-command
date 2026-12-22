@@ -64,7 +64,8 @@ def setup(name: str) -> dict:
 
 
 def make_cook(name: str, script: dict):
-    """The roast and plan as the cook would enter them. No story so far has a sear, so sear_min is 0."""
+    """The roast and plan as the cook would enter them. No story so far has a sear, so sear_min is 0.
+    `bone_in` in app_setup/ answers the app's bone-in question; left out, it is boneless."""
     if len(script["food"]) != 1:
         raise ValueError(f"{name} has {len(script['food'])} foods, and this adapter runs one cook at a time")
     s, food = setup(name), script["food"][0]
@@ -73,7 +74,7 @@ def make_cook(name: str, script: dict):
                     rest_uncovered=False, cold_start=False)
     cut = next(p.cut for p in PROFILES if p.id == s["profile"])
     roast = Roast(weight_lb=food["weight_lb"], length_in=food["length_in"],
-                  girth_in=round(math.pi * food["diameter_in"], 1), bone_in=False, cut=cut)
+                  girth_in=round(math.pi * food["diameter_in"], 1), bone_in=s.get("bone_in", False), cut=cut)
     check_cook(roast, plan)
     return roast, plan
 
