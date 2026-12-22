@@ -8,8 +8,9 @@ import numpy as np
 import pytest
 
 from roastcmd import planner
+from roastcmd import store as store_module
 from roastcmd.engine import CookEngine
-from roastcmd.limits import check_cook
+from roastcmd.limits import check_cook, check_serve_temp
 from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.physics import c2f, default_params, end_map, f2c, simulate, temp_at
 from roastcmd.profiles import CUTS, display_info, plan_for
@@ -98,7 +99,8 @@ def test_a_preheat_longer_than_the_rest_is_the_rest():
     assert planner.rest_minutes(no_sear) == 10 and planner.post_pull_minutes(no_sear) == 10
 
 
-def test_a_cut_with_a_safe_temperature_has_a_lowest_pull():
+def test_a_new_cut_with_a_safe_temperature_must_set_a_lowest_pull():
+    # a check on the profile table: without serve_min_pull_f the engine would have no floor for that cut
     for cut in CUTS.values():
         if cut.serve_rise_share is not None and cut.safe_temp_f is not None:
             assert cut.serve_min_pull_f is not None and cut.serve_rise_share <= 0.5 and cut.carryover_f
@@ -163,6 +165,28 @@ def test_pork_rest_still_waits_for_145_by_the_readings():
     assert plan.pull_temp_f == pulled_at                      # fixed once the roast is out
 
 
+def test_a_pork_pull_under_140_says_when_it_is_safe():
+    words = "don't carve until the coolest probe has read 145 F"
+    plan = pork_plan(serve_temp_f=145.0)
+    p = cook(PORK, plan, truth(PORK, 250), 100).predict(T0 + mins(100))
+    assert plan.pull_temp_f < 140 and any(words in n for n in p.notes)
+    plan = pork_plan(serve_temp_f=145.0)
+    p = CookEngine(PORK, plan).predict(T0)                    # before it goes in, too
+    assert plan.pull_temp_f < 140 and any(words in n for n in p.notes)
+    plan = pork_plan(serve_temp_f=165.0)
+    p = cook(PORK, plan, truth(PORK, 250), 100).predict(T0 + mins(100))
+    assert plan.pull_temp_f >= 140 and not any(words in n for n in p.notes)
+
+
+def test_the_live_peak_uses_the_rest_the_pull_was_planned_on():
+    plan = beef_plan(rest_min=10.0, sear_preheat_min=30.0)
+    eng = cook(BEEF, plan, truth(BEEF, 225), 150)
+    pull = T0 + mins(151)
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    assert len(eng._rest_model(pull)[2]) >= 30 + planner.REST_CURVE_EXTRA_MIN
+    assert eng.rest_rising(pull + mins(70)) and not eng.rest_rising(pull + mins(76))
+
+
 def test_unsafe_serving_temperature_in_a_saved_plan_is_flagged():
     eng = cook(PORK, pork_plan(serve_temp_f=140.0), truth(PORK, 250), 60)
     assert any(n.startswith("NOT SAFE: serving at 140 F") for n in eng.predict(T0 + mins(60)).notes)
@@ -212,6 +236,44 @@ def test_serving_temperature_is_checked_when_entered():
                                (BEEF, beef_plan(serve_temp_f="130"), "must be a number")):
         with pytest.raises(ValueError, match=words):
             check_cook(roast, plan)
+
+
+def test_an_unknown_cut_is_named_as_such():
+    with pytest.raises(ValueError, match="unknown cut 'zzz'"):
+        check_serve_temp("zzz", 150)
+
+
+@pytest.mark.parametrize("broken", ["fsync", "replace"])
+def test_a_failed_save_leaves_the_old_files(tmp_path, monkeypatch, broken):
+    store = CookStore(tmp_path)
+    cid = store.create(PORK, pork_plan(), T0)
+    before = sorted(f.name for f in store.path(cid).iterdir())
+
+    def fail(*args):
+        raise OSError("disk full")
+    monkeypatch.setattr(store_module.os, broken, fail)
+    with pytest.raises(OSError, match="disk full"):
+        store.save_plan(cid, pork_plan(serve_temp_f=160.0))
+    with pytest.raises(OSError, match="disk full"):
+        store.save_roast(cid, replace(PORK, weight_lb=9.0))
+    monkeypatch.undo()
+    roast, plan = store.load(cid)[:2]
+    assert (roast.weight_lb, plan.serve_temp_f) == (5.0, 150)
+    assert sorted(f.name for f in store.path(cid).iterdir()) == before    # and no temp file
+
+
+def test_a_save_waits_out_a_file_held_open_for_a_moment(tmp_path, monkeypatch):
+    store, real, tries = CookStore(tmp_path), store_module.os.replace, []
+    cid = store.create(PORK, pork_plan(), T0)
+
+    def busy_once(src, dst):
+        tries.append(dst)
+        if len(tries) == 1:
+            raise PermissionError("in use")
+        real(src, dst)
+    monkeypatch.setattr(store_module.os, "replace", busy_once)
+    store.save_plan(cid, pork_plan(serve_temp_f=160.0))
+    assert len(tries) == 2 and store.load(cid)[1].serve_temp_f == 160
 
 
 def test_a_serving_temperature_is_ignored_for_a_cut_that_cannot_have_one():

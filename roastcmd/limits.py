@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from .models import CookPlan, Roast
-from .profiles import cut_name, safe_temp_f, serve_rise_share
+from .profiles import CUTS, cut_name, safe_temp_f, serve_rise_share
 
 PULL_TEMP_F = (90, 210)
 SETPOINT_F = (60, 700)       # 60-ish allows logging "oven off" as room temperature
@@ -21,8 +21,8 @@ MAX_BACKDATE = timedelta(hours=48)
 
 ROAST_LIMITS = {"weight_lb": (0.5, 60), "length_in": (1, 60), "girth_in": (4, 80), "ribs": (0, 14),
                 "start_temp_f": (20, 100)}
-PLAN_LIMITS = {"pull_temp_f": PULL_TEMP_F, "serve_temp_f": PULL_TEMP_F, "low_oven_f": SETPOINT_F, "oven_min_f": SETPOINT_F,
-               "oven_max_f": SETPOINT_F, "sear_oven_f": SETPOINT_F, "rest_min": MINUTES,
+PLAN_LIMITS = {"pull_temp_f": PULL_TEMP_F, "serve_temp_f": PULL_TEMP_F, "low_oven_f": SETPOINT_F,
+               "oven_min_f": SETPOINT_F, "oven_max_f": SETPOINT_F, "sear_oven_f": SETPOINT_F, "rest_min": MINUTES,
                "sear_preheat_min": MINUTES, "sear_min": MINUTES, "buffer_min": MINUTES}
 OPTIONAL = ("ribs", "start_temp_f", "serve_temp_f")
 
@@ -61,6 +61,8 @@ def check_cook(roast: Roast, plan: CookPlan) -> None:
 def check_serve_temp(cut: str, f: float) -> None:
     """Raise ValueError if this cut can't be planned from a serving temperature of f."""
     check_number("serve_temp_f", f, PULL_TEMP_F)
+    if cut not in CUTS:
+        raise ValueError(f"unknown cut {cut!r}")
     if serve_rise_share(cut) is None:
         raise ValueError(f"serve_temp_f can't be used for {cut_name(cut)}: set pull_temp_f")
     safe = safe_temp_f(cut)

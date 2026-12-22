@@ -28,9 +28,10 @@ class Cut:
     # so for a hollow bird it predicts several times the real rise: wrong in the unsafe direction.
     carryover_f: float | None = None
     # Planning from a serving temperature (CookPlan.serve_temp_f): the share of the model's rise in the rest to
-    # count on, or carryover_f if that is more, but never more than the model's rise. None = this cut can't have a serving temperature, so a new cut has to
-    # opt in. PROVISIONAL for pork: on the one hot-oven rest logged (2026-12-20, 12 min) the probes rose 0.74 and
-    # 0.52 times the model, and no pork rest has been logged to its peak (#128).
+    # count on, or carryover_f if that is more, but never more than the model's rise. None = this cut can't have a
+    # serving temperature, so a new cut has to opt in. PROVISIONAL for pork: on the one hot-oven rest logged
+    # (2026-12-20, 12 min) the probes rose 0.74 and 0.52 times the model, and no pork rest has been logged to its
+    # peak (#128).
     serve_rise_share: float | None = None
     # The lowest pull temp the engine may choose for a serving temperature. Food safety; provisional too (#128).
     serve_min_pull_f: float | None = None
@@ -75,7 +76,8 @@ CUTS = {c.id: c for c in (
         probe_hint="deep in the thickest part of the breast, not touching bone",
         probe2_hint="in the inner thigh, close to the body, not touching bone", example=(4.5, 8.0, 17.0)),
     # Boneless strip loin. No safe_temp_f, like prime rib: medium-rare is below the USDA minimum by choice.
-    Cut("top_loin", "top loin roast", serve_rise_share=1.0, probe_hint="from the side at half the height, with the tip in the center",
+    Cut("top_loin", "top loin roast", serve_rise_share=1.0,
+        probe_hint="from the side at half the height, with the tip in the center",
         example=(4.8, 7.5, 18.5)),
     # Center-cut rack of pork. Not has_ribs: that asks for beef ribs, over 2 in each, and bone-in or boneless.
     Cut("pork_rib_roast", "bone-in pork rib roast", safe_temp_f=145.0, carryover_f=5.0,
@@ -98,7 +100,8 @@ CUTS = {c.id: c for c in (
     # the model allows, so the engine sizes it from the girth alone (physics.py): for a 2 in thick piece that is about
     # the radius of a plate, which is why it is experimental (#158). The probe goes into the thickest part, from the side.
     # The model's full rise for a serving temperature, like the other beef: that inherits the same doubt (#158).
-    Cut("tri_tip", "tri-tip roast", serve_rise_share=1.0, probe_hint="from the side into the thickest part, with the tip halfway up",
+    Cut("tri_tip", "tri-tip roast", serve_rise_share=1.0,
+        probe_hint="from the side into the thickest part, with the tip halfway up",
         length_hint="tip to tip, along the longest side", girth_hint="around the thickest part, near the wide end",
         example=(2.5, 11.0, 13.5)),
 )}
