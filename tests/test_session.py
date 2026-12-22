@@ -171,3 +171,27 @@ def test_pull_alerts_reach_listeners_once(cook):
     s.predict(at(16))
     alarms = [e for e in got if e["level"] == "alarm"]
     assert len(alarms) == 1 and alarms[0]["text"].startswith("Pull the roast now.")
+
+
+@pytest.mark.scenario(177)
+def test_a_probe_that_goes_quiet_is_warned_about_once(cook):
+    """#177: the probe dies before the roast is done; the cook is told it has gone quiet, once, and the others are not."""
+    from roastcmd.models import PhaseEvent
+    store, cid, clock = cook
+    eng = CookEngine(ROAST, plan_for(None))
+    s = CookSession(store, cid, eng, clock=clock)
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    s.expect_probes({"tp08s-1": "meat", "tp08s-2": "meat"}, {}, at(0))
+    got = []
+    s.listeners.append(lambda ev: got.append(ev) if ev["type"] == "notice" else None)
+    for m in range(0, 60, 2):
+        s.ingest_reading(Reading(at(m), "tp08s-2", ProbeRole.MEAT, 50.0 + m / 3, "rtl_433"))
+        if m < 20:
+            s.ingest_reading(Reading(at(m), "tp08s-1", ProbeRole.MEAT, 50.0 + m / 3, "rtl_433"))
+    s.check_probes(at(21))
+    assert got == []                                     # not yet: under the stale limit
+    s.check_probes(at(30))
+    s.check_probes(at(31))
+    quiet = [e for e in got if e["text"].startswith("nothing from")]
+    assert len(quiet) == 1 and "tp08s-1" in quiet[0]["text"] and quiet[0]["level"] == "warn"
+    assert not any("tp08s-2" in e["text"] for e in got)

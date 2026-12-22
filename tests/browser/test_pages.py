@@ -536,6 +536,7 @@ def test_alarm_note_says_the_sound_switch_applies(browser, site):
     page.close()
 
 
+@pytest.mark.scenario(173)
 def test_turning_sound_off_keeps_the_alarm_banner_until_silence(browser, site):
     # #131: the speaker key mutes sound only; SILENCE (or the alarm's 3 minutes) takes the banner away
     page, problems = _open(browser, site, "index.html", 1512, 860)
@@ -1323,6 +1324,7 @@ def test_dashboard_escape_leaves_the_dinner_time_alone(browser, site):
     page.close()
 
 
+@pytest.mark.scenario(163, 178)
 def test_changing_dinner_after_start_sends_the_browser_offset(browser, live_one_oven):
     """Change on the confirm, then the dinner control: the server stores the time the browser meant,
     whatever its own timezone (#133 review)."""
