@@ -1,0 +1,10 @@
+# Inviting people to Roast Command (draft)
+
+Drafts only. Nothing here is final, nothing has been sent, and nothing has been ordered.
+
+- `letter/`: the invitation letter, a short text-message version, and the open questions behind them.
+- `kit/`: the first-run flow (what works today and what does not), the welcome kit, a patch design brief
+  with three original concepts, and an idea for ranks that depends on #35.
+
+Cost, minimum-order and lead-time figures in the kit files are estimates that have not been checked with a
+supplier. The letter uses placeholders in square brackets for the name, date and contact.
