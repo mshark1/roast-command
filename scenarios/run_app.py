@@ -135,6 +135,14 @@ def shape(text: str) -> str:
     return re.sub(r"[-+]?\d+(:\d+)?(\.\d+)?( [AP]M)?", "#", text)
 
 
+def middle_of(fields: list, put_in: int) -> tuple:
+    """The point that is coldest an hour after the food goes in (at minute `put_in`), while the oven is still steady (check
+    that for a new story). Not the coldest point at each minute: once the oven is off or the meat rests, that is a
+    corner, not the middle. And not an hour after the start: the food can still be in the fridge, the same all through."""
+    at_hour = fields[min(put_in + 60, len(fields) - 1)]
+    return np.unravel_index(int(at_hour.argmin()), at_hour.shape)
+
+
 def run(name: str, version: str, kit: str, every: int = 1) -> dict:
     script = sim.load_scripts()[name]
     rows, events, ledger = sim.simulate(with_app_probes(script) if kit == "app" else script, version)
@@ -142,11 +150,8 @@ def run(name: str, version: str, kit: str, every: int = 1) -> dict:
     leave_in = [k[:-len("_reads_f")] for k in rows[0] if k.endswith("_reads_f") and rows[0][k] != ""]
     food = script["food"][0]["id"]
     put_in = next(sim.to_minutes(t) for t, what, _ in entries if what == "in") - sim.to_minutes(script["start"])
-    # The middle: the point that is coldest an hour after it goes in, while the oven is still steady (check that for a new story). Not the coldest
-    # point at each minute: once the oven is off or the meat rests, that is a corner, not the middle.
     fields = ledger["fields"][food]
-    hour = min(put_in + 60, len(fields) - 1)
-    middle = np.unravel_index(int(fields[hour].argmin()), fields[hour].shape)
+    middle = middle_of(fields, put_in)
     log: list[dict] = []
     sent = 0
 

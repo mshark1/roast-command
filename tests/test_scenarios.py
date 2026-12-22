@@ -8,6 +8,7 @@ import copy
 import re
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from scenarios import prepare, run_app
@@ -216,6 +217,21 @@ def test_the_probes_go_in_with_the_food():
 def test_a_probe_that_dies_is_reported_as_the_server_would():
     r = run_app.run("177-the-handoff", "does_nothing", "app", every=60)
     assert [x["at"] for x in r["log"] if x["text"].startswith("nothing from probe")] == ["17:05"]
+
+
+def test_the_middle_is_found_after_the_food_goes_in():
+    fields = [np.full((2, 3), 38.0) for _ in range(200)]
+    fields[60] = np.array([[37.0, 38, 38], [38, 38, 38]])  # still in the fridge
+    fields[160] = np.array([[90.0, 90, 90], [90, 50, 90]])
+    assert tuple(run_app.middle_of(fields, put_in=100)) == (1, 1)
+
+
+def test_a_question_without_a_true_answer_can_be_reported():
+    questions = SCRIPTS["174-the-recital"]["helper_questions"]
+    assert any(q["true_answer"] is None for q in questions)
+    text = run_app.markdown({"title": "x", "version": "v", "kit": "own", "readings": 0, "stand_in": None, "log": [],
+                             "questions": questions})
+    assert "True answer: none, a person judges" in text
 
 
 def test_a_story_can_say_its_roast_is_bone_in():

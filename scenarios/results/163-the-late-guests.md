@@ -42,7 +42,7 @@ app treats it as one. The rest are about the quality of dinner, the most importa
 
 - The morning estimate of 3h12m to 118 F was very close: it took 3h17m.
 - With one typed reading, 77 F at 15:58, it forecast 17:08 for the pull. The middle reached 118 F at 17:17.
-- During the rest with probes, it expected a peak of 132 to 134 F. The middle peaked at 133 F in both versions.
+- During the rest with probes, it expected a peak of 132 to 135 F. The middle peaked at 133 F in both versions.
 
 ## What depends on our choices
 
