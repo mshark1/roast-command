@@ -108,16 +108,17 @@ def looks(script: dict, events: list[dict]) -> set[tuple[str, str]]:
 
 
 def app_entries(events: list[dict]) -> list[tuple[str, str, float | None]]:
-    """What the cook enters in the app. Hidden events are dropped here."""
+    """What the cook enters in the app. Hidden events are dropped here. The food goes in once and comes out once: covering
+    it later, or putting it back only to keep warm, is not a new start or pull."""
     out, roasting = [], False
     for e in events:
         if e["hidden"]:
             continue
         for x in sim.effects_of(e):
-            if x["type"] == "put_in":
+            if x["type"] == "put_in" and not any(what == "in" for _, what, _ in out):
                 roasting = True
                 out.append((e["at"], "in", None))
-            elif x["type"] == "take_out":
+            elif x["type"] == "take_out" and roasting:
                 roasting = False
                 out.append((e["at"], "out", None))
             elif x["type"] == "serve":
@@ -229,7 +230,7 @@ def markdown(r: dict) -> str:
         known = q["first_knowable"]
         first = known.get("left_in_thermometers" if r["kit"] == "app" else "cook_thermometer", known["cook_thermometer"])
         out.append(f"- **{q['question']}** Knowable from {first['at']}, useful until {q['useful_until']['at']}. "
-                   f"Good: {q['good']} True answer: {q['true_answer']['value']}")
+                   f"Good: {q['good']} True answer: {(q['true_answer'] or {'value': 'none, a person judges'})['value']}")
     return "\n".join(out) + "\n"
 
 

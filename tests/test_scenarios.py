@@ -199,6 +199,23 @@ def test_hidden_events_are_not_entered():
     assert [(t, what) for t, what, _ in run_app.app_entries(events)] == [("12:00", "in"), ("14:00", "out")]
 
 
+def test_covering_or_keeping_warm_is_not_a_new_pull_or_start():
+    script = SCRIPTS["172-too-late-to-fix"]
+    for version in script["versions"]:
+        entries = run_app.app_entries(sim.merged_events(script, version))
+        assert [(t, what) for t, what, _ in entries] == [("15:45", "in"), ("17:05", "out"), ("18:15", "served")]
+
+
+def test_the_probes_go_in_with_the_food():
+    r = run_app.run("163-the-late-guests", "does_nothing", "app", every=60)
+    assert r["readings"] < 2 * (sim.to_minutes("18:45") - sim.to_minutes("14:00") + 1) + 1
+
+
+def test_a_story_can_say_its_roast_is_bone_in():
+    assert run_app.make_cook("163-the-late-guests", SCRIPTS["163-the-late-guests"])[0].bone_in
+    assert not run_app.make_cook("176-lights-out", SCRIPTS["176-lights-out"])[0].bone_in
+
+
 def test_the_cook_types_in_only_what_they_look_at():
     r = run_app.run("176-lights-out", "does_nothing", "own", every=60)
     assert [x["at"] for x in r["log"] if x["who"] == "entered"] == ["15:39", "16:50"]
