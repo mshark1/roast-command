@@ -1539,3 +1539,77 @@ def test_holding_enter_on_a_confirmed_button_asks_once(browser, site):
     page.wait_for_timeout(200)
     assert sent == [] and page.is_hidden("#modal")
     page.close()
+
+
+# ---- the section strip (#56 step 1, docs/NAVIGATION.md)
+
+def _strip(page):
+    page.wait_for_selector("nav.sections a")
+    return page.evaluate("() => [...document.querySelectorAll('nav.sections a')].map(a => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')])")
+
+
+@pytest.mark.parametrize("page_name,here", [("cooks.html", "Cooks"), ("setup.html", "Start"), ("debrief.html", "Past cooks")])
+def test_the_strip_is_on_every_page_and_marks_where_you_are(browser, site, page_name, here):
+    page, problems = _open(browser, site, page_name, 1280, 900)
+    links = _strip(page)
+    assert [t for t, _, _ in links] == ["Cook", "Cooks", "Start", "Past cooks"]
+    assert [t for t, _, c in links if c == "page"] == [here]
+    assert all("fixture=1" in h for _, h, _ in links)        # the fixture mode rides along, like the key
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_every_link_in_the_strip_opens_a_page_that_loads(browser, site):
+    page, _ = _open(browser, site, "cooks.html", 1280, 900)
+    hrefs = [h for _, h, _ in _strip(page)]
+    for h in hrefs:
+        p, problems = _open(browser, site, "cooks.html", 1280, 900)
+        p.goto(f"{site}{h}")
+        p.wait_for_timeout(1500)
+        assert p.inner_text("body").strip() != "" and not problems, (h, problems)
+        p.close()
+    page.close()
+
+
+def test_a_view_only_page_is_not_offered_start(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    ov = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))
+    ov["can_control"] = False
+    page.route("**/fixtures/overview.json", lambda r: r.fulfill(json=ov))
+    page.goto(f"{site}/cooks.html?fixture=1")
+    page.wait_for_function("document.querySelectorAll('nav.sections a').length >= 3")
+    page.wait_for_timeout(500)
+    assert [t for t, _, _ in _strip(page)] == ["Cook", "Cooks", "Past cooks"]
+    page.close()
+
+
+def test_only_the_cook_link_carries_the_cook_and_only_an_active_one(browser, site):
+    active = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))["cooks"][0]["cook_id"]
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{site}/setup.html?fixture=1&cook={active}")
+    page.wait_for_function("document.querySelectorAll('nav.sections a').length >= 4")
+    links = {t: h for t, h, _ in _strip(page)}
+    assert f"cook={active}" in links["Cook"]
+    assert not any("cook=" in h for t, h in links.items() if t != "Cook")   # on debrief.html ?cook= opens a debrief
+    page.goto(f"{site}/debrief.html?fixture=1&cook=not-running")
+    page.wait_for_function("document.querySelectorAll('nav.sections a').length >= 4")
+    assert "cook=" not in {t: h for t, h, _ in _strip(page)}["Cook"]       # a finished cook's id would send it to the overview
+    page.close()
+
+
+def test_past_cooks_is_one_tap_from_the_dashboard_and_the_phone_page(browser, site):
+    page, _ = _open(browser, site, "index.html", 1512, 860)
+    assert "debrief.html" in page.get_attribute("#pastLink", "href") and "fixture=1" in page.get_attribute("#pastLink", "href")
+    page.close()
+    page, _ = _open(browser, site, "phone.html", 390, 844)
+    assert "debrief.html" in page.get_attribute("#pastLink", "href") and page.is_visible("#pastLink")
+    page.close()
+
+
+@pytest.mark.parametrize("page_name", ["cooks.html", "setup.html", "debrief.html"])
+def test_the_strip_does_not_widen_a_phone_page(browser, site, page_name):
+    page, _ = _open(browser, site, page_name, 390, 844)
+    _strip(page)
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+    assert page.evaluate("[...document.querySelectorAll('nav.sections a')].every(a => a.getBoundingClientRect().height >= 40)")
+    page.close()

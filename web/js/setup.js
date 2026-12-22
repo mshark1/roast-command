@@ -62,7 +62,6 @@ async function loadProfiles() {
   loading = false;
   gate();
 }
-$('backLink').href = withKey('./'); $('cooksLink').href = withKey('cooks.html');
 
 // dinner "HH:MM" -> ms (today, or tomorrow if already past), from the server clock when known
 function dinnerMs() {
@@ -239,7 +238,6 @@ async function loadOverview() {
 function renderPicker() {
   const ps = ov?.probes || [], others = running();
   $('probeSec').hidden = !ps.length;
-  $('cooksLink').hidden = !(ov?.cooks || []).length;
   if (!ps.length) return;
   $('probeSub').textContent = others.length
     ? `${others.map(c => c.name || c.cook_id).join(' and ')} ${others.length > 1 ? 'are' : 'is'} running. Tick the probes in this roast and its oven. A probe in another cook moves here when you tick it; an oven air probe can be shared when both roasts are in the same oven.`

@@ -8,7 +8,7 @@ import { initWake } from './wake.js';
 import { MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, warnNotes, notYetSafe, phaseTimes, withKey, readyTime, restEnd, linkStatus, ageText, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 
 const V = store.view, C = cssVar;
-$('setupLink').href = withKey('setup.html'); $('cooksLink').href = withKey('cooks.html');
+$('setupLink').href = withKey('setup.html'); $('cooksLink').href = withKey('cooks.html'); $('pastLink').href = withKey('debrief.html');
 
 function derive() {
   const st = V.state, P = st.prediction || {}, plan = st.plan || {}, roast = st.roast || {};

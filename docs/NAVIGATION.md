@@ -92,6 +92,8 @@ question: links are enough.
 | 3. Dashboard Menu key | small | `index.html`, header CSS, `settings.css`: the header width tests in `tests/browser` must keep passing at 1280, 1366 and 1512 px |
 | 4. Probes and Record entries | each with its own page | |
 
+Step 1 is built (#188): `web/js/nav.js`, the strip on the cooks, setup and past cooks pages, and a "Past cooks" link in the dashboard's settings drawer and at the foot of the phone page. The setup and past cooks pages lost their own "All cooks" and "Command center" links; the strip replaces them.
+
 Step 1 alone fixes the unreachable past cooks page, because the dashboard and the phone page get their own
 "Past cooks" link (with one cook they hide the overview link, so the strip alone would not reach it). No server change and no `VIEW_STATE.md` change is
 needed; the pages already know whether they have the key and which cooks are active (`/api/overview`).

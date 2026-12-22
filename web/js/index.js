@@ -613,7 +613,7 @@ $('rec').addEventListener('click', e => {
   else if (b.dataset.act === 'in') run('in', { setpoint_f: parseFloat(b.dataset.sp) }, 'Roast in', PH_Q.in);
 });
 $('fsBtn').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); };
-$('setupLink').href = withKey('setup.html'); $('setupLink2').href = withKey('setup.html'); $('cooksLink').href = withKey('cooks.html');
+$('setupLink').href = withKey('setup.html'); $('setupLink2').href = withKey('setup.html'); $('cooksLink').href = withKey('cooks.html'); $('pastLink').href = withKey('debrief.html');
 bindControlVisibility();
 // keep the TV awake
 async function wake() { try { if (navigator.wakeLock && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); } catch (e) { /* not allowed */ } }
