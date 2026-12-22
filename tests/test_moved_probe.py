@@ -5,7 +5,7 @@ import pytest
 
 from roastcmd import debrief as db
 from roastcmd.engine import CookEngine
-from roastcmd.models import Phase, ProbeRole, Reading, Roast
+from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.profiles import plan_for
 from roastcmd.session import CookSession
 from roastcmd.spikes import moved_probes
@@ -29,10 +29,11 @@ def moves(*rs):
 @pytest.mark.scenario(168)
 def test_a_jump_meat_cannot_make_is_a_move():
     m = moves(rd(0, 124), rd(1, 125), rd(2, 148), rd(3, 148))["tp08s-1"]
-    assert (m.from_f, m.to_f, m.checked) == (125, 148, False)
+    assert (m.from_f, m.to_f, m.check) == (125, 148, None)
     # over several 12 s packets, each step small enough for the spike filter
     assert moves(rd(0, 125), rd(.2, 134), rd(.4, 142), rd(.6, 147))
     assert moves(typed(0, 118), typed(10, 149))
+    assert moves(rd(0, 132), rd(1, 146.9))      # small, but enough to pass 145 F
 
 
 @pytest.mark.parametrize("rs", [
@@ -51,28 +52,34 @@ def test_put_back_too_shallow_is_a_move():
     assert moves(rd(0, 140), rd(1, 80), rd(2, 72), rd(3, 149))
 
 
-def test_reseated_probe_counts_again_but_not_what_it_read_meanwhile():
-    trusted, m = moved_probes([rd(0, 125), rd(1, 148), rd(2, 149), rd(3, 127), rd(4, 128)])
-    assert m == {} and [r.temp_f for r in trusted] == [125, 127, 128]
-
-
-def test_put_back_after_the_middle_has_warmed_up():
-    assert moves(typed(0, 118), typed(10, 148), typed(20, 133)) == {}
-    assert moves(rd(0, 125), rd(1, 148), rd(2, 149), rd(10, 149), rd(11, 133)) == {}
-
-
-def test_an_outer_layer_cooling_in_the_rest_stays_in_doubt():
-    assert moves(rd(0, 125), *[rd(1 + m, 148 - m) for m in range(15)])
+@pytest.mark.parametrize("after", [
+    [127, 128],                       # put back
+    [140, 134, 129, 135, 149],        # slipped: the outer meat cools, then heats again
+    [250, 200, 150, 120, 80],         # fell out and cools on the counter
+])
+def test_reading_lower_again_clears_nothing(after):
+    trusted, m = moved_probes([rd(0, 125), rd(1, 148), *[rd(2 + i, f) for i, f in enumerate(after)]])
+    assert set(m) == {"tp08s-1"} and [r.temp_f for r in trusted] == [125]
 
 
 def test_what_a_hand_check_does():
     slip = [rd(0, 125), rd(1, 148)]
-    assert moves(*slip, typed(2, 146)) == {}
-    assert moves(*slip, typed(2, 127))["tp08s-1"].checked
-    assert not moves(*slip, rd(2, 147, "tp08s-2"))["tp08s-1"].checked   # another probe left in is no check
+    assert moves(*slip, typed(2, 147), rd(3, 148)) == {}
+    assert moves(*slip, typed(2, 127))["tp08s-1"].check.temp_f == 127
+    assert moves(*slip, rd(3, 129), typed(4, 128), rd(5, 129)) == {}     # put back, then checked
+    assert moves(*slip, rd(2, 147, "tp08s-2"))["tp08s-1"].check is None   # another probe left in is no check
+    assert moves(*slip, typed(30, 148))["tp08s-1"].check                 # too long after the probe's last reading
     # the same typed-in line is not a second thermometer; Meat 2 is
-    assert not moves(typed(0, 118), typed(10, 149), typed(12, 149))["manual-meat-1"].checked
+    assert moves(typed(0, 118), typed(10, 149), typed(12, 149))["manual-meat-1"].check is None
     assert moves(typed(0, 118), typed(10, 149), typed(12, 148, "manual-meat-2")) == {}
+
+
+def test_two_typed_lines_that_both_jumped_settle_each_other():
+    m2 = "manual-meat-2"
+    assert moves(typed(0, 118), typed(0, 118, m2), typed(10, 149), typed(10, 149, m2)) == {}
+    apart = [typed(0, 118), typed(0, 118, m2), typed(10, 149), typed(10, 170, m2)]
+    assert set(moves(*apart)) == {"manual-meat-1", m2}
+    assert moves(*apart, typed(12, 128), typed(13, 129, m2)) == {}
 
 
 def pork(tmp_path):
@@ -134,12 +141,50 @@ def test_a_check_that_agrees_makes_it_safe_and_undo_takes_that_back(tmp_path):
     assert safety(s, 96).startswith("NOT SAFE YET")
 
 
+def outcome(tmp_path, readings, pull, slip=True, sear=None):
+    """(live safety note, debrief's reached_safe, its safe_why) at the last reading."""
+    store, cid, s, _ = slipped(tmp_path) if slip else pork(tmp_path)
+    s.eng.plan.sear_min = 8.0 if sear else 0.0
+    s.eng.events.append(PhaseEvent(T0 + timedelta(minutes=pull), Phase.REST))
+    store.append_event(cid, s.eng.events[-1])
+    if sear:
+        s.add_event(Phase.SEAR, T0 + timedelta(minutes=sear), 500.0)
+    for r in sorted(readings, key=lambda r: r.t):
+        s.eng.add_reading(r)
+        store.append_reading(cid, r)
+    t = db.debrief(store, cid)["temps"]
+    return safety(s, (r.t - T0).total_seconds() / 60 + .1), t["reached_safe"], t["safe_why"]
+
+
 def test_debrief_does_not_count_a_moved_probe(tmp_path):
-    store, cid, s, _ = slipped(tmp_path)
-    s.add_event(Phase.REST, T0 + timedelta(minutes=92))
-    s.ingest_reading(rd(93, 149))
-    t = db.debrief(store, cid)["temps"]
-    assert t["reached_safe"] is None and "may have moved" in t["safe_why"]
-    s.add_reading("m", 128, T0 + timedelta(minutes=95))
-    t = db.debrief(store, cid)["temps"]
-    assert t["reached_safe"] is False and t["safe_why"] is None
+    note, reached, why = outcome(tmp_path, [rd(93, 149)], 92)
+    assert note.startswith("NOT SAFE YET") and reached is None and "may have moved" in why
+
+
+@pytest.mark.parametrize("fell", [
+    [250 - 17 * i for i in range(10)],                    # fell out, cools past 145 F
+    [148 - i for i in range(20)] + [129 + i for i in range(21)],     # slipped, cools, back in the oven
+])
+def test_a_probe_out_of_place_never_makes_it_safe(tmp_path, fell):
+    note, reached, _ = outcome(tmp_path, [rd(92.5 + i, f) for i, f in enumerate(fell)], 92)
+    assert note.startswith("NOT SAFE YET") and reached is None
+
+
+def test_a_check_before_the_pull_still_counts_after_it(tmp_path):
+    second = [rd(m, 142, "tp08s-2") for m in (91, 91.8)] + [rd(94, 144, "tp08s-2"), rd(97, 146, "tp08s-2")]
+    note, reached, _ = outcome(tmp_path, [typed(91.5, 128), *second], 92)
+    assert "peak so far 128 F" in note and reached is False
+    note, reached, _ = outcome(tmp_path / "b", [typed(91.5, 128), *second, typed(110, 146), rd(110.2, 146, "tp08s-2")], 92)
+    assert note.startswith("Reached 145 F") and reached is True
+
+
+def test_a_check_under_the_safe_temperature_does_not_clear_a_probe_over_it(tmp_path):
+    note, reached, _ = outcome(tmp_path, [typed(91.5, 141), rd(93, 146)], 92)
+    assert "peak so far 141 F" in note and reached is False
+
+
+@pytest.mark.parametrize("sear", [None, 110])
+def test_a_probe_pulled_out_after_145_f_does_not_take_the_result_back(tmp_path, sear):
+    rs = [rd(m, 40 + m) for m in range(102)] + [rd(102 + i, 141 + i) for i in range(7)] + [rd(112, 190), rd(113, 230)]
+    note, reached, why = outcome(tmp_path, rs, 102, slip=False, sear=sear)
+    assert note.startswith("Reached 145 F") and reached is True and why is None

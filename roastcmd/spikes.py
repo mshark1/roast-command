@@ -31,14 +31,15 @@ JUMP_F = {ProbeRole.MEAT: 10.0, ProbeRole.AMBIENT: 40.0}
 JUMP_F_PER_MIN = {ProbeRole.MEAT: 5.0, ProbeRole.AMBIENT: 40.0}
 MAX_GAP_MIN = 2.0   # a long silence must not make any jump acceptable
 
-# A rise faster than meat heats: the probe may have moved (`moved_probes`).
+# A rise faster than meat heats: the probe may have moved (`moved_probes`). Tighter than the spike limit above:
+# near the end a slip of 10 F is enough to pass a safe temperature. In a hot oven meat rises under 2.5 F a minute.
 MOVED_WINDOW = timedelta(minutes=2)   # a slip can take a few packets to show, so look back this far
-MEAT_F_PER_MIN = 2.5      # after a longer gap, meat in a hot oven may really have risen this fast
-MANUAL_JUMP_F = 25.0      # typed-in readings are taken by hand, each in a slightly different spot
-SAME_SPOT_F = 5.0         # this close to the earlier level, or to a check, counts as the same temperature
-PUT_BACK_F = 10.0         # a drop this big, and faster than this, is the probe being put back, not meat cooling
-PUT_BACK_F_PER_MIN = 1.0
-SAME_SPOT_FOR = timedelta(minutes=30)   # how long that earlier level stays a fair comparison
+MOVED_F = {False: 5.0, True: 25.0}    # by "typed in": those are taken by hand, each in a slightly different spot
+MEAT_F_PER_MIN = 2.5
+SAME_SPOT_F = 5.0         # a probe taken out and put back may read this much more than before
+SAME_SPOT_FOR = timedelta(minutes=30)   # how long the earlier level stays a fair comparison
+AGREE_F = 2.0             # a hand check this close to the probe agrees with it (about a thermometer's accuracy)
+CHECK_FOR = timedelta(minutes=10)       # and the two readings must be this close in time
 
 
 def _limit(a: Reading, b: Reading) -> float:
@@ -84,72 +85,86 @@ def drop_spikes(readings: Iterable[Reading]) -> list[Reading]:
 
 @dataclass(frozen=True)
 class ProbeMove:
-    """A meat probe that rose faster than meat can heat, and that no check has cleared."""
+    """A meat probe that rose faster than meat can heat, and that no hand check has cleared."""
     probe_id: str
     t: datetime             # the first reading after the jump
     from_f: float
     to_f: float
     minutes: float          # how long the rise took
-    checked: bool = False   # a hand check since then disagreed with it: go by the check
+    check: Reading | None = None   # the latest hand check since then, which disagreed with it: go by the check
 
 
 def moved_probes(readings: Iterable[Reading]) -> tuple[list[Reading], dict[str, ProbeMove]]:
     """(meat readings that can be trusted, probe_id -> its move while it is in doubt).
 
     `readings`: a cook's readings since the roast went in, oldest first. Only rises count: a reading that
-    is too low can delay a pull but never makes meat look safe. A probe is trusted again once it reads
-    about what it did before the jump, or drops sharply to what the meat can have reached since (it was put
-    back), or once a hand check with another thermometer agrees with it. Another probe left in the meat is no check: it is in a different spot.
+    is too low can delay a pull but never makes meat look safe. Only a hand check with another thermometer
+    that agrees clears a probe. Reading lower again does not: a probe that slipped or fell out also cools.
+    Another probe left in the meat is no check either: it is in a different spot.
     """
     trusted: list[Reading] = []
     recent: dict[str, list[Reading]] = {}   # trusted readings per probe within SAME_SPOT_FOR, and the last one
     last: dict[str, Reading] = {}
-    doubted: dict[str, list[Reading]] = {}  # what a probe in doubt read within MOVED_WINDOW, and the last one
     moves: dict[str, ProbeMove] = {}
-    before: dict[str, tuple[datetime, float]] = {}   # when a probe in doubt was last trusted, and its level then
     for r in readings:
         if r.role != ProbeRole.MEAT:
             continue
         pid = r.probe_id
         seen = recent.setdefault(pid, [])
-        if pid in moves:
-            if _put_back(r, doubted[pid], *before[pid]):
-                del moves[pid]
-        elif seen:
-            old = [x for x in seen if r.t - x.t <= SAME_SPOT_FOR] or seen[-1:]
-            level = max(x.temp_f for x in old)
-            # a probe taken out and put back jumps too, but only up to where it was
-            if r.temp_f > level + SAME_SPOT_F:
-                near = [x for x in old if r.t - x.t <= MOVED_WINDOW] or old[-1:]
-                base = next((x for x in reversed(near) if r.temp_f - x.temp_f > _heating_limit(x, r)), None)
-                if base is not None:
-                    moves[pid] = ProbeMove(pid, r.t, base.temp_f, r.temp_f, (r.t - base.t).total_seconds() / 60)
-                    before[pid] = seen[-1].t, level
-                    doubted[pid] = []
+        if pid not in moves and seen:
+            move = _move(seen, r)
+            if move is not None:
+                moves[pid] = move
         last[pid] = r
-        if pid in moves:
-            doubted[pid] = [x for x in doubted[pid] if r.t - x.t <= MOVED_WINDOW] + [r]
-            continue
-        trusted.append(r)
-        recent[pid] = [x for x in seen if r.t - x.t <= SAME_SPOT_FOR] + [r]
         if r.source == "manual":
             for other, m in list(moves.items()):
-                if abs(last[other].temp_f - r.temp_f) <= SAME_SPOT_F:
-                    del moves[other]
-                    recent[other] = [last[other]]   # carry on from here, not from before the jump
-                else:
-                    moves[other] = replace(m, checked=True)
+                o = last[other]
+                if other == pid:
+                    continue
+                if abs(o.temp_f - r.temp_f) <= AGREE_F and r.t - o.t <= CHECK_FOR:
+                    # two thermometers agree, so this also settles a typed-in line that is itself in doubt
+                    for x in (o, r):
+                        if moves.pop(x.probe_id, None):
+                            recent[x.probe_id] = [x]   # carry on from here, not from before the jump
+                elif pid not in moves:
+                    moves[other] = replace(m, check=r)
+        if pid not in moves:
+            trusted.append(r)
+            recent[pid] = [x for x in recent[pid] if r.t - x.t <= SAME_SPOT_FOR and x is not r] + [r]
     return trusted, moves
 
 
-def _put_back(r: Reading, doubted: list[Reading], t: datetime, level: float) -> bool:
-    if r.temp_f <= level + SAME_SPOT_F:
-        return True
-    fell = any(x.temp_f - r.temp_f > max(PUT_BACK_F, PUT_BACK_F_PER_MIN * (r.t - x.t).total_seconds() / 60)
-               for x in doubted)
-    return fell and r.temp_f <= level + MEAT_F_PER_MIN * (r.t - t).total_seconds() / 60
+def _move(seen: list[Reading], r: Reading) -> ProbeMove | None:
+    old = [x for x in seen if r.t - x.t <= SAME_SPOT_FOR] or seen[-1:]
+    # a probe taken out and put back jumps too, but only up to where it was
+    if r.temp_f <= max(x.temp_f for x in old) + SAME_SPOT_F:
+        return None
+    for x in reversed([x for x in old if r.t - x.t <= MOVED_WINDOW] or old[-1:]):
+        gap = max((r.t - x.t).total_seconds() / 60.0, 0.0)
+        by_hand = r.source == "manual"
+        limit = max(MOVED_F[True], MEAT_F_PER_MIN * gap) if by_hand else MOVED_F[False] + MEAT_F_PER_MIN * gap
+        if r.temp_f - x.temp_f > limit:
+            return ProbeMove(r.probe_id, r.t, x.temp_f, r.temp_f, gap)
+    return None
 
 
-def _heating_limit(a: Reading, b: Reading) -> float:
-    gap = max((b.t - a.t).total_seconds() / 60.0, 0.0)
-    return max(MANUAL_JUMP_F if b.source == "manual" else _limit(a, b), MEAT_F_PER_MIN * gap)
+def safe_peaks(trusted: Iterable[Reading], moves: dict[str, ProbeMove], safe_f: float) -> tuple[dict[str, float], ProbeMove | None]:
+    """(highest temperature per probe that counts, the move that still needs a hand check, if any).
+
+    `trusted`: the trusted readings since the pull. A probe that had already reached `safe_f` before it moved
+    keeps that. One that had not is left out, and a hand check that disagreed with it counts instead, even
+    one from before the pull.
+    """
+    peaks: dict[str, float] = {}
+    for r in trusted:
+        peaks[r.probe_id] = max(r.temp_f, peaks.get(r.probe_id, r.temp_f))
+    doubt = None
+    for m in moves.values():
+        if peaks.get(m.probe_id, safe_f - 1) >= safe_f:
+            continue
+        peaks.pop(m.probe_id, None)
+        if m.check is None:
+            doubt = doubt or m
+        else:
+            peaks.setdefault(m.check.probe_id, m.check.temp_f)
+    return peaks, doubt

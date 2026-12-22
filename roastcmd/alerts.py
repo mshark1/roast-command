@@ -68,5 +68,5 @@ def moved_alerts(moves: dict[str, ProbeMove], fired: set[str]) -> list[tuple[str
             fired.add(key)
             out.append(("warn", f"{m.probe_id} jumped from {m.from_f:.0f} to {m.to_f:.0f} F in {max(1, round(m.minutes))} min, "
                                 "faster than meat heats. It may have moved: check that its tip is still in the middle, "
-                                "and check the middle with another thermometer."))
+                                "check the middle with another thermometer, and enter that reading."))
     return out

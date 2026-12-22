@@ -31,7 +31,7 @@ from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .oven import OvenSchedule, air_series, oven_check
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, two_spots
 from .physics import (IN, c2f, default_params, depth_profile, f2c, gray_band_in, roast_geometry, simulate, temp_at)
-from .spikes import ProbeMove, moved_probes
+from .spikes import ProbeMove, moved_probes, safe_peaks
 
 DT = 60.0
 HORIZON_MIN = 14 * 60
@@ -62,10 +62,6 @@ PULL_READING_S = 120   # a probe reading this close to the pull is its temperatu
 
 def _note_kind(e: PhaseEvent) -> str:
     return (e.note or "").strip().lower().split(" ")[0] if e.note else ""
-
-
-def _mins(m: ProbeMove) -> str:
-    return f"{max(1, round(m.minutes))} min"
 
 
 def _check_as(m: ProbeMove) -> str:
@@ -385,7 +381,7 @@ class CookEngine:
                 # the alarm still sounds for a probe that may have moved: a missed real one is bad too
                 move = self.probe_moves(now)[1].get(coolest.probe_id)
                 doubt = "" if move is None else (
-                    f", but it jumped {move.to_f - move.from_f:.0f} F in {_mins(move)} and may have moved. "
+                    f", but it jumped {move.to_f - move.from_f:.0f} F at {move.t:%H:%M} and may have moved. "
                     "Check the middle with another thermometer before you pull")
                 notes.append(f"PULL NOW: coolest meat probe reads {coolest.temp_f:.0f} F "
                              f"(target {plan.pull_temp_f:.0f} F){doubt}.")
@@ -606,19 +602,12 @@ class CookEngine:
         return pre, sear, done
 
     def _safe_note(self, meat: list[Reading], safe: float, moves: dict[str, ProbeMove]) -> str:
-        """Has the coolest meat probe reached the safe temperature since the pull?
-
-        `meat`: the trusted readings since the pull. A probe that may have moved holds the answer back until a
-        hand check; after one that disagreed with it, the check and the other probes decide."""
-        doubt = next((m for m in moves.values() if not m.checked), None)
+        """Has the coolest meat probe reached the safe temperature since the pull? `meat`: the trusted readings since then."""
+        peaks, doubt = safe_peaks(meat, moves, safe)
         if doubt is not None:
             return (f"NOT SAFE YET: {doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {doubt.t:%H:%M} and may "
                     f"have moved, so it does not count. Check {safe_spot(self.roast.cut)} with another thermometer and "
                     f"enter it as {_check_as(doubt)}: it needs {safe:.0f} F.")
-        meat = [r for r in meat if r.probe_id not in moves]
-        peaks: dict[str, float] = {}
-        for r in meat:
-            peaks[r.probe_id] = max(r.temp_f, peaks.get(r.probe_id, r.temp_f))
         low = min(peaks.values(), default=None)
         if low is None or low < safe:
             seen = "no reading since the pull" if low is None else f"peak so far {low:.0f} F"
