@@ -226,7 +226,10 @@ Notes for page builders:
   rising (`rest_min` + 45 min from the pull), so the value keeps moving after a cook is marked done.
 * `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`. It stays `insufficient_data`, with no
   `recommendation`, until the coolest meat probe is a fifth of the way from its start to the pull temp;
-  a note says at what temperature advice starts.
+  a note says at what temperature advice starts. The exception is a cook that is clearly late: from 20 min in, if
+  even `pull_time_lo` misses the target pull by more than the on-track band (10-20 min), it is `behind` and can have a
+  `recommendation` (never to lower the oven). It goes back to `insufficient_data` once `pull_time_lo` no longer
+  misses the target, for example after the oven is raised.
 * In the `setup` phase the last note compares the oven probe with the start the plan assumes (`oven.oven_check`). It
   is a warning when a cold-start oven is already hot, or a preheated one is holding away from its set point (and has
   stopped climbing or cooling). A preheated oven whose air has held near the set point for 5 min gets a note that the

@@ -367,7 +367,7 @@ def test_recommendation_raises_when_behind_and_respects_limits():
 def test_no_oven_advice_until_the_forecast_settles():
     """On the first real cook the app said "lower to 170 F" 20 min in, then took it back."""
     cen, _ = _truth_curve(r_mult=1.1, h_mult=0.8, oven=195)
-    eng = _engine(dinner_h=4.0)  # tight dinner: there is advice to give
+    eng = _engine(dinner_h=5.75)  # there is advice to give, but the early end of the forecast makes dinner
     advised = []
     for m in range(0, 150, 5):
         t = T0 + timedelta(minutes=m)
@@ -381,6 +381,49 @@ def test_no_oven_advice_until_the_forecast_settles():
             assert p.status != Status.INSUFFICIENT_DATA and not waiting, m
             advised.append(p.recommendation.oven_setpoint_f)
     assert max(advised) > 200
+
+
+def _early_cook(dinner_h):
+    """60 min in, with the probe still short of the 20% rise."""
+    cen, _ = _truth_curve()
+    eng = _engine(dinner_h=dinner_h)
+    for m in range(0, 61, 10):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "m1", ProbeRole.MEAT, float(cen[m]), "manual"))
+    assert cen[60] < 40 + 0.2 * 78 - 3
+    return eng, eng.predict(T0 + timedelta(minutes=60))
+
+
+def test_a_clearly_late_cook_is_behind_before_the_forecast_settles():
+    """On the 2026-12-20 pork rib roast the app said nothing for 46 min while 50-80 min behind (#123)."""
+    eng, p = _early_cook(dinner_h=3.0)
+    assert p.pull_time_lo > planner.target_pull_time(eng.plan) + timedelta(minutes=20)
+    assert p.status == Status.BEHIND
+    assert p.recommendation is not None and p.recommendation.oven_setpoint_f > 200
+    assert any("even the early end" in n for n in p.notes)
+    assert not any("Oven advice starts when" in n for n in p.notes)
+
+
+def test_an_early_behind_call_does_not_come_and_go():
+    eng, p = _early_cook(dinner_h=3.0)
+    now, after = p.computed_at, timedelta(minutes=planner.post_pull_minutes(eng.plan) + eng.plan.buffer_min)
+    eng.plan.dinner_time = p.pull_time_lo + after - timedelta(minutes=3)   # inside the band: the call holds
+    assert eng.predict(now).status == Status.BEHIND
+    eng.plan.dinner_time = p.pull_time_lo + after + timedelta(minutes=3)   # the early end makes it: call dropped
+    assert eng.predict(now).status == Status.INSUFFICIENT_DATA
+    eng.plan.dinner_time = p.pull_time_lo + after - timedelta(minutes=3)   # and not made again by a hair
+    assert eng.predict(now).status == Status.INSUFFICIENT_DATA
+
+
+def test_a_maybe_late_or_early_cook_still_waits_to_settle():
+    _, p = _early_cook(dinner_h=3.0)
+    into = lambda t: (t - T0).total_seconds() / 3600 + (planner.post_pull_minutes(CookPlan()) + CookPlan().buffer_min) / 60
+    # the middle of the forecast 20+ min late, but not its early end; then a cook far ahead
+    maybe = into(p.pull_time_lo + (p.pull_time - p.pull_time_lo) * 0.05)
+    for dinner_h in (maybe, 14.0):
+        _, q = _early_cook(dinner_h=dinner_h)
+        assert abs(q.minutes_vs_target) > 20
+        assert q.status == Status.INSUFFICIENT_DATA and q.recommendation is None
+        assert any("Oven advice starts when" in n for n in q.notes)
 
 
 def test_settling_waits_for_the_coolest_probe():

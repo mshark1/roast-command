@@ -37,6 +37,8 @@ DISAGREE_F = 5.0
 # No ahead/behind call or oven advice until the coolest probe is this far from its start to the pull
 # temp. Before that the forecast is mostly the prior: in 40 simulated radio cooks 60 of 355 oven
 # changes advised earlier pointed the wrong way, against 1 of 559 later.
+# One exception: a cook that is late even at the early end of the range (p10) is called behind sooner (#123).
+# In 160 simulated cooks p10 was more than 10 min later than the true pull in 1 of 1226 such early forecasts.
 SETTLED_RISE = 0.2
 NOWCAST_W = 0.5
 NOWCAST_GAP_F = 25.0
@@ -81,6 +83,7 @@ class CookEngine:
         self._warm_key: tuple | None = None
         self._last_rec_sp: float | None = None
         self._last_rec_from_sp: float | None = None
+        self._surely_late = False  # called behind before the forecast settled
         self._peak_cache: tuple[tuple, tuple[str, float, np.ndarray]] | None = None  # (inputs, result)
         # probe_id -> when the probe left this cook (moved to another one). Its readings stay in the
         # fit and the chart, but from then on the pull no longer waits for it or warns about it.
@@ -353,7 +356,12 @@ class CookEngine:
         settled = enough and (pull_now or coolest.temp_f >= settle_f)
         tgt = planner.target_pull_time(plan)
         mvt = (tgt - pull).total_seconds() / 60.0 if tgt else None
-        status = planner.classify(mvt, float(p50), settled)
+        # too early to trust the middle of the forecast, but even its early end misses the target: by the
+        # on-track band to make the call, then by anything at all to keep it, so it does not come and go
+        self._surely_late = (enough and not settled and tgt is not None and lo > tgt + timedelta(
+            minutes=0.0 if self._surely_late else planner.status_tolerance_min(float(p10))))
+        can_advise = settled or self._surely_late
+        status = planner.classify(mvt, float(p50), can_advise)
 
         # recommendation
         current_sp = fc.sched.setpoint_at(now)
@@ -361,7 +369,7 @@ class CookEngine:
             self._last_rec_sp = None  # user changed the oven: start fresh
         outcome = self._outcome_fn(fc, now, median_shift)
         rec = None if pull_now else planner.recommend(plan, now, current_sp, pull, float(p50), outcome,
-                                                      self._last_rec_sp, settled, cut=self.roast.cut)
+                                                      self._last_rec_sp, can_advise, cut=self.roast.cut)
         if rec is not None and rec.oven_setpoint_f != current_sp:
             self._last_rec_sp, self._last_rec_from_sp = rec.oven_setpoint_f, current_sp
         elif rec is not None:
@@ -402,6 +410,9 @@ class CookEngine:
         if not enough:
             notes.append("Early: estimate is mostly from the roast's measurements; it firms up after "
                          "a few readings and ~30-60 min of cooking.")
+        elif self._surely_late:
+            notes.append("Still learning how fast this roast heats, but even the early end of the estimate "
+                         "misses the dinner target.")
         elif not settled:
             notes.append(f"Still learning how fast this roast heats. Oven advice starts when the coolest "
                          f"meat probe reaches about {settle_f:.0f} F.")
