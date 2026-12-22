@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import shutil
 import math
 import secrets
@@ -333,6 +334,15 @@ class Hub:
                 print(f"  ! radio reading for {s.cid}: {type(e).__name__}: {e}")
 
     def _check_probes(self) -> None:
+        # the radio first: a cook's own check failing must not keep the radio notice from coming
+        if self.radio is not None:
+            try:
+                with self._mx:
+                    started = [self.slots[c].session.radio_started for c in self._active_others()
+                               if self.assignments.probes_of(c) and self.slots[c].session.radio_started is not None]
+                self.radio.check_silence(min(started) if started else None)
+            except Exception:
+                logging.getLogger("roastcmd.server").exception("radio silence check failed")
         for s in self.sessions:
             s.check_probes()
 
@@ -535,6 +545,7 @@ class Hub:
         r = self.radio
         return {"enabled": r is not None, "running": bool(r and r.running),
                 "gain": r.gain if r else None, "last_packet": r.last_packet if r else None,
+                "silent_since": r.silent_since if r else None,
                 "relink": self._questions(cook_id)}
 
     def _questions(self, cook_id: str | None) -> list[dict[str, Any]]:

@@ -1458,6 +1458,29 @@ def test_dashboard_probe_chip_and_log_use_the_phone_words(browser, site):
     assert "PROBE LOST" not in typed and "typed in" in log
 
 
+# ------------------------------------------------------------ the radio itself went silent (#144)
+def test_pages_say_radio_silent_instead_of_lost_for_probes_that_went_quiet_with_it(browser, site):
+    st = _state()
+    for p in st["probes"]:
+        p["signal"]["snr_db"] = 20.0
+        p["stale"] = True
+    st["radio"]["silent_since"] = st["probes"][0]["last_seen"]       # the radio's last packet: all probes heard then
+    page = browser.new_page(viewport={"width": 1512, "height": 860}, timezone_id="America/Los_Angeles")
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    ann = page.inner_text("#ann")
+    assert "RADIO SILENT" in ann and "PROBE RADIO SILENT ×3" in ann and "PROBE LOST" not in ann
+    assert "radio silent" in page.inner_text("body")
+    page.close()
+    page = browser.new_page(viewport={"width": 390, "height": 800}, timezone_id="America/Los_Angeles")
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
+    page.goto(f"{site}/phone.html?fixture=1")
+    page.wait_for_function("document.querySelector('#core').textContent.trim() !== ''")
+    cards = page.text_content("#probes").lower()
+    assert cards.count("radio silent") == 3 and "lost" not in cards
+
+
 def test_a_warning_chip_does_not_push_a_food_safety_note_out_of_the_countdown_card(browser, site):
     """#161 review: with a wider font the chip wraps the header to a second row; the note must still be in sight."""
     note = "NOT SAFE to serve yet: the coolest probe reads 150 F"
