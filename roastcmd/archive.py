@@ -157,7 +157,7 @@ def _read_object(path: Path) -> bytes:
             return data
         except FileNotFoundError:
             raise ArchiveError(f"this cook has no {path.name}") from None
-        except ValueError as e:
+        except (ValueError, PermissionError) as e:   # a save in another process may be swapping the file in
             problem = e
     raise ArchiveError(f"{path.name} can't be read: {problem}")
 

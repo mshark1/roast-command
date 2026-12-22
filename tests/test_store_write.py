@@ -42,3 +42,50 @@ def test_saved_plan_and_roast_load_back(tmp_path):
     roast, loaded = st.load(cid)[:2]
     assert loaded.pull_temp_f == 121.5 and roast.weight_lb == 8
     assert os.listdir(st.path(cid)).count("plan.json.tmp") == 0
+
+
+def test_a_save_survives_a_reader_holding_the_file_for_a_moment(tmp_path, monkeypatch):
+    """Windows refuses to replace a file that is open; the save tries again instead of failing (#184 review)."""
+    st, cid = _cook(tmp_path)
+    real, refused = os.replace, []
+
+    def replace(src, dst):
+        if len(refused) < 3:
+            refused.append(1)
+            raise PermissionError(13, "in use")
+        real(src, dst)
+    monkeypatch.setattr(store_mod.os, "replace", replace)
+    st.save_plan(cid, replace_plan(st.load(cid)[1], 130.0))
+    assert len(refused) == 3 and st.load(cid)[1].pull_temp_f == 130.0
+
+
+def test_a_reader_that_never_lets_go_still_raises(tmp_path, monkeypatch):
+    st, cid = _cook(tmp_path)
+    monkeypatch.setattr(store_mod.os, "replace", lambda a, b: (_ for _ in ()).throw(PermissionError(13, "in use")))
+    monkeypatch.setattr(store_mod.time, "sleep", lambda s: None)
+    before = (st.path(cid) / "plan.json").read_bytes()
+    with pytest.raises(PermissionError):
+        st.save_plan(cid, replace_plan(st.load(cid)[1], 130.0))
+    assert (st.path(cid) / "plan.json").read_bytes() == before
+    assert sorted(p.name for p in st.path(cid).glob("plan.json*")) == ["plan.json"]
+
+
+def replace_plan(plan, pull):
+    return replace(plan, pull_temp_f=pull)
+
+
+def test_export_reads_a_plan_that_is_being_swapped_in(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from roastcmd import archive
+    st, cid = _cook(tmp_path)
+    path = st.path(cid) / "plan.json"
+    real, seen = Path.read_bytes, []
+
+    def read_bytes(self):
+        if self == path and len(seen) < 2:
+            seen.append(1)
+            raise PermissionError(13, "being replaced")
+        return real(self)
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    assert archive._read_object(path) == real(path) and len(seen) == 2
