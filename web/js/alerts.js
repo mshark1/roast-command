@@ -70,7 +70,7 @@ function render() {
 function setWant(v) {
   want = v;
   try { localStorage.setItem(PREF, v ? 'on' : 'off'); } catch (e) { /* storage blocked */ }
-  if (!v) silence();
+  if (!v) stopAll(ctx);   // the key mutes sound only; the alarm banner stays until SILENCE or its 3 minutes (#131)
 }
 
 function startAlarm(text) {

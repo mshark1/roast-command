@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roast Command: mission control for the roast</title>
+<meta name="description" content="Roast Command predicts when your roast will reach its pull temperature, plans back from dinner time and reads wireless ThermoPro probes. Open source, runs on your own computer, no account and no cloud.">
+<meta property="og:title" content="Roast Command">
+<meta property="og:description" content="Open-source cook-time predictor and command center for roasts. Runs on your own computer.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%23000%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%279%27 fill=%27none%27 stroke=%27%2326ffe6%27 stroke-width=%272.5%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%273%27 fill=%27%2326ffe6%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+  <a class="brand" href="#top">ROAST COMMAND</a>
+  <nav aria-label="Page sections">
+    <a href="#models">The roasts</a>
+    <a href="#does">What it does</a>
+    <a href="#try">Try it</a>
+    <a href="#honest">How accurate</a>
+    <a href="#contribute">Contribute</a>
+    <a class="gh" href="https://github.com/mshark1/roast-command">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <div class="hero-text">
+    <p class="kicker">Open source · MIT · runs on your own computer</p>
+    <h1>Mission control for the roast.</h1>
+    <p class="lead">Roast Command predicts when your roast will reach its pull temperature, plans back from the time you want to eat, and tells you when to change the oven. It reads wireless ThermoPro probes live, or you type readings in. No account, no cloud, no subscription.</p>
+    <p class="cta">
+      <a class="btn pri" href="#try">Try the demo</a>
+      <a class="btn" href="https://github.com/mshark1/roast-command">View on GitHub</a>
+    </p>
+    <p class="fine">Built for a reverse-seared prime rib. It also has experimental profiles for tri-tip, pork and chicken.</p>
+  </div>
+  <figure class="hero-shot">
+    <img src="screens/index-live.png" width="1920" height="1080" alt="The command center during a demo cook: a countdown to the pull time, temperature chart, plan and a 3D roast with its heat map.">
+    <figcaption>The command center during a simulated cook.</figcaption>
+  </figure>
+</section>
+
+<section id="models" aria-labelledby="models-h">
+  <h2 id="models-h">Turn the roast over</h2>
+  <p class="sec-lead">Each cut has its own 3D model, cut open to show the heat moving in. Drag to rotate, pick a cut, and slide the cook forward. The colors are the thermal map the dashboard draws from your probes.</p>
+  <div class="viewer-wrap">
+    <div id="cuts" role="tablist" aria-label="Choose a cut"></div>
+    <div id="view" role="tabpanel" aria-label="Interactive 3D roast. Drag to rotate."></div>
+    <div id="hud" aria-live="off"></div>
+    <div class="legend"><div class="bar" id="lbar"></div><div class="ticks" id="lticks"></div></div>
+    <noscript><p class="nojs">The 3D view needs JavaScript and WebGL. The screenshots below show the same thing.</p></noscript>
+  </div>
+  <div class="viewer-ctl">
+    <label for="t">Cook time <output id="tl"></output></label>
+    <input id="t" type="range" min="0" max="1000" value="560" aria-describedby="viewer-note">
+  </div>
+  <p id="viewer-note" class="fine">An illustration of one plausible cook, not a forecast. The real dashboard fits the model to your probe readings as they arrive.</p>
+</section>
+
+<section id="does" aria-labelledby="does-h">
+  <h2 id="does-h">What it does</h2>
+  <div class="cards">
+    <article><h3>Forecasts the pull time</h3><p>A heat-conduction model of the roast, paired with an oven model, is refitted to your probe readings as they arrive. Each forecast gives a pull time with an 80% window.</p></article>
+    <article><h3>Plans back from dinner</h3><p>Tell it when you want to eat. It works back through the rest and the sear to when the roast goes in, and says early or late as the cook goes.</p></article>
+    <article><h3>Advises the oven</h3><p>Running early or late? It recommends a set point change and says why. Door openings, oven readiness and probe trouble show as plain notices and sounds.</p></article>
+    <article><h3>Reads real probes</h3><p>An RTL-SDR dongle and <a href="https://github.com/merbanan/rtl_433">rtl_433</a> read ThermoPro TP-08S and TP-07S probes. No hardware? Type readings in, or play the demo.</p></article>
+    <article><h3>Several cooks, several screens</h3><p>Run two cooks at once, share one radio, and watch from a laptop, a TV or a phone on your home Wi-Fi. The control link carries a key; the view link can't change anything.</p></article>
+    <article><h3>Learns from each cook</h3><p>Every cook is logged. Replay it, score the forecasts against what happened, export it as a zip and share it, and read a debrief of each cook.</p></article>
+  </div>
+</section>
+
+<section id="screens" aria-labelledby="screens-h">
+  <h2 id="screens-h">The pages</h2>
+  <div class="shots">
+    <figure><img src="screens/setup-fixture.png" width="1280" height="800" loading="lazy" alt="The setup page: pick a cut, enter its size and a dinner time, and see the plan."><figcaption>Set up a cook and see the plan before you start.</figcaption></figure>
+    <figure class="narrow"><img src="screens/phone-live.png" width="400" height="860" loading="lazy" alt="The phone page: countdown, probe status and the next step."><figcaption>The phone view, for the kitchen.</figcaption></figure>
+    <figure><img src="screens/cooks-fixture.png" width="1280" height="1320" loading="lazy" alt="The overview of several cooks, with the probes each one holds."><figcaption>Several cooks and who holds which probe.</figcaption></figure>
+  </div>
+</section>
+
+<section id="try" aria-labelledby="try-h">
+  <h2 id="try-h">Try it, no hardware needed</h2>
+  <p class="sec-lead">You need Python (developed on 3.14) and git. The demo plays a simulated cook at 60x speed in your browser.</p>
+  <div class="code"><button class="copy" data-copy="try-code" type="button">Copy</button><pre id="try-code"><code>git clone https://github.com/mshark1/roast-command.git
+cd roast-command
+python -m pip install -r requirements.txt
+python -m roastcmd.server --demo --open</code></pre></div>
+  <h3>Cook with it</h3>
+  <table>
+    <thead><tr><th scope="col">How</th><th scope="col">Command</th></tr></thead>
+    <tbody>
+      <tr><td>Dashboard with live probes</td><td><code>python -m roastcmd.server --radio --open</code></td></tr>
+      <tr><td>Dashboard, typing readings in</td><td><code>python -m roastcmd.server --open</code></td></tr>
+      <tr><td>Terminal only</td><td><code>python -m roastcmd.cli new</code></td></tr>
+    </tbody>
+  </table>
+  <p>The server prints a view link and a control link. It uses plain HTTP and is meant for a home network, so don't expose it to the internet. Add <code>--host 127.0.0.1</code> to keep it on one machine.</p>
+  <h3>Probe hardware</h3>
+  <p>Live readings need an RTL-SDR USB dongle and rtl_433. Tested on Windows 11 with a Nooelec NESDR Smart v5, a ThermoPro TP-08S (two meat probes) and a TP-07S (oven air). Steps are in the <a href="https://github.com/mshark1/roast-command/blob/master/docs/RADIO_SETUP.md">radio setup guide</a>. Not affiliated with ThermoPro.</p>
+</section>
+
+<section id="honest" aria-labelledby="honest-h">
+  <h2 id="honest-h">How accurate is it? Honestly.</h2>
+  <ul class="plain">
+    <li><strong>Mostly simulation so far.</strong> On 40 synthetic cooks, 91% of forecasts from the halfway point on were within 10 minutes of the true pull time. Early forecasts are much looser: in the first quarter of a cook the average miss was 34 minutes. You can reproduce it with <code>python -m roastcmd.backtest</code>.</li>
+    <li><strong>Two real cooks so far, which is not proof.</strong> A boneless top loin and a pork rib roast. The numbers and their limits are in the <a href="https://github.com/mshark1/roast-command#how-it-works">README</a>, and the engine changed after each cook.</li>
+    <li><strong>Tri-tip, pork and chicken profiles are experimental</strong> until they have been checked against more real cooks. Prime rib is what the model was first built for.</li>
+  </ul>
+  <div class="safety" role="note">
+    <h3>Roast at your own risk</h3>
+    <p>Roast Command is a planning aid, not a food-safety device. Times are estimates and can be wrong, most of all early in a cook. It never decides that food is safe to eat. Check the final temperature yourself with a thermometer you trust, in the thickest part and in more than one place, and follow official food-safety guidance.</p>
+  </div>
+</section>
+
+<section id="contribute" aria-labelledby="contribute-h">
+  <h2 id="contribute-h">Use it, fork it, or help build it</h2>
+  <p class="sec-lead">MIT licensed. Run it at home and never talk to us, or send a fix. Most of the code can be worked on without any hardware.</p>
+  <div class="cards">
+    <article><h3>Run it yourself</h3><p>Clone it and start the server. Cook data stays in a <code>data/</code> folder on your computer and goes to no online service.</p></article>
+    <article><h3>Fork it</h3><p>Add a cut: <a href="https://github.com/mshark1/roast-command/blob/master/docs/NEW_PROFILE.md">a profile, a 3D model and a test</a>. Models are built with Blender scripts in <code>assets/</code>.</p></article>
+    <article><h3>Contribute</h3><p>Read <a href="https://github.com/mshark1/roast-command/blob/master/CONTRIBUTING.md">CONTRIBUTING.md</a>, then open an issue or a pull request. Cooks that went well or badly, with the log, are the most useful thing you can send.</p></article>
+  </div>
+  <p class="cta"><a class="btn pri" href="https://github.com/mshark1/roast-command">Open the repository</a> <a class="btn" href="https://github.com/mshark1/roast-command/issues">Issues</a> <a class="btn" href="https://github.com/mshark1/roast-command/releases">Releases</a></p>
+</section>
+</main>
+
+<footer>
+  <p>Roast Command is <a href="https://github.com/mshark1/roast-command/blob/master/LICENSE">MIT licensed</a>. The 3D view uses <a href="https://threejs.org/">three.js</a> (MIT). Not affiliated with ThermoPro.</p>
+</footer>
+<script type="module" src="site.js"></script>
+</body>
+</html>

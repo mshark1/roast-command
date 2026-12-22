@@ -5,6 +5,7 @@
 | `rib_roast` (default) | `roast_retro.glb` | `roast_retro_cross_section.json` | `build_roast_retro.py` |
 | `chicken` | `chicken.glb` | `chicken_cross_section.json` | `build_chicken.py` |
 | `top_loin` | `top_loin.glb` | `top_loin_cross_section.json` | `build_top_loin.py` |
+| `tri_tip` | `tri_tip.glb` | `tri_tip_cross_section.json` | `build_tri_tip.py` |
 | `pork_rack` | `pork_rack.glb` | `pork_rack_cross_section.json` | `build_pork_rack.py` |
 | `pork_loin` | `pork_loin.glb` | `pork_loin_cross_section.json` | `build_pork_loin.py` |
 
@@ -395,6 +396,30 @@ scaling as the retro roast apply.
   cut face, 45 mm apart.
 - The surface lumps are one wave along X plus one along Y. A wave that mixes the two twists the quads, and
   the viewer then draws their diagonals as a messy wire.
+
+## Tri-tip (look `tri_tip`)
+
+A beef tri-tip (bottom sirloin), untied and trimmed, for the tri-tip profile. Built by `build_tri_tip.py`
+(Blender 4.x), which works in a temporary scene and writes both files. The same axes and scaling as the retro
+roast apply.
+
+| File | What |
+|---|---|
+| `tri_tip.glb` | Root `Roast` + one mesh, `Roast_Meat`. 2,040 triangles, closed and 2-manifold. No fat cap and no twine. |
+| `tri_tip_cross_section.json` | `outer` and `meat` polygons at x = 0. `meat` is 2 mm inside `outer`. |
+
+- Reference size: length 0.2794 m (11 in, tip to tip), girth 0.3429 m (13.5 in): a 2.5 lb tri-tip. The section at
+  x = 0 is about 5.6 x 2 in, a flat slab with rounded edges and a flat bottom. The volume is 0.89 L, about 2.1 lb at
+  1.05 kg/L: a little under the 2.5 lb reference, and well under a solid cylinder of that girth.
+- Seen from above it is a curved triangle: a long, slightly hollow edge on Blender -Y and a blunt corner on +Y at
+  x = 0, the thickest part, where the cut is. The -X arm (the solid half in the viewer) is 5.5 in long, thins to
+  about 0.5 in and ends in a point that bends toward -Y. The +X arm is shorter and wider and ends in a rounded
+  end about 1.1 in thick. Change the outline in `ARMS`.
+- The rings have 40 points through the middle and 20 toward the ends, so that the edges stay 5-9 mm long. The
+  surface lumps are one wave along X plus one along Y, as on the top loin.
+- The probes go in from opposite sides at half the height, as the profile's probe hint says. Both tips are on the
+  cut face, 40 mm apart.
+- The look uses the beef color scale: the 110 F pull is below its yellow at 118 F.
 
 ## Pork rack (look `pork_rack`)
 

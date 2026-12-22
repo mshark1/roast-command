@@ -152,8 +152,8 @@ python -m roastcmd.archive import FILE
 The server does the same with `GET /api/cooks/{id}/export` and `POST /api/cooks/import`, both with the
 control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 
-* The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it can hold a neighbour's
-  thermometer ids. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
+* The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it holds every nearby
+  thermometer heard during the cook, not only yours, with their ids, so look before you share it. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
   reading or event to 5 min after its last), or from the cook's folder for a cook from before. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
 * The cook's notes from the past cooks page (`notes.txt`) go with it.
 * An import never replaces or merges with a cook. If the id is taken, the cook gets a new one (`...-2`).
@@ -216,6 +216,12 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
 * `peak_temp_f` comes from the engine (`fitted_params.peak_temp_f`). Before the pull it is the
   planned pull temperature plus the predicted rise. After it, the engine refits the readings up to
   the logged pull and adds the rise to the temperature at that moment, so an early or late pull
-  counts and a resumed cook gives the same number. It is null for chicken and pork, whose carryover is a
-  fixed rule of thumb (`profiles.Cut.carryover_f`) and not a prediction.
+  counts and a resumed cook gives the same number. Once the coolest probe has rested 5 min and risen 2 F,
+  the model's rest curve is scaled to the rise it has read, so the peak follows the probe (only that one; the
+  5 min, 2 F and scale limits are provisional, from two cooks: `engine.LIVE_PEAK_*`). A cut with a fixed
+  carryover (`profiles.Cut.carryover_f`, pork) has no peak until then: before the rest its rise is a rule of
+  thumb, not a prediction. Chicken never has one (hollow: the model's curve has the wrong shape). Readings
+  after `done` count when no sear was logged, and the server keeps predicting for a done cook while such a
+  rest may still be rising (`CookEngine.rest_rising`: up to `rest_min` + 45 min after the pull). Pages keep
+  the safe temperature next to the peak while a "NOT SAFE" note is out (`notYetSafe` in `web/js/util.js`).
 * Example of real demo output mid-cook: `docs/examples/state_demo.json`.

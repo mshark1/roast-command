@@ -311,6 +311,43 @@ def test_open_plan_follows_changes(browser, site):
     assert not page.is_visible("dialog.plan") and not page.is_visible("#plan")
 
 
+def test_main_page_shows_the_expected_peak_in_the_rest_and_after_done(browser, site):
+    page = _open_state(browser, site, "index.html", 1512, 860, _state(), "#pullat")
+    sub = lambda: page.inner_text("#pullat")
+    assert "expected peak" not in sub()
+    _change(page, "st.phase = 'rest'; st.peak_temp_f = 167.2; "
+                  "st.events.push({t: new Date(Date.now() - 6 * 60000).toISOString(), phase: 'rest', oven_setpoint_f: null, note: ''})")
+    assert "expected peak 167°F" in sub()
+    _change(page, "st.phase = 'done'; st.events.push({t: new Date().toISOString(), phase: 'done', oven_setpoint_f: null, note: ''})")
+    assert "Carve and enjoy" in sub() and "expected peak 167°F" in sub()   # marked done early: still resting
+    _change(page, "st.events.splice(-1, 0, {t: new Date(Date.now() - 60000).toISOString(), phase: 'sear', oven_setpoint_f: null, note: ''})")
+    assert "expected peak" not in sub()                                       # seared: the rest peak no longer applies
+    _change(page, "st.phase = 'rest'; st.peak_temp_f = null; st.events = st.events.filter(e => !['sear', 'done'].includes(e.phase))")
+    assert "expected peak" not in sub()
+    page.close()
+
+
+def test_an_expected_peak_never_hides_the_safe_temperature(browser, site):
+    # pork 5 min into the rest: the peak is predicted past 145, the readings are not there yet
+    pork = _state(profile={"safe_temp_f": 145.0, "safe_spot": "the thickest part"})
+    unsafe = ("st.peak_temp_f = 152.2; st.prediction.notes = ['NOT SAFE YET: peak so far 142 F, needs 145 F.']; "
+              "st.events.push({t: new Date(Date.now() - 5 * 60000).toISOString(), phase: 'rest', oven_setpoint_f: null, note: ''})")
+    page = _open_state(browser, site, "phone.html", 390, 844, pork, "#coreS")
+    _change(page, "st.phase = 'rest'; " + unsafe)
+    assert page.inner_text("#coreS").startswith("must reach 145°F") and "152.2" in page.inner_text("#coreS")
+    _change(page, "st.phase = 'done'; st.events.push({t: new Date().toISOString(), phase: 'done', oven_setpoint_f: null, note: ''})")
+    assert "Check for 145°F before carving" in page.inner_text("body") and "Carve and serve" not in page.inner_text("body")
+    _change(page, "st.prediction.notes = ['Reached 145 F at the probe.']")             # safe now: the peak may lead
+    assert page.inner_text("#coreS") == "expected peak 152.2°F"
+    page.close()
+    page = _open_state(browser, site, "index.html", 1512, 860, pork, "#pullat")
+    _change(page, "st.phase = 'rest'; " + unsafe)
+    assert "expected peak 152°F" in page.inner_text("#pullat") and "must reach 145°F first" in page.inner_text("#pullat")
+    _change(page, "st.phase = 'done'; st.events.push({t: new Date().toISOString(), phase: 'done', oven_setpoint_f: null, note: ''})")
+    assert page.inner_text("#pullat").startswith("Check for 145°F before carving")
+    page.close()
+
+
 @pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("index.html", 1280, 800), ("phone.html", 390, 844)])
 def test_settings_panel_opens_saves_and_closes(browser, site, page_name, w, h):
     page, problems = _open(browser, site, page_name, w, h)
@@ -496,6 +533,24 @@ def test_alarm_note_says_the_sound_switch_applies(browser, site):
     page.click(".cog")
     note = page.locator(".set-note", has_text="alarm").inner_text()
     assert note == "An alarm always shows its banner. It sounds unless Sound is off."
+    page.close()
+
+
+def test_turning_sound_off_keeps_the_alarm_banner_until_silence(browser, site):
+    # #131: the speaker key mutes sound only; SILENCE (or the alarm's 3 minutes) takes the banner away
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    page.evaluate("""Promise.all([import('/js/banners.js'), import('/js/alerts.js')]).then(([b, a]) => {
+      b.showBanner({ id: 'alarm', level: 'alarm', text: 'Pull the roast now', actions: [{ label: 'SILENCE', run: a.silence }] });
+      window.__alerts = a;
+    })""")
+    page.wait_for_selector(".banner-alarm")
+    page.evaluate("window.__alerts.soundApi.set(false)")   # what a press on the key does when sound is on
+    page.wait_for_timeout(200)
+    assert page.locator(".banner-alarm").count() == 1
+    assert page.locator(".snd").get_attribute("aria-pressed") == "false"
+    page.locator(".banner-alarm button", has_text="SILENCE").click()
+    assert page.locator(".banner-alarm").count() == 0
+    assert not problems, problems
     page.close()
 
 
@@ -1216,6 +1271,16 @@ def test_dashboard_offers_to_set_a_missing_dinner_time(browser, site):
     page.wait_for_selector("#modal:not([hidden])")
     page.click("#modalOk")                                   # "Set dinner time": the drawer, empty field
     assert "open" in page.get_attribute("#drawer", "class") and page.input_value("#dinIn") == ""
+    page.close()
+
+
+def test_phone_says_target_not_set_without_a_dinner_time(browser, site):
+    # #140: the phone showed "Target --" where the dashboard says "not set"
+    page = _open_state(browser, site, "phone.html", 390, 844, _state(plan={"dinner_time": None}), "#plan")
+    assert "Target not set" in page.inner_text("#steps") and "Target --" not in page.inner_text("body")
+    page.close()
+    page = _open_state(browser, site, "phone.html", 390, 844, _state(), "#plan")   # with a dinner time it is unchanged
+    assert "Target 7:00 PM" in page.inner_text("#steps")
     page.close()
 
 

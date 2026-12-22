@@ -685,7 +685,7 @@ class Hub:
             return False
         if sl.predict_now:
             return True
-        if s.eng.phase_at(s.now()) == Phase.DONE:
+        if s.eng.phase_at(s.now()) == Phase.DONE and not s.eng.rest_rising(s.now()):
             return False
         if self.mode == "live":
             return time.monotonic() - sl.last_pred_real >= LIVE_PREDICT_EVERY_S

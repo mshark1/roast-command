@@ -1,8 +1,10 @@
 """Engine-area tests: physics, fit, planner, engine, store, CLI parsing."""
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -274,8 +276,13 @@ def test_peak_temp_rises_with_the_probe_but_not_another_one():
     rest = _peak(e, _PULL + 1)
     e.add_reading(Reading(T0 + timedelta(minutes=_PULL + 10), "hot", ProbeRole.MEAT, rest + 9, "manual"))
     assert _peak(e, _PULL + 11) == rest
+    # the pull probe passing the model's peak 12 min in: rising faster than the model, so the peak goes past
+    # it, by the scale between its rise and the model's (no reading near the pull: it builds on the fitted one)
     e.add_reading(Reading(T0 + timedelta(minutes=_PULL + 12), "m1", ProbeRole.MEAT, rest + 3, "manual"))
-    assert _peak(e, _PULL + 13) == pytest.approx(rest + 3)
+    _, fitted, rise = e._rest_model(T0 + timedelta(minutes=_PULL))
+    k = min(2.0, (rest + 3 - fitted) / rise[12])
+    assert _peak(e, _PULL + 13) == pytest.approx(fitted + k * rise.max(), abs=0.06)
+    assert _peak(e, _PULL + 13) > rest + 3
 
 
 def test_peak_temp_survives_resume_and_follows_undo(tmp_path):
@@ -509,6 +516,15 @@ def test_profiles_differ_the_way_they_say():
 
 
 @pytest.mark.parametrize("profile", PROFILES, ids=lambda p: p.id)
+def test_profile_look_exists(profile):
+    # an unknown visual silently shows the rib roast
+    root = Path(__file__).resolve().parents[1]
+    looks = (root / "web/js/looks.js").read_text(encoding="utf-8")
+    m = re.search(rf"^  {profile.visual}: {{\s*glbUrl: '/assets/([\w.]+)'", looks, re.M)
+    assert m and (root / "assets" / m.group(1)).is_file(), profile.visual
+
+
+@pytest.mark.parametrize("profile", PROFILES, ids=lambda p: p.id)
 def test_profile_is_valid(profile):
     assert [p.id for p in PROFILES].count(profile.id) == 1
     assert profile.cut in CUTS
@@ -733,6 +749,8 @@ def test_chicken_has_no_expected_peak():
     eng.add_event(PhaseEvent(T0 + timedelta(minutes=77), Phase.REST))
     eng.add_reading(Reading(T0 + timedelta(minutes=80), "m1", ProbeRole.MEAT, 161, "manual"))
     assert _peak(eng, 81) is None
+    eng.add_reading(Reading(T0 + timedelta(minutes=90), "m1", ProbeRole.MEAT, 166, "manual"))   # rising in the rest
+    assert _peak(eng, 91) is None
 
 
 def test_chicken_profile_is_experimental_and_not_changed_by_default():
@@ -849,6 +867,102 @@ def test_pork_rest_waits_for_145_then_sears():
     assert eng.predict(pull + timedelta(minutes=13)).dinner_ready_time == pull + timedelta(minutes=38)
 
 
+# a pork rib roast that tracks the model at 250 F, readings every 10 min, pulled at 140 F
+_PORK_CENTER = c2f(simulate(default_params(PORK), f2c(38.0), np.full(600, f2c(250.0)))[:, 0])
+_PORK_PULL = int(np.argmax(_PORK_CENTER >= 140.0))
+
+
+def _pork_pulled(scale=None, upto=12, every=1.0):
+    """A pulled pork roast. With `scale`, rest readings every `every` min up to `upto` min that rise
+    `scale` times as fast as the model says. Returns (engine, pull, model rise curve)."""
+    eng = _pork()
+    for m in range(0, _PORK_PULL, 10):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "m", ProbeRole.MEAT, round(float(_PORK_CENTER[m]), 1), "radio"))
+    pull = T0 + timedelta(minutes=_PORK_PULL)
+    eng.add_reading(Reading(pull, "m", ProbeRole.MEAT, 140.0, "radio"))
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    _, _, rise = eng._rest_model(pull)
+    if scale is not None:
+        for m in np.arange(every, upto + 1e-9, every):
+            y = 140.0 + scale * float(np.interp(m, np.arange(len(rise)), rise))
+            eng.add_reading(Reading(pull + timedelta(minutes=float(m)), "m", ProbeRole.MEAT, round(y, 1), "radio"))
+    return eng, pull, rise
+
+
+def test_pork_expected_peak_follows_the_rest_readings():
+    # the 2026-12-20 rib roast rose slower than the model at first: the peak should follow the probe
+    eng, pull, rise = _pork_pulled(scale=0.7)
+    early = eng.predict(pull + timedelta(minutes=3))
+    assert early.fitted_params["peak_temp_f"] is None            # rule of thumb until it has rested and risen
+    p = eng.predict(pull + timedelta(minutes=12))
+    assert p.fitted_params["peak_temp_f"] == pytest.approx(140 + 0.7 * rise.max(), abs=0.6)
+    peak_t = (pull + timedelta(minutes=int(np.argmax(rise)))).strftime("%H:%M")
+    assert any(n.startswith("Expected peak ~") and peak_t in n for n in p.notes)
+    # a predicted peak past 145 never clears the safety warning while the readings are under it
+    eng2, pull2, _ = _pork_pulled(scale=0.7, upto=5)
+    p2 = eng2.predict(pull2 + timedelta(minutes=5))
+    assert p2.fitted_params["peak_temp_f"] > 145
+    assert max(r.temp_f for r in eng2.readings if r.t >= pull2) < 145
+    assert any(n.startswith("NOT SAFE YET") for n in p2.notes)
+
+
+def test_pork_expected_peak_waits_for_five_minutes_and_two_degrees():
+    eng, pull, _ = _pork_pulled(scale=1.0, upto=4)
+    assert eng.predict(pull + timedelta(minutes=4)).fitted_params["peak_temp_f"] is None
+    flat, pull, _ = _pork_pulled(scale=0.05, upto=10)            # barely rising: under 2 F
+    assert flat.predict(pull + timedelta(minutes=10)).fitted_params["peak_temp_f"] is None
+
+
+def test_expected_peak_holds_when_the_probe_goes_silent_and_stops_when_it_leaves_the_meat():
+    eng, pull, _ = _pork_pulled(scale=0.7, upto=12)
+    base = eng.predict(pull + timedelta(minutes=12)).fitted_params["peak_temp_f"]
+    assert eng.predict(pull + timedelta(minutes=25)).fitted_params["peak_temp_f"] == base    # 13 min of silence
+    eng.add_reading(Reading(pull + timedelta(minutes=26), "m", ProbeRole.MEAT, 80.0, "radio"))
+    p = eng.predict(pull + timedelta(minutes=26))
+    assert p.fitted_params["peak_temp_f"] is None and not any(n.startswith("Expected peak") for n in p.notes)
+
+
+def test_expected_peak_scale_is_clamped_and_ignores_the_sear_and_the_future():
+    eng, pull, rise = _pork_pulled(scale=1.0, upto=8)
+    base = eng.predict(pull + timedelta(minutes=8)).fitted_params["peak_temp_f"]
+    assert base == pytest.approx(140 + rise.max(), abs=0.6)
+    # readings after `now` (a replay) and from the sear on do not count
+    eng.add_reading(Reading(pull + timedelta(minutes=20), "m", ProbeRole.MEAT, 175.0, "radio"))
+    assert eng.predict(pull + timedelta(minutes=8)).fitted_params["peak_temp_f"] == base
+    eng.add_event(PhaseEvent(pull + timedelta(minutes=9), Phase.SEAR))
+    eng.add_reading(Reading(pull + timedelta(minutes=10), "m", ProbeRole.MEAT, 190.0, "radio"))
+    p = eng.predict(pull + timedelta(minutes=11))
+    assert p.fitted_params["peak_temp_f"] == base and not any(n.startswith("Expected peak") for n in p.notes)
+    # one wild reading cannot send it anywhere
+    wild, pull, rise = _pork_pulled(scale=1.0, upto=5)
+    wild.add_reading(Reading(pull + timedelta(minutes=6), "m", ProbeRole.MEAT, 230.0, "radio"))
+    _, predicted, _, live = wild._carryover_peak(pull, pull + timedelta(minutes=6))
+    assert live and predicted == pytest.approx(140 + 2.0 * rise.max())   # the scale stops at 2
+
+
+def test_beef_expected_peak_moves_to_the_rest_readings():
+    # without rest readings the beef peak is the model's; a probe rising faster raises it
+    e = _pulled(_LOGGED, _PULL)
+    model_only = _peak(e, _PULL + 1)
+    _, fitted, rise = e._rest_model(T0 + timedelta(minutes=_PULL))
+    for m in range(1, 11):
+        y = fitted + 1.3 * float(rise[m])
+        e.add_reading(Reading(T0 + timedelta(minutes=_PULL + m), "m1", ProbeRole.MEAT, round(y, 1), "radio"))
+    assert _peak(e, _PULL + 10) > model_only + 1
+
+
+def test_rest_rising_keeps_a_done_cook_predicting_until_the_rest_is_over():
+    eng, pull, _ = _pork_pulled()
+    assert not _pork().rest_rising(T0 + timedelta(minutes=30))            # not pulled
+    eng.add_event(PhaseEvent(pull + timedelta(minutes=4), Phase.DONE))
+    assert eng.rest_rising(pull + timedelta(minutes=10))
+    assert not eng.rest_rising(pull + timedelta(minutes=eng.plan.rest_min + 46))
+    seared, pull, _ = _pork_pulled()
+    seared.add_event(PhaseEvent(pull + timedelta(minutes=30), Phase.SEAR))
+    assert seared.rest_rising(pull + timedelta(minutes=20))
+    assert not seared.rest_rising(pull + timedelta(minutes=31))
+
+
 def test_safe_cuts_rest_long_enough():
     # USDA's 3 min rest after 145 F (pork) is not timed by the app: the profile's rest has to cover it
     for p in PROFILES:
@@ -858,7 +972,7 @@ def test_safe_cuts_rest_long_enough():
 
 @pytest.mark.parametrize("cut, pull_f, shown", [
     ("prime_rib", 118, True), ("prime_rib", 150, False), ("top_loin", 120, True),
-    ("pork_rib_roast", 140, False), ("chicken", 140, False)])
+    ("pork_rib_roast", 140, False), ("chicken", 140, False), ("tri_tip", 110, True)])
 def test_gray_band_goes_by_the_cut_not_the_profile_id(cut, pull_f, shown):
     # a cook saved without a profile id still has its cut, and the pages decide by the cut too
     for profile in (None, "prime-rib-cold-start"):
@@ -971,6 +1085,61 @@ def test_new_pork_loin_cook(tmp_path, monkeypatch, capsys):
         ("Dinner", ""), ("Convection", ""), ("Rest uncovered", ""), ("Rest 25 min", ""), ("Label", ""))
     assert plan == plan_for("pork-loin") and roast == LOIN
     assert "halfway along its length" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- tri-tip (flat, tapered, short cook)
+
+TRI_TIP = Roast(2.5, 11.0, 13.5, bone_in=False, start_temp_f=38, cut="tri_tip")
+
+
+def _tri_tip(**changes):
+    eng = CookEngine(TRI_TIP, plan_for("tri-tip", **changes))
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=250))
+    return eng
+
+
+def test_tri_tip_estimate_range_covers_published_times():
+    # at 250 F, pulled at 110-115 F: about 40-55 min for a typical tri-tip (BBQGuys, Running to the Kitchen). The p50
+    # (about 58 min) is slower than that, outside the guide's rule: the piece is flatter than the model's cylinder
+    # (roundness 0.42), so the engine sizes it from the girth alone. Only the 80% range covers the published times.
+    p10, _, p90 = planner.prior_cook_minutes(TRI_TIP, plan_for("tri-tip"), 250)
+    assert p10 <= 45 and p90 >= 55
+
+
+def test_tri_tip_is_experimental_and_not_changed_by_default():
+    p = get_profile("tri-tip")
+    assert p.description.startswith("Experimental") and p.bone_in is False
+    assert not profiles.is_changed(p, plan_for(p.id))
+    info = display_info(TRI_TIP, plan_for(p.id))
+    assert (info["name"], info["cut_name"], info["visual"], info["safe_temp_f"]) == (p.name, "tri-tip roast", "tri_tip", None)
+    assert [t for t, s in p.pull_options if "(recommended)" in s] == [p.pull_temp_f]
+
+
+def test_tri_tip_advice_has_no_rib_poultry_or_safety_text():
+    eng = _tri_tip()
+    for m, f in ((0, 38), (20, 60), (40, 88)):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "m", ProbeRole.MEAT, f, "manual"))
+    notes = eng.predict(T0 + timedelta(minutes=40)).notes
+    pull = T0 + timedelta(minutes=55)
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    p = eng.predict(pull)
+    text = " ".join([*notes, *p.notes]).lower()
+    assert "sear ~3 min" in text
+    assert not any(w in text for w in ("rib", "bone", "breast", "thigh", "not safe"))
+    # 15 min rest while the oven heats for the sear, then the 3 min sear. The preheat counts from now, so this is
+    # checked at the pull.
+    assert p.dinner_ready_time == pull + timedelta(minutes=18)
+
+
+def test_new_tri_tip_cook(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("roastcmd.cli.PROFILES", (get_profile("tri-tip"),))
+    roast, plan = _new_cook(
+        tmp_path, monkeypatch, ("Weight", "2.5"), ("Length: tip to tip", "11"), ("Girth: around the thickest part", "13.5"),
+        ("Core temp", ""), ("Pull temp (F) [110.0]", ""), ("Cold oven", ""), ("Low-oven set point (F) [250.0]", ""),
+        ("Dinner", ""), ("Convection", ""), ("Rest uncovered", ""), ("Rest 15 min", ""), ("Label", ""))
+    assert plan == plan_for("tri-tip") and roast == TRI_TIP
+    out = capsys.readouterr().out
+    assert "halfway up" in out and " ribs" not in out
 
 
 # ---------------------------------------------------------------- oven offset with radio probes

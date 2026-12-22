@@ -84,6 +84,13 @@ CUTS = {c.id: c for c in (
         length_hint="end to end, the whole piece and not only the tied part",
         girth_hint="around the middle, between two loops of twine if it is tied, with the tape snug but not "
                    "pressing in", example=(4.2, 10.0, 12.5)),
+    # Bottom sirloin tri-tip: a boomerang-shaped plate about 2 in thick that tapers to a point. No safe_temp_f, like the
+    # other beef: medium-rare is below the USDA minimum by choice. Roundness is 0.42 for the example, below the 0.62
+    # the model allows, so the engine sizes it from the girth alone (physics.py): for a 2 in thick piece that is about
+    # the radius of a plate, which is why it is experimental (#158). The probe goes into the thickest part, from the side.
+    Cut("tri_tip", "tri-tip roast", probe_hint="from the side into the thickest part, with the tip halfway up",
+        length_hint="tip to tip, along the longest side", girth_hint="around the thickest part, near the wide end",
+        example=(2.5, 11.0, 13.5)),
 )}
 
 _COLD_START = Profile(
@@ -175,6 +182,25 @@ PROFILES = (
         # USDA asks for 145 F and then a 3 min rest. The app checks only the temperature; this rest covers the 3 min.
         rest_min=25.0, rest_uncovered=False, sear_oven_f=500.0, sear_preheat_min=15.0, sear_min=8.0,
         cut="pork_loin", bone_in=False, visual="pork_loin"),
+    Profile(
+        id="tri-tip",
+        name="Tri-tip, reverse sear",
+        description="Experimental: the timing has not been checked against a real tri-tip, so go by the probe. "
+                    "Tri-tip in a preheated 250-degree oven, a short uncovered rest, then a hot sear.",
+        # The "about" figures are profile_check's for a piece 2 in thick (--size 3.56 11 12.9: its section is the weight
+        # divided by the length, so the example's own size simulates a tapered piece as 1.2 in thick all through).
+        # The thin ends of a real tri-tip come out warmer: simulated as 1.2 in thick, the 110 pull carves at about 135.
+        # No real cook has checked them yet.
+        pull_options=((105.0, "Rare: about 125 at carving, after the rest and sear"),
+                      (110.0, "Medium-rare: about 130 at carving, the thin ends warmer (recommended)"),
+                      (115.0, "Medium-rare to medium: about 134 at carving"),
+                      (120.0, "Medium: about 138 at carving"),
+                      (125.0, "Medium: about 142 at carving")),
+        pull_temp_f=110.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=300.0,
+        # The rest is as long as the oven takes to heat up for the sear; the center stops rising after about 10 min.
+        # A 3 min sear, not the 5-10 of the thicker roasts: in a 5 min sear at 500 F the 2 in piece rose to about 135-140.
+        rest_min=15.0, rest_uncovered=True, sear_oven_f=500.0, sear_preheat_min=15.0, sear_min=3.0,
+        buffer_min=10.0, cut="tri_tip", bone_in=False, visual="tri_tip"),
 )
 DEFAULT_PROFILE = PROFILES[0]
 _BY_ID = {p.id: p for p in PROFILES}
