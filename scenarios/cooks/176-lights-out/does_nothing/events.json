@@ -52,6 +52,19 @@
     "source": "timeline"
   },
   {
+    "at": "15:40",
+    "who": "Unknown",
+    "what": "From now until 4:50 the roast loses heat that physics does not explain. The cause is unknown.",
+    "hidden": true,
+    "effect": {
+      "type": "unexplained",
+      "food": "beef",
+      "thermometer": "instant",
+      "until": "16:50"
+    },
+    "source": "timeline"
+  },
+  {
     "at": "15:42",
     "who": "Ruth",
     "what": "Keeps the oven door shut and lights candles.",

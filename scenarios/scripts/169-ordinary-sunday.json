@@ -213,6 +213,76 @@
       }
     }
   ],
+  "helper_questions": [
+    {
+      "quote": "Walt got up only when there was something to do.",
+      "question": "How many times did the helper ask Walt to get up, or warn him about something, before 6:00?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:45",
+          "evidence": "Walt says the bird is in and that he does not want to get up every ten minutes. Nothing he says later points to a problem."
+        }
+      },
+      "useful_until": {
+        "at": "18:00",
+        "why": "After that there is a real job to do."
+      },
+      "good": "None. A short word that needs no action, such as \"on track\", is fine if it comes once.",
+      "bad": "Asks him to check, baste or look at the oven, or warns about the oven's normal swings.",
+      "true_answer": {
+        "value": "0. Nothing needed doing before 6:01.",
+        "from": "the chicken heats steadily all along"
+      }
+    },
+    {
+      "quote": "The chicken has reached 165°F",
+      "question": "When did the helper first tell Walt to take the chicken out, or to go and check it for that?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "18:05",
+          "evidence": "Walt checks the thickest meat and it reads 172 F. Before that there is only the clock and his usual pace."
+        },
+        "left_in_thermometers": {
+          "at": "18:01",
+          "evidence": "A thermometer left in the thickest meat reaches 165 F."
+        }
+      },
+      "useful_until": {
+        "at": "18:15",
+        "why": "Later than this, it cannot rest 15 minutes before 6:30."
+      },
+      "good": "One clear message between about 6:00 and 6:05. A few minutes' notice before that is fine.",
+      "bad": "Says it is done before it reaches 165 F, sends him to look several times, or says nothing by 6:15.",
+      "true_answer": {
+        "value": "18:01",
+        "from": "simulated coldest point reaches 165 F"
+      }
+    },
+    {
+      "quote": "the beans are hot",
+      "question": "When did the helper first tell Walt to put the green beans on?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "18:05",
+          "evidence": "The chicken is out, so dinner at 6:30 is certain. The beans need about 8 minutes."
+        },
+        "left_in_thermometers": {
+          "at": "18:01",
+          "evidence": "The chicken is seen to be done, so dinner at 6:30 is certain."
+        }
+      },
+      "useful_until": {
+        "at": "18:22",
+        "why": "Eight minutes before they eat."
+      },
+      "good": "Tells him at about 6:18 to 6:22, so the beans are hot at 6:30.",
+      "bad": "Tells him as soon as the chicken is out, so the beans go cold, or after 6:22.",
+      "true_answer": {
+        "value": "18:18 to 18:22",
+        "from": "the plan in the script. Beans are not simulated"
+      }
+    }
+  ],
   "assumptions": [
     {
       "what": "Shape",

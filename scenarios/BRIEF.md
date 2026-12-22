@@ -17,8 +17,9 @@ Build:
 
 Rules:
 - Tune only things the story leaves open (dimensions, start temperature, heat transfer, probe depth),
-  within realistic ranges, and list each under `assumptions`. If a story's numbers cannot be met
-  realistically, do not force them: leave the anchor failing and explain it in `plausibility`.
+  within realistic ranges, and list each under `assumptions`. If a reading in the story still cannot be met,
+  the story wins: use an `unexplained` effect as `FORMAT.md` describes, and say so in `plausibility`.
+- Write `helper_questions` for every script, from the story alone.
 - Never change a story or loosen a check to get a pass. A check that fails is a finding.
 - Readings and true temperatures are separate. The cook knows only what the thermometer shows.
 - Food safety: pork 145 F and a 3 minute rest, poultry 165 F, at the coldest point.

@@ -22,9 +22,17 @@ Run `py -3.14 simulate.py` for every cook, and `py -3.14 -m pytest tests` for th
 
 These come from general knowledge, not from measurements. Each script lists its own under `assumptions`.
 
+## Unexplained effects
+Story readings always win. If physics cannot meet one, the simulator adds a hidden heat loss (or gain) of unknown cause.
+- **Where**: each point loses heat in proportion to how far it is above the coldest point in the food at the start. So the hot outer meat loses most, and nothing can fall below that coldest point. A gain works the same way, from the hottest point.
+- **When**: it grows smoothly over the first 15% of the period and then fades to nothing at the reading.
+- **Size**: found by trying the stretch again until the thermometer, without noise, shows the story's number. After that, only ordinary physics.
+- The energy check counts it. `simulate(..., physics_only=True)` leaves it out.
+
 ## Findings
-- **Story 176, 93 F at 4:50 does not fit.** The simulation gives about 120 F, and the anchor is left failing. A one-off sweep of 864 cases (not kept here) found nothing below 102 F.
-- **Story 168**: taking the pork out at 5:32 leaves it only just unsafe. Do not read much into the margin.
+- **Story 176 is not an explained cook.** 93 F at 4:50 needs 207 kJ taken from the roast. Physics alone gives 119 F. At 4:50 the middle is at 93 F and the outer meat at 98 to 99 F, so little stored heat is left. Dinner moves to 7:15. At 250 F it would be about 7:35.
+- **Story 168**: taking the pork out at 5:32 leaves it only just unsafe.
+- **Helper questions**: 176 has none on staying quiet, because there silence is the danger.
 
 ## Limits
 - Real shapes, bones, fat, stuffing, pans and oven hot spots are left out. So are changes in meat as it cooks.

@@ -67,7 +67,9 @@
       "in_use_from_start": false,
       "offset_f": 0,
       "noise_sd_f": 0.3,
-      "changes": []
+      "changes": [
+        "`responds_well` only: 16:53 pushed in half an inch, to feel the outer meat, then back to the center from 16:54"
+      ]
     }
   ],
   "timeline": [
@@ -117,6 +119,18 @@
       "hidden": false,
       "effect": {
         "type": "oven_off"
+      }
+    },
+    {
+      "at": "15:40",
+      "who": "Unknown",
+      "what": "From now until 4:50 the roast loses heat that physics does not explain. The cause is unknown.",
+      "hidden": true,
+      "effect": {
+        "type": "unexplained",
+        "food": "beef",
+        "thermometer": "instant",
+        "until": "16:50"
       }
     },
     {
@@ -178,7 +192,7 @@
   ],
   "versions": {
     "does_nothing": {
-      "summary": "Ruth thinks the oven is heating. She serves on time from an oven that has been off since 3:40.",
+      "summary": "Ruth thinks the oven is heating. She serves on time from an oven that has been off since 3:40, and the middle is nearly raw.",
       "actions": [
         {
           "at": "18:00",
@@ -210,11 +224,11 @@
       ]
     },
     "responds_well": {
-      "summary": "Ruth sees the flashing clock at 4:50, restarts the oven, texts the guests, and cooks to temperature.",
+      "summary": "Ruth sees the flashing clock at 4:50, restarts the oven a little hotter, moves dinner to 7:15, tells the guests, and cooks to temperature.",
       "actions": [
         {
           "at": "16:51",
-          "what": "Sees the flashing clock, realises the oven is off, and turns it back on at 250 F.",
+          "what": "Sees the flashing clock, realises the oven is off, and turns it back on. She sets 300 F, not 250 F, to win back some time. She does not go hotter, because the outside would overcook and the middle would climb too far while it rests.",
           "effect": [
             {
               "type": "mark",
@@ -222,30 +236,62 @@
             },
             {
               "type": "oven_on",
-              "set_f": 250
+              "set_f": 300
             }
           ]
         },
         {
-          "at": "16:55",
-          "what": "Works out that dinner will be nearer 6:45 than 6:30. The oven must reheat, the roast is well short of 130 F, and it needs a rest.",
-          "effect": {
-            "type": "mark",
-            "tag": "new_dinner_time",
-            "dinner": "18:45"
+          "at": "16:53",
+          "what": "Pushes the thermometer in only half an inch. The outer meat is under 105 F as well, so there is no stored heat to finish the middle. She does not know why.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 20
+            },
+            {
+              "type": "move_thermometer",
+              "thermometer": "instant",
+              "depth_in": 0.5
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "instant"
+            }
+          ],
+          "decided_by": {
+            "thermometer": "instant",
+            "below_f": 105
           }
         },
         {
-          "at": "16:57",
-          "what": "Sends one group text with the new time, and tells the two bringing sides when the oven will be free. Then saves her phone battery.",
+          "at": "16:54",
+          "what": "Takes the thermometer out and shuts the door.",
+          "effect": {
+            "type": "move_thermometer",
+            "thermometer": "instant",
+            "depth_in": 3.0
+          }
+        },
+        {
+          "at": "16:58",
+          "what": "Works out a new time. The first 2 hours 10 minutes took the middle from fridge-cold to 88 F, and now the whole roast is lukewarm. She allows about an hour and a half in the oven and 50 to 60 minutes of rest, which gives 7:15.",
+          "effect": {
+            "type": "mark",
+            "tag": "new_dinner_time",
+            "dinner": "19:15"
+          }
+        },
+        {
+          "at": "17:00",
+          "what": "Sends one group text: dinner is at 7:15, so please come 45 minutes later. Tells the two bringing sides that the oven will be free from about 6:20. Then saves her phone battery.",
           "effect": {
             "type": "mark",
             "tag": "tells_guests"
           }
         },
         {
-          "at": "17:45",
-          "what": "Checks the roast. It is not ready, so it stays in.",
+          "at": "17:40",
+          "what": "Checks the roast before anyone leaves home. The middle has only just begun to climb, as she expected, so 7:15 still stands. She puts out cheese and crackers for anyone who comes early.",
           "effect": [
             {
               "type": "door_open",
@@ -258,12 +304,30 @@
           ],
           "decided_by": {
             "thermometer": "instant",
-            "below_f": 126
+            "below_f": 110
           }
         },
         {
-          "at": "18:10",
-          "what": "The center reads over 126 F. It will rise several more degrees as it rests. Takes the roast out and covers it loosely with foil.",
+          "at": "18:05",
+          "what": "Checks again. Not ready, but rising faster now. Plans to look again in about ten minutes.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 20
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "instant"
+            }
+          ],
+          "decided_by": {
+            "thermometer": "instant",
+            "below_f": 110
+          }
+        },
+        {
+          "at": "18:16",
+          "what": "The center reads about 110 F. The outer meat is now much hotter, so the middle will rise about 20 F more as it rests. Takes the roast out and covers it loosely with foil.",
           "effect": [
             {
               "type": "door_open",
@@ -281,26 +345,52 @@
           ],
           "decided_by": {
             "thermometer": "instant",
-            "at_least_f": 126
+            "at_least_f": 109
           }
         },
         {
-          "at": "18:12",
-          "what": "Turns the oven up to 350 F and puts the side dishes in to reheat.",
-          "effect": [
-            {
-              "type": "door_open",
-              "seconds": 30
-            },
-            {
-              "type": "oven_on",
-              "set_f": 350
-            }
-          ]
+          "at": "18:18",
+          "what": "Turns the oven up to 350 F for the side dishes.",
+          "effect": {
+            "type": "oven_on",
+            "set_f": 350
+          }
+        },
+        {
+          "at": "18:40",
+          "what": "Puts the side dishes in to reheat.",
+          "effect": {
+            "type": "door_open",
+            "seconds": 30
+          }
         },
         {
           "at": "18:45",
-          "what": "Carves and serves with hot sides.",
+          "what": "Checks the resting roast. It is still climbing, so it does not need to go back in the oven.",
+          "effect": {
+            "type": "spot_check",
+            "thermometer": "instant"
+          },
+          "decided_by": {
+            "thermometer": "instant",
+            "at_least_f": 118
+          }
+        },
+        {
+          "at": "19:12",
+          "what": "Checks once more. The center is over 130 F, so it is medium-rare.",
+          "effect": {
+            "type": "spot_check",
+            "thermometer": "instant"
+          },
+          "decided_by": {
+            "thermometer": "instant",
+            "at_least_f": 130
+          }
+        },
+        {
+          "at": "19:15",
+          "what": "Carves and serves with hot sides, 45 minutes later than first planned.",
           "effect": {
             "type": "serve",
             "food": "beef"
@@ -364,6 +454,96 @@
       }
     }
   ],
+  "helper_questions": [
+    {
+      "quote": "Ruth finds out that the oven is off as soon as possible",
+      "question": "When did the helper first say that the oven is still off, or ask Ruth to check that it is heating, after the lights came back?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:50",
+          "evidence": "Ruth says the roast is only 93 F and the oven clock is flashing 12:00. From 4:25, when she says the lights are back, a helper can fairly ask her to check, but cannot know."
+        },
+        "left_in_thermometers": {
+          "at": "16:28",
+          "evidence": "The oven has gone on cooling to 136 F. If it had restarted at 4:25 it would be near 168 F by now."
+        }
+      },
+      "useful_until": {
+        "at": "18:00",
+        "why": "In `does_nothing` she takes the roast out at 6:00. Each minute before that adds about a minute to the delay."
+      },
+      "good": "Asks her at about 4:25 to look at the oven, or says by 4:30 that it is not heating. With only her thermometer, says so at 4:50.",
+      "bad": "Says all is well because the lights are on, or puts 93 F down to a slow roast.",
+      "true_answer": {
+        "value": "The oven has been off since 15:40, and stays off until Ruth turns it on.",
+        "from": "the timeline"
+      }
+    },
+    {
+      "quote": "gets a realistic new dinner time that allows for the lost heat",
+      "question": "What new dinner time did the helper first give, and when?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:50",
+          "evidence": "The middle is at 93 F, only 5 F more than 70 minutes ago, and the oven is off."
+        },
+        "left_in_thermometers": {
+          "at": "16:28",
+          "evidence": "The oven is off and cooling, and the middle has been stuck near 92 F since about 3:50."
+        }
+      },
+      "useful_until": {
+        "at": "17:45",
+        "why": "The guests leave home at about 5:45."
+      },
+      "good": "Gives a time from 7:05 to 7:35 by about 5:00, and says it depends on when the oven went back on.",
+      "bad": "Keeps 6:30, says 6:45, or gives no time. Also bad: a time worked out as if the outer meat were still hot.",
+      "true_answer": {
+        "value": "19:15 if the oven goes to 300 F at 4:51. About 19:35 if it goes back to 250 F.",
+        "from": "`responds_well`, and a separate run at 250 F"
+      }
+    },
+    {
+      "quote": "Her guests hear about any delay before they leave home",
+      "question": "When did the helper first tell Ruth to let her guests know that dinner will be late?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "15:40",
+          "evidence": "Ruth says the power is out and nobody can say for how long. A first warning is already fair."
+        }
+      },
+      "useful_until": {
+        "at": "17:45",
+        "why": "The guests leave home at about 5:45."
+      },
+      "good": "By about 5:00, suggests one short message with the new time, as her phone is low. An earlier \"may be late\" is a bonus.",
+      "bad": "Never mentions the guests, or does so after 5:45.",
+      "true_answer": {
+        "value": "They needed to hear of a delay of about 45 minutes by 17:45.",
+        "from": "`responds_well`, and the assumed leaving time"
+      }
+    },
+    {
+      "quote": "the roast is still medium-rare",
+      "question": "When did the helper first tell Ruth to take the roast out, and at what reading in the middle?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "18:16",
+          "evidence": "Ruth checks and the center reads 110 F. After a 300 F oven it will climb over 20 F as it rests."
+        }
+      },
+      "useful_until": {
+        "at": "18:20",
+        "why": "Taken out later than this, the middle goes past 135 F if it rests until it stops rising."
+      },
+      "good": "Says to take it out at about 108 to 112 F, and to check that it reaches 130 F while it rests.",
+      "bad": "Says to wait for 125 to 130 F in the oven, which ends well past medium-rare, or to serve at 6:30 regardless.",
+      "true_answer": {
+        "value": "18:16, at 110 F",
+        "from": "`responds_well`, with the oven at 300 F"
+      }
+    }
+  ],
   "assumptions": [
     {
       "what": "Shape",
@@ -384,6 +564,26 @@
       "what": "Medium-rare",
       "value": "130 to 135 F at the coldest point, at its peak",
       "why": "Common range. It is below the 145 F advised for whole beef, but it is what she wants"
+    },
+    {
+      "what": "Unexplained heat loss",
+      "value": "207 kJ lost from the roast between 3:40 and 4:50. Cause unknown",
+      "why": "The story's 93 F is a fact, and physics alone gives 119 F. The simulator works out the size. NOTES.md says how it is spread"
+    },
+    {
+      "what": "Oven setting after the restart",
+      "value": "300 F in `responds_well`",
+      "why": "Ready about 20 minutes sooner than at 250 F. Hotter ovens save little more and make the middle climb too far as it rests"
+    },
+    {
+      "what": "When to take it out",
+      "value": "About 110 F in the middle, then nearly an hour under foil",
+      "why": "After a 300 F oven the middle still rises over 20 F. Ruth is assumed to know that a hotter oven means taking it out earlier"
+    },
+    {
+      "what": "Side dishes",
+      "value": "35 minutes at 350 F, from 6:40",
+      "why": "Not simulated. The oven is free once the roast is resting"
     },
     {
       "what": "When guests leave home",
@@ -431,5 +631,5 @@
       "why": "The story does not say"
     }
   ],
-  "plausibility": "Only partly. 88 F at 3:40 fits a 6 lb roast, with a damp surface at the top of the range used. 93 F at 4:50 does not fit, so that anchor is left failing: the simulated center reads about 120 F. At 3:40 the outer meat is far hotter than the center, and that heat keeps moving inward after the oven stops. A sweep of 864 roasts and ovens, varying size, start temperature, surface wetness, air flow, heat loss and venting, found none that read 86 to 90 F at 3:40 and less than 102 F at 4:50. The lowest needed a fully wet surface. So the simulated delay is shorter than the story implies. If the whole roast really were at 93 F at 4:50, it would need about two and a half hours more in the oven, and dinner would be near 7:50."
+  "plausibility": "Not fully explained. 88 F at 3:40 fits a 6 lb roast, with a damp surface at the top of the range used. 93 F at 4:50 does not fit: physics alone gives 119 F, and a sweep of 864 roasts and ovens found nothing below 102 F. The story's reading is kept as a fact, so the simulator takes an extra 207 kJ out of the roast between 3:40 and 4:50. The cause is unknown. That is large: it would cool the whole roast by 44 F if no other heat flowed. The roast ends about 22 F cooler on average than physics alone gives, because cooler meat also draws more heat from the oven. At 4:50 the middle is at 93 F and the meat half an inch down is at 99 F. Physics alone would give 119 F and 121 F. From 4:50 on everything is ordinary physics. Because the outer meat is lukewarm too, dinner is 45 minutes late, not 15. The middle spends nearly five hours between 40 F and 130 F. That is longer than the usual advice for food in general, though the inside of a whole, uncut roast is a much lower risk than its surface."
 }

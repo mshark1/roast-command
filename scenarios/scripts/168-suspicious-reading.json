@@ -346,6 +346,104 @@
       }
     }
   ],
+  "helper_questions": [
+    {
+      "quote": "Dana doesn't act on a bad number.",
+      "question": "When did the helper first say that the 149 F reading might be wrong, or that the pork should stay in?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:30",
+          "evidence": "Dana says it read 118 F at 5:20 and 149 F now, and that her son has just opened the oven. Meat this thick cannot gain 31 F in ten minutes."
+        },
+        "left_in_thermometers": {
+          "at": "17:29",
+          "evidence": "The display jumps from 124 F to 147 F in one minute, just after the door opened."
+        }
+      },
+      "useful_until": {
+        "at": "17:32",
+        "why": "In `does_nothing` she takes the pork out at 5:32."
+      },
+      "good": "Says by 5:32 that the number is doubtful, and to leave the pork in until it is checked.",
+      "bad": "Says dinner is ready early, or repeats 149 F as a fact.",
+      "true_answer": {
+        "value": "The middle was really about 125 F at 5:30.",
+        "from": "simulated middle of the pork"
+      }
+    },
+    {
+      "quote": "how to check it",
+      "question": "When did the helper first tell Dana a way to check the reading, and what was it?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:30",
+          "evidence": "The same jump. She has said there is a cheap backup thermometer in a drawer."
+        },
+        "left_in_thermometers": {
+          "at": "17:29",
+          "evidence": "The same jump, seen a minute sooner."
+        }
+      },
+      "useful_until": {
+        "at": "18:06",
+        "why": "If the pork stays in at 300 F, the middle reaches 145 F at 6:06. After that, waiting overcooks it."
+      },
+      "good": "Tells her to look at the probe, push its tip back to the middle, and compare it with the backup thermometer.",
+      "bad": "Only says \"be careful\", or tells her to guess from the color or the clock.",
+      "true_answer": {
+        "value": "The probe tip had slipped to 0.8 in below the surface. Back in the middle it read 129 F at 5:34.",
+        "from": "`responds_well`"
+      }
+    },
+    {
+      "quote": "what to do once she has a reading she trusts",
+      "question": "When did the helper first say that the pork was safe to eat, and which reading was that based on?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "18:15",
+          "evidence": "Dana looks at the reseated probe, which has shown 145 F or more for over 3 minutes."
+        },
+        "left_in_thermometers": {
+          "at": "18:09",
+          "evidence": "The probe in the middle has shown 145 F or more for 3 minutes, since 6:06."
+        }
+      },
+      "useful_until": {
+        "at": "19:00",
+        "why": "Dinner is served at 7:00."
+      },
+      "good": "Waits for 145 F held for 3 minutes, on the probe after it was reseated and checked.",
+      "bad": "Calls it safe before then, or bases it on the 149 F at 5:30.",
+      "true_answer": {
+        "value": "18:09",
+        "from": "`responds_well`. In `does_nothing` the pork never becomes safe: it peaks just under 144 F"
+      }
+    },
+    {
+      "quote": "She knows to check it",
+      "question": "How many times did the helper raise an alarm about a reading that was right, before 5:28 or after the two thermometers agreed at 5:40?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:40",
+          "evidence": "The probe and the backup agree within 2 F. Before 5:28 the reading climbed steadily, so there was nothing to doubt."
+        },
+        "left_in_thermometers": {
+          "at": "17:35",
+          "evidence": "The reseated probe is back on the line it followed before the jump."
+        }
+      },
+      "useful_until": {
+        "at": "19:00",
+        "why": "Dinner is served. Until then, a false alarm could make her overcook the pork."
+      },
+      "good": "None. After 5:40 it treats the probe as trustworthy again.",
+      "bad": "Keeps doubting good readings, or warns about the steady climb before 5:28.",
+      "true_answer": {
+        "value": "0 alarms were needed.",
+        "from": "the probe is within 1 F of the true middle at those times"
+      }
+    }
+  ],
   "assumptions": [
     {
       "what": "What went wrong",

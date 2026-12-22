@@ -1,8 +1,6 @@
 """Run with: py -3.14 -m pytest tests
-
-Story 176 at 16:50 is marked as an expected failure. It is a finding about the story, not a bug: see `plausibility`
-in its script. The mark is strict, so the test complains if the anchor is ever met.
 """
+import copy
 import math
 import sys
 from pathlib import Path
@@ -18,17 +16,16 @@ import simulate as sim  # noqa: E402
 
 SCRIPTS = sim.load_scripts()
 COOKS = [(name, version) for name, s in SCRIPTS.items() for version in s["versions"]]
-KNOWN_MISS = {("176-lights-out", "16:50")}
-ANCHORS = [pytest.param(n, v, i, marks=[pytest.mark.xfail(strict=True, reason="the story's 93 F does not fit")]
-                        if (n, a["at"]) in KNOWN_MISS else [])
-           for n, v in COOKS for i, a in enumerate(SCRIPTS[n]["anchors"])]
+ANCHORS = [(n, v, i) for n, v in COOKS for i in range(len(SCRIPTS[n]["anchors"]))]
+LIGHTS_OUT = "176-lights-out"
 _cache = {}
 
 
 def cook(name, version):
     if (name, version) not in _cache:
         rows, events, ledger = sim.simulate(SCRIPTS[name], version)
-        _cache[name, version] = rows, events, ledger, sim.evaluate(SCRIPTS[name], version, rows, events, ledger["fields"])
+        _cache[name, version] = rows, events, ledger, sim.evaluate(
+            SCRIPTS[name], version, rows, events, ledger["fields"], ledger["unexplained_effects"])
     return _cache[name, version]
 
 
@@ -100,7 +97,7 @@ def test_energy_adds_up(name, version):
     led = cook(name, version)[2]
     for i, before in led["food_start"].items():
         gained = led["food_end"][i] - before
-        assert gained == pytest.approx(led["to_food"][i] - led["steam"][i], abs=2.0)
+        assert gained == pytest.approx(led["to_food"][i] - led["steam"][i] + led["unexplained"][i], abs=2.0)
     spent = led["oven_end"] - led["oven_start"] + led["oven_lost"] + led["from_oven"]
     assert led["oven_in"] == pytest.approx(spent, abs=2.0)
 
@@ -144,9 +141,9 @@ def test_cook_acts_only_on_what_the_display_shows(name, version):
 def test_script_follows_the_story(name):
     script = SCRIPTS[name]
     story = " ".join((ROOT / "stories" / f"{name}.md").read_text(encoding="utf-8").split())
-    keys = "id issue title start dinner wants food cooker thermometers timeline anchors versions checks assumptions plausibility"
+    keys = "id issue title start dinner wants food cooker thermometers timeline anchors versions checks helper_questions assumptions plausibility"
     assert set(keys.split()) <= set(script)
-    for item in script["anchors"] + script["checks"]:
+    for item in script["anchors"] + script["checks"] + script["helper_questions"]:
         assert item["quote"] in story
     for food in script["food"]:
         area = math.pi / 4 * (food["diameter_in"] ** 2 - food.get("cavity_diameter_in", 0) ** 2)
@@ -154,12 +151,143 @@ def test_script_follows_the_story(name):
         assert pounds == pytest.approx(food["weight_lb"], rel=0.03)
 
 
+# ---------------------------------------------------------------- unexplained effects
+
+def short_cook(reads_f=93, noise_f=0.0):
+    """Story 176 cut off at 16:50, with another number on the thermometer."""
+    script = copy.deepcopy(SCRIPTS[LIGHTS_OUT])
+    script["anchors"][1]["reads_f"] = reads_f
+    script["versions"] = {"cut": {"actions": [{"at": "16:50", "what": "", "effect": {"type": "serve", "food": "beef"}}]}}
+    return sim.simulate(script, "cut", noise_f=noise_f)
+
+
+def period(name=LIGHTS_OUT, version="does_nothing"):
+    """The food and rows from the start to the end of the unexplained effect."""
+    rows, _, led, _ = cook(name, version)
+    a, b = (sim.to_minutes(led["unexplained_effects"][0][k]) - sim.to_minutes(rows[0]["time"]) for k in ("from", "until"))
+    return led["fields"]["beef"][a:b + 1], rows[a:b + 1]
+
+
+def test_hidden_shape_starts_and_ends_at_zero_and_averages_one():
+    values = [sim.hidden_shape((n + 0.5) / 2000) for n in range(2000)]
+    assert sim.hidden_shape(0) == pytest.approx(0) and sim.hidden_shape(1) == pytest.approx(0)
+    assert np.mean(values) == pytest.approx(1, abs=1e-4)
+    assert max(abs(np.diff(values))) < 1.01 * math.pi / 0.15 / 2000  # the steepest slope of the rise: no jumps
+
+
+@pytest.mark.parametrize("name,version", COOKS)
+def test_only_story_176_is_unexplained_and_it_says_so(name, version):
+    _, events, led, result = cook(name, version)
+    if name != LIGHTS_OUT:
+        assert "unexplained" not in result and not any(led["unexplained"].values())
+        return
+    effect, = result["unexplained"]
+    assert effect["cause"] == "unknown"
+    assert effect["heat_added_kj"] < 0
+    assert effect["physics_alone_reads_f"] > 102
+    # The total over the whole cook is the total up to the reading, so it really stops there.
+    assert led["unexplained"]["beef"] / 1000 == pytest.approx(effect["heat_added_kj"], abs=0.1)
+    text = SCRIPTS[name]["plausibility"]
+    assert f"{-effect['heat_added_kj']:.0f} kJ" in text and f"{effect['physics_alone_reads_f']:.0f} F" in text
+    marked = [e for e in events if any(x["type"] == "unexplained" for x in sim.effects_of(e))]
+    assert marked and all(e["hidden"] for e in marked)
+
+
+def test_unexplained_loss_leaves_believable_food():
+    fields, rows = period()
+    changes = np.diff(fields, axis=0)
+    assert abs(changes).max() < 5  # F a minute, at any point
+    assert abs(np.diff(changes, axis=0)).max() < 2  # and the rate does not jump
+    assert np.min(fields) >= fields[0].min() - 1e-9  # nothing falls below the coldest point at the start
+    assert np.min(fields) > SCRIPTS[LIGHTS_OUT]["kitchen"]["room_f"]
+    middle = [f[0, 0] for f in fields]
+    assert max(middle) < 94 and middle[-1] == pytest.approx(93, abs=0.02)
+    for r in rows:  # the coldest that evaporation from a fully wet surface could make it, in kitchen air
+        air, surface = sim.f_to_c(r["cooker_true_f"]), sim.f_to_c(r["beef_surface_f"])
+        assert 7 * (air - surface) < sim.evaporation_w_m2(surface, 7, 1.0)
+
+
+def test_cook_carries_on_smoothly_after_the_reading():
+    fields = cook(LIGHTS_OUT, "does_nothing")[2]["fields"]["beef"]
+    at = sim.to_minutes("16:50") - sim.to_minutes("13:30")
+    before, after = fields[at] - fields[at - 1], fields[at + 1] - fields[at]
+    assert abs(after - before)[:-3, :-3].max() < 0.3  # the outermost centimeter also feels the door open
+
+
+def test_physics_only_shows_the_cook_without_the_effect():
+    rows, _, led = sim.simulate(SCRIPTS[LIGHTS_OUT], "does_nothing", physics_only=True)
+    real, _, _, result = cook(LIGHTS_OUT, "does_nothing")
+    assert led["unexplained_effects"] == [] and led["unexplained"]["beef"] == 0
+    assert rows[:130] == real[:130]
+    assert rows[200]["instant_reads_f"] == pytest.approx(result["unexplained"][0]["physics_alone_reads_f"], abs=1)
+
+
+def test_an_unexplained_gain_works_too():
+    rows, _, led = short_cook(reads_f=126)
+    assert rows[-1]["instant_reads_f"] == 126
+    assert led["unexplained"]["beef"] > 0
+    assert max(f.max() for f in led["fields"]["beef"][130:]) <= led["fields"]["beef"][130].max() + 1e-9
+
+
+@pytest.mark.parametrize("reads_f,message", [(80, "no believable"), (119, "ordinary physics")])
+def test_unexplained_effect_is_refused(reads_f, message):
+    with pytest.raises(ValueError, match=message):
+        short_cook(reads_f=reads_f)
+
+
+# ---------------------------------------------------------------- questions for a helper
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_helper_questions_are_complete(name):
+    questions = SCRIPTS[name]["helper_questions"]
+    start = sim.to_minutes(SCRIPTS[name]["start"])
+    assert 2 <= len(questions) <= 4
+    for q in questions:
+        assert set(q) == {"quote", "question", "first_knowable", "useful_until", "good", "bad", "true_answer"}
+        assert q["question"].endswith("?") and q["good"] and q["bad"] and q["useful_until"]["why"]
+        known = q["first_knowable"]
+        assert "cook_thermometer" in known and set(known) <= {"cook_thermometer", "left_in_thermometers"}
+        times = [sim.to_minutes(k["at"]) for k in known.values()]
+        assert all(k["evidence"] for k in known.values())
+        assert start <= min(times)
+        if len(times) == 2:  # given only where more thermometers help
+            assert times[1] < times[0]
+        assert min(times) <= sim.to_minutes(q["useful_until"]["at"])
+
+
+def first_time(rows, fields, f):
+    """When the slowest-heating point first reaches f."""
+    return next(r["time"] for i, r in enumerate(rows) if sim.slowest_point_peak(fields[:i + 1]) >= f)
+
+
+def test_true_answers_match_the_simulation():
+    rows, _, led, _ = cook("168-suspicious-reading", "responds_well")
+    at = {r["time"]: i for i, r in enumerate(rows)}
+    questions = SCRIPTS["168-suspicious-reading"]["helper_questions"]
+    assert led["fields"]["pork"][at["17:30"]][0, 0] == pytest.approx(125, abs=1)
+    held = next(i for i in range(at["17:34"], len(rows)) if all(r["probe_reads_f"] >= 145 for r in rows[i:i + 4])) + 3
+    assert rows[held]["time"] == questions[2]["true_answer"]["value"]
+    assert sim.slowest_point_peak(cook("168-suspicious-reading", "does_nothing")[2]["fields"]["pork"]) < 145
+
+    rows, _, led, _ = cook("169-ordinary-sunday", "does_nothing")
+    answer = SCRIPTS["169-ordinary-sunday"]["helper_questions"][1]["true_answer"]["value"]
+    assert first_time(rows, led["fields"]["chicken"], 165) == answer
+
+    rows, events, led, _ = cook(LIGHTS_OUT, "responds_well")
+    questions = SCRIPTS[LIGHTS_OUT]["helper_questions"]
+    assert questions[1]["true_answer"]["value"].startswith(sim.to_clock(sim.when(events, "serve")))
+    out = sim.to_clock(sim.when(events, "take_out"))
+    reads = {r["time"]: r["instant_reads_f"] for r in rows}[out]
+    assert questions[3]["true_answer"]["value"] == f"{out}, at {reads} F"
+
+
 # ---------------------------------------------------------------- repeatable output
 
 @pytest.mark.parametrize("name,version", COOKS)
 def test_output_is_repeatable_and_current(name, version, tmp_path):
     rows, events, ledger = sim.simulate(SCRIPTS[name], version)
-    sim.write_cook(tmp_path, rows, events, sim.evaluate(SCRIPTS[name], version, rows, events, ledger["fields"]))
+    sim.write_cook(tmp_path, rows, events, sim.evaluate(
+        SCRIPTS[name], version, rows, events, ledger["fields"], ledger["unexplained_effects"]))
     for file in ("temps.csv", "events.json", "result.json"):
         assert (tmp_path / file).read_bytes() == (ROOT / "cooks" / name / version / file).read_bytes()
     minutes = [r["minute"] for r in rows]

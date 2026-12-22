@@ -7,10 +7,12 @@
 Units inside the solver are SI and Celsius. Scripts and output use F, inches and pounds.
 """
 import argparse
+import copy
 import csv
 import json
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -111,6 +113,15 @@ class Food:
         self.t = t + dt * net / self.heat_capacity
         return from_air, from_walls, steam
 
+    def pull_towards(self, reference_c, fraction):
+        """Hidden heat loss or gain: move every cell this fraction of the way to the reference.
+
+        The furthest cells change most and none can pass the reference. Returns joules added (negative is a loss).
+        """
+        change = fraction * (reference_c - self.t)
+        self.t = self.t + change
+        return 2 * float(np.sum(self.heat_capacity * change))
+
     def stored_joules(self):
         return 2 * float(np.sum(self.heat_capacity * self.t))
 
@@ -190,18 +201,35 @@ def effects_of(event):
     return effect if isinstance(effect, list) else [effect]
 
 
-def simulate(script, version, noise_f=None, seed=None, cell=0.003, max_dt=2.0):
-    """Run one version. Returns rows (one a minute), events, and an energy ledger."""
+def hidden_shape(x):
+    """How a hidden effect is spread over its period (x from 0 to 1). Averages 1.
+
+    It grows smoothly over the first 15%, then fades smoothly to nothing. A later peak would let the middle of a
+    roast warm up and then cool again while everything around it was hotter.
+    """
+    rise = 0.15
+    return 1 - math.cos(math.pi * x / rise) if x < rise else 1 + math.cos(math.pi * (x - rise) / (1 - rise))
+
+
+def find_anchor(script, clock, thermometer):
+    for a in script["anchors"]:
+        if a["at"] == clock and a["thermometer"] == thermometer:
+            return a
+    raise ValueError(f"an unexplained effect needs a story reading from {thermometer!r} at {clock}")
+
+
+def simulate(script, version, noise_f=None, seed=None, cell=0.003, max_dt=2.0, physics_only=False):
+    """Run one version. Returns rows (one a minute), events, and an energy ledger.
+
+    physics_only leaves out any unexplained effect, to show what physics alone gives.
+    """
     events = merged_events(script, version)
     start = to_minutes(script["start"])
     end = max(to_minutes(e["at"]) for e in events if any(x["type"] == "serve" for x in effects_of(e)))
     room = f_to_c(script["kitchen"]["room_f"])
     rest_h = script["kitchen"]["counter_h_w_m2k"]
-    oven = Oven(script["cooker"], room)
     oven_h = script["cooker"]["h_conv_w_m2k"]
     foods = {f["id"]: make_food(f, cell) for f in script["food"]}
-    place = {i: "counter" for i in foods}
-    tented = {i: False for i in foods}
     sensors = {}
     for n, spec in enumerate(script["thermometers"]):
         sensor_seed = script["seed"] if seed is None else seed
@@ -211,73 +239,146 @@ def simulate(script, version, noise_f=None, seed=None, cell=0.003, max_dt=2.0):
             "noise": np.random.default_rng([sensor_seed, n]).normal(size=end - start + 1)}
     per_minute = max(1, math.ceil(60 / min([max_dt] + [f.max_step for f in foods.values()])))
     dt = 60.0 / per_minute
-    ledger = {"oven_start": oven.stored_joules(), "food_start": {i: f.stored_joules() for i, f in foods.items()},
-              "to_food": {i: 0.0 for i in foods}, "steam": {i: 0.0 for i in foods}, "from_oven": 0.0,
-              "fields": {i: [] for i in foods}}
-    door_seconds = 0.0
+    # Everything that changes during the cook, so that a stretch of it can be tried and repeated.
+    now = SimpleNamespace(
+        oven=Oven(script["cooker"], room), foods=foods, sensors=sensors, door_seconds=0.0, hidden={},
+        place={i: "counter" for i in foods}, tented={i: False for i in foods}, from_oven=0.0,
+        **{k: {i: 0.0 for i in foods} for k in ("to_food", "steam", "unexplained")})
+    ledger = {"oven_start": now.oven.stored_joules(), "food_start": {i: f.stored_joules() for i, f in foods.items()},
+              "fields": {i: [] for i in foods}, "unexplained_effects": []}
     rows = []
 
-    for minute in range(end - start + 1):
+    def tip_c(now, s):
+        return s["value"] if s["lag"] else now.foods[s["spec"]["food"]].at_depth_c(s["depth"])
+
+    def apply_events(now, minute):
         for event in events:
             if to_minutes(event["at"]) - start != minute:
                 continue
             for x in effects_of(event):
                 kind = x["type"]
                 if kind == "put_in":
-                    place[x["food"]] = "oven"
+                    now.place[x["food"]] = "oven"
                 elif kind == "take_out":
-                    place[x["food"]], tented[x["food"]] = "counter", x.get("tent", False)
+                    now.place[x["food"]], now.tented[x["food"]] = "counter", x.get("tent", False)
                 elif kind == "door_open":
-                    door_seconds = x["seconds"]
+                    now.door_seconds = x["seconds"]
                 elif kind == "oven_on":
-                    oven.on, oven.set_c = True, f_to_c(x["set_f"])
+                    now.oven.on, now.oven.set_c = True, f_to_c(x["set_f"])
                 elif kind == "oven_off":
-                    oven.on = False
+                    now.oven.on = False
                 elif kind == "move_thermometer":
-                    sensors[x["thermometer"]]["depth"] = x["depth_in"] * INCH
+                    now.sensors[x["thermometer"]]["depth"] = x["depth_in"] * INCH
                 elif kind == "thermometer_off":
-                    sensors[x["thermometer"]]["on"] = False
+                    now.sensors[x["thermometer"]]["on"] = False
                 elif kind == "spot_check":
-                    sensors[x["thermometer"]]["until"] = minute + x.get("minutes", 1)
-                elif kind not in ("serve", "mark"):
+                    now.sensors[x["thermometer"]]["until"] = minute + x.get("minutes", 1)
+                elif kind not in ("serve", "mark", "unexplained"):
                     raise ValueError(f"unknown effect {kind!r}")
 
-        row = {"time": to_clock(start + minute), "minute": minute,
-               "cooker_set_f": round(c_to_f(oven.set_c)) if oven.on else "", "cooker_true_f": round(c_to_f(oven.air), 1)}
-        for i, food in foods.items():
-            ledger["fields"][i].append(c_to_f(food.t))
-            row[f"{i}_coldest_f"] = round(c_to_f(food.coldest_c()), 1)
-            row[f"{i}_surface_f"] = round(c_to_f(food.surface_c()), 1)
-        for i, s in sensors.items():
-            spec = s["spec"]
-            value = s["value"] if s["lag"] else foods[spec["food"]].at_depth_c(s["depth"])
-            sd = spec["noise_sd_f"] if noise_f is None else noise_f
-            shown = c_to_f(value) + spec["offset_f"] + sd * s["noise"][minute]
-            row[f"{i}_reads_f"] = round(shown) if s["on"] or minute < s["until"] else ""
-        rows.append(row)
-
-        for _ in range(per_minute if minute < end - start else 0):
+    def advance(now, minute):
+        """One minute of physics."""
+        for n in range(per_minute):
             air_w = walls_w = steam_w = 0.0
-            for i, food in foods.items():
-                if place[i] == "oven":
-                    a, w, steam = food.step(dt, oven.air, oven.walls, oven_h, vapour_pa=oven.vapour_pa())
+            for i, food in now.foods.items():
+                if now.place[i] == "oven":
+                    a, w, steam = food.step(dt, now.oven.air, now.oven.walls, oven_h, vapour_pa=now.oven.vapour_pa())
                     air_w += a
                     walls_w += w
                     steam_w += steam
                 else:
-                    cover = script["kitchen"]["tent_factor"] if tented[i] else 1.0
+                    cover = script["kitchen"]["tent_factor"] if now.tented[i] else 1.0
                     a, w, steam = food.step(dt, room, room, rest_h, cover, cover)
-                ledger["to_food"][i] += dt * (a + w)
-                ledger["steam"][i] += dt * steam
-            oven.step(dt, door_seconds > 0, air_w, walls_w, steam_w)
-            ledger["from_oven"] += dt * (air_w + walls_w)
-            door_seconds -= dt
-            for s in sensors.values():
+                now.to_food[i] += dt * (a + w)
+                now.steam[i] += dt * steam
+                h = now.hidden.get(i)
+                if h and h["from"] <= minute < h["to"]:
+                    length = h["to"] - h["from"]
+                    x = (minute - h["from"] + (n + 0.5) / per_minute) / length
+                    share = h["strength"] * hidden_shape(x) / (length * per_minute)
+                    now.unexplained[i] += food.pull_towards(h["reference_c"], share)
+            now.oven.step(dt, now.door_seconds > 0, air_w, walls_w, steam_w)
+            now.from_oven += dt * (air_w + walls_w)
+            now.door_seconds -= dt
+            for s in now.sensors.values():
                 if s["lag"]:
-                    target = foods[s["spec"]["food"]].at_depth_c(s["depth"])
+                    target = now.foods[s["spec"]["food"]].at_depth_c(s["depth"])
                     s["value"] += (target - s["value"]) * (1 - math.exp(-dt / s["lag"]))
-    ledger.update(oven_end=oven.stored_joules(), oven_in=oven.joules_in, oven_lost=oven.joules_lost,
-                  food_end={i: f.stored_joules() for i, f in foods.items()})
+
+    def start_hidden(now, minute, x):
+        """Find the size of an unexplained effect by trying the stretch up to the story's reading."""
+        until, name, i = to_minutes(x["until"]) - start, x["thermometer"], x["food"]
+        anchor = find_anchor(script, x["until"], name)
+
+        def attempt(strength, reference_c):
+            trial = copy.deepcopy(now)
+            trial.hidden[i] = {"from": minute, "to": until, "strength": strength, "reference_c": reference_c}
+            for m in range(minute, until):
+                if m > minute:
+                    apply_events(trial, m)
+                advance(trial, m)
+            apply_events(trial, until)
+            s = trial.sensors[name]
+            return c_to_f(tip_c(trial, s)) + s["spec"]["offset_f"], trial
+
+        plain, alone = attempt(0.0, 0.0)
+        if abs(plain - anchor["reads_f"]) <= anchor["tolerance_f"]:
+            raise ValueError(f"{x['until']}: ordinary physics meets this reading, so it needs no unexplained effect")
+        # A loss pulls towards the coldest point in the food when it starts, a gain towards the hottest.
+        field = now.foods[i].t
+        reference = float(field.min() if plain > anchor["reads_f"] else field.max())
+        sign = 1 if plain > anchor["reads_f"] else -1
+        low, high = 0.0, 1.0
+        while sign * (attempt(high, reference)[0] - anchor["reads_f"]) > 0:
+            low, high = high, high * 2
+            if high > 64:
+                raise ValueError(f"no believable hidden effect gives {anchor['reads_f']} F at {x['until']}")
+        for _ in range(40):
+            strength = (low + high) / 2
+            reads, trial = attempt(strength, reference)
+            if abs(reads - anchor["reads_f"]) < 0.005:
+                break
+            low, high = (strength, high) if sign * (reads - anchor["reads_f"]) > 0 else (low, strength)
+        now.hidden[i] = {"from": minute, "to": until, "strength": strength, "reference_c": reference}
+
+        def profile(state):
+            food = state.foods[i]
+            return {"middle_f": round(c_to_f(food.at_depth_c(food.r_out)), 1),
+                    "half_inch_deep_f": round(c_to_f(food.at_depth_c(0.5 * INCH)), 1),
+                    "surface_f": round(c_to_f(food.surface_c()), 1),
+                    "average_f": round(c_to_f(state.foods[i].stored_joules() / (2 * float(np.sum(food.heat_capacity)))), 1)}
+
+        joules = trial.unexplained[i] - now.unexplained[i]
+        ledger["unexplained_effects"].append({
+            "food": i, "from": to_clock(start + minute), "until": x["until"], "cause": "unknown",
+            "heat_added_kj": round(joules / 1000, 1), "story_reads_f": anchor["reads_f"],
+            "physics_alone_reads_f": round(plain, 1),
+            "with_effect_at_end": profile(trial), "physics_alone_at_end": profile(alone)})
+
+    for minute in range(end - start + 1):
+        apply_events(now, minute)
+        for event in events:
+            for x in effects_of(event):
+                if x["type"] == "unexplained" and to_minutes(event["at"]) - start == minute and not physics_only:
+                    start_hidden(now, minute, x)
+
+        row = {"time": to_clock(start + minute), "minute": minute,
+               "cooker_set_f": round(c_to_f(now.oven.set_c)) if now.oven.on else "",
+               "cooker_true_f": round(c_to_f(now.oven.air), 1)}
+        for i, food in now.foods.items():
+            ledger["fields"][i].append(c_to_f(food.t))
+            row[f"{i}_coldest_f"] = round(c_to_f(food.coldest_c()), 1)
+            row[f"{i}_surface_f"] = round(c_to_f(food.surface_c()), 1)
+        for i, s in now.sensors.items():
+            sd = s["spec"]["noise_sd_f"] if noise_f is None else noise_f
+            shown = c_to_f(tip_c(now, s)) + s["spec"]["offset_f"] + sd * s["noise"][minute]
+            row[f"{i}_reads_f"] = round(shown) if s["on"] or minute < s["until"] else ""
+        rows.append(row)
+        if minute < end - start:
+            advance(now, minute)
+    ledger.update(oven_end=now.oven.stored_joules(), oven_in=now.oven.joules_in, oven_lost=now.oven.joules_lost,
+                  food_end={i: f.stored_joules() for i, f in now.foods.items()}, to_food=now.to_food, steam=now.steam,
+                  unexplained=now.unexplained, from_oven=now.from_oven)
     return rows, events, ledger
 
 
@@ -368,7 +469,7 @@ def check_rule(rule, rows, events, fields):
     raise ValueError(f"unknown rule {kind!r}")
 
 
-def evaluate(script, version, rows, events, fields):
+def evaluate(script, version, rows, events, fields, unexplained=()):
     by_time = {r["time"]: r for r in rows}
     anchors = []
     for a in script["anchors"]:
@@ -379,8 +480,11 @@ def evaluate(script, version, rows, events, fields):
         if c["kind"] == "auto":
             passed, found = check_rule(c["rule"], rows, events, fields)
             checks.append({"quote": c["quote"], "passed": passed, "expected": c["expected"][version], "found": found})
-    return {"story": script["id"], "version": version, "anchors": anchors, "checks": checks,
-            "for_a_person": [c["quote"] for c in script["checks"] if c["kind"] == "human"]}
+    result = {"story": script["id"], "version": version, "anchors": anchors, "checks": checks,
+              "for_a_person": [c["quote"] for c in script["checks"] if c["kind"] == "human"]}
+    if unexplained:
+        result["unexplained"] = list(unexplained)
+    return result
 
 
 def write_cook(folder, rows, events, result):
@@ -410,12 +514,15 @@ def main():
             continue
         for version in script["versions"]:
             rows, events, ledger = simulate(script, version, args.noise, args.seed)
-            result = evaluate(script, version, rows, events, ledger["fields"])
+            result = evaluate(script, version, rows, events, ledger["fields"], ledger["unexplained_effects"])
             write_cook(args.out / name / version, rows, events, result)
             print(f"\n{name} / {version}")
             for a in result["anchors"]:
                 print(f"  anchor {'met ' if a['passed'] else 'MISS'} {a['at']} story {a['reads_f']} F, "
                       f"simulated {a['simulated_f']} F")
+            for u in result.get("unexplained", []):
+                print(f"  UNEXPLAINED {u['heat_added_kj']} kJ in the {u['food']}, {u['from']} to {u['until']}, cause unknown. "
+                      f"Physics alone reads {u['physics_alone_reads_f']} F")
             for c in result["checks"]:
                 note = "" if c["passed"] == c["expected"] else "  <-- not as expected"
                 print(f"  check  {'pass' if c['passed'] else 'FAIL'} {c['quote']} [{c['found']}]{note}")

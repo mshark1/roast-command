@@ -52,6 +52,19 @@
     "source": "timeline"
   },
   {
+    "at": "15:40",
+    "who": "Unknown",
+    "what": "From now until 4:50 the roast loses heat that physics does not explain. The cause is unknown.",
+    "hidden": true,
+    "effect": {
+      "type": "unexplained",
+      "food": "beef",
+      "thermometer": "instant",
+      "until": "16:50"
+    },
+    "source": "timeline"
+  },
+  {
     "at": "15:42",
     "who": "Ruth",
     "what": "Keeps the oven door shut and lights candles.",
@@ -100,7 +113,7 @@
     "who": "Ruth",
     "hidden": false,
     "at": "16:51",
-    "what": "Sees the flashing clock, realises the oven is off, and turns it back on at 250 F.",
+    "what": "Sees the flashing clock, realises the oven is off, and turns it back on. She sets 300 F, not 250 F, to win back some time. She does not go hotter, because the outside would overcook and the middle would climb too far while it rests.",
     "effect": [
       {
         "type": "mark",
@@ -108,7 +121,7 @@
       },
       {
         "type": "oven_on",
-        "set_f": 250
+        "set_f": 300
       }
     ],
     "source": "action"
@@ -116,20 +129,58 @@
   {
     "who": "Ruth",
     "hidden": false,
-    "at": "16:55",
-    "what": "Works out that dinner will be nearer 6:45 than 6:30. The oven must reheat, the roast is well short of 130 F, and it needs a rest.",
-    "effect": {
-      "type": "mark",
-      "tag": "new_dinner_time",
-      "dinner": "18:45"
+    "at": "16:53",
+    "what": "Pushes the thermometer in only half an inch. The outer meat is under 105 F as well, so there is no stored heat to finish the middle. She does not know why.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 20
+      },
+      {
+        "type": "move_thermometer",
+        "thermometer": "instant",
+        "depth_in": 0.5
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "below_f": 105
     },
     "source": "action"
   },
   {
     "who": "Ruth",
     "hidden": false,
-    "at": "16:57",
-    "what": "Sends one group text with the new time, and tells the two bringing sides when the oven will be free. Then saves her phone battery.",
+    "at": "16:54",
+    "what": "Takes the thermometer out and shuts the door.",
+    "effect": {
+      "type": "move_thermometer",
+      "thermometer": "instant",
+      "depth_in": 3.0
+    },
+    "source": "action"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "16:58",
+    "what": "Works out a new time. The first 2 hours 10 minutes took the middle from fridge-cold to 88 F, and now the whole roast is lukewarm. She allows about an hour and a half in the oven and 50 to 60 minutes of rest, which gives 7:15.",
+    "effect": {
+      "type": "mark",
+      "tag": "new_dinner_time",
+      "dinner": "19:15"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "17:00",
+    "what": "Sends one group text: dinner is at 7:15, so please come 45 minutes later. Tells the two bringing sides that the oven will be free from about 6:20. Then saves her phone battery.",
     "effect": {
       "type": "mark",
       "tag": "tells_guests"
@@ -139,8 +190,8 @@
   {
     "who": "Ruth",
     "hidden": false,
-    "at": "17:45",
-    "what": "Checks the roast. It is not ready, so it stays in.",
+    "at": "17:40",
+    "what": "Checks the roast before anyone leaves home. The middle has only just begun to climb, as she expected, so 7:15 still stands. She puts out cheese and crackers for anyone who comes early.",
     "effect": [
       {
         "type": "door_open",
@@ -153,15 +204,36 @@
     ],
     "decided_by": {
       "thermometer": "instant",
-      "below_f": 126
+      "below_f": 110
     },
     "source": "action"
   },
   {
     "who": "Ruth",
     "hidden": false,
-    "at": "18:10",
-    "what": "The center reads over 126 F. It will rise several more degrees as it rests. Takes the roast out and covers it loosely with foil.",
+    "at": "18:05",
+    "what": "Checks again. Not ready, but rising faster now. Plans to look again in about ten minutes.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 20
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "below_f": 110
+    },
+    "source": "action"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "18:16",
+    "what": "The center reads about 110 F. The outer meat is now much hotter, so the middle will rise about 20 F more as it rests. Takes the roast out and covers it loosely with foil.",
     "effect": [
       {
         "type": "door_open",
@@ -179,32 +251,67 @@
     ],
     "decided_by": {
       "thermometer": "instant",
-      "at_least_f": 126
+      "at_least_f": 109
     },
     "source": "action"
   },
   {
     "who": "Ruth",
     "hidden": false,
-    "at": "18:12",
-    "what": "Turns the oven up to 350 F and puts the side dishes in to reheat.",
-    "effect": [
-      {
-        "type": "door_open",
-        "seconds": 30
-      },
-      {
-        "type": "oven_on",
-        "set_f": 350
-      }
-    ],
+    "at": "18:18",
+    "what": "Turns the oven up to 350 F for the side dishes.",
+    "effect": {
+      "type": "oven_on",
+      "set_f": 350
+    },
+    "source": "action"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "18:40",
+    "what": "Puts the side dishes in to reheat.",
+    "effect": {
+      "type": "door_open",
+      "seconds": 30
+    },
     "source": "action"
   },
   {
     "who": "Ruth",
     "hidden": false,
     "at": "18:45",
-    "what": "Carves and serves with hot sides.",
+    "what": "Checks the resting roast. It is still climbing, so it does not need to go back in the oven.",
+    "effect": {
+      "type": "spot_check",
+      "thermometer": "instant"
+    },
+    "decided_by": {
+      "thermometer": "instant",
+      "at_least_f": 118
+    },
+    "source": "action"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "19:12",
+    "what": "Checks once more. The center is over 130 F, so it is medium-rare.",
+    "effect": {
+      "type": "spot_check",
+      "thermometer": "instant"
+    },
+    "decided_by": {
+      "thermometer": "instant",
+      "at_least_f": 130
+    },
+    "source": "action"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "19:15",
+    "what": "Carves and serves with hot sides, 45 minutes later than first planned.",
     "effect": {
       "type": "serve",
       "food": "beef"
