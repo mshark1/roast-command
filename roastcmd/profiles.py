@@ -87,7 +87,7 @@ CUTS = {c.id: c for c in (
     # Bottom sirloin tri-tip: a boomerang-shaped plate about 2 in thick that tapers to a point. No safe_temp_f, like the
     # other beef: medium-rare is below the USDA minimum by choice. Roundness is 0.42 for the example, below the 0.62
     # the model allows, so the engine sizes it from the girth alone (physics.py): for a 2 in thick piece that is about
-    # the radius of a plate, which is why it is experimental. The probe goes into the thickest part, from the side.
+    # the radius of a plate, which is why it is experimental (#158). The probe goes into the thickest part, from the side.
     Cut("tri_tip", "tri-tip roast", probe_hint="from the side into the thickest part, with the tip halfway up",
         length_hint="tip to tip, along the longest side", girth_hint="around the thickest part, near the wide end",
         example=(2.5, 11.0, 13.5)),
