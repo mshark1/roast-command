@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import time
 from dataclasses import asdict, fields
 from datetime import datetime
 from pathlib import Path
@@ -85,6 +87,34 @@ def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:30]
 
 
+def _replace(tmp: Path, path: Path, tries: int = 10, wait_s: float = 0.02) -> None:
+    """os.replace, trying again for a moment if Windows refuses because a reader (the debrief page, an export, a
+    backup or virus scanner) has `path` open. Other errors, and a reader that never lets go, raise as before."""
+    for attempt in range(tries):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(wait_s)
+
+
+def _write_whole(path: Path, text: str) -> None:
+    """Replace `path` with `text` so a crash or power cut leaves the old file or the new one, never half of it.
+    plan.json is rewritten as the pull moves, and a cook whose file is cut short cannot be resumed."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        _replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 class CookStore:
     def __init__(self, root: str | Path | None = None):
         self.root = Path(root) if root else DEFAULT_ROOT
@@ -111,10 +141,10 @@ class CookStore:
         return cid
 
     def save_roast(self, cid: str, roast: Roast) -> None:
-        (self.path(cid) / "roast.json").write_text(json.dumps(roast_to_dict(roast), indent=2), encoding="utf-8")
+        _write_whole(self.path(cid) / "roast.json", json.dumps(roast_to_dict(roast), indent=2))
 
     def save_plan(self, cid: str, plan: CookPlan) -> None:
-        (self.path(cid) / "plan.json").write_text(json.dumps(plan_to_dict(plan), indent=2), encoding="utf-8")
+        _write_whole(self.path(cid) / "plan.json", json.dumps(plan_to_dict(plan), indent=2))
 
     def _append(self, cid: str, name: str, obj: dict[str, Any]) -> None:
         with open(self.path(cid) / name, "a", encoding="utf-8") as f:
