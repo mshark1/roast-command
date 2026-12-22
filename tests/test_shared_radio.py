@@ -661,21 +661,21 @@ def _silent_radio(told):
     return rs, clock
 
 
-def test_radio_with_no_packet_at_all_says_so_once_then_says_it_is_back():
+def test_radio_with_no_line_at_all_says_so_once_then_says_it_is_back():
     told = []
     rs, clock = _silent_radio(told)
     t0 = clock["t"]
-    rs.last_packet = t0                                   # the last thing heard
+    rs.last_heard = t0                                    # the last thing heard
     clock["t"] = t0 + timedelta(seconds=100)
-    rs.check_silence(True)
+    rs.check_silence(t0)
     assert told == [] and rs.silent_since is None         # not long enough yet
     clock["t"] = t0 + timedelta(seconds=200)
-    rs.check_silence(True); rs.check_silence(True)        # checked again: still one notice
+    rs.check_silence(t0); rs.check_silence(t0)            # checked again: still one notice
     assert len(told) == 1 and told[0][1] == "warn"
-    assert "heard nothing for 3 min" in told[0][0] and "USB receiver" in told[0][0]
+    assert "heard nothing for 3 min" in told[0][0] and "USB receiver" in told[0][0] and "restarted" not in told[0][0]
     assert rs.silent_since == t0
-    rs.last_packet = t0 + timedelta(seconds=210)          # packets are back
-    rs.check_silence(True); rs.check_silence(True)
+    rs.last_heard = t0 + timedelta(seconds=210)           # lines are back
+    rs.check_silence(t0); rs.check_silence(t0)
     assert [t[0] for t in told[1:]] == ["The radio hears probes again."] and rs.silent_since is None
 
 
@@ -683,21 +683,36 @@ def test_a_probe_going_quiet_while_the_others_report_is_not_a_silent_radio():
     told = []
     rs, clock = _silent_radio(told)
     t0 = clock["t"]
-    for s in range(0, 600, 30):                           # one probe keeps reporting; the radio's last packet is recent
+    for s in range(0, 600, 30):                           # one probe keeps reporting; the radio's last line is recent
         clock["t"] = t0 + timedelta(seconds=s)
-        rs.last_packet = clock["t"]
-        rs.check_silence(True)
+        rs.last_heard = clock["t"]
+        rs.check_silence(t0)
     assert told == [] and rs.silent_since is None
 
 
-def test_a_radio_nobody_waits_on_or_that_never_heard_a_packet_stays_quiet():
+def test_a_radio_nobody_waits_on_or_that_printed_nothing_this_run_stays_quiet():
     told = []
     rs, clock = _silent_radio(told)
     clock["t"] += timedelta(minutes=30)
-    rs.check_silence(True)                                # never heard anything this run: no probe may be on
-    rs.last_packet = rs.started + timedelta(seconds=5)
-    rs.check_silence(False)                               # heard something, but no cook holds a probe
+    rs.check_silence(rs.started)                          # printed nothing this run: no probe may be on
+    rs.last_heard = rs.started + timedelta(seconds=5)
+    rs.check_silence(None)                                # heard something, but no cook holds a probe
     assert told == [] and rs.silent_since is None
+
+
+def test_a_cook_started_long_after_the_last_line_is_not_told_about_the_time_before_it_began():
+    told = []
+    rs, clock = _silent_radio(told)
+    t0 = clock["t"]
+    rs.last_heard = t0 + timedelta(seconds=5)             # an earlier cook's last probe line
+    clock["t"] = t0 + timedelta(minutes=1200)
+    started = clock["t"]                                  # a new cook starts, its probes not switched on yet
+    rs.check_silence(started)
+    assert told == [] and rs.silent_since is None
+    clock["t"] = started + timedelta(seconds=200)         # still nothing 200 s after it began
+    rs.check_silence(started)
+    assert len(told) == 1 and "heard nothing for 3 min" in told[0][0]
+    assert rs.silent_since == started
 
 
 def test_the_silence_notice_says_when_the_watchdog_restarted_rtl_433():
@@ -705,7 +720,53 @@ def test_the_silence_notice_says_when_the_watchdog_restarted_rtl_433():
     rs, clock = _silent_radio(told)
     t0 = clock["t"]
     rs.source = type("S", (), {"watchdog_restarts": 2})()
-    rs.last_packet, rs._wd_at_packet = t0, 0
+    rs.last_heard, rs._wd_at_heard = t0, 0
     clock["t"] = t0 + timedelta(seconds=200)
-    rs.check_silence(True)
-    assert "restarted 2 times" in told[0][0]
+    rs.check_silence(t0)
+    assert "restarted 2 times in case it had hung, and still hears nothing" in told[0][0]
+
+
+def test_a_line_the_app_cannot_use_still_counts_as_the_radio_hearing(tmp_path):
+    """A transmitter with a new id (a battery change) or a probe read as unplugged is not a silent radio."""
+    from roastcmd.radio import RadioService
+    line = ('{"time":"2030-01-01 12:00:01","model":"Thermopro-TP12","id":999,"channel":1,"temperature_1_C":null,'
+            '"temperature_2_C":null,"battery_ok":1}')
+    pfile = tmp_path / "probes.json"
+    pfile.write_text(json.dumps(SIX), encoding="utf-8")
+    rs = RadioService(sys.executable, str(pfile), args=["-c", f"import time; print({line!r}, flush=True); time.sleep(5)"])
+    try:
+        rs.start(lambda r: None)
+        deadline = time.monotonic() + 5
+        while rs.last_heard is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert rs.last_heard is not None and rs.last_packet is None   # heard, though no usable reading
+    finally:
+        rs.stop()
+
+
+def test_hub_asks_the_radio_only_while_a_cook_holds_probes(tmp_path):
+    """Through Hub._check_probes, not by calling the radio directly (#181 review)."""
+    hub = radio_hub(tmp_path)
+    seen = []
+    hub.radio.check_silence = lambda waiting_since: seen.append(waiting_since)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        hub._check_probes()
+        assert seen == [None]                                       # no cook
+        cid = start(c, RIB, probes=["rib-1", "air-a"])
+        hub._check_probes()
+        assert seen[-1] == hub.slots[cid].session.radio_started and seen[-1] is not None
+        c.post(f"/api/cooks/{cid}/command", json={"cmd": "done", "args": {}}, headers=H)
+        hub._check_probes()
+        assert seen[-1] is None                                     # a done cook is not waiting on probes
+
+
+def test_a_failing_cook_check_does_not_stop_the_radio_notice(tmp_path):
+    hub = radio_hub(tmp_path)
+    seen = []
+    hub.radio.check_silence = lambda waiting_since: seen.append(waiting_since)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        start(c, RIB, probes=["rib-1"])
+        hub.sessions[0].check_probes = lambda now=None: (_ for _ in ()).throw(RuntimeError("boom"))
+        with pytest.raises(RuntimeError):
+            hub._check_probes()
+        assert seen                                                 # the radio was asked first

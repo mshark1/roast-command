@@ -185,10 +185,10 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
                  "probe_ids": ["tp08s-1", "tp08s-2"], "text": "tp08s-1 and tp08s-2 have been silent 12 min, ..." } ] },
                                      // enabled/running/gain: the server's one radio. last_packet: the last
                                      // radio reading from a probe this cook holds (no cook: from any probe)
-                                     // silent_since: set (to the radio's own last packet, from any probe) once it has
-                                     // heard nothing for 2.5 min while a cook holds probes; null again when packets return.
-                                     // The pages then call a probe that was still heard at that time "radio silent", not
-                                     // "lost". A radio that never heard a packet this run is never silent: rtl_433 prints
+                                     // silent_since: set once rtl_433 has printed nothing at all for 2.5 min while a cook holds probes: to
+                                     // the last line it printed, or to when that cook began waiting if later. null again when
+                                     // it prints. The pages then call a probe that was still heard at that time "radio
+                                     // silent", not "lost". A radio that printed nothing this run is never silent: rtl_433 prints
                                      // nothing when no probe is on.
   "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, for chicken,
                                      // and for pork until it has risen in the rest (see below)
