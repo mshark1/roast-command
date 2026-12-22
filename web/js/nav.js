@@ -8,6 +8,8 @@
 // cook a link means. Start is drawn only once the overview says this page may control, so a view-only link is
 // never offered a page that would refuse it. The menu folds to icons (the panel key, or "[") and remembers it.
 import { getOverview } from './state.js';
+import { initSettings } from './settings.js';
+import { soundApi } from './alerts.js';
 import { withKey, esc, cookLabel } from './util.js';
 
 const POLL_MS = 10000;      // the menu follows cooks starting and closing, like the cooks page does
@@ -20,6 +22,7 @@ const ICON = {
   past: '<path d="M5 4.5h10a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10M9 8h5"/>',
   record: '<circle cx="12" cy="9" r="5"/><path d="M9 13.5 7.5 21 12 18.5l4.5 2.5L15 13.5"/>',
   probes: '<path d="M5 19V15M10 19V11M15 19V7M20 19V3"/>',
+  gear: '<path d="M9.5 4.4 L10.0 1.7 L14.0 1.7 L14.5 4.4 L15.6 4.9 L17.9 3.3 L20.7 6.1 L19.1 8.4 L19.6 9.5 L22.3 10.0 L22.3 14.0 L19.6 14.5 L19.1 15.6 L20.7 17.9 L17.9 20.7 L15.6 19.1 L14.5 19.6 L14.0 22.3 L10.0 22.3 L9.5 19.6 L8.4 19.1 L6.1 20.7 L3.3 17.9 L4.9 15.6 L4.4 14.5 L1.7 14.0 L1.7 10.0 L4.4 9.5 L4.9 8.4 L3.3 6.1 L6.1 3.3 L8.4 4.9Z"/><circle cx="12" cy="12" r="3.2"/>',
   panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
 };
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
@@ -37,14 +40,33 @@ function setFolded(on, save = true) {
   if (save) { try { localStorage.setItem(FOLD, on ? 'icons' : 'open'); } catch (e) { /* storage blocked */ } }
 }
 
+// the page this menu is on: a section id, or 'cook:<id>' for a cook's own pages (set once the page knows its cook)
+let HERE = '';
+export function setHere(id) {
+  HERE = id;
+  document.querySelectorAll('nav.rail a[data-section]').forEach(a => {
+    if (a.dataset.section === id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+}
+
 function item(id, text, icon, href, here, extra = '') {
+  here = HERE;
   const cur = id === here ? ' aria-current="page"' : '';
   return `<a data-section="${esc(id)}" href="${esc(withKey(href))}" title="${esc(text)}"${cur}>${svg(icon)}<span class="t">${esc(text)}</span>${extra}</a>`;
 }
 const soon = (text, icon) => `<span class="item off" title="${text} (not built yet)">${svg(icon)}<span class="t">${text}</span><small class="soon" aria-hidden="true">SOON</small><span class="vh">, not built yet</span></span>`;
 
+// Sound and Settings are global (saved per browser), so they sit together at the foot of the menu
+const tools = document.createElement('div');
+tools.className = 'tools';
+export const railTools = () => tools;
+
 export function mountNav(here, mount = document.body) {
   if (document.querySelector('nav.rail')) return null;     // one menu, one "[" key
+  HERE = here;
+  const settings = initSettings({ sound: soundApi });      // Settings are saved in this browser, so they belong to the menu, not to a cook
+  tools.innerHTML = `<button type="button" class="item cog" title="Settings" aria-haspopup="dialog">${svg('gear')}<span class="t">Settings</span></button>`;
+  tools.querySelector('.cog').onclick = () => settings.open();
   const nav = document.createElement('nav');
   nav.className = 'rail'; nav.setAttribute('aria-label', 'Sections');
   const draw = ov => {
@@ -59,7 +81,9 @@ export function mountNav(here, mount = document.body) {
       (cooks.length ? `<div class="grp">RUNNING NOW</div>${running}<div class="grp end"></div>` : '') +
       (ov?.can_control ? item('start', 'Start a cook', 'start', 'setup.html', here) : '') +
       item('past', 'Past cooks', 'past', 'debrief.html', here) +
-      `<hr class="soonrule">${soon('Record', 'record')}${soon('Probes', 'probes')}`;
+      `<hr class="soonrule">${soon('Record', 'record')}${soon('Probes', 'probes')}<span class="gap"></span>` +
+      '';
+    nav.append(tools);                                      // the tools row outlives every redraw: the sound key lives in it
     nav.querySelector('.fold').onclick = () => setFolded(!document.documentElement.classList.contains('rail-icons'));
     setFolded(document.documentElement.classList.contains('rail-icons'), false);   // sync the button
     if (focus) (nav.querySelector(focus === 'fold' ? '.fold' : `[data-section="${CSS.escape(focus)}"]`) || nav.querySelector('.fold')).focus();

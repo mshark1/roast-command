@@ -3,8 +3,8 @@ import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from '
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
 import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
-import { initAlerts, soundApi } from './alerts.js';
-import { initSettings } from './settings.js';
+import { initAlerts } from './alerts.js';
+import { mountNav, setHere, railTools } from './nav.js';
 import { initBanners } from './banners.js';
 
 const C = cssVar;
@@ -472,11 +472,7 @@ function schedule(full) {
   requestAnimationFrame(() => { pending = false; const f = pendingFull; pendingFull = false; render(f); });
 }
 // "COOKS" link to the overview, when this page follows one of several cooks
-function renderCooksLink() {
-  const n = (V.overview?.cooks || []).length;
-  $('cooksLink').hidden = !(COOK || n > 1);
-  $('cooksLink').textContent = n > 1 ? `COOKS ×${n}` : 'COOKS';
-}
+function renderCooksLink() { /* the menu lists the running cooks; the header link is gone */ }
 function render(full) {
   renderAnn();
   renderCooksLink();
@@ -613,17 +609,23 @@ $('rec').addEventListener('click', e => {
   else if (b.dataset.act === 'in') run('in', { setpoint_f: parseFloat(b.dataset.sp) }, 'Roast in', PH_Q.in);
 });
 $('fsBtn').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); };
-$('setupLink').href = withKey('setup.html'); $('setupLink2').href = withKey('setup.html'); $('cooksLink').href = withKey('cooks.html'); $('pastLink').href = withKey('debrief.html');
+$('setupLink').href = withKey('setup.html'); $('setupLink2').href = withKey('setup.html'); $('pastLink').href = withKey('debrief.html');
 bindControlVisibility();
 // keep the TV awake
 async function wake() { try { if (navigator.wakeLock && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); } catch (e) { /* not allowed */ } }
 document.addEventListener('visibilitychange', wake); wake();
 
 renderLegend();
-initAlerts(store, { mount: document.querySelector('header.top'), keyClass: 'tbtn' });
-initSettings({ mount: document.querySelector('header.top'), keyClass: 'tbtn', sound: soundApi });
+mountNav('cook:' + COOK);
+initAlerts(store, { mount: railTools(), keyClass: 'item' });   // the sound key sits by Settings in the menu
+// the menu hides in full screen (the TV), so the key moves up to the header there
+document.addEventListener('fullscreenchange', () => {
+  const k = document.querySelector('.snd');
+  if (k) (document.fullscreenElement ? document.querySelector('header.top') : railTools()).append(k);
+  if (k) k.classList.toggle('tbtn', !!document.fullscreenElement);
+});
+store.subscribe(v => { if (v.state?.cook_id) setHere('cook:' + v.state.cook_id); });   // the menu marks this cook
 initBanners(store, { overlay: true });   // over the page top: banners must not push the alarm or the NOT SAFE notes out of the countdown panel
 bindRelinkButtons($('alarm'));
-$('fsBtn').before(document.querySelector('header.top .snd'));
 watchCooks();
 store.start();

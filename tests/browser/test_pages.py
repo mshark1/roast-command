@@ -500,29 +500,29 @@ def test_header_keeps_warning_chips_whole(browser, site, w, wide_font):
 def test_speaker_key_says_when_only_the_alarm_sounds(browser, site):
     for saved, why in (('{"volume":0}', "volume is 0"), ('{"levels":{"warn":false}}', "warnings are switched off")):
         page = _with_settings(browser, site, saved)
-        page.click("header.top .snd")   # first tap: the page may now play sound
+        page.click("nav.rail .snd")   # first tap: the page may now play sound
         page.wait_for_timeout(500)
-        if page.evaluate("document.querySelector('header.top .snd').classList.contains('snd-ask')"):
+        if page.evaluate("document.querySelector('nav.rail .snd').classList.contains('snd-ask')"):
             page.close()
             pytest.skip("this browser would not start audio")
-        label = page.get_attribute("header.top .snd", "aria-label")
+        label = page.get_attribute("nav.rail .snd", "aria-label")
         assert "only the alarm sounds" in label and why in label, label
-        assert page.get_attribute("header.top .snd", "title") == label
+        assert page.get_attribute("nav.rail .snd", "title") == label
         # amber like the "tap to enable" key, not the green of a key that plays everything
         amber = page.evaluate("""() => { const t = document.createElement('i'); t.style.color = 'var(--warn)'; document.body.append(t);
-          const c = getComputedStyle(t).color; t.remove(); return [c, getComputedStyle(document.querySelector('header.top .snd')).color]; }""")
+          const c = getComputedStyle(t).color; t.remove(); return [c, getComputedStyle(document.querySelector('nav.rail .snd')).color]; }""")
         assert amber[0] == amber[1], amber
         # changing it in the settings updates the key without a reload
         page.click(".cog")
         page.locator("input[aria-label='Volume']").fill("60")
         page.locator("input[aria-label='Warning makes a sound']").check()
-        assert page.get_attribute("header.top .snd", "aria-label").startswith("Sound on. Alerts play a sound.")
+        assert page.get_attribute("nav.rail .snd", "aria-label").startswith("Sound on. Alerts play a sound.")
         page.close()
 
 
 def test_sound_switch_agrees_with_the_key_before_the_first_tap(browser, site):
     page = _with_settings(browser, site, "{}")
-    assert "not enabled" in page.get_attribute("header.top .snd", "aria-label")
+    assert "not enabled" in page.get_attribute("nav.rail .snd", "aria-label")
     page.evaluate("document.querySelector('.cog').click()")   # a pointer press would unlock the audio first
     assert not page.locator("input[aria-label='Sound on']").is_checked()
     page.close()
@@ -752,7 +752,7 @@ def test_banners_leave_the_header_links_reachable(browser, site, w, h):
     page, problems = _fixture_cook(browser, site, w, h, _alarm_cook)
     _four_banners(page)
     page.locator("button.banner-more").click()   # the longest the overlay gets
-    hit = page.evaluate("""() => ['cooksLink', 'fsBtn'].map(id => {
+    hit = page.evaluate("""() => ['fsBtn'].map(id => {
       const r = document.getElementById(id).getBoundingClientRect();
       const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
       return [id, e === document.getElementById(id)];
@@ -865,7 +865,9 @@ def test_overview_in_fixture_mode(browser, site, w, h):
 
 def test_dashboard_links_to_the_overview_and_names_other_cooks(browser, site):
     page, _ = _open(browser, site, "index.html", 1920, 1080)
-    assert page.is_visible("#cooksLink") and page.inner_text("#cooksLink") == "COOKS ×2"
+    page.wait_for_selector("nav.rail a[data-section='home'] .badge")
+    assert page.inner_text("nav.rail a[data-section='home'] .badge") == "2"
+    assert page.locator("#cooksLink").count() == 0   # the header link is gone: the menu names the running cooks
     assert "Prime rib, medium-rare" in page.inner_text("#mission")
     page.evaluate("""async () => {
         const { store } = await import('/js/state.js');
@@ -977,7 +979,7 @@ def test_two_live_cooks_each_page_shows_its_own(browser, live):
         assert page.evaluate("import('/js/state.js').then(s => s.store.view.state.cook_id)") == cid
         assert sorted(page.evaluate("import('/js/state.js').then(s => s.store.view.state.probes.map(p => p.probe_id))")) == \
             sorted(hub.assignments.probes_of(cid))
-        assert page.is_visible("#cooksLink")
+        assert page.is_visible("nav.rail a[data-section='home']")
     # a command goes to the page's cook only
     page.goto(f"{base}/phone.html?cook={b}")
     page.wait_for_function("document.querySelector('#cookName').textContent === 'Top loin, low and slow'")
@@ -1115,7 +1117,7 @@ def test_a_page_without_a_cook_id_moves_to_the_overview_when_a_second_cook_start
     page, problems = _live_page(browser)
     page.goto(f"{base}/?key={LIVE_KEY}")
     page.wait_for_function("document.querySelector('#mission').textContent.includes(',')")
-    assert not page.is_visible("#cooksLink")    # one cook, opened without an id: as before
+    assert page.locator("#cooksLink").count() == 0    # one cook, opened without an id: as before
     post("/api/cook", {**LOIN, "probes": ["loin-1", "air-b"]})
     page.wait_for_url("**/cooks.html", timeout=10000)
     page.wait_for_function("document.querySelectorAll('article.card').length === 2")
@@ -1694,4 +1696,20 @@ def test_the_menu_says_what_its_dots_and_badge_mean_without_colour(browser, site
     assert any("on track" in n for n in names) and any("behind" in n for n in names)
     assert any(n.startswith("Home") and "2 running" in n for n in names)
     assert page.get_attribute("nav.rail .fold", "aria-keyshortcuts") == "["
+    page.close()
+
+
+def test_sound_key_sits_beside_settings_and_moves_up_in_full_screen(browser, site):
+    page = browser.new_page(viewport={"width": 1512, "height": 860})
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("nav.rail .tools .snd")
+    assert page.is_visible("nav.rail .tools .cog")
+    assert page.locator("header.top .snd").count() == 0
+    # the menu hides in full screen, so the key goes to the header and comes back
+    page.evaluate("""() => { Object.defineProperty(document, 'fullscreenElement', {configurable: true, get: () => document.documentElement});
+      document.dispatchEvent(new Event('fullscreenchange')); }""")
+    assert page.locator("header.top .snd").count() == 1
+    page.evaluate("""() => { Object.defineProperty(document, 'fullscreenElement', {configurable: true, get: () => null});
+      document.dispatchEvent(new Event('fullscreenchange')); }""")
+    assert page.locator("nav.rail .tools .snd").count() == 1
     page.close()

@@ -6,15 +6,24 @@ html.has-rail.rail-icons{--rail-w:60px}
 html.has-rail body{padding-left:var(--rail-w);transition:padding-left .18s ease}
 nav.rail{position:fixed;left:0;top:0;bottom:0;width:var(--rail-w);z-index:20;background:var(--panel);border-right:1px solid var(--line);
   display:flex;flex-direction:column;gap:2px;padding:8px 6px;overflow:hidden auto;transition:width .18s ease}
-nav.rail a,nav.rail .item,nav.rail .fold{display:flex;align-items:center;gap:14px;height:44px;padding:0 13px;border-radius:7px;color:var(--ink2);
+nav.rail a,nav.rail .item,nav.rail .fold,nav.rail button{display:flex;align-items:center;gap:14px;height:44px;padding:0 13px;border-radius:7px;color:var(--ink2);
   background:none;border:0;font:600 15px var(--font);cursor:pointer;white-space:nowrap;text-decoration:none;position:relative;flex:none}
 nav.rail svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 nav.rail .t{overflow:hidden;text-overflow:ellipsis;min-width:0}
 html.rail-icons nav.rail .t,html.rail-icons nav.rail .soon,html.rail-icons nav.rail .grp{opacity:0;pointer-events:none}
-nav.rail a:hover,nav.rail .fold:hover{color:var(--ink);background:var(--panel2)}
+nav.rail a:hover,nav.rail .fold:hover,nav.rail button.item:hover{color:var(--ink);background:var(--panel2)}
 nav.rail a[aria-current="page"]{color:var(--ink);background:var(--panel2);box-shadow:inset 3px 0 0 var(--p1)}
-nav.rail a:focus-visible,nav.rail .fold:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+nav.rail a:focus-visible,nav.rail .fold:focus-visible,nav.rail button:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
 nav.rail .fold{color:var(--ink3)}
+nav.rail .gap{flex:1}
+nav.rail .tools{display:flex;flex-direction:row;align-items:center;gap:2px;flex:none}
+nav.rail .tools .snd{order:-1;width:44px;min-height:44px;height:44px;padding:0;justify-content:center;flex:none;border:1px solid transparent;border-radius:7px;background:none}
+nav.rail .tools .snd.snd-on{color:var(--good)}
+nav.rail .tools .snd.snd-ask,nav.rail .tools .snd.snd-alarm{color:var(--warn)}
+nav.rail .tools .snd svg{width:22px;height:22px}
+nav.rail .tools .cog{flex:1}
+html.rail-icons nav.rail .tools{flex-direction:column;align-items:stretch}
+html.rail-icons nav.rail .tools .snd{width:auto}
 nav.rail hr{border:0;border-top:1px solid var(--line);margin:6px 8px;width:calc(100% - 16px)}
 nav.rail .item.off{opacity:.4;cursor:default}
 nav.rail .soon{margin-left:auto;font-size:11px;letter-spacing:.06em}
@@ -31,9 +40,9 @@ nav.rail .dot.late{background:var(--warn,#ffb020)}
   html.has-rail,html.has-rail.rail-icons{--rail-w:0px}
   html.has-rail body{padding-bottom:68px}
   nav.rail{top:auto;width:auto;right:0;height:62px;flex-direction:row;justify-content:space-around;gap:0;padding:4px;border-right:0;border-top:1px solid var(--line);overflow:hidden}
-  nav.rail a{flex:1;flex-direction:column;justify-content:center;gap:2px;height:auto;min-height:52px;padding:4px 2px;font-size:11px}
+  nav.rail a,nav.rail button.cog{flex:1;flex-direction:column;justify-content:center;gap:2px;height:auto;min-height:52px;padding:4px 2px;font-size:11px}
   nav.rail .t{opacity:1!important}
-  nav.rail .fold,nav.rail hr,nav.rail .grp,nav.rail .item.off,nav.rail a[data-section^="cook:"]{display:none}   /* the running cooks are cards on Home */
+  nav.rail .fold,nav.rail hr,nav.rail .grp,nav.rail .item.off,nav.rail .gap,nav.rail a[data-section^="cook:"]{display:none}   /* the running cooks are cards on Home */
   nav.rail a[aria-current="page"]{box-shadow:inset 0 3px 0 var(--p1)}
   nav.rail .badge{left:auto;right:calc(50% - 22px);top:2px}
 }
@@ -41,3 +50,10 @@ nav.rail .dot.late{background:var(--warn,#ffb020)}
 .vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 @media (prefers-reduced-motion:reduce){html.has-rail body,nav.rail{transition:none}}
 @media (max-width:600px){nav.rail{padding-bottom:max(4px,env(safe-area-inset-bottom));height:calc(62px + env(safe-area-inset-bottom))}html.has-rail body{padding-bottom:calc(68px + env(safe-area-inset-bottom))}}
+/* the dashboard's sizes follow the width left beside the menu, not the whole window */
+html.has-rail{--u:min(calc((100vw - var(--rail-w)) / 100),1.78vh)}
+html.has-rail .app:has(header.top .ann .w, header.top .ann .a){--u:min(calc((100vw - var(--rail-w)) / 100),1.62vh)}
+@media (max-width:900px){html.has-rail{--u:calc((100vw - var(--rail-w)) * .016)}}
+/* a TV in full screen shows the cook and nothing else */
+html:fullscreen{--rail-w:0px!important}
+html:fullscreen nav.rail{display:none}

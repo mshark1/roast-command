@@ -121,3 +121,17 @@ view-only link sees, and the opening page, are above.
 
 Visual design (colors, icons, spacing), onboarding and the guided start (#50), and what Probes and Record
 contain. They plug into the strip when they exist.
+
+## What was built (#193)
+
+The strip became a **side menu** (`web/js/nav.js`, `web/css/nav.css`) on the dashboard, phone page, Home,
+setup and past cooks pages. It folds to icons (`[` key, saved in this browser) and is a bottom bar on a phone.
+
+- **Home** (`cooks.html`) is the overview: the running cooks, then "Kitchen so far" (cooks finished, average
+  forecast error, how many finished within 10 minutes) and the latest results, from `/api/cooks`.
+- **The running cooks are listed in the menu,** each with a status dot, so the cook you want is one click away
+  and the old Cook/Cooks pair is gone. The page you are on is marked.
+- **Settings and the sound key sit together at the foot of the menu.** Both are saved per browser, so they
+  are global, not part of a cook. The dashboard header keeps only FULL and CONTROL.
+- **Full screen hides the menu** (the TV), and the sound key moves up to the header there.
+- Record and Probes show greyed as "soon" until their pages exist.
