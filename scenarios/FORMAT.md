@@ -7,7 +7,8 @@ kitchen, the food and the people, and nothing else.
 
 | Key | Content |
 |---|---|
-| `id`, `issue`, `title` | From the story file |
+| `id`, `title` | From the story file. `id` is the number its name starts with, or the whole name without `.md` if there is none |
+| `issue` | The same number, or `null` if there is none |
 | `start`, `dinner` | Clock times, `HH:MM` 24-hour, as the cook plans them at the start |
 | `wants` | Doneness the cook wants, in their words, plus a final temperature in F and its source (story or assumption) |
 | `food` | List: `id`, `cut`, `weight_lb`, dimensions in inches, `start_f`, simplifying shape |
