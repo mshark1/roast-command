@@ -122,7 +122,7 @@ def hooks(install: bool) -> int:
             print(f"core.hooksPath is already {current!r}. Not changing it; call scripts/hooks/* from your hooks.")
             return 1
         git("config", "core.hooksPath", HOOKS)
-        print(f"Hooks on: pre-push runs `check.py --quick`, commit-msg checks the subject. "
+        print("Hooks on: pre-push runs `check.py --quick`, commit-msg checks the subject. "
               f"Skip once with --no-verify.")
     elif current == HOOKS:
         git("config", "--unset", "core.hooksPath")
