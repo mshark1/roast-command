@@ -34,3 +34,8 @@ header.top .tbtn,header.top .cog,header.top .snd{flex-shrink:0}
   @media (max-width:1360px){header.top:has(.ann .w,.ann .a){flex-wrap:wrap}header.top:has(.ann .w,.ann .a) .mission{order:5;width:100%;flex:none}}
   header.top .ann span{white-space:nowrap;flex-shrink:0}
 }
+/* that second header row costs height the right column's cards do not have (a food-safety note slid out of the
+   countdown card, #161): while a warning chip is showing on a tight screen, the whole page scales a little smaller */
+@media (min-width:901px) and (max-width:1360px){
+  .app:has(header.top .ann .w, header.top .ann .a){--u:min(1vw,1.62vh)}
+}

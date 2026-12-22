@@ -1479,4 +1479,15 @@ def test_pages_say_radio_silent_instead_of_lost_for_probes_that_went_quiet_with_
     page.wait_for_function("document.querySelector('#core').textContent.trim() !== ''")
     cards = page.text_content("#probes").lower()
     assert cards.count("radio silent") == 3 and "lost" not in cards
+
+
+def test_a_warning_chip_does_not_push_a_food_safety_note_out_of_the_countdown_card(browser, site):
+    """#161 review: with a wider font the chip wraps the header to a second row; the note must still be in sight."""
+    note = "NOT SAFE to serve yet: the coolest probe reads 150 F"
+    page = _open_state(browser, site, "index.html", 1280, 720, _state(prediction={"notes": [note]}), "#planLine")
+    page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
+    page.wait_for_timeout(300)
+    assert page.locator("#ann span.w").count() >= 1            # the fixture's weak probe is showing
+    page.click("#planLine")
+    assert note in page.locator("#notes .note span").all_inner_texts() and _in_sight(page, "#notes .note span")
     page.close()
