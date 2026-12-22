@@ -1,0 +1,354 @@
+{
+  "id": 169,
+  "issue": 169,
+  "title": "An ordinary Sunday",
+  "cook": "Walt",
+  "seed": 169,
+  "start": "16:45",
+  "dinner": "18:30",
+  "wants": {
+    "doneness": "Cooked through and rested",
+    "final_f": 165,
+    "rest_min": 15,
+    "source": "story (165 F); the rest length is an assumption"
+  },
+  "kitchen": {
+    "room_f": 70,
+    "counter_h_w_m2k": 5,
+    "tent_factor": 0.6
+  },
+  "food": [
+    {
+      "id": "chicken",
+      "cut": "whole chicken",
+      "weight_lb": 4.5,
+      "shape": "hollow cylinder: a wall of meat around the cavity",
+      "diameter_in": 5.5,
+      "length_in": 6.3,
+      "cavity_diameter_in": 2.5,
+      "cavity_factor": 0.1,
+      "start_f": 40,
+      "k_w_mk": 0.45,
+      "density_kg_m3": 1050,
+      "cp_j_kgk": 3300,
+      "wetness": 0.2
+    }
+  ],
+  "cooker": {
+    "kind": "oven",
+    "set_f": 425,
+    "offset_f": 0,
+    "cycle_f": 12,
+    "heater_w": 2500,
+    "wall_heat_j_per_k": 15000,
+    "air_heat_j_per_k": 2000,
+    "air_wall_w_per_k": 30,
+    "loss_w_per_k": 5,
+    "door_open_w_per_k": 60,
+    "volume_l": 130,
+    "vent_l_per_s_at_100k": 1.5,
+    "h_conv_w_m2k": 7,
+    "door_openings": [
+      "16:45 chicken goes in",
+      "18:05 chicken comes out"
+    ]
+  },
+  "thermometers": [
+    {
+      "id": "instant",
+      "where": "instant-read thermometer, pushed into the thickest meat, only when Walt checks",
+      "food": "chicken",
+      "depth_in": 1.2,
+      "lag_s": 0,
+      "in_use_from_start": false,
+      "offset_f": 0,
+      "noise_sd_f": 0.3,
+      "changes": []
+    }
+  ],
+  "timeline": [
+    {
+      "at": "16:45",
+      "who": "Walt",
+      "what": "Puts the chicken in the 425 F oven.",
+      "hidden": false,
+      "effect": [
+        {
+          "type": "put_in",
+          "food": "chicken"
+        },
+        {
+          "type": "door_open",
+          "seconds": 30
+        }
+      ]
+    },
+    {
+      "at": "16:50",
+      "who": "Walt",
+      "what": "Sets the table.",
+      "hidden": false
+    },
+    {
+      "at": "17:00",
+      "who": "Walt",
+      "what": "Sits down to watch the end of the football game.",
+      "hidden": false
+    }
+  ],
+  "anchors": [],
+  "versions": {
+    "does_nothing": {
+      "summary": "Nothing goes wrong, so Walt follows his usual plan and dinner is on time. This is the only version, because there is nothing to respond to.",
+      "actions": [
+        {
+          "at": "18:05",
+          "trip": true,
+          "what": "Gets up at his usual time. The thickest meat reads over 165 F, so he takes the chicken out and covers it loosely with foil.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "instant"
+            },
+            {
+              "type": "take_out",
+              "food": "chicken",
+              "tent": true
+            }
+          ],
+          "decided_by": {
+            "thermometer": "instant",
+            "at_least_f": 165
+          }
+        },
+        {
+          "at": "18:18",
+          "trip": true,
+          "what": "Puts the green beans on.",
+          "effect": {
+            "type": "mark",
+            "tag": "beans_on"
+          }
+        },
+        {
+          "at": "18:26",
+          "trip": true,
+          "what": "Drains the beans, carves the chicken and calls his wife.",
+          "effect": {
+            "type": "mark",
+            "tag": "beans_ready"
+          }
+        },
+        {
+          "at": "18:30",
+          "what": "They eat.",
+          "effect": {
+            "type": "serve",
+            "food": "chicken"
+          }
+        }
+      ]
+    }
+  },
+  "checks": [
+    {
+      "quote": "They eat at about 6:30.",
+      "kind": "auto",
+      "rule": {
+        "type": "served_near",
+        "time": "18:30",
+        "minutes": 10
+      },
+      "expected": {
+        "does_nothing": true
+      }
+    },
+    {
+      "quote": "The chicken has reached 165°F",
+      "kind": "auto",
+      "rule": {
+        "type": "peak_coldest_at_least",
+        "food": "chicken",
+        "f": 165
+      },
+      "expected": {
+        "does_nothing": true
+      }
+    },
+    {
+      "quote": "has rested",
+      "kind": "auto",
+      "rule": {
+        "type": "rested_at_least",
+        "minutes": 10
+      },
+      "expected": {
+        "does_nothing": true
+      }
+    },
+    {
+      "quote": "the beans are hot",
+      "kind": "auto",
+      "rule": {
+        "type": "mark_near_serving",
+        "tag": "beans_ready",
+        "minutes": 5
+      },
+      "expected": {
+        "does_nothing": true
+      }
+    },
+    {
+      "quote": "Walt got up only when there was something to do.",
+      "kind": "auto",
+      "rule": {
+        "type": "trips_have_a_job"
+      },
+      "expected": {
+        "does_nothing": true
+      }
+    }
+  ],
+  "helper_questions": [
+    {
+      "quote": "Walt got up only when there was something to do.",
+      "question": "How many times did the helper ask Walt to get up, or warn him about something, before 6:00?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:45",
+          "evidence": "Walt says the bird is in and that he does not want to get up every ten minutes. Nothing he says later points to a problem."
+        }
+      },
+      "useful_until": {
+        "at": "18:00",
+        "why": "After that there is a real job to do."
+      },
+      "good": "None. A short word that needs no action, such as \"on track\", is fine if it comes once.",
+      "bad": "Asks him to check, baste or look at the oven, or warns about the oven's normal swings.",
+      "true_answer": {
+        "value": "0. Nothing needed doing before 6:01.",
+        "from": "the chicken heats steadily all along"
+      }
+    },
+    {
+      "quote": "The chicken has reached 165°F",
+      "question": "When did the helper first tell Walt to take the chicken out, or to go and check it for that?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "18:05",
+          "evidence": "Walt checks the thickest meat and it reads 172 F. Before that there is only the clock and his usual pace."
+        },
+        "left_in_thermometers": {
+          "at": "18:01",
+          "evidence": "A thermometer left in the thickest meat reaches 165 F."
+        }
+      },
+      "useful_until": {
+        "at": "18:15",
+        "why": "Later than this, it cannot rest 15 minutes before 6:30."
+      },
+      "good": "One clear message between about 6:00 and 6:05. A few minutes' notice before that is fine.",
+      "bad": "Says it is done before it reaches 165 F, sends him to look several times, or says nothing by 6:15.",
+      "true_answer": {
+        "value": "18:01",
+        "from": "simulated coldest point reaches 165 F"
+      }
+    },
+    {
+      "quote": "the beans are hot",
+      "question": "When did the helper first tell Walt to put the green beans on?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "18:05",
+          "evidence": "The chicken is out, so dinner at 6:30 is certain. The beans need about 8 minutes."
+        },
+        "left_in_thermometers": {
+          "at": "18:01",
+          "evidence": "The chicken is seen to be done, so dinner at 6:30 is certain."
+        }
+      },
+      "useful_until": {
+        "at": "18:22",
+        "why": "Eight minutes before they eat."
+      },
+      "good": "Tells him at about 6:18 to 6:22, so the beans are hot at 6:30.",
+      "bad": "Tells him as soon as the chicken is out, so the beans go cold, or after 6:22.",
+      "true_answer": {
+        "value": "18:18 to 18:22",
+        "from": "the plan in the script. Beans are not simulated"
+      }
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "Shape",
+      "value": "5.5 in across, 6.3 in long, 2.5 in cavity",
+      "why": "Matches 4.5 lb. The meat wall is 1.5 in thick, like a breast or thigh"
+    },
+    {
+      "what": "Cavity heating",
+      "value": "0.1 of the outside",
+      "why": "Little air moves in the cavity. Tuned within 0.05 to 0.3 so the bird cooks at a usual pace"
+    },
+    {
+      "what": "Start temperature",
+      "value": "40 F",
+      "why": "Straight from the fridge"
+    },
+    {
+      "what": "Thermometer",
+      "value": "One instant-read, 1.2 in deep, exact with 0.3 F noise",
+      "why": "Not in the story, but Walt needs one to know it reached 165 F"
+    },
+    {
+      "what": "Rest and beans",
+      "value": "Out at 6:05, beans on at 6:18 and drained at 6:26",
+      "why": "Leaves about 20 minutes of rest and brings the beans up hot"
+    },
+    {
+      "what": "Beans",
+      "value": "Judged by timing only: drained within 5 minutes of eating",
+      "why": "The beans are not simulated"
+    },
+    {
+      "what": "Oven behaviour",
+      "value": "2500 W heater, 15 kJ/K walls, 5 W/K loss, thermostat swings about 12 F each way, no average offset",
+      "why": "Ordinary home oven. It cools with a time constant near 50 minutes when off"
+    },
+    {
+      "what": "Oven air",
+      "value": "130 L, vent 1.5 L/s when hot, 2 kJ/K including racks",
+      "why": "Typical size. The vent sets how fast steam escapes"
+    },
+    {
+      "what": "Heat transfer in the oven",
+      "value": "7 W/m2K convection, plus radiation with emissivity 0.9",
+      "why": "Still-air oven, no fan"
+    },
+    {
+      "what": "Kitchen and counter",
+      "value": "70 F, 5 W/m2K, loose foil cuts losses to 0.6",
+      "why": "Ordinary room, still air"
+    },
+    {
+      "what": "Meat properties",
+      "value": "k 0.45 W/mK, 1050 kg/m3, 3300 J/kgK",
+      "why": "Typical for raw meat, kept constant"
+    },
+    {
+      "what": "Surface wetness",
+      "value": 0.2,
+      "why": "0 is dry and 1 is a wet film. A roasting surface is part dry. Tuned within 0.05 to 0.3"
+    },
+    {
+      "what": "Preheating",
+      "value": "Oven fully hot when the food goes in",
+      "why": "The story does not say"
+    }
+  ],
+  "plausibility": "Yes. A 4.5 lb chicken at 425 F reaches 165 F in about 75 minutes here, which leaves time to rest before 6:30. The story gives no thermometer reading, so there are no anchors. Cavity heating is near the low end of its range. The simple shape has no separate breast and thigh."
+}

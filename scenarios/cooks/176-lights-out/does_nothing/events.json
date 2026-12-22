@@ -1,0 +1,148 @@
+[
+  {
+    "at": "13:30",
+    "who": "Ruth",
+    "what": "Puts the 6 lb rib roast in the 250 F electric oven.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "beef"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:39",
+    "who": "Ruth",
+    "what": "Checks the center of the roast.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 20
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant",
+        "minutes": 2
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:40",
+    "who": "Power company",
+    "what": "The power goes out, and the Wi-Fi with it. Ruth's phone is at 30%. The power company says \"under investigation\".",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "15:40",
+    "who": "Oven",
+    "what": "Stops heating.",
+    "hidden": false,
+    "effect": {
+      "type": "oven_off"
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "15:40",
+    "who": "Unknown",
+    "what": "From now until 4:50 the roast loses heat that physics does not explain. The cause is unknown.",
+    "hidden": true,
+    "effect": {
+      "type": "unexplained",
+      "food": "beef",
+      "thermometer": "instant",
+      "until": "16:50"
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "15:42",
+    "who": "Ruth",
+    "what": "Keeps the oven door shut and lights candles.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:25",
+    "who": "Power company",
+    "what": "The power comes back.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:25",
+    "who": "Oven",
+    "what": "Does not restart. Its clock flashes 12:00.",
+    "hidden": true,
+    "source": "timeline"
+  },
+  {
+    "at": "16:26",
+    "who": "Ruth",
+    "what": "Relieved, goes back to setting the table.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:50",
+    "who": "Ruth",
+    "what": "Checks the center of the roast. The oven clock is flashing 12:00.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 20
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "18:00",
+    "what": "Takes the roast out as planned, without checking it, and covers it loosely with foil.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "take_out",
+        "food": "beef",
+        "tent": true
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "18:02",
+    "what": "Puts the side dishes in the oven. It is cold, so they do not reheat.",
+    "source": "action"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "18:30",
+    "what": "Carves and serves at the planned time.",
+    "effect": {
+      "type": "serve",
+      "food": "beef"
+    },
+    "source": "action"
+  }
+]
