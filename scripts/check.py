@@ -5,6 +5,8 @@
     python scripts/check.py --browser    also the browser tests (needs requirements-browser.txt)
     python scripts/check.py --backtest   also the backtest, as CI runs it
     python scripts/check.py --all        everything
+    python scripts/check.py --install-hooks    run --quick before each push, and check commit subjects
+    python scripts/check.py --uninstall-hooks  undo that
 
 It compares your branch with `origin/master` (or `master`; `--base` to choose). Exit code 0 means
 nothing failed. It is plain Python so it works the same on Windows, macOS and Linux.
@@ -106,14 +108,42 @@ def ruff_cmd() -> list[str] | None:
     return None
 
 
+HOOKS = "scripts/hooks"
+
+
+def hooks(install: bool) -> int:
+    """Point git at scripts/hooks (or back). It is a setting of this clone, shared by its worktrees."""
+    try:
+        current = git("config", "--get", "core.hooksPath").strip()
+    except RuntimeError:   # not set
+        current = ""
+    if install:
+        if current and current != HOOKS:
+            print(f"core.hooksPath is already {current!r}. Not changing it; call scripts/hooks/* from your hooks.")
+            return 1
+        git("config", "core.hooksPath", HOOKS)
+        print(f"Hooks on: pre-push runs `check.py --quick`, commit-msg checks the subject. "
+              f"Skip once with --no-verify.")
+    elif current == HOOKS:
+        git("config", "--unset", "core.hooksPath")
+        print("Hooks off.")
+    else:
+        print("Hooks were not on.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--quick", action="store_true", help="ruff and repo rules only")
     ap.add_argument("--browser", action="store_true", help="also run tests/browser")
     ap.add_argument("--backtest", action="store_true", help="also run the backtest")
     ap.add_argument("--all", action="store_true", help="everything")
+    ap.add_argument("--install-hooks", action="store_true", help="run --quick before every push (opt in)")
+    ap.add_argument("--uninstall-hooks", action="store_true", help="undo --install-hooks")
     ap.add_argument("--base", help="branch to compare with (default origin/master, then master)")
     a = ap.parse_args(argv)
+    if a.install_hooks or a.uninstall_hooks:
+        return hooks(a.install_hooks)
     failed: list[str] = []
 
     base = find_base(a.base)

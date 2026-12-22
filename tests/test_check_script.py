@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -47,3 +51,17 @@ def test_long_commit_subjects_are_errors():
 def test_pinned_ruff_matches_the_lint_workflow():
     workflow = (ROOT / ".github" / "workflows" / "lint.yml").read_text(encoding="utf-8")
     assert re.search(rf"ruff=={re.escape(check.RUFF_VERSION)}\b", workflow)
+
+
+def _commit_msg(tmp_path, subject):
+    msg = tmp_path / "msg"
+    msg.write_text(subject + "\n\nbody\n", encoding="utf-8")
+    return subprocess.run(["sh", str(ROOT / "scripts" / "hooks" / "commit-msg"), str(msg)],
+                          capture_output=True, text=True).returncode
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="needs sh (Git for Windows has one)")
+def test_commit_msg_hook_limits_the_subject(tmp_path):
+    assert _commit_msg(tmp_path, "x" * 80) == 0
+    assert _commit_msg(tmp_path, "x" * 81) == 1
+    assert _commit_msg(tmp_path, "Merge branch 'master' into " + "x" * 80) == 0

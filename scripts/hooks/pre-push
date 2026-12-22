@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs the fast checks before a push (ruff and the AGENTS.md rules, a few seconds). Opt in with
+#   python scripts/check.py --install-hooks
+# Skip once with `git push --no-verify`. The full run is `python scripts/check.py --all`.
+for py in python3 python py; do
+  if command -v "$py" >/dev/null 2>&1; then exec "$py" scripts/check.py --quick; fi
+done
+echo "pre-push: Python not found, checks skipped" >&2

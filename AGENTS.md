@@ -16,7 +16,9 @@ python -m roastcmd.backtest --radio        # the backtest with radio probes (slo
 python -m roastcmd.server --demo --open    # simulated cook in the browser, no hardware
 ```
 
-`scripts/check.py` compares your branch with `master`. `--quick` is ruff and the rules only. The browser tests need
+`scripts/check.py` compares your branch with `master`. To run `--quick` before every push and have commit
+subjects checked, opt in once with `python scripts/check.py --install-hooks` (skip one with `--no-verify`).
+`--quick` is ruff and the rules only. The browser tests need
 `python -m pip install -r requirements-browser.txt` and either `python -m playwright install chromium` or
 `PW_CHANNEL=chrome` for an installed Chrome.
 
