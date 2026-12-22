@@ -10,7 +10,8 @@
 import { getOverview } from './state.js';
 import { withKey, esc, cookLabel } from './util.js';
 
-const PHONE = '(max-width: 600px)';
+const POLL_MS = 10000;      // the menu follows cooks starting and closing, like the cooks page does
+const WAIT_MS = 2500;       // how long a slow server holds the first drawing
 const FOLD = 'roastRail';
 const ICON = {
   home: '<path d="M4 11.5 12 4l8 7.5"/><path d="M6 10.5V20h12v-9.5"/><path d="M10 20v-5h4v5"/>',
@@ -23,8 +24,8 @@ const ICON = {
 };
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 const DOT = { behind: 'late', on_track: 'ok', ahead: 'ok' };
+const SAID = { behind: 'behind', on_track: 'on track', ahead: 'ahead' };   // the dot's meaning, for anyone who cannot see its colour
 
-const isPhone = () => matchMedia(PHONE).matches;
 function folded() {
   try { const v = localStorage.getItem(FOLD); if (v) return v === 'icons'; } catch (e) { /* storage blocked */ }
   return matchMedia('(max-width: 900px)').matches;
@@ -40,31 +41,41 @@ function item(id, text, icon, href, here, extra = '') {
   const cur = id === here ? ' aria-current="page"' : '';
   return `<a data-section="${esc(id)}" href="${esc(withKey(href))}" title="${esc(text)}"${cur}>${svg(icon)}<span class="t">${esc(text)}</span>${extra}</a>`;
 }
-const soon = (text, icon) => `<span class="item off" title="${text} (not built yet)" aria-disabled="true">${svg(icon)}<span class="t">${text}</span><small class="soon">SOON</small></span>`;
+const soon = (text, icon) => `<span class="item off" title="${text} (not built yet)">${svg(icon)}<span class="t">${text}</span><small class="soon" aria-hidden="true">SOON</small><span class="vh">, not built yet</span></span>`;
 
 export function mountNav(here, mount = document.body) {
+  if (document.querySelector('nav.rail')) return null;     // one menu, one "[" key
   const nav = document.createElement('nav');
   nav.className = 'rail'; nav.setAttribute('aria-label', 'Sections');
   const draw = ov => {
     const cooks = ov?.cooks || [];
-    const page = isPhone() ? 'phone.html' : './';
     const running = cooks.map(c => item('cook:' + c.cook_id, c.name || cookLabel(c.cook_id) || c.cook_id, 'cook',
-      page + '?cook=' + encodeURIComponent(c.cook_id), here, `<i class="dot ${DOT[c.status] || ''}"></i>`)).join('');
+      './?cook=' + encodeURIComponent(c.cook_id), here,
+      `<i class="dot ${DOT[c.status] || ''}" aria-hidden="true"></i>${SAID[c.status] ? `<span class="vh">, ${SAID[c.status]}</span>` : ''}`)).join('');
+    const focus = nav.contains(document.activeElement) ? (document.activeElement.dataset.section || 'fold') : null;
     nav.innerHTML =
-      `<button type="button" class="fold" aria-expanded="${!folded()}" aria-label="Collapse menu" title="Collapse or expand the menu ([)">${svg('panel')}</button><hr>` +
-      item('home', 'Home', 'home', 'cooks.html', here, cooks.length ? `<b class="badge">${cooks.length}</b>` : '') +
+      `<button type="button" class="fold" aria-expanded="${!folded()}" aria-label="Collapse menu" title="Collapse or expand the menu ([)" aria-keyshortcuts="[">${svg('panel')}</button><hr>` +
+      item('home', 'Home', 'home', 'cooks.html', here, cooks.length ? `<b class="badge" aria-hidden="true">${cooks.length}</b><span class="vh">, ${cooks.length} running</span>` : '') +
       (cooks.length ? `<div class="grp">RUNNING NOW</div>${running}<div class="grp end"></div>` : '') +
       (ov?.can_control ? item('start', 'Start a cook', 'start', 'setup.html', here) : '') +
       item('past', 'Past cooks', 'past', 'debrief.html', here) +
       `<hr class="soonrule">${soon('Record', 'record')}${soon('Probes', 'probes')}`;
     nav.querySelector('.fold').onclick = () => setFolded(!document.documentElement.classList.contains('rail-icons'));
-    setFolded(folded(), false);
+    setFolded(document.documentElement.classList.contains('rail-icons'), false);   // sync the button
+    if (focus) (nav.querySelector(focus === 'fold' ? '.fold' : `[data-section="${CSS.escape(focus)}"]`) || nav.querySelector('.fold')).focus();
   };
+  // the width is settled before anything is fetched, so the page does not slide when the menu arrives
   document.documentElement.classList.add('has-rail');
+  document.documentElement.classList.toggle('rail-icons', folded());
   mount.prepend(nav);
-  getOverview().then(draw, () => draw(null));   // the server busy or gone: the menu without Start or running cooks
+  let drawn = false;
+  const show = ov => { drawn = true; draw(ov); };
+  const poll = () => getOverview().then(show, () => { if (!drawn) show(null); });   // a failed poll keeps what was drawn
+  poll();
+  setTimeout(() => { if (!drawn) show(null); }, WAIT_MS);   // a hung server: the menu without Start or running cooks
+  setInterval(poll, POLL_MS);
   document.addEventListener('keydown', e => {
-    if (e.key !== '[' || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+    if (e.key !== '[' || e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
     setFolded(!document.documentElement.classList.contains('rail-icons'));
   });
   return nav;

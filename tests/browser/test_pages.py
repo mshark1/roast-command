@@ -1613,19 +1613,19 @@ def test_the_menu_folds_to_icons_remembers_it_and_answers_the_bracket_key(browse
     width = lambda: page.eval_on_selector("nav.rail", "n => n.getBoundingClientRect().width")   # noqa: E731
     assert width() > 150 and page.get_attribute("nav.rail .fold", "aria-expanded") == "true"
     page.click("nav.rail .fold")
-    page.wait_for_timeout(400)
+    page.wait_for_function("document.querySelector('nav.rail').getBoundingClientRect().width < 80")
     assert width() < 80 and page.get_attribute("nav.rail .fold", "aria-expanded") == "false"
     assert page.get_attribute("nav.rail .fold", "aria-label") == "Expand menu"
     assert page.eval_on_selector("main", "m => m.getBoundingClientRect().left") >= 60      # the page moved over with it
     page.reload()
     _rail(page)
-    page.wait_for_timeout(400)
+    page.wait_for_function("document.querySelector('nav.rail').getBoundingClientRect().width < 80")
     assert width() < 80                                      # remembered
     page.keyboard.press("[")
-    page.wait_for_timeout(400)
-    assert width() > 150
+    page.wait_for_function("document.querySelector('nav.rail').getBoundingClientRect().width > 150")
     page.focus("input")
     page.keyboard.type("[")                                  # typing a bracket in a field does not fold it
+    page.wait_for_timeout(300)
     assert width() > 150
     page.close()
 
@@ -1648,6 +1648,50 @@ def test_on_a_phone_the_menu_is_a_bottom_bar_that_covers_nothing(browser, site, 
     assert box[0] + box[1] >= 843 and box[2] >= 389          # along the bottom edge, full width
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
     assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).every(a => a.getBoundingClientRect().height >= 44)")
-    assert [t for t, _, _ in _rail(page) if t] and page.evaluate("getComputedStyle(document.body).paddingBottom") != "0px"   # the page leaves room
+    assert page.evaluate("getComputedStyle(document.body).paddingBottom") != "0px"   # the page leaves room
     assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 3   # Home, Start, Past cooks
+    page.close()
+
+
+def test_the_menu_follows_cooks_starting_and_closing(browser, site):
+    ov = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))
+    one = {**ov, "cooks": ov["cooks"][:1]}
+    now = {"ov": ov}
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.clock.install()
+    page.route("**/fixtures/overview.json", lambda r: r.fulfill(json=now["ov"]))
+    page.goto(f"{site}/debrief.html?fixture=1")
+    page.wait_for_selector("nav.rail a[data-section^='cook:']")
+    assert page.locator("nav.rail a[data-section^='cook:']").count() == 2 and page.inner_text("nav.rail .badge") == "2"
+    page.focus("nav.rail a[data-section='past']")
+    now["ov"] = one                                          # a cook was closed somewhere
+    page.clock.run_for(11000)
+    page.wait_for_function("document.querySelectorAll(\"nav.rail a[data-section^='cook:']\").length === 1")
+    assert page.inner_text("nav.rail .badge") == "1"
+    assert page.evaluate("document.activeElement.dataset.section") == "past"      # the redraw kept the focus
+    page.close()
+
+
+def test_an_unusual_cook_gets_a_plain_dot_a_name_and_an_encoded_link(browser, site):
+    ov = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))
+    odd = dict(ov["cooks"][0], cook_id="a b&c/<x>", name="", status="insufficient_data")
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/fixtures/overview.json", lambda r: r.fulfill(json={**ov, "cooks": [odd]}))
+    page.goto(f"{site}/setup.html?fixture=1")
+    page.wait_for_selector("nav.rail a[data-section^='cook:']")
+    a = page.locator("nav.rail a[data-section^='cook:']")
+    from urllib.parse import parse_qs, urlparse
+    assert parse_qs(urlparse(a.get_attribute("href")).query)["cook"] == ["a b&c/<x>"]    # survives the round trip
+    assert a.locator(".dot").get_attribute("class").split() == ["dot"]
+    assert a.locator(".t").inner_text().strip() != "" and page.locator("nav.rail x").count() == 0     # no markup got in
+    page.close()
+
+
+def test_the_menu_says_what_its_dots_and_badge_mean_without_colour(browser, site):
+    page, _ = _open(browser, site, "setup.html", 1280, 900)
+    _rail(page)
+    names = page.evaluate("[...document.querySelectorAll('nav.rail a')].map(a => a.textContent.replace(/\\s+/g, ' ').trim())")
+    assert any("on track" in n for n in names) and any("behind" in n for n in names)
+    assert any(n.startswith("Home") and "2 running" in n for n in names)
+    assert page.get_attribute("nav.rail .fold", "aria-keyshortcuts") == "["
     page.close()

@@ -33,8 +33,11 @@ nav.rail .dot.late{background:var(--warn,#ffb020)}
   nav.rail{top:auto;width:auto;right:0;height:62px;flex-direction:row;justify-content:space-around;gap:0;padding:4px;border-right:0;border-top:1px solid var(--line);overflow:hidden}
   nav.rail a{flex:1;flex-direction:column;justify-content:center;gap:2px;height:auto;min-height:52px;padding:4px 2px;font-size:11px}
   nav.rail .t{opacity:1!important}
-  nav.rail .fold,nav.rail hr,nav.rail .grp,nav.rail .item.off,nav.rail a[data-section^="cook:"]{display:none}
+  nav.rail .fold,nav.rail hr,nav.rail .grp,nav.rail .item.off,nav.rail a[data-section^="cook:"]{display:none}   /* the running cooks are cards on Home */
   nav.rail a[aria-current="page"]{box-shadow:inset 0 3px 0 var(--p1)}
   nav.rail .badge{left:auto;right:calc(50% - 22px);top:2px}
 }
 #pastLink{display:inline-flex;align-items:center;min-height:40px;padding:0 6px}
+.vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+@media (prefers-reduced-motion:reduce){html.has-rail body,nav.rail{transition:none}}
+@media (max-width:600px){nav.rail{padding-bottom:max(4px,env(safe-area-inset-bottom));height:calc(62px + env(safe-area-inset-bottom))}html.has-rail body{padding-bottom:calc(68px + env(safe-area-inset-bottom))}}
