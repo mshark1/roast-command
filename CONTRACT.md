@@ -24,6 +24,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `roastcmd/debrief.py`, `roastcmd/server/debrief_routes.py` | server agent | Past cooks: list, debrief computed from a saved cook, notes |
 | `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone and past cooks pages (`debrief.html`, `js/debrief.js`, `css/debrief.css`) |
 | `web/roast3d/`, `web/vendor/` | 3D agent | three.js roast viewer, animation, vendored three.js |
+| `scenarios/` | scenario agent | Simulated cooks from the stories in #162. Only `run_app.py` may import `roastcmd` ([README](scenarios/README.md)) |
 | `tests/` | each agent, `tests/test_<area>.py` | pytest |
 
 ## Key interfaces

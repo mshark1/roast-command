@@ -1,8 +1,8 @@
 """Run with: py -3.14 -m pytest tests
 
-One anchor test is expected to fail: story 176 at 16:50. It is a finding about the story, not a bug.
+Story 176 at 16:50 is marked as an expected failure. It is a finding about the story, not a bug: see `plausibility`
+in its script. The mark is strict, so the test complains if the anchor is ever met.
 """
-import json
 import math
 import sys
 from pathlib import Path
@@ -18,7 +18,10 @@ import simulate as sim  # noqa: E402
 
 SCRIPTS = sim.load_scripts()
 COOKS = [(name, version) for name, s in SCRIPTS.items() for version in s["versions"]]
-ANCHORS = [(n, v, i) for n, v in COOKS for i in range(len(SCRIPTS[n]["anchors"]))]
+KNOWN_MISS = {("176-lights-out", "16:50")}
+ANCHORS = [pytest.param(n, v, i, marks=[pytest.mark.xfail(strict=True, reason="the story's 93 F does not fit")]
+                        if (n, a["at"]) in KNOWN_MISS else [])
+           for n, v in COOKS for i, a in enumerate(SCRIPTS[n]["anchors"])]
 _cache = {}
 
 
