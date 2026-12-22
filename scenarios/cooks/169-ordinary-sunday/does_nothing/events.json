@@ -1,0 +1,95 @@
+[
+  {
+    "at": "16:45",
+    "who": "Walt",
+    "what": "Puts the chicken in the 425 F oven.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "chicken"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "16:50",
+    "who": "Walt",
+    "what": "Sets the table.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "17:00",
+    "who": "Walt",
+    "what": "Sits down to watch the end of the football game.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "who": "Walt",
+    "hidden": false,
+    "at": "18:05",
+    "trip": true,
+    "what": "Gets up at his usual time. The thickest meat reads over 165 F, so he takes the chicken out and covers it loosely with foil.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      },
+      {
+        "type": "take_out",
+        "food": "chicken",
+        "tent": true
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "at_least_f": 165
+    },
+    "source": "action"
+  },
+  {
+    "who": "Walt",
+    "hidden": false,
+    "at": "18:18",
+    "trip": true,
+    "what": "Puts the green beans on.",
+    "effect": {
+      "type": "mark",
+      "tag": "beans_on"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Walt",
+    "hidden": false,
+    "at": "18:26",
+    "trip": true,
+    "what": "Drains the beans, carves the chicken and calls his wife.",
+    "effect": {
+      "type": "mark",
+      "tag": "beans_ready"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Walt",
+    "hidden": false,
+    "at": "18:30",
+    "what": "They eat.",
+    "effect": {
+      "type": "serve",
+      "food": "chicken"
+    },
+    "source": "action"
+  }
+]
