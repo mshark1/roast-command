@@ -4,6 +4,8 @@
     py -3.14 scenarios/prepare.py new --redo 163     # the same, to correct a finished story
     py -3.14 scenarios/prepare.py collect FOLDER     # copies the new cooks into this checkout
 
+A story is named by the number its file starts with, or by the whole file name without `.md`.
+
 The folder is outside the repo and holds only files that do not mention the app. That is the point: see PROCESS.md.
 """
 from __future__ import annotations
@@ -13,13 +15,12 @@ import hashlib
 import json
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = "mshark1/roast-command"
 SHARED = ("BRIEF.md", "FORMAT.md", "NOTES.md", "simulate.py")
 FOLDERS = ("stories", "scripts", "cooks", "tests")
 LEAK = re.compile(r"roast.?command|roastcmd|run_app|\bthe app\b|\ban app\b", re.IGNORECASE)
@@ -38,15 +39,28 @@ def leaks(folder: Path) -> list[str]:
     return [name for name, data in text_files(folder).items() if LEAK.search(data.decode("utf-8", "replace"))]
 
 
-def slug(title: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", title.removeprefix("Scenario:").lower().replace("'", "")).strip("-")
+def find(story: str) -> str:
+    """The full name of a story, from its number or its name."""
+    names = [p.stem for p in (HERE / "stories").glob("*.md")]
+    found = [n for n in names if n == story or (story.isdigit() and n.startswith(f"{story}-"))]
+    if len(found) != 1:
+        raise ValueError(f"{len(found) or 'no'} stories in scenarios/stories/ are called {story!r}")
+    return found[0]
 
 
-def copy_shared(folder: Path) -> None:
+def has_script(name: str) -> bool:
+    return (HERE / "scripts" / f"{name}.json").exists()
+
+
+def copy_shared(folder: Path, chosen: Sequence[str] = ()) -> None:
+    """Copy what the agent needs. It works on every story without a script, so of those it gets only the chosen ones."""
     for name in SHARED:
         shutil.copy(HERE / name, folder / name)
     for name in FOLDERS:
         shutil.copytree(HERE / name, folder / name, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+    for story in (folder / "stories").glob("*.md"):
+        if not has_script(story.stem) and story.stem not in chosen:
+            story.unlink()
 
 
 def content(root: Path) -> dict[str, bytes]:
@@ -58,26 +72,21 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def record_start(folder: Path, redo: list[int]) -> None:
+def record_start(folder: Path, redo: list[str]) -> None:
     """Remember what the agent was given, so `collect` can tell its changes from anyone else's."""
     start = {"redo": redo, "files": {k: digest(v) for k, v in content(folder).items()}}
     (folder / START).write_text(json.dumps(start, indent=1), encoding="utf-8")
 
 
-def new(issues: list[int], redo: list[int]) -> Path:
-    for n in issues + redo:
-        if bool(list((HERE / "stories").glob(f"{n}-*.md"))) != (n in redo):
-            sys.exit(f"#{n} is " + ("not here yet: leave out --redo" if n in redo else "already here: use --redo to correct it"))
+def new(stories: list[str], redo: list[str]) -> Path:
+    stories, redo = [find(s) for s in stories], [find(s) for s in redo]
+    for name in stories + redo:
+        if has_script(name) != (name in redo):
+            raise ValueError(f"{name} " + ("has no script yet: leave out --redo" if name in redo
+                                           else "already has a script: use --redo to correct it"))
     folder = Path(tempfile.mkdtemp(prefix="cooks-"))
     try:
-        copy_shared(folder)
-        for n in issues:
-            shown = subprocess.run(["gh", "issue", "view", str(n), "-R", REPO, "--json", "title,body"], check=True,
-                                   capture_output=True, encoding="utf-8")
-            story = json.loads(shown.stdout)
-            body = story["body"].replace("\r\n", "\n").strip()
-            (folder / "stories" / f"{n}-{slug(story['title'])}.md").write_text(
-                f"# {story['title']}\n\n{body}\n", encoding="utf-8", newline="\n")
+        copy_shared(folder, stories)
         found = leaks(folder)
         if found:
             raise ValueError(f"these files mention the app: {', '.join(found)}")
@@ -97,7 +106,7 @@ def collect(folder: Path, here: Path = HERE) -> list[str]:
         """An existing story, or one of the rules, that this agent was not asked to correct."""
         if k in ("BRIEF.md", "FORMAT.md") or k.startswith("stories/"):
             return True
-        return k.startswith(("scripts/", "cooks/")) and int(k.split("/")[1].split("-")[0]) not in start["redo"]
+        return k.startswith(("scripts/", "cooks/")) and k.split("/")[1].removesuffix(".json") not in start["redo"]
 
     problems = [f"{k} was deleted" for k in given if k not in theirs]
     changed = []
@@ -123,17 +132,17 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Set up a clean folder for new cooks, and copy the result back.")
     sub = ap.add_subparsers(dest="what", required=True)
     n = sub.add_parser("new")
-    n.add_argument("issues", type=int, nargs="*", help="stories to add")
-    n.add_argument("--redo", type=int, nargs="+", default=[], help="finished stories to correct")
+    n.add_argument("stories", nargs="*", help="stories to add")
+    n.add_argument("--redo", nargs="+", default=[], help="finished stories to correct")
     sub.add_parser("collect").add_argument("folder", type=Path)
     args = ap.parse_args()
     try:
         if args.what == "collect":
             print("\n".join(collect(args.folder)) or "nothing new")
             return
-        if not args.issues and not args.redo:
+        if not args.stories and not args.redo:
             ap.error("name at least one story")
-        folder = new(args.issues, args.redo)
+        folder = new(args.stories, args.redo)
     except ValueError as e:
         sys.exit(str(e))
     prompt = "Read BRIEF.md and do what it says."

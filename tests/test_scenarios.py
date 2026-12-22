@@ -5,6 +5,7 @@ read in the report (`python -m scenarios.run_app`).
 """
 import ast
 import copy
+import re
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,8 @@ from scenarios import prepare, run_app
 from scenarios import simulate as sim
 
 SCRIPTS = sim.load_scripts()
+FOLDER = Path(sim.__file__).parent
+STORIES = sorted((FOLDER / "stories").glob("*.md"))
 COOKS = [(n, v) for n, s in SCRIPTS.items() if "not_run" not in run_app.setup(n) for v in s["versions"]]
 
 
@@ -73,7 +76,7 @@ def test_collect_copies_nothing_if_a_finished_cook_changed(folders):
 
 def test_collect_allows_a_named_correction(folders):
     here, there = folders
-    prepare.record_start(there, [176])
+    prepare.record_start(there, ["176-lights-out"])
     (there / OLD).write_text("changed", encoding="utf-8")
     assert prepare.collect(there, here) == [OLD]
     (there / "scripts/168-suspicious-reading.json").write_text("changed", encoding="utf-8")
@@ -97,11 +100,68 @@ def test_collect_reports_deleted_files(folders):
         prepare.collect(there, here)
 
 
-@pytest.mark.parametrize("title,name", [("Scenario: Lights out", "lights-out"),
-                                        ("Scenario: The number that doesn't make sense",
-                                         "the-number-that-doesnt-make-sense")])
-def test_slug(title, name):
-    assert prepare.slug(title) == name
+@pytest.fixture
+def checkout(tmp_path, monkeypatch):
+    """A checkout with one finished story, 176, and three without a script. One of those has no number."""
+    here = tmp_path / "checkout"
+    here.mkdir()
+    prepare.copy_shared(here)
+    for name in ("901-first", "902-second", "no-number"):
+        (here / f"stories/{name}.md").write_text("a story", encoding="utf-8")
+    monkeypatch.setattr(prepare, "HERE", here)
+    monkeypatch.setattr(prepare.tempfile, "tempdir", str(tmp_path))
+    return here
+
+
+def test_the_agent_gets_only_the_chosen_stories_and_the_finished_ones(checkout):
+    folder = prepare.new(["901", "no-number"], [])
+    assert {p.stem for p in (folder / "stories").glob("*.md")} == {*SCRIPTS, "901-first", "no-number"}
+
+
+def test_a_story_without_a_number_can_be_made_and_corrected(checkout):
+    script = "scripts/no-number.json"
+    folder = prepare.new(["no-number"], [])
+    (folder / script).write_text("{}", encoding="utf-8")
+    assert prepare.collect(folder, checkout) == [script]
+    folder = prepare.new([], ["no-number"])
+    (folder / script).write_text("corrected", encoding="utf-8")
+    assert prepare.collect(folder, checkout) == [script]
+
+
+@pytest.mark.parametrize("stories,redo,why", [(["176"], [], "already has a script"), ([], ["901"], "no script yet"),
+                                              (["90"], [], "no stories"), (["lights"], [], "no stories")])
+def test_new_refuses_the_wrong_story(checkout, stories, redo, why):
+    with pytest.raises(ValueError, match=why):
+        prepare.new(stories, redo)
+
+
+@pytest.mark.parametrize("path", STORIES, ids=lambda p: p.stem)
+def test_every_story_follows_the_template_and_is_in_the_table(path):
+    text = path.read_text(encoding="utf-8")
+    assert not prepare.LEAK.search(text)
+    title = re.match(r"# Scenario: (.+)\n", text)[1]
+    fields = dict(re.findall(r"^- \*\*(\w+):\*\* (.+)$", text, re.MULTILINE))
+    assert list(fields) == ["Skill", "Complexity", "Events", "Food", "Cooker", "Themes"]
+    assert fields["Skill"] in ("first-timer", "occasional", "confident", "expert")
+    events = int(fields["Events"])
+    assert fields["Complexity"] == ("simple" if events < 2 else "moderate" if events < 4 else "complex")
+    assert "\n## Story\n" in text and "\n## Good outcome\n" in text
+
+    rows = [line for line in (FOLDER / "README.md").read_text(encoding="utf-8").splitlines()
+            if f"](stories/{path.name})" in line]
+    assert len(rows) == 1
+    cells = [c.strip() for c in rows[0].strip("|").split("|")]
+    number = re.match(r"\d+-", path.name)
+    assert cells[0] == f"[{number[0][:-1] + ' ' if number else ''}{title}](stories/{path.name})"
+    assert cells[1:6] == [fields[k] for k in ("Skill", "Complexity", "Food", "Cooker", "Themes")]
+    status = ("Judged" if (FOLDER / "results" / path.name).exists() else
+              "Cook made" if path.stem in SCRIPTS else "Not started")
+    assert cells[6].startswith(status)
+
+
+def test_the_table_lists_no_missing_stories():
+    listed = re.findall(r"\]\(stories/([^)]+)\)", (FOLDER / "README.md").read_text(encoding="utf-8"))
+    assert sorted(listed) == [p.name for p in STORIES]
 
 
 @pytest.mark.parametrize("name,version", COOKS)
