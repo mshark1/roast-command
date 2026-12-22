@@ -12,7 +12,8 @@ For each new story, make:
    `tests/test_simulate.py` already run on every script.
 
 Rules:
-- Do not change existing stories, scripts, cooks, `FORMAT.md` or this brief.
+- You may be told to correct a finished story. Then change that story's script and cooks, and nothing else.
+- Otherwise do not change existing stories, scripts, cooks, `FORMAT.md` or this brief.
 - Change `simulate.py` only if a story needs something it cannot do. Then existing cooks must stay the same
   to the last byte, and the physics gets a test and a line or two in `NOTES.md`. Findings about a story go in
   that script's `plausibility`, not in `NOTES.md`.

@@ -176,21 +176,23 @@ def test_hidden_shape_starts_and_ends_at_zero_and_averages_one():
 
 
 @pytest.mark.parametrize("name,version", COOKS)
-def test_only_story_176_is_unexplained_and_it_says_so(name, version):
+def test_a_cook_with_an_unexplained_effect_says_so(name, version):
     _, events, led, result = cook(name, version)
-    if name != LIGHTS_OUT:
-        assert "unexplained" not in result and not any(led["unexplained"].values())
-        return
-    effect, = result["unexplained"]
-    assert effect["cause"] == "unknown"
-    assert effect["heat_added_kj"] < 0
-    assert effect["physics_alone_reads_f"] > 102
-    # The total over the whole cook is the total up to the reading, so it really stops there.
-    assert led["unexplained"]["beef"] / 1000 == pytest.approx(effect["heat_added_kj"], abs=0.1)
-    text = SCRIPTS[name]["plausibility"]
-    assert f"{-effect['heat_added_kj']:.0f} kJ" in text and f"{effect['physics_alone_reads_f']:.0f} F" in text
     marked = [e for e in events if any(x["type"] == "unexplained" for x in sim.effects_of(e))]
-    assert marked and all(e["hidden"] for e in marked)
+    effects = result.get("unexplained", [])
+    assert len(effects) == len(marked) and all(e["hidden"] for e in marked)
+    text = SCRIPTS[name]["plausibility"]
+    for effect in effects:
+        assert effect["cause"] == "unknown"
+        assert f"{abs(effect['heat_added_kj']):.0f} kJ" in text and f"{effect['physics_alone_reads_f']:.0f} F" in text
+    for food, joules in led["unexplained"].items():
+        # The total over the whole cook is the total up to the readings, so each effect really stops there.
+        assert joules / 1000 == pytest.approx(sum(e["heat_added_kj"] for e in effects if e["food"] == food), abs=0.1)
+
+
+def test_story_176_needs_an_unexplained_loss():
+    effect, = cook(LIGHTS_OUT, "does_nothing")[3]["unexplained"]
+    assert effect["heat_added_kj"] < 0 and effect["physics_alone_reads_f"] > 102
 
 
 def test_unexplained_loss_leaves_believable_food():
@@ -295,7 +297,7 @@ def test_output_is_repeatable_and_current(name, version, tmp_path):
 
 
 def test_noise_follows_the_seed_and_never_touches_the_food():
-    name, version = COOKS[0]
+    name, version = "168-suspicious-reading", "does_nothing"
     a, b, c = (sim.simulate(SCRIPTS[name], version, noise_f=2.0, seed=s)[0] for s in (1, 1, 2))
     assert a == b
     assert [r["probe_reads_f"] for r in a] != [r["probe_reads_f"] for r in c]

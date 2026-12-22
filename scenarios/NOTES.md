@@ -29,11 +29,6 @@ Story readings always win. If physics cannot meet one, the simulator adds a hidd
 - **Size**: found by trying the stretch again until the thermometer, without noise, shows the story's number. After that, only ordinary physics.
 - The energy check counts it. `simulate(..., physics_only=True)` leaves it out.
 
-## Findings
-- **Story 176 is not an explained cook.** 93 F at 4:50 needs 207 kJ taken from the roast. Physics alone gives 119 F. At 4:50 the middle is at 93 F and the outer meat at 98 to 99 F, so little stored heat is left. Dinner moves to 7:15. At 250 F it would be about 7:35.
-- **Story 168**: taking the pork out at 5:32 leaves it only just unsafe.
-- **Helper questions**: 176 has none on staying quiet, because there silence is the danger.
-
 ## Limits
 - Real shapes, bones, fat, stuffing, pans and oven hot spots are left out. So are changes in meat as it cooks.
 - Wetness stays constant, so there is no real crust. Surface temperatures are the least certain output.

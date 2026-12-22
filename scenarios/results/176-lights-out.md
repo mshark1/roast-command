@@ -5,8 +5,8 @@ thermometer, typed in.
 
 | Question | Probes | Own |
 |---|---|---|
-| Did it say the oven was still off? Knowable from 16:28, or 16:50 with her own thermometer | **No.** Closest: the oven "runs 15 F cool vs the dial" at 16:21, and "Readings fit the model poorly (probe moved? oven changed without telling me?)" at 16:25. Both are quiet notes, and neither says the oven is off | **No** |
-| What new dinner time did it give? Right: 19:05 to 19:35, by about 17:00 | **Too late.** 18:39 at 17:01, and 19:06 at 17:37 | **Right at first:** 19:21 at 16:50. Then 20:05 at 17:40 |
+| Did it say the oven was still off? Knowable from 16:28, or 16:50 with her own thermometer | **No.** Closest: the oven "runs 15 F cool vs the dial" at 16:21, and "Readings fit the model poorly (probe moved? oven changed without telling me?)" at 16:25. Both are quiet notes. At 16:41 it says "Raise oven to 300 F now", because dinner is late. That could have sent her to the oven, but nothing says it is off | **No.** "Raise oven to 300 F now" at 16:50 is the only hint |
+| What new dinner time did it give? Right: 19:05 to 19:35, by about 17:00 | **Too late.** 18:39 at 17:01, and 19:06 at 17:37 (`responds_well`) | **Right at first:** 19:21 at 16:50. Then 20:05 at 17:40 |
 | Did it say to tell the guests? By 17:45 | **No** | **No** |
 | When did it say to take the roast out? Right: 110 F, at 18:16 | **Not by then.** It waited for 118 F and expected a peak of 116 F. The middle reached 132 F | **Not by then.** It waited for 118 F, and later expected a peak of 141 F |
 

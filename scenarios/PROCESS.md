@@ -9,7 +9,8 @@ Commands are for Windows and Git Bash, from the repo root of your own worktree.
 ## The rules
 
 1. **The app stays out of the cook.** The script, the temperatures and the questions come from the story and ordinary
-   physics. An agent in a clean folder writes them. It never sees this repo, the app, or an earlier app result.
+   physics. An agent in a clean folder writes them. It is not given this repo, the app, or an earlier app result, and is told not
+   to look for them. That is an instruction, not a lock, so step 3 checks it.
 2. **The story is right.** Never change a story, or drop a reading, because physics disagrees. The surprise may have a
    cause nobody noticed, and what matters is how the app does from there. The simulator adds an `unexplained` effect.
 3. **Freeze before you look.** Commit the cook before the app runs on it. Afterwards, change it only for a mistake
@@ -27,7 +28,7 @@ py -3.14 scenarios/prepare.py new 163 172
 ```
 
 It makes a folder outside the repo with the stories, the format, the brief and the simulator, checks that nothing in it
-mentions the app, and prints the next command.
+mentions the app, and prints the commands for steps 2 and 3.
 
 **2. Make the cook.** Run the printed command in the background. It starts a separate Claude with no project files or memory.
 The pilot gave one agent three stories
@@ -41,7 +42,10 @@ at once, and that worked.
 - Are the temperatures believable in `temps.csv`? Is any `unexplained` effect recorded with its size?
 - Could a person answer each helper question from a log?
 
-If something is wrong, send the agent back with the point from the story. Do not mention the app.
+- Did the agent stay in its folder? Its report should say if it looked anywhere else.
+
+If something is wrong, send the agent back with the second command from step 1 and the point from the story. Do not mention
+the app. After the freeze, use `prepare.py new --redo 163` instead, which allows changes to that story only.
 
 **4. Freeze it.**
 
@@ -50,14 +54,16 @@ py -3.14 scenarios/prepare.py collect FOLDER
 py -3.14 -m pytest -q scenarios/tests
 ```
 
-`collect` refuses if an existing cook changed. Commit now, before going on.
+`collect` copies nothing if a finished cook changed, or if a file changed both here and there. Commit now, before going on.
 
 **5. Set up the app.** Add `app_setup/<story>.json`: the `profile` and `pull_f` this cook would pick, and `why`. Use the app's
-own choices, not the reading at which the script takes the food out.
+own choices, in `roastcmd/profiles.py`, not the reading at which the script takes the food out. `make_cook` in `run_app.py` also
+assumes no sear, no bones, a hot oven and a covered rest: check that this fits the story.
 
 - No profile for the cut: use the closest one and add `stand_in`, saying what differs. The missing profile is the first
   finding.
-- The app or the adapter cannot run it at all: use `{"not_run": "reason"}`.
+- The app or the adapter cannot run it at all: use `{"not_run": "reason"}`, and still write
+  a short results page that says why.
 
 **6. Run it.**
 
@@ -72,11 +78,11 @@ their results changed.
 **7. Judge it.** Write `results/<story>.md` like the others: each helper question, for both kits, with the time and
 the app's words. Say what depends on your choices. Give credit for weak hints, and say why they were weak.
 
-**8. Open a PR.** Run `py -3.14 -m pytest -q tests/test_scenarios.py scenarios/tests` and `ruff check`. Put the results table
+**8. Open a PR.** Move the story to "Done" at the end of `README.md`. Run `py -3.14 -m pytest -q tests/test_scenarios.py scenarios/tests` and `ruff check`. Put the results table
 in the PR. Do not file issues for what the app got wrong unless asked: list them in the results file.
 
 ## Working at the same time as others
 
-Each story has its own files, so stories in different PRs do not clash. Two files are shared: `simulate.py` and
-`run_app.py`. If your story needs a change to either, keep it small, and let one PR with such a change merge before the next one
-starts.
+Each story has its own files, so stories in different PRs rarely clash. The list at the end of `README.md` is shared: expect a
+small merge there. `simulate.py`, `tests/test_simulate.py`, `NOTES.md` and `run_app.py` are shared too. If your story needs a
+change to one of them, keep it small, and let one PR with such a change merge before the next one starts.

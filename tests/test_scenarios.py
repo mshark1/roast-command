@@ -39,20 +39,62 @@ def test_the_files_an_agent_gets_do_not_mention_the_app(tmp_path):
     assert prepare.leaks(tmp_path) == ["NOTES.md"]
 
 
-def test_collect_takes_new_cooks_and_refuses_changes_to_old_ones(tmp_path):
+@pytest.fixture
+def folders(tmp_path):
+    """A checkout and a clean folder made from it."""
     here, there = tmp_path / "here", tmp_path / "there"
     for folder in (here, there):
         folder.mkdir()
         prepare.copy_shared(folder)
-    (there / "scripts" / "1-new.json").write_text("{}", encoding="utf-8")
+    prepare.record_start(there, [])
+    return here, there
+
+
+OLD = "cooks/176-lights-out/does_nothing/temps.csv"
+
+
+def test_collect_takes_new_cooks_and_leaves_other_peoples_alone(folders):
+    here, there = folders
+    (there / "scripts/1-new.json").write_text("{}", encoding="utf-8")
+    (here / "stories/2-other.md").write_text("someone else's", encoding="utf-8")
     assert prepare.collect(there, here) == ["scripts/1-new.json"]
-    assert (here / "scripts" / "1-new.json").exists()
-    old = there / "cooks" / "176-lights-out" / "does_nothing" / "temps.csv"
-    old.write_text("changed", encoding="utf-8")
-    (there / "scripts" / "2-new.json").write_text("{}", encoding="utf-8")
-    with pytest.raises(ValueError, match="temps.csv"):
+    assert (here / "scripts/1-new.json").exists() and (here / "stories/2-other.md").exists()
+    assert prepare.collect(there, here) == []
+
+
+def test_collect_copies_nothing_if_a_finished_cook_changed(folders):
+    here, there = folders
+    (there / "scripts/1-new.json").write_text("{}", encoding="utf-8")
+    (there / OLD).write_text("changed", encoding="utf-8")
+    with pytest.raises(ValueError, match="temps.csv is finished"):
         prepare.collect(there, here)
-    assert not (here / "scripts" / "2-new.json").exists()
+    assert not (here / "scripts/1-new.json").exists()
+
+
+def test_collect_allows_a_named_correction(folders):
+    here, there = folders
+    prepare.record_start(there, [176])
+    (there / OLD).write_text("changed", encoding="utf-8")
+    assert prepare.collect(there, here) == [OLD]
+    (there / "scripts/168-suspicious-reading.json").write_text("changed", encoding="utf-8")
+    with pytest.raises(ValueError, match="168"):
+        prepare.collect(there, here)
+
+
+@pytest.mark.parametrize("name,why", [("simulate.py", "merge it by hand"), ("NOTES.md", "merge it by hand")])
+def test_collect_does_not_overwrite_a_change_made_here(folders, name, why):
+    for folder in folders:
+        (folder / name).write_text(f"changed in {folder.name}", encoding="utf-8")
+    here, there = folders
+    with pytest.raises(ValueError, match=why):
+        prepare.collect(there, here)
+
+
+def test_collect_reports_deleted_files(folders):
+    here, there = folders
+    (there / OLD).unlink()
+    with pytest.raises(ValueError, match="was deleted"):
+        prepare.collect(there, here)
 
 
 @pytest.mark.parametrize("title,name", [("Scenario: Lights out", "lights-out"),

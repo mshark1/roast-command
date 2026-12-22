@@ -139,10 +139,11 @@ def run(name: str, version: str, kit: str, every: int = 1) -> dict:
     entries, reads = app_entries(events), looks(script, events)
     leave_in = [k[:-len("_reads_f")] for k in rows[0] if k.endswith("_reads_f") and rows[0][k] != ""]
     food = script["food"][0]["id"]
-    # The middle: the point that is coldest an hour in, while the oven is steady in every story. Not the coldest
+    # The middle: the point that is coldest an hour in, while the oven is still steady (check that for a new story). Not the coldest
     # point at each minute: once the oven is off or the meat rests, that is a corner, not the middle.
     fields = ledger["fields"][food]
-    middle = np.unravel_index(int(fields[60].argmin()), fields[60].shape)
+    hour = min(60, len(fields) - 1)
+    middle = np.unravel_index(int(fields[hour].argmin()), fields[hour].shape)
     log: list[dict] = []
     sent = 0
 
@@ -208,8 +209,8 @@ def run(name: str, version: str, kit: str, every: int = 1) -> dict:
             for x in log:
                 if "true_f" not in x:
                     x.update(true_f=round(float(fields[row["minute"]][middle]), 1), oven_f=row["cooker_true_f"])
-    return {"story": name, "title": script["title"], "stand_in": setup(name).get("stand_in"), "version": version, "kit": kit, "readings": sent,
-            "questions": script["helper_questions"], "log": log}
+    return {"story": name, "title": script["title"], "stand_in": setup(name).get("stand_in"), "version": version,
+            "kit": kit, "readings": sent, "questions": script["helper_questions"], "log": log}
 
 
 def markdown(r: dict) -> str:

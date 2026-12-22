@@ -12,7 +12,7 @@ kitchen, the food and the people, and nothing else.
 | `wants` | Doneness the cook wants, in their words, plus a final temperature in F and its source (story or assumption) |
 | `food` | List: `id`, `cut`, `weight_lb`, dimensions in inches, `start_f`, simplifying shape |
 | `cooker` | Kind, set temperature, and how it really behaves (offset, cycling, heat loss, door openings) |
-| `thermometers` | List: `id`, where it is (food id and depth, or air), error, and the times it moves or fails. Only ones the story gives the cook or that the cook must have |
+| `thermometers` | List: `id`, where it is (food id and depth), error, and the times it moves or fails. Only ones the story gives the cook or that the cook must have |
 | `timeline` | List of `at`, `who`, `what`, `hidden`, and an optional machine-readable `effect`. `hidden: true` means the cook does not know it at that time. Only what happens in every version. An `unexplained` effect goes here too: see below |
 | `anchors` | Temperatures the story states: `at`, `thermometer`, `reads_f`, `tolerance_f`, `quote` |
 | `versions` | `does_nothing` and `responds_well`: each has a one-line `summary` and a list of `actions` (`at`, `what`, optional `effect`) |
@@ -41,6 +41,8 @@ What an `effect` can be: one, or a list. Anything else the story needs has to be
 | `thermometer_off` | `thermometer` | |
 | `mark` | `tag`; `dinner` if dinner moves | Something the cook knows, decides or says, for a check to find. Use `dinner` (`HH:MM`) every time the cook accepts a new dinner time, also when a guest asks for it |
 | `unexplained` | `food`, `thermometer`, `until` | See below |
+
+A thermometer in the cooker's air is not there yet either: `simulate.py` needs one in a food.
 
 An action the cook takes because of a reading also has `decided_by`: a `thermometer`, and `at_least_f` or `below_f`.
 
