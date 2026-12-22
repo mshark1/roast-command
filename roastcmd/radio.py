@@ -196,6 +196,11 @@ class _RawByDay:
             self._f, self._day = None, None
 
 
+# No packet at all for this long while a cook expects probes: the receiver is the likely cause, not the probes.
+# Less than a probe's own 3 min stale limit (engine.STALE_AFTER), so this notice comes before the per-probe ones.
+SILENT_AFTER_S = 150.0
+
+
 class RadioService:
     """One rtl_433 with the probe map and the relinker. Readings go to `on_reading`; notices
     (relinks, a stopped radio) to `notice`. `folder` is `data/radio/` (raw log); None keeps none."""
@@ -214,6 +219,8 @@ class RadioService:
         self.running = False
         self.started: datetime | None = None
         self.last_packet: datetime | None = None
+        self.silent_since: datetime | None = None   # last_packet when the radio went silent; None = not silent
+        self._wd_at_packet = 0   # source.watchdog_restarts when the last packet came
         self._stop = threading.Event()
         self._starting = threading.Lock()  # one rtl_433 per dongle, however many callers start it
 
@@ -340,10 +347,12 @@ class RadioService:
 
         def deliver(r: Reading) -> None:
             self.last_packet = r.t
+            self._wd_at_packet = getattr(self.source, "watchdog_restarts", 0)
             on_reading(r)
 
         self.source = Source(pm, exe=self.exe, args=args, relinker=relinker, max_restarts=self._max_restarts)
         self.started = self.now()
+        self.silent_since = None
         self._stop.clear()
         self.source.start(deliver)
         self.running = True
@@ -360,6 +369,26 @@ class RadioService:
                     on_watch()
                 except Exception:  # a dropout check must not stop the watch
                     pass
+
+    def check_silence(self, expected: bool) -> None:
+        """Say once when no packet at all has come for SILENT_AFTER_S, and once when they return.
+        `expected`: a cook is waiting on probes. rtl_433 prints nothing when no probe is on, so a radio
+        that never heard a packet this run, or one nobody is waiting on, says nothing."""
+        if not self.running or self.last_packet is None or self.started is None or self.last_packet < self.started:
+            return
+        if self.silent_since is not None:
+            if self.last_packet > self.silent_since:
+                self.silent_since = None
+                self.notice("The radio hears probes again.", "info")
+            return
+        age = (self.now() - self.last_packet).total_seconds()
+        if expected and age > SILENT_AFTER_S:
+            self.silent_since = self.last_packet
+            restarted = getattr(self.source, "watchdog_restarts", 0) - self._wd_at_packet
+            self.notice(f"The radio has heard nothing for {max(1, round(age / 60))} min. "
+                        + (f"rtl_433 hung and was restarted {restarted} time{'s' if restarted != 1 else ''}, and still hears nothing. "
+                           if restarted else "")
+                        + "Check the USB receiver, or that a probe is on.", "warn")
 
     def check(self) -> bool:
         """Crash check. Returns False once the radio has stopped (and says so once)."""

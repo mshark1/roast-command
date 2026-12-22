@@ -646,3 +646,66 @@ def test_the_radio_answers_no_and_says_so(tmp_path):
     rs.running = False
     with pytest.raises(LookupError, match="radio is off"):
         rs.answer_relink(True, new_id="3002")
+
+
+# ------------------------------------------------------------ the radio itself goes silent (#144)
+def _silent_radio(told):
+    from roastcmd.radio import RadioService
+    clock = {"t": datetime(2030, 1, 1, 12, 0, tzinfo=datetime.now().astimezone().tzinfo)}
+
+    class Clock:
+        def now(self):
+            return clock["t"]
+    rs = RadioService("rtl_433", "unused.json", clock=Clock(), notice=lambda text, level, **kw: told.append((text, level)))
+    rs.running, rs.started = True, clock["t"]
+    return rs, clock
+
+
+def test_radio_with_no_packet_at_all_says_so_once_then_says_it_is_back():
+    told = []
+    rs, clock = _silent_radio(told)
+    t0 = clock["t"]
+    rs.last_packet = t0                                   # the last thing heard
+    clock["t"] = t0 + timedelta(seconds=100)
+    rs.check_silence(True)
+    assert told == [] and rs.silent_since is None         # not long enough yet
+    clock["t"] = t0 + timedelta(seconds=200)
+    rs.check_silence(True); rs.check_silence(True)        # checked again: still one notice
+    assert len(told) == 1 and told[0][1] == "warn"
+    assert "heard nothing for 3 min" in told[0][0] and "USB receiver" in told[0][0]
+    assert rs.silent_since == t0
+    rs.last_packet = t0 + timedelta(seconds=210)          # packets are back
+    rs.check_silence(True); rs.check_silence(True)
+    assert [t[0] for t in told[1:]] == ["The radio hears probes again."] and rs.silent_since is None
+
+
+def test_a_probe_going_quiet_while_the_others_report_is_not_a_silent_radio():
+    told = []
+    rs, clock = _silent_radio(told)
+    t0 = clock["t"]
+    for s in range(0, 600, 30):                           # one probe keeps reporting; the radio's last packet is recent
+        clock["t"] = t0 + timedelta(seconds=s)
+        rs.last_packet = clock["t"]
+        rs.check_silence(True)
+    assert told == [] and rs.silent_since is None
+
+
+def test_a_radio_nobody_waits_on_or_that_never_heard_a_packet_stays_quiet():
+    told = []
+    rs, clock = _silent_radio(told)
+    clock["t"] += timedelta(minutes=30)
+    rs.check_silence(True)                                # never heard anything this run: no probe may be on
+    rs.last_packet = rs.started + timedelta(seconds=5)
+    rs.check_silence(False)                               # heard something, but no cook holds a probe
+    assert told == [] and rs.silent_since is None
+
+
+def test_the_silence_notice_says_when_the_watchdog_restarted_rtl_433():
+    told = []
+    rs, clock = _silent_radio(told)
+    t0 = clock["t"]
+    rs.source = type("S", (), {"watchdog_restarts": 2})()
+    rs.last_packet, rs._wd_at_packet = t0, 0
+    clock["t"] = t0 + timedelta(seconds=200)
+    rs.check_silence(True)
+    assert "restarted 2 times" in told[0][0]

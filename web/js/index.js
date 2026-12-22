@@ -56,10 +56,10 @@ function renderAnn() {
   out.push(conn === 'live' ? ['ok', 'LINK'] : conn === 'fixture' ? ['i', PLAY ? 'REPLAY' : 'FIXTURE'] : conn === 'lost' ? ['a', 'LINK LOST'] : ['', 'LINK …']);
   if (st) {
     const r = st.radio || {};
-    out.push(!r.enabled ? ['', 'RADIO OFF'] : r.running ? ['ok', 'RF 433'] : ['a', 'RADIO STOP']);
+    out.push(!r.enabled ? ['', 'RADIO OFF'] : r.running ? (r.silent_since ? ['a', 'RADIO SILENT'] : ['ok', 'RF 433']) : ['a', 'RADIO STOP']);
     // the same words as the phone (linkStatus): a weak, not heard or old typed-in probe shows here too
     const links = (st.probes || []).map(p => linkStatus(st, p, V.now(), V.series[p.probe_id]).state);
-    const bad = [['lost', 'PROBE LOST'], ['none', 'PROBE NOT HEARD'], ['weak', 'PROBE WEAK'], ['old', 'TYPED IN OLD']]
+    const bad = [['radio', 'PROBE RADIO SILENT'], ['lost', 'PROBE LOST'], ['none', 'PROBE NOT HEARD'], ['weak', 'PROBE WEAK'], ['old', 'TYPED IN OLD']]
       .map(([k, w]) => [w, links.filter(x => x === k).length]).find(x => x[1]);
     out.push(bad ? ['w', bad[0] + ' ×' + bad[1]] : ['ok', 'PROBES']);
     const cooking = ['low_roast', 'rest', 'sear_preheat', 'sear'].includes(st.phase);

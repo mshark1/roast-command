@@ -335,6 +335,10 @@ class Hub:
     def _check_probes(self) -> None:
         for s in self.sessions:
             s.check_probes()
+        if self.radio is not None:
+            with self._mx:
+                waiting = any(self.assignments.probes_of(c) for c in self._active_others())
+            self.radio.check_silence(waiting)
 
     def _refresh_probes(self, cid: str) -> None:
         """Tell a cook which radio probes it holds now."""
@@ -535,6 +539,7 @@ class Hub:
         r = self.radio
         return {"enabled": r is not None, "running": bool(r and r.running),
                 "gain": r.gain if r else None, "last_packet": r.last_packet if r else None,
+                "silent_since": r.silent_since if r else None,
                 "relink": self._questions(cook_id)}
 
     def _questions(self, cook_id: str | None) -> list[dict[str, Any]]:

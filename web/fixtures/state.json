@@ -454,6 +454,7 @@
   "running": true,
   "gain": 30,
   "last_packet": "2026-12-24T16:12:00-08:00",
+  "silent_since": null,
   "relink": []
  },
  "peak_temp_f": null,
