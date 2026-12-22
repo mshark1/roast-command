@@ -30,7 +30,8 @@
   "convection": false,
   "cold_start": true,
   "rest_uncovered": true,
-  "profile": "prime-rib-cold-start"
+  "profile": "prime-rib-cold-start",
+  "serve_temp_f": null
  },
  "profile": {
   "id": "prime-rib-cold-start",

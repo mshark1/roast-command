@@ -14,6 +14,9 @@ Event conventions (all expressible with models.PhaseEvent):
 Pull time / core_forecast refer to the temperature at the fitted position of the coolest
 meat probe (what the cook will actually see hit the pull temp); with one well-placed probe
 this is the roast center. profile is the fitted radial profile right now.
+
+A plan with a serving temperature (CookPlan.serve_temp_f): predict() also updates plan.pull_temp_f, on every
+call until the pull. It is never locked, because a late oven change moves the rise in the rest a lot.
 """
 from __future__ import annotations
 
@@ -27,8 +30,7 @@ from .fit import NFIX, PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C, Fitter, FitResult, 
 from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
 from .oven import OvenSchedule, air_series, oven_check
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, two_spots
-from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in,
-                      roast_geometry, simulate, temp_at)
+from .physics import (IN, c2f, default_params, depth_profile, f2c, gray_band_in, roast_geometry, simulate, temp_at)
 
 DT = 60.0
 HORIZON_MIN = 14 * 60
@@ -124,13 +126,13 @@ class CookEngine:
 
     def rest_rising(self, now: datetime) -> bool:
         """True while a roast that was pulled and not seared may still be rising in the rest: up to the
-        end of the model's rest curve (planner.REST_CURVE_EXTRA_MIN past rest_min). Marking a cook done early must
+        end of the model's rest curve (planner.REST_CURVE_EXTRA_MIN past the rest). Marking a cook done early must
         not freeze its expected peak."""
         pull = self.phase_start(Phase.REST) or self.phase_start(Phase.SEAR_PREHEAT)
         sear = self.phase_start(Phase.SEAR)
         if pull is None or (sear is not None and sear <= now):
             return False
-        return now < pull + timedelta(minutes=self.plan.rest_min + planner.REST_CURVE_EXTRA_MIN)
+        return now < pull + timedelta(minutes=planner.rest_minutes(self.plan) + planner.REST_CURVE_EXTRA_MIN)
 
     def schedule(self, t_in: datetime) -> OvenSchedule:
         sps: list[tuple[datetime, float]] = []
@@ -170,12 +172,18 @@ class CookEngine:
         plan, roast = self.plan, self.roast
         meat = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t <= now]
         start_f = meat[-1].temp_f if meat else roast.start_temp_f
+        serve = planner.serve_target_f(plan, roast.cut)
+        if serve is not None:
+            plan.pull_temp_f = round(planner.prior_pull_temp_f(roast, plan, plan.low_oven_f, start_f), 1)
         q = planner.prior_cook_minutes(roast, plan, plan.low_oven_f, start_f)
         notes = [f"Not in the oven yet. Uncalibrated estimate at {plan.low_oven_f:.0f} F "
                  f"({planner.oven_start_text(plan)}): "
                  f"{_hm(q[1])} (80% range {_hm(q[0])}-{_hm(q[2])}) from start temp "
                  f"{(start_f if start_f is not None else 38):.0f} F.",
                  oven_check(plan, self.readings, now)[1]]
+        if serve is not None:
+            notes.append(f"Pull at about {plan.pull_temp_f:.0f} F to serve at about {serve:.0f} F. "
+                         "This is worked out again all through the cook." + self._low_pull_text())
         pull = now + timedelta(minutes=q[1])
         rec = None
         tgt = planner.target_pull_time(plan)
@@ -262,15 +270,29 @@ class CookEngine:
         air = fc.air_c if air_c is None else air_c
         return p, simulate(p, theta[2], air + theta[3], DT)
 
-    def _crossing_min(self, fld: np.ndarray, rho: float, now_step: float) -> float | None:
-        """Minutes after now when temp at rho first reaches pull temp (searching from now)."""
-        s = temp_at(fld, rho)
-        i0 = int(np.floor(now_step))
-        grid = np.arange(len(s), dtype=float)
-        tc = first_crossing(grid[i0:], s[i0:], f2c(self.plan.pull_temp_f))
-        if tc is None:
-            return None
-        return max(0.0, (tc - now_step) * DT / 60.0)
+    def _crossing(self, p, fld: np.ndarray, rho: float, now_step: float) -> tuple[float | None, float]:
+        """(minutes after now when the spot at rho can be pulled, pull temp F), searching from now."""
+        tc, pull_f = planner.pull_step(p, fld, rho, self.plan, self.roast.cut, int(np.floor(now_step)))
+        return None if tc is None else max(0.0, (tc - now_step) * DT / 60.0), pull_f
+
+    def _low_pull_text(self) -> str:
+        """For a serving temperature whose pull is below what a typed pull temp may be: when it is safe to eat."""
+        safe, fixed = safe_temp_f(self.roast.cut), fixed_carryover_f(self.roast.cut)
+        if safe is None or fixed is None or self.plan.pull_temp_f + fixed >= safe:
+            return ""
+        return (f" That pull is under {safe - fixed:.0f} F, so don't carve until the coolest probe has read "
+                f"{safe:.0f} F in the rest.")
+
+    def _derived_pull_f(self, fc: _Forecast, p, fld: np.ndarray, at_crossing_f: float,
+                        coolest: Reading | None) -> float:
+        """The pull temp for a serving temperature: the one at the forecast pull, until the coolest probe gets
+        there. From then on it is the one for a pull right now, at that probe's own spot."""
+        if coolest is None:
+            return round(at_crossing_f, 1)
+        i = int(min(len(fld) - 1, round(fc.now_step)))
+        rho = dict(zip(fc.fit.probe_ids, fc.fit.rho())).get(coolest.probe_id, fc.rho_pull)
+        now_f = round(float(planner.pull_temps_f(p, fld[i:i + 1], float(rho), self.plan, self.roast.cut)[0]), 1)
+        return now_f if coolest.temp_f >= min(now_f, at_crossing_f) else round(at_crossing_f, 1)
 
     def _outcome_fn(self, fc: _Forecast, now: datetime, median_shift_min: float):
         cache: dict[float, planner.SetpointOutcome] = {}
@@ -282,7 +304,7 @@ class CookEngine:
             sched = fc.sched.with_future_setpoint(now, sp)
             air_f, _ = air_series(sched, len(fc.air_c), DT)
             p, fld = self._simulate(fc, fc.fit.theta, f2c(air_f))
-            m = self._crossing_min(fld, fc.rho_pull, fc.now_step)
+            m, _ = self._crossing(p, fld, fc.rho_pull, fc.now_step)
             if m is None:
                 o = planner.SetpointOutcome(sp, None, 0.0)
             else:
@@ -309,10 +331,10 @@ class CookEngine:
         for i, th in enumerate(thetas):
             p, fld = self._simulate(fc, th)
             rho_i = float(np.clip(th[NFIX:], 0, 0.75).min()) if len(th) > NFIX else 0.0
-            m = self._crossing_min(fld, rho_i, fc.now_step)
+            m, pull_f = self._crossing(p, fld, rho_i, fc.now_step)
             cross.append(np.nan if m is None else m)
             if i == 0:
-                map_fld, map_p = fld, p
+                map_fld, map_p, map_pull_f = fld, p, pull_f
         cross = np.array(cross)
         horizon = HORIZON_MIN
         never = np.isnan(cross)
@@ -333,8 +355,11 @@ class CookEngine:
                 latest[r.probe_id] = r
         latest, silent = self._split_silent(latest)
         pull_now = False
+        serve = planner.serve_target_f(plan, self.roast.cut)
+        coolest = min(latest.values(), key=lambda r: r.temp_f, default=None)
+        if serve is not None:
+            plan.pull_temp_f = self._derived_pull_f(fc, map_p, map_fld, map_pull_f, coolest)
         if latest:
-            coolest = min(latest.values(), key=lambda r: r.temp_f)
             if coolest.temp_f >= plan.pull_temp_f:
                 pull_now = True
                 p10 = p50 = p90 = 0.0
@@ -390,10 +415,25 @@ class CookEngine:
 
         # carryover from the MAP state at pull
         i_pull = int(min(len(map_fld) - 1, round(fc.now_step + map_min * 60 / DT)))
-        co, co_peak, co_t = planner.carryover_f(map_p, map_fld[i_pull], fc.rho_pull, plan.rest_min,
+        rest_min = plan.rest_min if serve is None else planner.rest_minutes(plan)
+        co, co_peak, co_t = planner.carryover_f(map_p, map_fld[i_pull], fc.rho_pull, rest_min,
                                                 uncovered=plan.rest_uncovered)
         fixed = fixed_carryover_f(self.roast.cut)
-        if fixed is None:
+        if serve is not None:
+            counted = float(planner.counted_rise_f(self.roast.cut, co))
+            held = (plan.pull_temp_f <= planner.min_pull_f(self.roast.cut)
+                    and plan.pull_temp_f + counted > serve + 0.5)
+            if not held:
+                counted = serve - plan.pull_temp_f
+            text = (f"Pull at about {plan.pull_temp_f:.0f} F to serve at about {serve:.0f} F: counts on "
+                    f"+{counted:.0f} F in the {rest_min:.0f} min rest.")
+            if held:
+                text += f" The pull is never set below {plan.pull_temp_f:.0f} F, so it may be served hotter."
+            if fixed is not None:
+                text += " A cautious guess, not a prediction: go by the probe."
+            notes.append(text + self._low_pull_text())
+            co = counted
+        elif fixed is None:
             notes.append(f"Expected carryover: +{co:.0f} F by the end of a {plan.rest_min:.0f} min "
                          f"{'uncovered ' if plan.rest_uncovered else ''}rest "
                          f"(peak +{co_peak:.0f} F ~{co_t:.0f} min after pull).")
@@ -402,7 +442,10 @@ class CookEngine:
             notes.append(f"Count on about +{co:.0f} F while it rests (rule of thumb, not a prediction). "
                          "Go by the probe.")
         safe = safe_temp_f(self.roast.cut)
-        if safe is not None and fixed is not None and plan.pull_temp_f + fixed < safe:
+        if serve is not None:  # its pull is below this check's limit by design: at least Cut.serve_min_pull_f
+            if safe is not None and serve < safe:   # refused when entered (limits.check_serve_temp)
+                notes.append(f"NOT SAFE: serving at {serve:.0f} F. It must reach {safe:.0f} F.")
+        elif safe is not None and fixed is not None and plan.pull_temp_f + fixed < safe:
             notes.append(f"NOT SAFE: pulling at {plan.pull_temp_f:.0f} F may never reach {safe:.0f} F. "
                          f"Raise the pull temp to at least {safe - fixed:.0f} F.")
 
@@ -571,7 +614,8 @@ class CookEngine:
             fc = eng._build(pull)
             p, fld = eng._simulate(fc, fc.fit.theta)
             at_pull, rho = fld[round(fc.now_step)], fc.rho_pull
-            rise = planner.rest_rise_f(p, at_pull, rho, self.plan.rest_min, uncovered=self.plan.rest_uncovered)
+            rise = planner.rest_rise_f(p, at_pull, rho, planner.rest_minutes(self.plan),
+                                       uncovered=self.plan.rest_uncovered)
             pid = fc.fit.probe_ids[int(np.argmin(fc.fit.rho()))]
             self._peak_cache = key, (pid, float(c2f(temp_at(at_pull[None, :], rho)[0])), rise)
         return self._peak_cache[1]

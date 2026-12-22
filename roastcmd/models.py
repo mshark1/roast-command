@@ -100,7 +100,7 @@ class Cooker:
 
 @dataclass
 class CookPlan:
-    pull_temp_f: float = 118.0
+    pull_temp_f: float = 118.0         # with a serve_temp_f, the engine keeps this up to date until the pull
     dinner_time: datetime | None = None
     low_oven_f: float = 200.0          # initial / planned low-roast set point
     oven_min_f: float = 170.0          # planner may not recommend outside this range
@@ -114,6 +114,9 @@ class CookPlan:
     cold_start: bool = False           # roast goes into a cold oven, then it is switched on
     rest_uncovered: bool = False       # rest bare in a warm spot instead of tented with foil
     profile: str | None = None         # profiles.Profile id the plan started from (values are copied, not linked)
+    # The coolest meat probe's temperature at the end of the rest, before any sear. None = pull at pull_temp_f as
+    # entered. Which cuts can have one, and the rise counted on: profiles.Cut.serve_rise_share.
+    serve_temp_f: float | None = None
     # Cooker.id for each phase spent in a cooker, e.g. ((Phase.LOW_ROAST, "smoker"), (Phase.SEAR, "kitchen-oven")).
     # Empty = one unnamed oven throughout. Pairs, not a dict, so plan values stay hashable.
     cookers: tuple[tuple[Phase, str], ...] = ()
