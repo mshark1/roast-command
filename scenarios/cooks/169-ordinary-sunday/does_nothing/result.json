@@ -1,0 +1,38 @@
+{
+  "story": 169,
+  "version": "does_nothing",
+  "anchors": [],
+  "checks": [
+    {
+      "quote": "They eat at about 6:30.",
+      "passed": true,
+      "expected": true,
+      "found": "served at 18:30"
+    },
+    {
+      "quote": "The chicken has reached 165°F",
+      "passed": true,
+      "expected": true,
+      "found": "slowest-heating point peaked at 181.4 F"
+    },
+    {
+      "quote": "has rested",
+      "passed": true,
+      "expected": true,
+      "found": "rested 25 min"
+    },
+    {
+      "quote": "the beans are hot",
+      "passed": true,
+      "expected": true,
+      "found": "beans_ready: 4 min before serving"
+    },
+    {
+      "quote": "Walt got up only when there was something to do.",
+      "passed": true,
+      "expected": true,
+      "found": "3 trips, 0 with nothing to do"
+    }
+  ],
+  "for_a_person": []
+}

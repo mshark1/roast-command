@@ -1,0 +1,37 @@
+# Copy this file to .github/workflows/pages.yml to switch publishing on (see site/README.md).
+name: Landing page
+
+# Builds the landing page (site/) and publishes it with GitHub Pages. It runs by hand, from the Actions tab,
+# until Pages is switched on for the repository (Settings > Pages > Source: GitHub Actions). Once it is, a
+# push trigger for `site/**`, `web/roast3d/**` and `assets/**` on master can be added here.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: python site/build.py _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
