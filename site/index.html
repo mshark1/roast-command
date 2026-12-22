@@ -7,7 +7,6 @@
 <meta name="description" content="Roast Command predicts when your roast will reach its pull temperature, plans back from dinner time and reads wireless ThermoPro probes. Open source, runs on your own computer, no account and no cloud.">
 <meta property="og:title" content="Roast Command">
 <meta property="og:description" content="Open-source cook-time predictor and command center for roasts. Runs on your own computer.">
-<meta property="og:image" content="screens/index-live.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%23000%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%279%27 fill=%27none%27 stroke=%27%2326ffe6%27 stroke-width=%272.5%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%273%27 fill=%27%2326ffe6%27/%3E%3C/svg%3E">
 <link rel="stylesheet" href="site.css">
 </head>
@@ -48,7 +47,7 @@
   <p class="sec-lead">Each cut has its own 3D model, cut open to show the heat moving in. Drag to rotate, pick a cut, and slide the cook forward. The colors are the thermal map the dashboard draws from your probes.</p>
   <div class="viewer-wrap">
     <div id="cuts" role="tablist" aria-label="Choose a cut"></div>
-    <div id="view" aria-label="Interactive 3D roast. Drag to rotate."></div>
+    <div id="view" role="tabpanel" aria-label="Interactive 3D roast. Drag to rotate."></div>
     <div id="hud" aria-live="off"></div>
     <div class="legend"><div class="bar" id="lbar"></div><div class="ticks" id="lticks"></div></div>
     <noscript><p class="nojs">The 3D view needs JavaScript and WebGL. The screenshots below show the same thing.</p></noscript>

@@ -27,15 +27,17 @@ function cook(cut, t) {
     return { phase: t < 0.8 ? 'low_roast' : t < 0.97 ? 'rest' : 'done', core, surf, probe2: core + 4,
       profile: Array.from({ length: 21 }, (_, i) => [i / 20, +at(i / 20).toFixed(1)]) };
   }
-  const pork = cut.pull >= 140, SKIN = PULL + (pork ? 45 : 52);
+  // the carryover through the rest and sear: pork ends about 155 to 165 F after a 140 F pull (profiles.py)
+  const pork = cut.pull >= 140, SKIN = PULL + (pork ? 45 : 52), rise = pork ? 20 : 9;
+  const searEnd = SKIN - 45 + 150 * (1 - Math.exp(-4));
   let phase, core, surf, n;
   if (t < 0.72) { const s = t / 0.72; phase = 'low_roast';
     core = 38 + (PULL - 38) * Math.pow(s, 1.25); surf = 38 + (SKIN - 38) * (1 - Math.exp(-s * 5)); n = 5 - 3.4 * s; }
   else if (t < 0.84) { const r = (t - 0.72) / 0.12; phase = 'rest';
-    core = PULL + 6 * r; surf = SKIN - 45 * r; n = 1.6 - 0.4 * r; }
+    core = PULL + 0.67 * rise * r; surf = SKIN - 45 * r; n = 1.6 - 0.4 * r; }
   else if (t < 0.97) { const r = (t - 0.84) / 0.13; phase = 'sear';
-    core = PULL + 6 + 2 * r; surf = SKIN - 45 + 300 * (1 - Math.exp(-r * 4)); n = 8; }
-  else { phase = 'done'; core = PULL + 9; surf = PULL + 32; n = 2; }
+    core = PULL + 0.67 * rise + 0.33 * rise * r; surf = SKIN - 45 + 150 * (1 - Math.exp(-r * 4)); n = 8; }
+  else { const r = (t - 0.97) / 0.03; phase = 'done'; core = PULL + rise; surf = searEnd - 40 * r; n = 2; }
   const at = f => core + (surf - core) * Math.pow(1 - f, n);
   return { phase, core, surf, probe2: at(0.55), profile: Array.from({ length: 21 }, (_, i) => [i / 20, +at(i / 20).toFixed(1)]) };
 }
@@ -62,7 +64,8 @@ function push() {
   });
   const mins = Math.round(t * 330);
   $('tl').textContent = `T+${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`;
-  $('hud').textContent = `PHASE ${c.phase.toUpperCase()}  CORE ${Math.round(c.core)}°F  SURFACE ${Math.round(c.surf)}°F  PULL ${current.pull}°F`;
+  const word = current.id === 'chicken' && c.phase === 'low_roast' ? 'roast' : c.phase;   // a chicken has no low roast
+  $('hud').textContent = `PHASE ${word.toUpperCase()}  CORE ${Math.round(c.core)}°F  SURFACE ${Math.round(c.surf)}°F  PULL ${current.pull}°F`;
 }
 
 async function show(cut) {
@@ -93,7 +96,7 @@ const tabs = $('cuts');
 tabs.setAttribute('role', 'tablist');
 for (const cut of CUTS) {
   const b = document.createElement('button');
-  b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.id = cut.id;
+  b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'view'); b.dataset.id = cut.id;
   b.textContent = cut.name;
   if (cut.experimental) { const s = document.createElement('span'); s.className = 'tag'; s.textContent = 'experimental'; b.append(s); }
   b.onclick = () => show(cut);
@@ -113,7 +116,7 @@ $('t').addEventListener('input', push);
 for (const b of document.querySelectorAll('.copy')) {
   b.onclick = async () => {
     try { await navigator.clipboard.writeText($(b.dataset.copy).textContent); b.textContent = 'Copied'; }
-    catch { b.textContent = 'Press Ctrl+C'; }
+    catch { b.textContent = 'Select and copy'; }
     setTimeout(() => { b.textContent = 'Copy'; }, 1800);
   };
 }
