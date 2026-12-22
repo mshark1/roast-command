@@ -140,10 +140,11 @@ def run(name: str, version: str, kit: str, every: int = 1) -> dict:
     entries, reads = app_entries(events), looks(script, events)
     leave_in = [k[:-len("_reads_f")] for k in rows[0] if k.endswith("_reads_f") and rows[0][k] != ""]
     food = script["food"][0]["id"]
-    # The middle: the point that is coldest an hour in, while the oven is still steady (check that for a new story). Not the coldest
+    put_in = next(sim.to_minutes(t) for t, what, _ in entries if what == "in") - sim.to_minutes(script["start"])
+    # The middle: the point that is coldest an hour after it goes in, while the oven is still steady (check that for a new story). Not the coldest
     # point at each minute: once the oven is off or the meat rests, that is a corner, not the middle.
     fields = ledger["fields"][food]
-    hour = min(60, len(fields) - 1)
+    hour = min(put_in + 60, len(fields) - 1)
     middle = np.unravel_index(int(fields[hour].argmin()), fields[hour].shape)
     log: list[dict] = []
     sent = 0
@@ -161,7 +162,7 @@ def run(name: str, version: str, kit: str, every: int = 1) -> dict:
         seen, last_action, last_pull = set(), None, None
         for row in rows:
             clock.t = at(row["time"])
-            if kit == "app":
+            if kit == "app" and row["minute"] >= put_in:  # the probes go in with the food
                 for i in leave_in:
                     if row[f"{i}_reads_f"] != "":
                         s.ingest_reading(Reading(clock.t, i, ProbeRole.MEAT, float(row[f"{i}_reads_f"]),
