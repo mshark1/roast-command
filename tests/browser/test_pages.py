@@ -1237,6 +1237,16 @@ def test_dashboard_offers_to_set_a_missing_dinner_time(browser, site):
     page.close()
 
 
+def test_phone_says_target_not_set_without_a_dinner_time(browser, site):
+    # #140: the phone showed "Target --" where the dashboard says "not set"
+    page = _open_state(browser, site, "phone.html", 390, 844, _state(plan={"dinner_time": None}), "#plan")
+    assert "Target not set" in page.inner_text("#steps") and "Target --" not in page.inner_text("body")
+    page.close()
+    page = _open_state(browser, site, "phone.html", 390, 844, _state(), "#plan")   # with a dinner time it is unchanged
+    assert "Target 7:00 PM" in page.inner_text("#steps")
+    page.close()
+
+
 def test_dashboard_does_not_ask_for_another_cook(browser, site):
     page = _dashboard_after_start(browser, site, _state(), "some-other-cook")
     page.wait_for_timeout(500)
