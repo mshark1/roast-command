@@ -483,8 +483,8 @@ def test_header_keeps_warning_chips_whole(browser, site, w, wide_font):
         page.wait_for_timeout(300)
     page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"a\">RADIO STOP</span><span class=\"w\">PROBE STALE ×1</span><span class=\"w\">DATA STALE</span>')")
     chips = page.locator("#ann span.w, #ann span.a")
-    assert chips.count() == 3
-    for i in range(3):
+    assert chips.count() == 4          # the fixture's own weak probe (PROBE WEAK ×1, #110) and the three above
+    for i in range(4):
         chip = chips.nth(i)
         assert chip.is_visible()
         assert chip.evaluate("e => e.scrollWidth <= e.clientWidth"), chip.inner_text()
@@ -1430,6 +1430,43 @@ def test_depth_figures_keep_the_fitted_radius_after_the_pull(browser, site):
     held = page.inner_text("#figs")
     page.close()
     assert held.replace("LAST MODEL", "").split() == live.split(), (live, held)
+
+
+# ------------------------------------------------- the dashboard says what the phone says about a probe (#110)
+def test_dashboard_probe_chip_and_log_use_the_phone_words(browser, site):
+    def chip(**changes):
+        st = _state()
+        for p in st["probes"]:
+            p["signal"]["snr_db"] = 20.0       # the fixture has one weak probe (6 dB); this test sets its own
+        st["probes"][0].update(changes)
+        page = browser.new_page(viewport={"width": 1512, "height": 860}, timezone_id="America/Los_Angeles")
+        page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
+        page.goto(f"{site}/index.html?fixture=1")
+        page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+        text = page.inner_text("#ann")
+        log = page.inner_text("#log") if page.query_selector("#log") else page.inner_text("body")
+        page.close()
+        return text, log
+
+    ok, log = chip()
+    assert "PROBES" in ok and "PROBE " not in ok.replace("PROBES", "") and "connected" in log
+    weak, log = chip(signal={"scale": "dbfs", "rssi_db": -12.0, "snr_db": 4.0, "noise_db": -16.0})
+    assert "PROBE WEAK ×1" in weak and "weak" in log        # the old chip said all fine here
+    lost, log = chip(stale=True)
+    assert "PROBE LOST ×1" in lost and "lost" in log
+    typed, log = chip(source="manual", stale=True)           # a typed-in reading is not "stale" after 3 min
+    assert "PROBE LOST" not in typed and "typed in" in log
+
+
+def test_a_warning_chip_does_not_push_a_food_safety_note_out_of_the_countdown_card(browser, site):
+    """#161 review: with a wider font the chip wraps the header to a second row; the note must still be in sight."""
+    note = "NOT SAFE to serve yet: the coolest probe reads 150 F"
+    page = _open_state(browser, site, "index.html", 1280, 720, _state(prediction={"notes": [note]}), "#planLine")
+    page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
+    page.wait_for_timeout(300)
+    assert page.locator("#ann span.w").count() >= 1            # the fixture's weak probe is showing
+    page.click("#planLine")
+    assert note in page.locator("#notes .note span").all_inner_texts() and _in_sight(page, "#notes .note span")
 
 
 def test_confirm_box_is_a_dialog_that_holds_and_returns_focus(browser, site):
