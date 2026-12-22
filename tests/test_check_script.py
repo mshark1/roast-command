@@ -65,3 +65,15 @@ def test_commit_msg_hook_limits_the_subject(tmp_path):
     assert _commit_msg(tmp_path, "x" * 80) == 0
     assert _commit_msg(tmp_path, "x" * 81) == 1
     assert _commit_msg(tmp_path, "Merge branch 'master' into " + "x" * 80) == 0
+
+
+def test_an_untracked_file_in_data_is_not_a_commit_but_can_complete_a_pair():
+    assert check.rules(set(), untracked={"data/analysis.csv"}) == []
+    assert _errors(["data/probes.json"])                      # tracked: it is in the change
+    assert not check.rules({"docs/VIEW_STATE.md"}, untracked={"web/fixtures/state.json"})
+
+
+def test_merge_and_revert_subjects_are_not_checked_like_the_hook():
+    long_merge = "Merge remote-tracking branch 'origin/master' into " + "x" * 60
+    assert check.subjects([long_merge, 'Revert "' + "x" * 80 + '"']) == []
+    assert len(check.subjects(["Add " + "x" * 80])) == 1

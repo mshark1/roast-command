@@ -25,6 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RUFF_VERSION = "0.17.8"          # keep equal to .github/workflows/lint.yml (a test checks)
 MAX_SUBJECT = 80
+UNCHECKED_SUBJECTS = ("Merge ", "Revert ")   # git writes these; the commit-msg hook skips them too
 
 # AGENTS.md: "Engine changes need numbers" (the heat model, fitter and planner).
 ENGINE_FILES = ("roastcmd/physics.py", "roastcmd/fit.py", "roastcmd/planner.py", "roastcmd/engine.py")
@@ -36,9 +37,16 @@ class Finding:
     text: str
 
 
-def rules(files: set[str]) -> list[Finding]:
-    """The AGENTS.md rules a list of changed paths (repo-relative, with /) can break."""
+def rules(files: set[str], untracked: set[str] = frozenset()) -> list[Finding]:
+    """The AGENTS.md rules a list of changed paths (repo-relative, with /) can break.
+
+    `files` are committed, staged or modified tracked files. `untracked` are files git does not track: they
+    can complete a pair (a new fixture) but are never "committed", so the data/ rule ignores them.
+    """
     out: list[Finding] = []
+    files = set(files)
+    local = sorted(f for f in files if f.startswith("data/") and f != "data/cooks/.gitkeep")
+    files |= set(untracked)
     if "roastcmd/models.py" in files and "CONTRACT.md" not in files:
         out.append(Finding("error", "roastcmd/models.py changed but CONTRACT.md did not. "
                                     "models.py is the shared contract; update both."))
@@ -48,7 +56,6 @@ def rules(files: set[str]) -> list[Finding]:
     vendored = sorted(f for f in files if f.startswith("web/vendor/") and f != "web/vendor/README.md")
     if vendored:
         out.append(Finding("error", "web/vendor/ is vendored three.js and is not edited: " + ", ".join(vendored)))
-    local = sorted(f for f in files if f.startswith("data/") and f != "data/cooks/.gitkeep")
     if local:
         out.append(Finding("error", "data/ is local and is never committed: " + ", ".join(local)))
     hit = [f for f in ENGINE_FILES if f in files]
@@ -64,7 +71,7 @@ def rules(files: set[str]) -> list[Finding]:
 def subjects(lines: list[str]) -> list[Finding]:
     """Commit subjects over the limit. (Imperative mood is for the reviewer.)"""
     return [Finding("error", f"commit subject is {len(s)} characters, the limit is {MAX_SUBJECT}: {s}")
-            for s in lines if len(s) > MAX_SUBJECT]
+            for s in lines if len(s) > MAX_SUBJECT and not s.startswith(UNCHECKED_SUBJECTS)]
 
 
 def git(*args: str) -> str:
@@ -84,12 +91,12 @@ def find_base(wanted: str | None) -> str | None:
     return None
 
 
-def changed_files(base: str) -> set[str]:
-    """Paths changed since the branch left `base`: committed, uncommitted and new."""
+def changed_files(base: str) -> tuple[set[str], set[str]]:
+    """(tracked, untracked): paths changed since the branch left `base`, and new files git does not track."""
     fork = git("merge-base", base, "HEAD").strip()
-    names = git("diff", "--name-only", fork).splitlines() + \
-        git("ls-files", "--others", "--exclude-standard").splitlines()
-    return {n.strip() for n in names if n.strip()}
+    tracked = git("diff", "--name-only", fork).splitlines()
+    untracked = git("ls-files", "--others", "--exclude-standard").splitlines()
+    return {n.strip() for n in tracked if n.strip()}, {n.strip() for n in untracked if n.strip()}
 
 
 def run(title: str, cmd: list[str], env: dict[str, str] | None = None) -> bool:
@@ -151,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         print("No origin/master or master to compare with: skipping the repo rules.")
     else:
         print(f"== Repo rules (changes since {base})")
-        findings = rules(changed_files(base)) + subjects(git("log", "--format=%s", f"{base}..HEAD").splitlines())
+        findings = rules(*changed_files(base)) + subjects(git("log", "--format=%s", f"{base}..HEAD").splitlines())
         for f in findings:
             print(f"   {f.level.upper()}: {f.text}")
         if not findings:

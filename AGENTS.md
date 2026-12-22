@@ -59,11 +59,14 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 
 ## Reviewing and merging
 
-- Every PR gets a review from the other maintainer (`CODEOWNERS` asks for it). `master` has no branch
-  protection, so GitHub will let you merge without one: this rule is by agreement.
+- Every PR gets a review from the other maintainer (`CODEOWNERS` asks for it). `master` is protected: it
+  takes a pull request with one approval and the four checks (lint, Windows, Ubuntu, browser), and a new
+  push cancels earlier approvals.
 - Merge only when the other maintainer's account has approved the current head (a push after an approval
   makes it stale), CI is green and GitHub says the PR is clean. Your own approval of your own PR does not
-  count, and neither does an agent's approval that its maintainer has not seen.
+  count, and neither does an agent's approval that its maintainer has not seen. One exception: once a
+  maintainer has seen the first review of a PR, their agent may approve the follow-up fixes without showing
+  them again. First reviews and requests for changes still go to the maintainer first.
 - An agent merges only a PR its maintainer has told it to merge.
 - When reviewing, fetch the head, merge `master` into a scratch worktree and run `python scripts/check.py --all`
   there. Check the PR's claims rather than trusting its description, and say what you did not run.
