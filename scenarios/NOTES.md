@@ -7,8 +7,11 @@ Run `py -3.14 simulate.py` for every cook, and `py -3.14 -m pytest tests` for th
 - **Surface**: convection, radiation from the oven walls, and evaporation. Evaporation follows the vapour pressure of water at the surface, times a wetness between 0 and 1.
 - **Oven**: heavy walls and light air, a thermostat that cycles, and heat lost to the room and through the open door. Steam builds up inside and leaves by a vent. This matters when the oven is off and shut.
 - **Counter**: 70 F still air. Loose foil cuts losses.
+- **Before cooking**: food with `"starts_in": "fridge"` stays at its start temperature until it goes in the oven. A cooker with `"starts_off": true` starts at room temperature and unlit, until `oven_on`. Without these, food starts on the counter and the oven starts hot.
 - **Thermometers** show the temperature at their tip, plus lag, error, seeded noise and rounding to 1 F. Actions with `decided_by` are tested against the display, not the true temperature.
 - **Safety and doneness** use the slowest-heating point: every part of the meat must reach the target at some time. The `coldest` column is the coldest point at that minute. During a rest that is often a corner that was cooked long before, so it can fall while the middle still rises.
+- **Warm when served**: the rule `coldest_at_serving_at_least` compares the coldest point at the minute of serving with `f`.
+- **Kept warm** (the `kept_warm` check) uses the true coldest point, every minute from a given time until serving. That is often the surface or a corner, not the middle.
 
 ## Main values
 | Value | Used | Why |

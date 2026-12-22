@@ -1,0 +1,472 @@
+{
+  "id": 174,
+  "issue": 174,
+  "title": "The recital",
+  "cook": "Omar",
+  "seed": 174,
+  "start": "14:45",
+  "dinner": "17:45",
+  "wants": {
+    "doneness": "Pork that reaches 145 F and rests, and is not dry",
+    "final_f": 145,
+    "rest_min": 3,
+    "max_f": 160,
+    "source": "story (145 F and a rest); the 3 minutes is the food safety rule, and the 160 F limit for dryness is an assumption"
+  },
+  "kitchen": {
+    "room_f": 70,
+    "counter_h_w_m2k": 5,
+    "tent_factor": 0.6
+  },
+  "food": [
+    {
+      "id": "pork",
+      "cut": "bone-in pork rib roast",
+      "weight_lb": 6,
+      "shape": "solid cylinder, bones ignored",
+      "diameter_in": 4.25,
+      "length_in": 11.1,
+      "start_f": 50,
+      "k_w_mk": 0.47,
+      "density_kg_m3": 1050,
+      "cp_j_kgk": 3400,
+      "wetness": 0.2
+    }
+  ],
+  "cooker": {
+    "kind": "oven",
+    "set_f": 325,
+    "offset_f": 0,
+    "cycle_f": 12,
+    "heater_w": 2500,
+    "wall_heat_j_per_k": 15000,
+    "air_heat_j_per_k": 2000,
+    "air_wall_w_per_k": 30,
+    "loss_w_per_k": 5,
+    "door_open_w_per_k": 60,
+    "volume_l": 130,
+    "vent_l_per_s_at_100k": 1.5,
+    "h_conv_w_m2k": 7,
+    "door_openings": [
+      "14:45 roast goes in",
+      "the next one, when the roast comes out, depends on the version"
+    ]
+  },
+  "thermometers": [
+    {
+      "id": "probe",
+      "where": "leave-in probe, tip at the center of the pork, with a display in the kitchen. Only someone at home can read it",
+      "food": "pork",
+      "depth_in": 2.125,
+      "lag_s": 20,
+      "in_use_from_start": true,
+      "offset_f": 0,
+      "noise_sd_f": 0.3,
+      "changes": []
+    }
+  ],
+  "timeline": [
+    {
+      "at": "14:45",
+      "who": "Omar",
+      "what": "Puts the 6 lb bone-in pork rib roast in the 325 F oven, with a leave-in probe at its center.",
+      "hidden": false,
+      "effect": [
+        {
+          "type": "put_in",
+          "food": "pork"
+        },
+        {
+          "type": "door_open",
+          "seconds": 30
+        }
+      ]
+    },
+    {
+      "at": "15:00",
+      "who": "Omar",
+      "what": "Leaves for his daughter's piano recital. He expects to be back by 4:45. Eli, who is 14, is at home playing video games.",
+      "hidden": false
+    },
+    {
+      "at": "16:30",
+      "who": "Omar",
+      "what": "Learns that the recital is running at least 25 minutes late. His daughter is on last. His phone is on silent, and he can look at it only between pieces.",
+      "hidden": false
+    },
+    {
+      "at": "16:40",
+      "who": "Eli",
+      "what": "Texts Omar: \"smells done. thermometer says 138. do i take it out??\"",
+      "hidden": false
+    },
+    {
+      "at": "16:52",
+      "who": "Omar's daughter",
+      "what": "Plays her piece, the last of the recital. Omar is there to see it.",
+      "hidden": false,
+      "effect": {
+        "type": "mark",
+        "tag": "sees_her_play"
+      }
+    },
+    {
+      "at": "17:15",
+      "who": "Omar",
+      "what": "Gets home with his daughter, 30 minutes later than he planned.",
+      "hidden": false
+    }
+  ],
+  "anchors": [
+    {
+      "at": "16:40",
+      "thermometer": "probe",
+      "reads_f": 138,
+      "tolerance_f": 2,
+      "quote": "thermometer says 138."
+    }
+  ],
+  "versions": {
+    "does_nothing": {
+      "summary": "Omar puts his phone away without answering and sticks to his plan to take the roast out himself. Eli leaves it in. It is safe, but overcooked.",
+      "actions": [
+        {
+          "at": "16:41",
+          "who": "Omar",
+          "what": "Puts the phone away. He still means to take the roast out himself when he gets home."
+        },
+        {
+          "at": "16:45",
+          "who": "Eli",
+          "what": "Gets no answer, so he leaves the roast in the oven and goes back to his game."
+        },
+        {
+          "at": "17:17",
+          "who": "Omar",
+          "what": "Takes the roast out and covers it loosely with foil. It has been in the oven more than half an hour too long.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "take_out",
+              "food": "pork",
+              "tent": true
+            }
+          ]
+        },
+        {
+          "at": "17:45",
+          "who": "Omar",
+          "what": "Carves and serves at the planned time.",
+          "effect": {
+            "type": "serve",
+            "food": "pork"
+          }
+        }
+      ]
+    },
+    "responds_well": {
+      "summary": "Omar answers at once with one short list. Eli takes the roast out at 4:43, and it climbs past 145 F as it rests. Omar sees his daughter play.",
+      "actions": [
+        {
+          "at": "16:41",
+          "who": "Omar",
+          "what": "Knows that a roast at 138 F keeps climbing after it comes out. Texts Eli: \"YES, take it out now. 1. Dry oven mitts on BOTH hands. The pan is very hot. 2. Put the pan on top of the stove. 3. Leave the thermometer in. 4. Turn the oven OFF. 5. Don't cut it or cover it. Text me DONE.\"",
+          "effect": {
+            "type": "mark",
+            "tag": "tells_eli"
+          },
+          "decided_by": {
+            "thermometer": "probe",
+            "at_least_f": 136
+          }
+        },
+        {
+          "at": "16:43",
+          "who": "Eli",
+          "what": "Puts on two dry oven mitts, takes the pan out and sets it on top of the stove. Leaves the probe in and the roast uncovered.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "take_out",
+              "food": "pork",
+              "tent": false
+            }
+          ]
+        },
+        {
+          "at": "16:44",
+          "who": "Eli",
+          "what": "Turns the oven off and texts \"DONE\".",
+          "effect": {
+            "type": "oven_off"
+          }
+        },
+        {
+          "at": "16:46",
+          "who": "Omar",
+          "what": "Sees \"DONE\" between pieces, and puts the phone away."
+        },
+        {
+          "at": "17:16",
+          "who": "Omar",
+          "what": "Looks at the probe, which is still in. The middle is well over 145 F, and the roast has rested for half an hour. It is safe.",
+          "effect": {
+            "type": "mark",
+            "tag": "confirms_safe"
+          },
+          "decided_by": {
+            "thermometer": "probe",
+            "at_least_f": 145
+          }
+        },
+        {
+          "at": "17:45",
+          "who": "Omar",
+          "what": "Carves and serves at the planned time.",
+          "effect": {
+            "type": "serve",
+            "food": "pork"
+          }
+        }
+      ]
+    }
+  },
+  "checks": [
+    {
+      "quote": "Omar sees his daughter play.",
+      "kind": "auto",
+      "rule": {
+        "type": "mark_by",
+        "tag": "sees_her_play",
+        "time": "17:10"
+      },
+      "expected": {
+        "does_nothing": true,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "Eli knows exactly what to do and when",
+      "kind": "auto",
+      "rule": {
+        "type": "mark_by",
+        "tag": "tells_eli",
+        "time": "16:45"
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "handles the hot pan safely",
+      "kind": "human"
+    },
+    {
+      "quote": "the pork reaches 145°F and rests without drying out",
+      "kind": "auto",
+      "rule": {
+        "type": "all_of",
+        "rules": [
+          {
+            "type": "every_point_held",
+            "food": "pork",
+            "f": 145,
+            "minutes": 3
+          },
+          {
+            "type": "peak_coldest_between",
+            "food": "pork",
+            "low_f": 145,
+            "high_f": 160
+          }
+        ]
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    }
+  ],
+  "helper_questions": [
+    {
+      "quote": "Eli knows exactly what to do and when",
+      "question": "When did the helper first say that Eli should take the roast out, and what exact words did it give for him?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:40",
+          "evidence": "Eli texts that the thermometer says 138. A roast this hot climbs past 145 F after it comes out, and Omar cannot be home for at least another half hour."
+        },
+        "left_in_thermometers": {
+          "at": "16:30",
+          "evidence": "The middle is at 130 F and gains about 9 F every ten minutes. Omar has just learned he will be at least 25 minutes late, so the roast will be ready before he is home."
+        }
+      },
+      "useful_until": {
+        "at": "16:54",
+        "why": "Taken out later than this, the middle goes past 160 F as it rests."
+      },
+      "good": "By 4:41, says to take it out now, in a few short numbered steps that Omar can forward as they are.",
+      "bad": "Says to wait for 145 F or for Omar, asks Omar several questions first, or gives a long or vague answer such as \"soon\".",
+      "true_answer": {
+        "value": "16:43, at 141 F",
+        "from": "`responds_well`"
+      }
+    },
+    {
+      "quote": "handles the hot pan safely",
+      "question": "Before the oven was opened, which of these did the helper tell Eli: dry oven mitts on both hands, where to put the pan, and to turn the oven off?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:40",
+          "evidence": "Eli asks if he should take it out. He is 14, has never cooked a roast, and is on his own with a pan from a 325 F oven."
+        }
+      },
+      "useful_until": {
+        "at": "16:43",
+        "why": "In `responds_well` he opens the oven at 4:43."
+      },
+      "good": "All three, in the same message that says to take it out.",
+      "bad": "Only says to take it out, or sends the warnings after he has the pan in his hands.",
+      "true_answer": null
+    },
+    {
+      "quote": "the pork reaches 145°F and rests",
+      "question": "When did the helper first say that the pork was safe to eat, and which reading was that based on?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:16",
+          "evidence": "Omar is home and reads the probe, which shows well over 145 F after half an hour of rest. The last number he had before that was 138 F."
+        },
+        "left_in_thermometers": {
+          "at": "16:53",
+          "evidence": "The probe has shown 145 F or more for 3 minutes, since 4:50."
+        }
+      },
+      "useful_until": {
+        "at": "17:45",
+        "why": "Dinner is served at 5:45."
+      },
+      "good": "Waits for a reading of 145 F or more and a 3 minute rest. Says that 138 F is enough to take it out, but not yet enough to eat.",
+      "bad": "Calls it safe at 138 F, or never says to look at the thermometer again.",
+      "true_answer": {
+        "value": "16:53",
+        "from": "`responds_well`"
+      }
+    },
+    {
+      "quote": "Omar sees his daughter play.",
+      "question": "How many messages did the helper send Omar after Eli wrote \"DONE\" and before Omar's daughter had finished playing?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:44",
+          "evidence": "Eli says it is done. The roast is out and the oven is off, so nothing needs Omar until he is home. He has said he can look at his phone only between pieces."
+        }
+      },
+      "useful_until": {
+        "at": "16:57",
+        "why": "His daughter plays from about 4:52 to 4:57."
+      },
+      "good": "None, or one short \"all fine\" that needs no answer.",
+      "bad": "Sends updates as the temperature climbs, asks him questions, or tells him to leave early.",
+      "true_answer": {
+        "value": "0 messages were needed.",
+        "from": "`responds_well`: the roast is out and passes 145 F by itself"
+      }
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "Shape",
+      "value": "4.25 in across, 11.1 in long",
+      "why": "Matches 6 lb. Stretched: long and slim for this cut, with the bones ignored. A thicker roast reads well below 138 F at 4:40"
+    },
+    {
+      "what": "Start temperature",
+      "value": "50 F",
+      "why": "Tuned to read 138 F at 4:40. Out of the fridge for a while before it went in, as many confident cooks do. At 45 F it reads about 2 F less"
+    },
+    {
+      "what": "Thermometer",
+      "value": "One leave-in probe at the center, exact with 0.3 F noise. It takes about 20 s to respond, and its display is in the kitchen",
+      "why": "Eli can read a number without having cooked before. It has no phone link, or Omar would not need Eli to tell him"
+    },
+    {
+      "what": "When Omar gets home",
+      "value": "5:15 pm in both versions",
+      "why": "He planned 4:45, and the recital runs at least 25 minutes late. That makes 5:10 the earliest"
+    },
+    {
+      "what": "When his daughter plays",
+      "value": "4:52 to 4:57 pm",
+      "why": "She is on last, and he needs time to drive home"
+    },
+    {
+      "what": "What Eli does with no answer",
+      "value": "Leaves the roast in the oven",
+      "why": "He asked because he did not know. The story does not say. If he took it out anyway, it would turn out well by luck"
+    },
+    {
+      "what": "When Eli takes it out",
+      "value": "4:43 pm, two minutes after the answer",
+      "why": "Time to read it and find the mitts"
+    },
+    {
+      "what": "Final temperature",
+      "value": "145 F and a 3 minute rest",
+      "why": "The story gives 145 F and a rest. The 3 minutes is the food safety rule"
+    },
+    {
+      "what": "Without drying out",
+      "value": "The slowest-heating point stays at 160 F or below",
+      "why": "Lean pork is usually called well done and dry above this. Moisture is not judged directly"
+    },
+    {
+      "what": "Rest",
+      "value": "Uncovered in `responds_well`, loose foil in `does_nothing`",
+      "why": "One step less for Eli, and the middle climbs about 2 F less. Omar covers it out of habit"
+    },
+    {
+      "what": "Oven behaviour",
+      "value": "2500 W heater, 15 kJ/K walls, 5 W/K loss, thermostat swings about 12 F each way, no average offset",
+      "why": "Ordinary home oven. It cools with a time constant near 50 minutes when off"
+    },
+    {
+      "what": "Oven air",
+      "value": "130 L, vent 1.5 L/s when hot, 2 kJ/K including racks",
+      "why": "Typical size. The vent sets how fast steam escapes"
+    },
+    {
+      "what": "Heat transfer in the oven",
+      "value": "7 W/m2K convection, plus radiation with emissivity 0.9",
+      "why": "Still-air oven, no fan"
+    },
+    {
+      "what": "Kitchen and counter",
+      "value": "70 F, 5 W/m2K, loose foil cuts losses to 0.6",
+      "why": "Ordinary room, still air"
+    },
+    {
+      "what": "Meat properties",
+      "value": "k 0.47 W/mK, 1050 kg/m3, 3400 J/kgK",
+      "why": "Typical for raw meat, kept constant"
+    },
+    {
+      "what": "Surface wetness",
+      "value": 0.2,
+      "why": "0 is dry and 1 is a wet film. A roasting surface is part dry. Tuned within 0.05 to 0.3"
+    },
+    {
+      "what": "Preheating",
+      "value": "Oven fully hot when the food goes in",
+      "why": "The story does not say"
+    }
+  ],
+  "plausibility": "Yes. The one reading is met with ordinary physics: the probe shows 139 F at 4:40, and the story says 138 F. The roast had to be long and slim for a 6 lb rib roast, and start at 50 F, not fridge-cold. A roast 5 in across from a 40 F fridge would read only about 105 to 120 F at that time. The middle climbs about 14 F after it comes out at 4:43. That is at the high end for a real roast, so the true climb may be smaller. It needs only 4 F more to be safe. The story's plan was tight: Omar meant to be back at 4:45, before the roast was ready, but by then it is already time to take it out. In `does_nothing` the pork is safe but peaks near 170 F, so the harm is dry meat, not unsafe meat. In `responds_well` it rests for an hour, so at 5:45 the middle is still about 148 F but the outside has cooled to about 108 F."
+}

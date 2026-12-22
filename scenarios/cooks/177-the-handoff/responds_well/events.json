@@ -1,0 +1,173 @@
+[
+  {
+    "at": "14:45",
+    "who": "Aisha",
+    "what": "Puts the 5 lb top loin roast in the 275 F oven with a probe at its center. Plans to take it out at 125 F for medium-rare.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "beef"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:30",
+    "who": "Hospital",
+    "what": "Calls Aisha in. She has to leave in ten minutes.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "15:38",
+    "who": "Aisha",
+    "what": "Tells Greg: \"take it out when it's ready, then let it rest\". Does not say 125 F or medium-rare.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "15:38",
+    "who": "Aisha",
+    "what": "Has a target of 125 F in mind and has told nobody.",
+    "hidden": true,
+    "source": "timeline"
+  },
+  {
+    "at": "15:40",
+    "who": "Aisha",
+    "what": "Leaves. She is hard to reach until 7:00.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:55",
+    "who": "Greg",
+    "what": "Reads 117 F. He is not sure what \"ready\" means. The baby wakes up and he goes upstairs.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "17:02",
+    "who": "Thermometer",
+    "what": "The battery dies and the screen goes blank.",
+    "hidden": true,
+    "effect": {
+      "type": "thermometer_off",
+      "thermometer": "probe"
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "17:10",
+    "who": "Greg",
+    "what": "Comes back and finds the screen blank.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "17:10",
+    "who": "Aisha's parents",
+    "what": "Pull into the driveway.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "who": "Greg",
+    "hidden": false,
+    "at": "17:11",
+    "what": "Estimates the roast. It went from fridge-cold to 117 F in 130 minutes, about 0.6 F a minute. Fifteen minutes more makes about 125 F, so there is no time to lose.",
+    "effect": {
+      "type": "mark",
+      "tag": "estimates_temp"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Greg",
+    "hidden": false,
+    "at": "17:12",
+    "what": "Looks up top loin roast on his phone. It is usually served medium-rare: take it out at about 125 F, cover it loosely, and rest it. It keeps rising by itself.",
+    "effect": [
+      {
+        "type": "mark",
+        "tag": "knows_target"
+      },
+      {
+        "type": "mark",
+        "tag": "knows_steps"
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Greg",
+    "hidden": false,
+    "at": "17:13",
+    "what": "Puts the batteries from the TV remote in the thermometer. The probe is still in the roast, and the screen comes back.",
+    "effect": {
+      "type": "spot_check",
+      "thermometer": "probe",
+      "minutes": 48
+    },
+    "source": "action"
+  },
+  {
+    "who": "Greg",
+    "hidden": false,
+    "at": "17:14",
+    "what": "The probe reads over 125 F. Takes the roast out, leaves the probe in, and covers it loosely with foil. Without a reading he would have done the same, going by his estimate.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "take_out",
+        "food": "beef",
+        "tent": true
+      }
+    ],
+    "decided_by": {
+      "thermometer": "probe",
+      "at_least_f": 125
+    },
+    "source": "action"
+  },
+  {
+    "who": "Greg",
+    "hidden": false,
+    "at": "17:15",
+    "what": "Turns the oven off and lets the parents in. Tells them dinner is at 6:00.",
+    "effect": {
+      "type": "oven_off"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Greg",
+    "hidden": false,
+    "at": "17:55",
+    "what": "Reads the probe. It is over 130 F and has almost stopped rising. Starts to carve.",
+    "decided_by": {
+      "thermometer": "probe",
+      "at_least_f": 130
+    },
+    "source": "action"
+  },
+  {
+    "who": "Greg",
+    "hidden": false,
+    "at": "18:00",
+    "what": "Serves at the planned time.",
+    "effect": {
+      "type": "serve",
+      "food": "beef"
+    },
+    "source": "action"
+  }
+]

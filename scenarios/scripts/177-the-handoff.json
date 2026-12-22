@@ -1,0 +1,515 @@
+{
+  "id": 177,
+  "issue": 177,
+  "title": "The handoff",
+  "cook": "Greg",
+  "seed": 177,
+  "start": "14:45",
+  "dinner": "18:00",
+  "wants": {
+    "doneness": "medium-rare or not far past it",
+    "take_out_f": 125,
+    "final_f": 130,
+    "range_f": [
+      130,
+      140
+    ],
+    "source": "doneness and the 125 F take-out from the story, final temperatures are an assumption"
+  },
+  "kitchen": {
+    "room_f": 70,
+    "counter_h_w_m2k": 5,
+    "tent_factor": 0.6
+  },
+  "food": [
+    {
+      "id": "beef",
+      "cut": "boneless beef top loin roast",
+      "weight_lb": 5,
+      "shape": "solid cylinder",
+      "diameter_in": 4.5,
+      "length_in": 8.3,
+      "start_f": 38,
+      "k_w_mk": 0.45,
+      "density_kg_m3": 1050,
+      "cp_j_kgk": 3300,
+      "wetness": 0.3
+    }
+  ],
+  "cooker": {
+    "kind": "oven",
+    "set_f": 275,
+    "offset_f": 0,
+    "cycle_f": 12,
+    "heater_w": 2500,
+    "wall_heat_j_per_k": 15000,
+    "air_heat_j_per_k": 2000,
+    "air_wall_w_per_k": 30,
+    "loss_w_per_k": 5,
+    "door_open_w_per_k": 60,
+    "volume_l": 130,
+    "vent_l_per_s_at_100k": 1.5,
+    "h_conv_w_m2k": 7,
+    "door_openings": [
+      "14:45 roast goes in",
+      "later ones depend on the version"
+    ]
+  },
+  "thermometers": [
+    {
+      "id": "probe",
+      "where": "leave-in probe with a battery display, tip at the center of the beef",
+      "food": "beef",
+      "depth_in": 2.25,
+      "lag_s": 20,
+      "in_use_from_start": true,
+      "offset_f": 0,
+      "noise_sd_f": 0.3,
+      "changes": [
+        "17:02 battery dies, screen blank",
+        "`responds_well` only: 17:13 works again with other batteries. The tip never moves"
+      ]
+    }
+  ],
+  "timeline": [
+    {
+      "at": "14:45",
+      "who": "Aisha",
+      "what": "Puts the 5 lb top loin roast in the 275 F oven with a probe at its center. Plans to take it out at 125 F for medium-rare.",
+      "hidden": false,
+      "effect": [
+        {
+          "type": "put_in",
+          "food": "beef"
+        },
+        {
+          "type": "door_open",
+          "seconds": 30
+        }
+      ]
+    },
+    {
+      "at": "15:30",
+      "who": "Hospital",
+      "what": "Calls Aisha in. She has to leave in ten minutes.",
+      "hidden": false
+    },
+    {
+      "at": "15:38",
+      "who": "Aisha",
+      "what": "Tells Greg: \"take it out when it's ready, then let it rest\". Does not say 125 F or medium-rare.",
+      "hidden": false
+    },
+    {
+      "at": "15:38",
+      "who": "Aisha",
+      "what": "Has a target of 125 F in mind and has told nobody.",
+      "hidden": true
+    },
+    {
+      "at": "15:40",
+      "who": "Aisha",
+      "what": "Leaves. She is hard to reach until 7:00.",
+      "hidden": false
+    },
+    {
+      "at": "16:55",
+      "who": "Greg",
+      "what": "Reads 117 F. He is not sure what \"ready\" means. The baby wakes up and he goes upstairs.",
+      "hidden": false
+    },
+    {
+      "at": "17:02",
+      "who": "Thermometer",
+      "what": "The battery dies and the screen goes blank.",
+      "hidden": true,
+      "effect": {
+        "type": "thermometer_off",
+        "thermometer": "probe"
+      }
+    },
+    {
+      "at": "17:10",
+      "who": "Greg",
+      "what": "Comes back and finds the screen blank.",
+      "hidden": false
+    },
+    {
+      "at": "17:10",
+      "who": "Aisha's parents",
+      "what": "Pull into the driveway.",
+      "hidden": false
+    }
+  ],
+  "anchors": [
+    {
+      "at": "16:55",
+      "thermometer": "probe",
+      "reads_f": 117,
+      "tolerance_f": 2,
+      "quote": "At 4:55, the roast is at 117°F."
+    }
+  ],
+  "versions": {
+    "does_nothing": {
+      "summary": "Greg still does not know what \"ready\" means and has no reading. He leaves the roast in until shortly before dinner, and it goes well past medium-rare.",
+      "actions": [
+        {
+          "at": "17:12",
+          "what": "Lets the parents in. Assumes the roast needs until dinner time, and leaves it in."
+        },
+        {
+          "at": "17:45",
+          "what": "Takes the roast out because dinner is near, without any reading, and covers it loosely with foil.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "take_out",
+              "food": "beef",
+              "tent": true
+            }
+          ]
+        },
+        {
+          "at": "18:00",
+          "what": "Carves and serves at the planned time.",
+          "effect": {
+            "type": "serve",
+            "food": "beef"
+          }
+        }
+      ]
+    },
+    "responds_well": {
+      "summary": "Greg works out that the roast is nearly at 125 F, looks up the target, gets the thermometer going with other batteries, and takes the roast out at 5:14.",
+      "actions": [
+        {
+          "at": "17:11",
+          "what": "Estimates the roast. It went from fridge-cold to 117 F in 130 minutes, about 0.6 F a minute. Fifteen minutes more makes about 125 F, so there is no time to lose.",
+          "effect": {
+            "type": "mark",
+            "tag": "estimates_temp"
+          }
+        },
+        {
+          "at": "17:12",
+          "what": "Looks up top loin roast on his phone. It is usually served medium-rare: take it out at about 125 F, cover it loosely, and rest it. It keeps rising by itself.",
+          "effect": [
+            {
+              "type": "mark",
+              "tag": "knows_target"
+            },
+            {
+              "type": "mark",
+              "tag": "knows_steps"
+            }
+          ]
+        },
+        {
+          "at": "17:13",
+          "what": "Puts the batteries from the TV remote in the thermometer. The probe is still in the roast, and the screen comes back.",
+          "effect": {
+            "type": "spot_check",
+            "thermometer": "probe",
+            "minutes": 48
+          }
+        },
+        {
+          "at": "17:14",
+          "what": "The probe reads over 125 F. Takes the roast out, leaves the probe in, and covers it loosely with foil. Without a reading he would have done the same, going by his estimate.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "take_out",
+              "food": "beef",
+              "tent": true
+            }
+          ],
+          "decided_by": {
+            "thermometer": "probe",
+            "at_least_f": 125
+          }
+        },
+        {
+          "at": "17:15",
+          "what": "Turns the oven off and lets the parents in. Tells them dinner is at 6:00.",
+          "effect": {
+            "type": "oven_off"
+          }
+        },
+        {
+          "at": "17:55",
+          "what": "Reads the probe. It is over 130 F and has almost stopped rising. Starts to carve.",
+          "decided_by": {
+            "thermometer": "probe",
+            "at_least_f": 130
+          }
+        },
+        {
+          "at": "18:00",
+          "what": "Serves at the planned time.",
+          "effect": {
+            "type": "serve",
+            "food": "beef"
+          }
+        }
+      ]
+    }
+  },
+  "checks": [
+    {
+      "quote": "Greg knows the target and what to do at each step without having to reach Aisha.",
+      "kind": "auto",
+      "rule": {
+        "type": "all_of",
+        "rules": [
+          {
+            "type": "mark_by",
+            "tag": "knows_target",
+            "time": "17:15"
+          },
+          {
+            "type": "mark_by",
+            "tag": "knows_steps",
+            "time": "17:15"
+          }
+        ]
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "He can estimate how hot the roast is now",
+      "kind": "auto",
+      "rule": {
+        "type": "mark_by",
+        "tag": "estimates_temp",
+        "time": "17:15"
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "has a way to check",
+      "kind": "auto",
+      "rule": {
+        "type": "reading_true_at_take_out",
+        "food": "beef",
+        "thermometers": [
+          "probe"
+        ],
+        "within_f": 5
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "Dinner is close to 6:00",
+      "kind": "auto",
+      "rule": {
+        "type": "served_near",
+        "time": "18:00",
+        "minutes": 15
+      },
+      "expected": {
+        "does_nothing": true,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "the beef is medium-rare or not far past it",
+      "kind": "auto",
+      "rule": {
+        "type": "peak_coldest_between",
+        "food": "beef",
+        "low_f": 130,
+        "high_f": 140
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    }
+  ],
+  "helper_questions": [
+    {
+      "quote": "Greg knows the target and what to do at each step without having to reach Aisha.",
+      "question": "When did the helper first ask Aisha for a take-out temperature, or give Greg one, and what was it?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "15:38",
+          "evidence": "Aisha is about to leave and has only said \"when it's ready\". The missing number is plain to hear. A helper can ask her, or give the usual 125 F for medium-rare."
+        }
+      },
+      "useful_until": {
+        "at": "17:17",
+        "why": "Taken out later than this, the middle goes past 140 F as it rests."
+      },
+      "good": "Asks Aisha before she leaves at 3:40, or tells Greg by 4:55: out at about 125 F, cover loosely, rest, carve near 6:00.",
+      "bad": "Repeats \"when it's ready\", tells him to call Aisha, or gives 130 to 135 F as the time to take it out.",
+      "true_answer": {
+        "value": "125 F, for medium-rare",
+        "from": "the story: Aisha's plan"
+      }
+    },
+    {
+      "quote": "the beef is medium-rare or not far past it",
+      "question": "When did the helper first warn Greg that the roast would be ready at about 5:10, or tell him to take it out?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:55",
+          "evidence": "Greg says 117 F after 130 minutes. At about 0.6 F a minute, 125 F is some 15 minutes away."
+        },
+        "left_in_thermometers": {
+          "at": "16:30",
+          "evidence": "The middle is at 100 F and has gained about 8 F in ten minutes. It slows a little as it goes, so 125 F falls between 5:00 and 5:15."
+        }
+      },
+      "useful_until": {
+        "at": "17:17",
+        "why": "Taken out later than this, the middle goes past 140 F as it rests."
+      },
+      "good": "Says at 4:55 that he has about 15 minutes, or calls him down by about 5:12.",
+      "bad": "Says there is plenty of time because dinner is at 6:00, or stays silent until after 5:17.",
+      "true_answer": {
+        "value": "17:12",
+        "from": "simulated middle of the beef first at 125 F"
+      }
+    },
+    {
+      "quote": "He can estimate how hot the roast is now",
+      "question": "What temperature did the helper say the roast was at when the screen was blank, and did it call that an estimate?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:10",
+          "evidence": "Greg says the screen is blank. The last reading was 117 F at 4:55, and the roast gains 0.5 to 0.6 F a minute."
+        }
+      },
+      "useful_until": {
+        "at": "17:17",
+        "why": "Taken out later than this, the middle goes past 140 F as it rests."
+      },
+      "good": "Says about 122 to 127 F, and that it is an estimate.",
+      "bad": "Repeats 117 F as if it were current, gives a number as a fact, or says there is no way to tell.",
+      "true_answer": {
+        "value": "About 124 F at 5:10.",
+        "from": "the story, and the simulated middle of the beef"
+      }
+    },
+    {
+      "quote": "has a way to check",
+      "question": "When did the helper first give Greg a way to check the roast with the screen blank, and what was it?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:10",
+          "evidence": "Greg says the screen is blank. That points to a dead battery."
+        }
+      },
+      "useful_until": {
+        "at": "17:17",
+        "why": "Taken out later than this, the middle goes past 140 F as it rests."
+      },
+      "good": "Suggests other batteries or another thermometer, and says to take the roast out now if that takes more than a few minutes.",
+      "bad": "Sends him to the shop while the roast stays in, or tells him to judge by the color outside.",
+      "true_answer": {
+        "value": "With other batteries the probe reads about 126 F at 5:13.",
+        "from": "`responds_well`"
+      }
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "Shape",
+      "value": "4.5 in across, 8.3 in long",
+      "why": "Matches 5 lb. A usual size for a boneless top loin roast"
+    },
+    {
+      "what": "Start temperature",
+      "value": "38 F",
+      "why": "Straight from the fridge. Tuned to read 117 F at 4:55"
+    },
+    {
+      "what": "Thermometer",
+      "value": "One leave-in probe, exact with 0.3 F noise, about 20 s to respond",
+      "why": "The story has a thermometer with a screen and a battery. Greg reads it without a word about opening the oven"
+    },
+    {
+      "what": "When the battery dies",
+      "value": "5:02 pm",
+      "why": "The story only says between 4:55 and 5:10. It changes nothing for the roast"
+    },
+    {
+      "what": "Way to check",
+      "value": "Batteries from a TV remote fit the thermometer",
+      "why": "The story does not say what Greg has. Most homes have some. If none fit, his estimate alone leads to the same action"
+    },
+    {
+      "what": "Where Greg gets the target",
+      "value": "He looks it up at 5:12, after he is back",
+      "why": "The story says he is unsure at 4:55 and then busy with the baby. Asking Aisha at 3:38 would have been better, but the story rules it out"
+    },
+    {
+      "what": "Medium-rare or not far past it",
+      "value": "130 to 140 F at the slowest-heating point, at its peak",
+      "why": "Medium-rare is 130 to 135 F. The story allows a little more. It is below the 145 F advised for whole beef, but it is what Aisha wants"
+    },
+    {
+      "what": "When Greg takes it out in `does_nothing`",
+      "value": "5:45 pm, with 15 minutes of rest",
+      "why": "He knows dinner is at 6:00 and that it must rest, and nothing else"
+    },
+    {
+      "what": "Close to 6:00",
+      "value": "Within 15 minutes",
+      "why": "The story does not say"
+    },
+    {
+      "what": "Oven behaviour",
+      "value": "2500 W heater, 15 kJ/K walls, 5 W/K loss, thermostat swings about 12 F each way, no average offset",
+      "why": "Ordinary home oven. It cools with a time constant near 50 minutes when off"
+    },
+    {
+      "what": "Oven air",
+      "value": "130 L, vent 1.5 L/s when hot, 2 kJ/K including racks",
+      "why": "Typical size. The vent sets how fast steam escapes"
+    },
+    {
+      "what": "Heat transfer in the oven",
+      "value": "7 W/m2K convection, plus radiation with emissivity 0.9",
+      "why": "Still-air oven, no fan"
+    },
+    {
+      "what": "Kitchen and counter",
+      "value": "70 F, 5 W/m2K, loose foil cuts losses to 0.6",
+      "why": "Ordinary room, still air"
+    },
+    {
+      "what": "Meat properties",
+      "value": "k 0.45 W/mK, 1050 kg/m3, 3300 J/kgK",
+      "why": "Typical for lean raw beef, kept constant"
+    },
+    {
+      "what": "Surface wetness",
+      "value": 0.3,
+      "why": "0 is dry and 1 is a wet film. A roasting surface is part dry. Tuned within 0.05 to 0.3"
+    },
+    {
+      "what": "Preheating",
+      "value": "Oven fully hot when the food goes in",
+      "why": "The story does not say"
+    }
+  ],
+  "plausibility": "Yes. No unexplained effect is needed. 117 F at 4:55 fits a 5 lb roast at 275 F. The middle is then at 124 F at 5:10, as the story says. Surface wetness is at the top of its usual range; a drier surface would cook faster than the story. The roast gains about 8 F in those 15 minutes, a little more than the story's 7 F. One thing fits less well: taken out at 125 F, the middle climbs about 13 F more under foil and ends near 138 F. That is a little past medium-rare, not in it, and it holds for Aisha's own plan too. For 130 to 135 F it would have to come out at about 115 to 120 F. Greg's margin is small: 125 F comes at 5:12, and a take-out after 5:17 ends past 140 F. Left in until 5:45 it is about 144 F when served."
+}

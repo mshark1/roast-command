@@ -64,7 +64,8 @@ def setup(name: str) -> dict:
 
 
 def make_cook(name: str, script: dict):
-    """The roast and plan as the cook would enter them. No story so far has a sear, so sear_min is 0."""
+    """The roast and plan as the cook would enter them. No story so far has a sear, so sear_min is 0.
+    `bone_in` in app_setup/ answers the app's bone-in question; left out, it is boneless."""
     if len(script["food"]) != 1:
         raise ValueError(f"{name} has {len(script['food'])} foods, and this adapter runs one cook at a time")
     s, food = setup(name), script["food"][0]
@@ -73,7 +74,7 @@ def make_cook(name: str, script: dict):
                     rest_uncovered=False, cold_start=False)
     cut = next(p.cut for p in PROFILES if p.id == s["profile"])
     roast = Roast(weight_lb=food["weight_lb"], length_in=food["length_in"],
-                  girth_in=round(math.pi * food["diameter_in"], 1), bone_in=False, cut=cut)
+                  girth_in=round(math.pi * food["diameter_in"], 1), bone_in=s.get("bone_in", False), cut=cut)
     check_cook(roast, plan)
     return roast, plan
 
@@ -107,16 +108,17 @@ def looks(script: dict, events: list[dict]) -> set[tuple[str, str]]:
 
 
 def app_entries(events: list[dict]) -> list[tuple[str, str, float | None]]:
-    """What the cook enters in the app. Hidden events are dropped here."""
+    """What the cook enters in the app. Hidden events are dropped here. The food goes in once and comes out once: covering
+    it later, or putting it back only to keep warm, is not a new start or pull."""
     out, roasting = [], False
     for e in events:
         if e["hidden"]:
             continue
         for x in sim.effects_of(e):
-            if x["type"] == "put_in":
+            if x["type"] == "put_in" and not any(what == "in" for _, what, _ in out):
                 roasting = True
                 out.append((e["at"], "in", None))
-            elif x["type"] == "take_out":
+            elif x["type"] == "take_out" and roasting:
                 roasting = False
                 out.append((e["at"], "out", None))
             elif x["type"] == "serve":
@@ -133,17 +135,23 @@ def shape(text: str) -> str:
     return re.sub(r"[-+]?\d+(:\d+)?(\.\d+)?( [AP]M)?", "#", text)
 
 
+def middle_of(fields: list, put_in: int) -> tuple:
+    """The point that is coldest an hour after the food goes in (at minute `put_in`), while the oven is still steady (check
+    that for a new story). Not the coldest point at each minute: once the oven is off or the meat rests, that is a
+    corner, not the middle. And not an hour after the start: the food can still be in the fridge, the same all through."""
+    at_hour = fields[min(put_in + 60, len(fields) - 1)]
+    return np.unravel_index(int(at_hour.argmin()), at_hour.shape)
+
+
 def run(name: str, version: str, kit: str, every: int = 1) -> dict:
     script = sim.load_scripts()[name]
     rows, events, ledger = sim.simulate(with_app_probes(script) if kit == "app" else script, version)
     entries, reads = app_entries(events), looks(script, events)
     leave_in = [k[:-len("_reads_f")] for k in rows[0] if k.endswith("_reads_f") and rows[0][k] != ""]
     food = script["food"][0]["id"]
-    # The middle: the point that is coldest an hour in, while the oven is still steady (check that for a new story). Not the coldest
-    # point at each minute: once the oven is off or the meat rests, that is a corner, not the middle.
+    put_in = next(sim.to_minutes(t) for t, what, _ in entries if what == "in") - sim.to_minutes(script["start"])
     fields = ledger["fields"][food]
-    hour = min(60, len(fields) - 1)
-    middle = np.unravel_index(int(fields[hour].argmin()), fields[hour].shape)
+    middle = middle_of(fields, put_in)
     log: list[dict] = []
     sent = 0
 
@@ -157,10 +165,13 @@ def run(name: str, version: str, kit: str, every: int = 1) -> dict:
             log.append({"at": f"{clock.t:%H:%M}", "who": who, "text": text, **extra})
 
         s.add_listener(lambda ev: say("app", ev["text"], kind=ev["level"]) if ev["type"] == "notice" else None)
+        if kit == "app":  # so check_probes, which the server runs for radio probes, can say when one goes silent
+            s.expect_probes({**{i: ProbeRole.MEAT for i in leave_in}, AIR: ProbeRole.AMBIENT}, {},
+                            at(script["start"]) + timedelta(minutes=put_in))
         seen, last_action, last_pull = set(), None, None
         for row in rows:
             clock.t = at(row["time"])
-            if kit == "app":
+            if kit == "app" and row["minute"] >= put_in:  # the probes go in with the food
                 for i in leave_in:
                     if row[f"{i}_reads_f"] != "":
                         s.ingest_reading(Reading(clock.t, i, ProbeRole.MEAT, float(row[f"{i}_reads_f"]),
@@ -168,6 +179,7 @@ def run(name: str, version: str, kit: str, every: int = 1) -> dict:
                         sent += 1
                 s.ingest_reading(Reading(clock.t, AIR, ProbeRole.AMBIENT, round(row["cooker_true_f"]), RADIO_SOURCE))
                 sent += 1
+                s.check_probes(clock.t)
             for e in (e for e in events if e["at"] == row["time"]):
                 say("hidden" if e["hidden"] else e["who"], e["what"])
             if kit == "own":
@@ -227,7 +239,7 @@ def markdown(r: dict) -> str:
         known = q["first_knowable"]
         first = known.get("left_in_thermometers" if r["kit"] == "app" else "cook_thermometer", known["cook_thermometer"])
         out.append(f"- **{q['question']}** Knowable from {first['at']}, useful until {q['useful_until']['at']}. "
-                   f"Good: {q['good']} True answer: {q['true_answer']['value']}")
+                   f"Good: {q['good']} True answer: {(q['true_answer'] or {'value': 'none, a person judges'})['value']}")
     return "\n".join(out) + "\n"
 
 

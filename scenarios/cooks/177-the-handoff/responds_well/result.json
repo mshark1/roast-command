@@ -1,0 +1,48 @@
+{
+  "story": 177,
+  "version": "responds_well",
+  "anchors": [
+    {
+      "at": "16:55",
+      "thermometer": "probe",
+      "reads_f": 117,
+      "tolerance_f": 2,
+      "quote": "At 4:55, the roast is at 117°F.",
+      "simulated_f": 116,
+      "passed": true
+    }
+  ],
+  "checks": [
+    {
+      "quote": "Greg knows the target and what to do at each step without having to reach Aisha.",
+      "passed": true,
+      "expected": true,
+      "found": "knows_target: 17:12; knows_steps: 17:12"
+    },
+    {
+      "quote": "He can estimate how hot the roast is now",
+      "passed": true,
+      "expected": true,
+      "found": "estimates_temp: 17:11"
+    },
+    {
+      "quote": "has a way to check",
+      "passed": true,
+      "expected": true,
+      "found": "at take-out the display said [126], the coldest point was 126.4 F"
+    },
+    {
+      "quote": "Dinner is close to 6:00",
+      "passed": true,
+      "expected": true,
+      "found": "served at 18:00"
+    },
+    {
+      "quote": "the beef is medium-rare or not far past it",
+      "passed": true,
+      "expected": true,
+      "found": "slowest-heating point peaked at 138.6 F"
+    }
+  ],
+  "for_a_person": []
+}

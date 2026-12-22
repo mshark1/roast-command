@@ -151,6 +151,8 @@ class Oven:
         self.g_door, self.power = spec["door_open_w_per_k"], spec["heater_w"]
         self.room, self.set_c, self.on = room_c, f_to_c(spec["set_f"]), True
         self.air = self.walls = self.set_c + self.offset  # preheated
+        if spec.get("starts_off", False):
+            self.on, self.air, self.walls = False, room_c, room_c
         self.heating = False
         self.volume, self.vent = spec["volume_l"] / 1000, spec["vent_l_per_s_at_100k"] / 1000
         self.steam = ROOM_VAPOUR_PA * 0.018015 / (8.314 * (room_c + 273.15))  # kg per m3
@@ -242,7 +244,7 @@ def simulate(script, version, noise_f=None, seed=None, cell=0.003, max_dt=2.0, p
     # Everything that changes during the cook, so that a stretch of it can be tried and repeated.
     now = SimpleNamespace(
         oven=Oven(script["cooker"], room), foods=foods, sensors=sensors, door_seconds=0.0, hidden={},
-        place={i: "counter" for i in foods}, tented={i: False for i in foods}, from_oven=0.0,
+        place={f["id"]: f.get("starts_in", "counter") for f in script["food"]}, tented={i: False for i in foods}, from_oven=0.0,
         **{k: {i: 0.0 for i in foods} for k in ("to_food", "steam", "unexplained")})
     ledger = {"oven_start": now.oven.stored_joules(), "food_start": {i: f.stored_joules() for i, f in foods.items()},
               "fields": {i: [] for i in foods}, "unexplained_effects": []}
@@ -281,6 +283,8 @@ def simulate(script, version, noise_f=None, seed=None, cell=0.003, max_dt=2.0, p
         for n in range(per_minute):
             air_w = walls_w = steam_w = 0.0
             for i, food in now.foods.items():
+                if now.place[i] == "fridge":
+                    continue  # already as cold as the fridge, so nothing changes
                 if now.place[i] == "oven":
                     a, w, steam = food.step(dt, now.oven.air, now.oven.walls, oven_h, vapour_pa=now.oven.vapour_pa())
                     air_w += a
@@ -432,8 +436,14 @@ def check_rule(rule, rows, events, fields):
         return rule["low_f"] <= peak <= rule["high_f"], f"slowest-heating point peaked at {peak} F"
     if kind == "served_near":
         return abs(served - to_minutes(rule["time"])) <= rule["minutes"], f"served at {to_clock(served)}"
+    if kind == "coldest_at_serving_at_least":
+        cold = by_time[served][f"{rule['food']}_coldest_f"]
+        return cold >= rule["f"], f"coldest point was {cold} F when served"
     if kind == "rested_at_least":
         return served - out >= rule["minutes"], f"rested {served - out} min"
+    if kind == "kept_warm":
+        low = min(by_time[m][f"{rule['food']}_coldest_f"] for m in range(to_minutes(rule["after"]), served + 1))
+        return low >= rule["f"], f"coldest point was never below {low} F from {rule['after']} until serving"
     if kind == "reading_true_at_take_out":
         row = by_time[out]
         shown = [row[f"{t}_reads_f"] for t in rule["thermometers"] if row[f"{t}_reads_f"] != ""]

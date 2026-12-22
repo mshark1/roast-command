@@ -14,7 +14,8 @@ thermometer, typed in.
 
 - It never said that the oven may be off, although the air fell from about 250 F to 82 F.
 - After the oven was back on, it said to lower it while dinner was late. At 17:44: "Lower oven to 245 F now (Projected 14 min
-  behind the dinner target; at 245 F: 7 min ahead)".
+  behind the dinner target; at 245 F: 7 min ahead)". **Fixed by #186:** run again at commit 656fd42, none of
+  these messages appear. Nothing else on this page changed.
 - With her own thermometer, it said "About 5 min to the pull" at 16:25, with the meat at 92 F.
 - It expected far too little rise during the rest with probes.
 
