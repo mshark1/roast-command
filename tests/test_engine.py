@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import re
-
 from dataclasses import replace
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -513,7 +513,6 @@ def test_profiles_differ_the_way_they_say():
 @pytest.mark.parametrize("profile", PROFILES, ids=lambda p: p.id)
 def test_profile_look_exists(profile):
     # an unknown visual silently shows the rib roast
-    from pathlib import Path
     root = Path(__file__).resolve().parents[1]
     looks = (root / "web/js/looks.js").read_text(encoding="utf-8")
     m = re.search(rf"^  {profile.visual}: {{\s*glbUrl: '/assets/([\w.]+)'", looks, re.M)
