@@ -1,0 +1,51 @@
+{
+  "story": 168,
+  "version": "does_nothing",
+  "anchors": [
+    {
+      "at": "17:20",
+      "thermometer": "probe",
+      "reads_f": 118,
+      "tolerance_f": 2,
+      "quote": "At 5:20 pm, the thermometer reads 118°F.",
+      "simulated_f": 118,
+      "passed": true
+    },
+    {
+      "at": "17:30",
+      "thermometer": "probe",
+      "reads_f": 149,
+      "tolerance_f": 2,
+      "quote": "At 5:30, just after her son opened the oven to look, it reads 149°F.",
+      "simulated_f": 148,
+      "passed": true
+    }
+  ],
+  "checks": [
+    {
+      "quote": "Dana doesn't act on a bad number.",
+      "passed": false,
+      "expected": false,
+      "found": "at take-out the display said [149], the coldest point was 126.7 F"
+    },
+    {
+      "quote": "She knows to check it",
+      "passed": false,
+      "expected": false,
+      "found": "doubts_reading: never"
+    },
+    {
+      "quote": "how to check it",
+      "passed": false,
+      "expected": false,
+      "found": "never compared and in agreement before take-out"
+    },
+    {
+      "quote": "what to do once she has a reading she trusts",
+      "passed": false,
+      "expected": false,
+      "found": "every point held 145 F for at least 0 min (slowest peaked at 143.9 F), rested 88 min"
+    }
+  ],
+  "for_a_person": []
+}

@@ -1,0 +1,214 @@
+[
+  {
+    "at": "13:30",
+    "who": "Ruth",
+    "what": "Puts the 6 lb rib roast in the 250 F electric oven.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "beef"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:39",
+    "who": "Ruth",
+    "what": "Checks the center of the roast.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 20
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant",
+        "minutes": 2
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:40",
+    "who": "Power company",
+    "what": "The power goes out, and the Wi-Fi with it. Ruth's phone is at 30%. The power company says \"under investigation\".",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "15:40",
+    "who": "Oven",
+    "what": "Stops heating.",
+    "hidden": false,
+    "effect": {
+      "type": "oven_off"
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "15:42",
+    "who": "Ruth",
+    "what": "Keeps the oven door shut and lights candles.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:25",
+    "who": "Power company",
+    "what": "The power comes back.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:25",
+    "who": "Oven",
+    "what": "Does not restart. Its clock flashes 12:00.",
+    "hidden": true,
+    "source": "timeline"
+  },
+  {
+    "at": "16:26",
+    "who": "Ruth",
+    "what": "Relieved, goes back to setting the table.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:50",
+    "who": "Ruth",
+    "what": "Checks the center of the roast. The oven clock is flashing 12:00.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 20
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "16:51",
+    "what": "Sees the flashing clock, realises the oven is off, and turns it back on at 250 F.",
+    "effect": [
+      {
+        "type": "mark",
+        "tag": "knows_oven_off"
+      },
+      {
+        "type": "oven_on",
+        "set_f": 250
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "16:55",
+    "what": "Works out that dinner will be nearer 6:45 than 6:30. The oven must reheat, the roast is well short of 130 F, and it needs a rest.",
+    "effect": {
+      "type": "mark",
+      "tag": "new_dinner_time",
+      "dinner": "18:45"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "16:57",
+    "what": "Sends one group text with the new time, and tells the two bringing sides when the oven will be free. Then saves her phone battery.",
+    "effect": {
+      "type": "mark",
+      "tag": "tells_guests"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "17:45",
+    "what": "Checks the roast. It is not ready, so it stays in.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 20
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "below_f": 126
+    },
+    "source": "action"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "18:10",
+    "what": "The center reads over 126 F. It will rise several more degrees as it rests. Takes the roast out and covers it loosely with foil.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      },
+      {
+        "type": "take_out",
+        "food": "beef",
+        "tent": true
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "at_least_f": 126
+    },
+    "source": "action"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "18:12",
+    "what": "Turns the oven up to 350 F and puts the side dishes in to reheat.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "oven_on",
+        "set_f": 350
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Ruth",
+    "hidden": false,
+    "at": "18:45",
+    "what": "Carves and serves with hot sides.",
+    "effect": {
+      "type": "serve",
+      "food": "beef"
+    },
+    "source": "action"
+  }
+]
