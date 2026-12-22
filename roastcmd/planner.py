@@ -20,16 +20,19 @@ from typing import Callable
 import numpy as np
 
 from .models import CookPlan, Recommendation, Roast, Status
-from .physics import (H_REST_TENTED, H_REST_UNCOVERED, c2f, default_params, f2c, first_crossing, simulate, temp_at)
+from .physics import (H_REST_TENTED, H_REST_UNCOVERED, c2f, default_params, end_map, f2c, first_crossing, simulate,
+                      temp_at)
 from .fit import PRIOR_SD_LOG_H, PRIOR_SD_LOG_R, structural_sd_min
 from .physics import with_fit
 from .oven import OvenSchedule, nominal_air
-from .profiles import safe_temp_f
+from .limits import PULL_TEMP_F
+from .profiles import fixed_carryover_f, safe_temp_f, serve_min_pull_f, serve_rise_share
 
 GRAY_BAND_THRESHOLD_F = 145.0
 MIN_CHANGE_F = 10.0
 HYSTERESIS_F = 10.0
 MIN_REMAINING_FOR_CHANGE_MIN = 40.0
+PRIOR_STEPS = 16 * 60       # minutes the uncalibrated model runs
 
 
 def has_sear(plan: CookPlan) -> bool:
@@ -43,11 +46,14 @@ def shows_gray_band(plan: CookPlan, cut: str) -> bool:
     return plan.pull_temp_f < GRAY_BAND_THRESHOLD_F and safe_temp_f(cut) is None
 
 
+def rest_minutes(plan: CookPlan) -> float:
+    """How long the roast really rests. The oven preheats for the sear during the rest, so the longer one counts."""
+    return max(plan.rest_min, plan.sear_preheat_min) if has_sear(plan) else plan.rest_min
+
+
 def post_pull_minutes(plan: CookPlan) -> float:
-    """Pull to dinner. The oven preheats for the sear during the rest, so the longer one counts."""
-    if not has_sear(plan):
-        return plan.rest_min
-    return max(plan.rest_min, plan.sear_preheat_min) + plan.sear_min
+    """Pull to dinner."""
+    return rest_minutes(plan) + (plan.sear_min if has_sear(plan) else 0.0)
 
 
 def target_pull_time(plan: CookPlan) -> datetime | None:
@@ -178,7 +184,68 @@ def _diff_text(diff: float) -> str:
     return f"Projected {abs(diff):.0f} min {'ahead of' if diff > 0 else 'behind'} the dinner target"
 
 
+# ---------------------------------------------------------------- serving temperature
+
+def serve_target_f(plan: CookPlan, cut: str) -> float | None:
+    """The serving temperature the pull is worked out from. None = pull at plan.pull_temp_f as entered."""
+    return plan.serve_temp_f if serve_rise_share(cut) is not None else None
+
+
+def counted_rise_f(cut: str, model_rise_f):
+    """The rise in the rest (F) a serving temperature counts on, from the model's rise at the end of it.
+
+    The cut's share of it, or its rule-of-thumb carryover if that is more, but never more than the model's own rise
+    (a short rest, or one that ends after the roast has cooled). Never negative: a rest long enough to cool the
+    roast must not make it cook past the serving temperature.
+    """
+    rise = np.maximum(0.0, np.asarray(model_rise_f, float))
+    return np.minimum(rise, np.maximum(fixed_carryover_f(cut) or 0.0, (serve_rise_share(cut) or 0.0) * rise))
+
+
+def min_pull_f(cut: str) -> float:
+    """The lowest pull temp a serving temperature may lead to."""
+    return max(PULL_TEMP_F[0], serve_min_pull_f(cut) or 0.0)
+
+
+def pull_temps_f(params, fld_c: np.ndarray, rho: float, plan: CookPlan, cut: str) -> np.ndarray:
+    """For each row of a simulated field: the temperature at rho from which a roast pulled then is served at
+    the serving temperature. The hotter the oven has been, the bigger the rise and the lower this is."""
+    rest = _rest_params(params, plan.rest_uncovered)
+    M, c = end_map(rest, np.full(max(0, round(rest_minutes(plan))), f2c(REST_ROOM_F)))
+    end = fld_c @ temp_at(M.T, rho) + temp_at(c[None, :], rho)[0]
+    rise = (end - temp_at(fld_c, rho)) * 9 / 5
+    return np.maximum(min_pull_f(cut), serve_target_f(plan, cut) - counted_rise_f(cut, rise))
+
+
+def pull_step(params, fld_c: np.ndarray, rho: float, plan: CookPlan, cut: str, i0: int = 0
+              ) -> tuple[float | None, float]:
+    """(step, pull temp F): the first step from i0 on at which the roast can be pulled, None if there is none."""
+    s = temp_at(fld_c, rho)[i0:]
+    grid = np.arange(i0, i0 + len(s), dtype=float)
+    if serve_target_f(plan, cut) is None:
+        return first_crossing(grid, s, f2c(plan.pull_temp_f)), plan.pull_temp_f
+    pulls = pull_temps_f(params, fld_c[i0:], rho, plan, cut)
+    step = first_crossing(grid, c2f(s) - pulls, 0.0)
+    return step, float(pulls[-1] if step is None else np.interp(step, grid, pulls))
+
+
 # ---------------------------------------------------------------- pre-cook planning
+
+def _prior_inputs(roast: Roast, plan: CookPlan, oven_f: float, start_f: float | None, steps: int):
+    """(params, start temp C, air C) of the uncalibrated model."""
+    start = start_f if start_f is not None else (roast.start_temp_f if roast.start_temp_f is not None else 38.0)
+    sched = OvenSchedule(t_in=datetime(2000, 1, 1), setpoints=[(datetime(2000, 1, 1), oven_f)],
+                         preheated=not plan.cold_start)
+    return default_params(roast, plan.convection), f2c(start), f2c(nominal_air(sched, steps, walls=True))
+
+
+def prior_pull_temp_f(roast: Roast, plan: CookPlan, oven_f: float, start_f: float | None = None) -> float:
+    """The pull temp to expect before the cook: plan.pull_temp_f, or worked out from the serving temperature."""
+    if serve_target_f(plan, roast.cut) is None:
+        return plan.pull_temp_f
+    p, start, air = _prior_inputs(roast, plan, oven_f, start_f, PRIOR_STEPS)
+    return pull_step(p, simulate(p, start, air), 0.0, plan, roast.cut)[1]
+
 
 def prior_cook_minutes(roast: Roast, plan: CookPlan, oven_f: float, start_f: float | None = None,
                        k: int = 60, seed: int = 3) -> tuple[float, float, float] | None:
@@ -187,21 +254,15 @@ def prior_cook_minutes(roast: Roast, plan: CookPlan, oven_f: float, start_f: flo
     Preheated oven by default; plan.cold_start = roast in a cold oven that is then turned on
     (time counted from switching the oven on).
     """
-    base = default_params(roast, plan.convection)
-    start = start_f if start_f is not None else (roast.start_temp_f if roast.start_temp_f is not None else 38.0)
-    steps = 16 * 60
-    sched = OvenSchedule(t_in=datetime(2000, 1, 1), setpoints=[(datetime(2000, 1, 1), oven_f)],
-                         preheated=not plan.cold_start)
-    air = f2c(nominal_air(sched, steps, walls=True))
+    steps = PRIOR_STEPS
+    base, start, air = _prior_inputs(roast, plan, oven_f, start_f, steps)
     rng = np.random.default_rng(seed)
     times = []
-    grid = np.arange(steps + 1) * 60.0
     for i in range(k):
         zr, zh = (0.0, 0.0) if i == 0 else rng.standard_normal(2)
         p = with_fit(base, float(np.exp(zr * PRIOR_SD_LOG_R)), float(np.exp(zh * PRIOR_SD_LOG_H)))
-        fld = simulate(p, f2c(start), air)
-        tc = first_crossing(grid, fld[:, 0], f2c(plan.pull_temp_f))
-        times.append(tc / 60.0 if tc is not None else steps)
+        tc, _ = pull_step(p, simulate(p, start, air), 0.0, plan, roast.cut)
+        times.append(tc if tc is not None else steps)
     t = np.array(times)
     med = float(np.median(t))
     t = t + rng.standard_normal(len(t)) * structural_sd_min(med)
@@ -249,20 +310,26 @@ def oven_start_text(plan: CookPlan) -> str:
     return "cold oven, then turn it on" if plan.cold_start else "preheated"
 
 
+REST_ROOM_F = 70.0
 REST_CURVE_EXTRA_MIN = 45   # the rest curve runs this long past rest_min, for a peak after the planned rest
 
 
-def rest_rise_f(params, field_at_pull_c: np.ndarray, rho: float, rest_min: float,
-                room_f: float = 70.0, uncovered: bool = False) -> np.ndarray:
-    """Model rise (F) at radial position rho during the rest, one value a minute from the pull.
-
-    Runs REST_CURVE_EXTRA_MIN past rest_min, so a peak after the planned rest is still in it. The wet surface
-    keeps evaporating during the rest, which is included as a steady surface loss.
-    """
+def _rest_params(params, uncovered: bool):
+    """The roast resting at room temperature. The wet surface keeps evaporating during the rest, which is
+    included as a steady surface loss."""
     from dataclasses import replace
     h_rest = H_REST_UNCOVERED if uncovered else H_REST_TENTED
-    p = replace(with_fit(params, 1.0, h_rest / params.h), evap_frac=0.7 if uncovered else 0.5,
-                t_wb_c=18.0, evap_wm2=0.0)
+    return replace(with_fit(params, 1.0, h_rest / params.h), evap_frac=0.7 if uncovered else 0.5,
+                   t_wb_c=18.0, evap_wm2=0.0)
+
+
+def rest_rise_f(params, field_at_pull_c: np.ndarray, rho: float, rest_min: float,
+                room_f: float = REST_ROOM_F, uncovered: bool = False) -> np.ndarray:
+    """Model rise (F) at radial position rho during the rest, one value a minute from the pull.
+
+    Runs REST_CURVE_EXTRA_MIN past rest_min, so a peak after the planned rest is still in it.
+    """
+    p = _rest_params(params, uncovered)
     steps = int(max(rest_min, 1) + REST_CURVE_EXTRA_MIN)
     fld = simulate(p, field_at_pull_c, np.full(steps, f2c(room_f)), evap=True)
     s = c2f(temp_at(fld, rho))
@@ -270,7 +337,7 @@ def rest_rise_f(params, field_at_pull_c: np.ndarray, rho: float, rest_min: float
 
 
 def carryover_f(params, field_at_pull_c: np.ndarray, rho: float, rest_min: float,
-                room_f: float = 70.0, uncovered: bool = False) -> tuple[float, float, float]:
+                room_f: float = REST_ROOM_F, uncovered: bool = False) -> tuple[float, float, float]:
     """Carryover during a tented rest at radial position rho.
 
     Returns (rise at end of rest F, peak rise F, minutes to peak).

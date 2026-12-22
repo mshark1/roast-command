@@ -35,6 +35,7 @@ PROBES = {
     "m2": ("manual-meat-2", ProbeRole.MEAT),
     "o": ("manual-ambient-1", ProbeRole.AMBIENT), "a": ("manual-ambient-1", ProbeRole.AMBIENT),
 }
+PULL_SAVE_F = 0.5   # a pull temp worked out from a serving temperature is saved again when it has moved this far
 HISTORY_EVERY = timedelta(minutes=5)
 HISTORY_KEYS = ("computed_at", "pull_time", "pull_time_lo", "pull_time_hi", "dinner_ready_time")
 
@@ -96,6 +97,7 @@ class CookSession:
         for r in eng.readings:
             self.probe_last[r.probe_id] = r
         self.spikes = SpikeFilter(eng.readings)
+        self._saved_pull_f = eng.plan.pull_temp_f
 
     # ------------------------------------------------------------------ events
     def now(self) -> datetime:
@@ -224,6 +226,7 @@ class CookSession:
 
     def _save_plan(self) -> None:
         self.store.save_plan(self.cid, self.eng.plan)
+        self._saved_pull_f = self.eng.plan.pull_temp_f
         self.changed("plan")
 
     def set_dinner(self, dt: datetime) -> str:
@@ -235,9 +238,11 @@ class CookSession:
     def set_pull_temp(self, f: float) -> str:
         check_number("pull temp", f, PULL_TEMP_F)
         with self.lock:
+            cleared = self.eng.plan.serve_temp_f is not None
             self.eng.plan.pull_temp_f = float(f)
+            self.eng.plan.serve_temp_f = None   # a typed pull temp is meant to stay
             self._save_plan()
-        return f"pull temp {float(f):.0f} F"
+        return f"pull temp {float(f):.0f} F" + (" (no longer planned from a serving temperature)" if cleared else "")
 
     def set_rest_min(self, m: float) -> None:
         check_number("rest", m, MINUTES)
@@ -275,6 +280,7 @@ class CookSession:
             now = now or self.now()
             p = self.eng.predict(now)
             self.prediction = p
+            self._save_derived_pull(now)
             if log:
                 try:
                     self.store.append_prediction(self.cid, p)
@@ -290,6 +296,17 @@ class CookSession:
         for level, text in due:
             self.notice(text, level)
         return p
+
+    def _save_derived_pull(self, now: datetime) -> None:
+        """Keep plan.json's pull temp near the one the engine works out from a serving temperature, and exact
+        once the roast is out. No "plan" event: that would ask for a new prediction, and this follows one."""
+        moved = abs(self.eng.plan.pull_temp_f - self._saved_pull_f)
+        if moved >= PULL_SAVE_F or (moved and self.eng.phase_at(now) not in (Phase.SETUP, Phase.LOW_ROAST)):
+            try:
+                self.store.save_plan(self.cid, self.eng.plan)
+                self._saved_pull_f = self.eng.plan.pull_temp_f
+            except OSError:  # tried again after the next prediction
+                pass
 
     def _add_history(self, p: dict[str, Any]) -> None:
         """Keep one point per HISTORY_EVERY. None once the cook is done: opening a finished cook

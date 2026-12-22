@@ -198,6 +198,11 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
 Notes for page builders:
 * `plan.rest_uncovered` says how the roast rests (bare, or tented with foil). Don't infer it from
   `plan.cold_start`.
+* `plan.serve_temp_f` is the serving temperature the cook is planned from, or null. When it is set,
+  `plan.pull_temp_f` is worked out by the engine and changes during the cook, by several degrees after an oven change:
+  always show the latest, as "about". It stops changing at the pull. A `pulltemp` command clears `serve_temp_f`. If a new
+  cook sends both, `serve_temp_f` wins. For
+  these cooks `prediction.fitted_params.carryover_f` is the rise counted on. No page uses it yet (#128).
 * `plan.cookers` maps a phase to a cooker id. It is left out when the cook names no cookers, which is
   every cook until #22.
 * The oven preheats for the sear during the rest, so dinner is ready `max(rest_min, sear_preheat_min) +
