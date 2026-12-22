@@ -1541,44 +1541,57 @@ def test_holding_enter_on_a_confirmed_button_asks_once(browser, site):
     page.close()
 
 
-# ---- the section strip (#56 step 1, docs/NAVIGATION.md)
+# ---- the side menu (#56, docs/NAVIGATION.md)
 
-def _strip(page):
-    page.wait_for_selector("nav.sections a")
-    return page.evaluate("() => [...document.querySelectorAll('nav.sections a')].map(a => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')])")
+def _rail(page):
+    page.wait_for_selector("nav.rail a")
+    return page.evaluate("() => [...document.querySelectorAll('nav.rail a')].map(a => [a.querySelector('.t').textContent, a.getAttribute('href'), a.getAttribute('aria-current')])")
 
 
-@pytest.mark.parametrize("page_name,here", [("cooks.html", "Cooks"), ("setup.html", "Start"), ("debrief.html", "Past cooks")])
-def test_the_strip_is_on_every_page_and_marks_where_you_are(browser, site, page_name, here):
+@pytest.mark.parametrize("page_name,here", [("cooks.html", "Home"), ("setup.html", "Start a cook"), ("debrief.html", "Past cooks")])
+def test_the_menu_is_on_every_page_and_marks_where_you_are(browser, site, page_name, here):
     page, problems = _open(browser, site, page_name, 1280, 900)
-    links = _strip(page)
-    assert [t for t, _, _ in links] == ["Cook", "Cooks", "Start", "Past cooks"]
+    links = _rail(page)
+    texts = [t for t, _, _ in links]
+    assert texts[0] == "Home" and "Start a cook" in texts and texts[-1] == "Past cooks"
     assert [t for t, _, c in links if c == "page"] == [here]
     assert all("fixture=1" in h for _, h, _ in links)        # the fixture mode rides along, like the key
     page.close()
     assert not problems, "\n".join(problems)
 
 
-def test_every_link_in_the_strip_opens_the_page_it_names(browser, site):
-    pages = {"Cook": "/", "Cooks": "/cooks.html", "Start": "/setup.html", "Past cooks": "/debrief.html"}
-    for text, path in pages.items():
+def test_the_menu_lists_the_running_cooks_and_each_link_names_its_cook(browser, site):
+    ov = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))["cooks"]
+    page, _ = _open(browser, site, "setup.html", 1280, 900)
+    links = {t: h for t, h, _ in _rail(page)}
+    for c in ov:
+        assert f"cook={c['cook_id']}" in links[c["name"]]
+    dots = page.evaluate("[...document.querySelectorAll('nav.rail a[data-section^=\"cook:\"] .dot')].map(d => d.className)")
+    assert dots == ["dot ok", "dot late"]                    # on track, behind
+    assert page.inner_text("nav.rail .badge") == str(len(ov))
+    page.close()
+
+
+def test_every_link_in_the_menu_opens_the_page_it_names(browser, site):
+    for text, path in {"Home": "/cooks.html", "Start a cook": "/setup.html", "Past cooks": "/debrief.html"}.items():
         page, problems = _open(browser, site, "cooks.html", 1280, 900)
-        _strip(page)
-        page.click(f"nav.sections a:text-is('{text}')")
+        _rail(page)
+        page.click(f"nav.rail a:has(.t:text-is('{text}'))")
         page.wait_for_load_state()
-        assert page.evaluate("location.pathname").rstrip("/") in (path.rstrip("/"), "/index.html" if path == "/" else path), text
-        assert "fixture=1" in page.url
-        if text != "Cook":      # the dashboard has no strip; on the others the clicked section is the marked one
-            _strip(page)
-            assert page.inner_text("nav.sections a[aria-current=page]") == text
-        page.wait_for_timeout(1500)
+        assert page.evaluate("location.pathname") == path and "fixture=1" in page.url, text
+        _rail(page)
+        assert page.inner_text("nav.rail a[aria-current=page] .t") == text
         page.close()
         assert not problems, (text, problems)
 
 
-def test_on_a_phone_the_cook_link_goes_to_the_phone_page(browser, site):
-    page, _ = _open(browser, site, "cooks.html", 390, 844)
-    assert dict((t, h) for t, h, _ in _strip(page))["Cook"].lstrip("/").startswith("phone.html")
+def test_a_running_cook_in_the_menu_opens_that_cook(browser, site):
+    ov = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))["cooks"][0]
+    page, _ = _open(browser, site, "cooks.html", 1280, 900)
+    _rail(page)
+    page.click(f"nav.rail a:has(.t:text-is('{ov['name']}'))")
+    page.wait_for_load_state()
+    assert page.evaluate("location.pathname") in ("/", "/index.html") and f"cook={ov['cook_id']}" in page.url
     page.close()
 
 
@@ -1589,25 +1602,31 @@ def test_a_view_only_page_is_not_offered_start(browser, site):
     asked = []
     page.route("**/fixtures/overview.json", lambda r: (asked.append(1), r.fulfill(json=ov))[1])
     page.goto(f"{site}/cooks.html?fixture=1")
-    assert [t for t, _, _ in _strip(page)] == ["Cook", "Cooks", "Past cooks"]   # drawn after the overview answered
+    assert "Start a cook" not in [t for t, _, _ in _rail(page)]   # drawn after the overview answered
     assert asked
     page.close()
 
 
-def test_only_the_cook_link_carries_the_cook_and_only_an_active_one(browser, site):
-    active = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))["cooks"][0]["cook_id"]
-    page = browser.new_page(viewport={"width": 1280, "height": 900})
-    page.goto(f"{site}/setup.html?fixture=1&cook={active}")
-    page.wait_for_selector("nav.sections a")
-    links = {t: h for t, h, _ in _strip(page)}
-    assert f"cook={active}" in links["Cook"]
-    assert not any("cook=" in h for t, h in links.items() if t != "Cook")   # on debrief.html ?cook= opens a debrief
-    page.goto(f"{site}/debrief.html?fixture=1&cook=not-running")
-    page.wait_for_selector("nav.sections a")
-    # the debrief's own ?cook= is a cook that is not running and must not be carried (it would send the dashboard
-    # to the overview); the Cook link goes back to the last cook this tab followed instead
-    cook_href = {t: h for t, h, _ in _strip(page)}["Cook"]
-    assert "not-running" not in cook_href
+def test_the_menu_folds_to_icons_remembers_it_and_answers_the_bracket_key(browser, site):
+    page, _ = _open(browser, site, "setup.html", 1280, 900)
+    _rail(page)
+    width = lambda: page.eval_on_selector("nav.rail", "n => n.getBoundingClientRect().width")   # noqa: E731
+    assert width() > 150 and page.get_attribute("nav.rail .fold", "aria-expanded") == "true"
+    page.click("nav.rail .fold")
+    page.wait_for_timeout(400)
+    assert width() < 80 and page.get_attribute("nav.rail .fold", "aria-expanded") == "false"
+    assert page.get_attribute("nav.rail .fold", "aria-label") == "Expand menu"
+    assert page.eval_on_selector("main", "m => m.getBoundingClientRect().left") >= 60      # the page moved over with it
+    page.reload()
+    _rail(page)
+    page.wait_for_timeout(400)
+    assert width() < 80                                      # remembered
+    page.keyboard.press("[")
+    page.wait_for_timeout(400)
+    assert width() > 150
+    page.focus("input")
+    page.keyboard.type("[")                                  # typing a bracket in a field does not fold it
+    assert width() > 150
     page.close()
 
 
@@ -1622,9 +1641,13 @@ def test_past_cooks_is_one_tap_from_the_dashboard_and_the_phone_page(browser, si
 
 
 @pytest.mark.parametrize("page_name", ["cooks.html", "setup.html", "debrief.html"])
-def test_the_strip_does_not_widen_a_phone_page(browser, site, page_name):
+def test_on_a_phone_the_menu_is_a_bottom_bar_that_covers_nothing(browser, site, page_name):
     page, _ = _open(browser, site, page_name, 390, 844)
-    _strip(page)
+    _rail(page)
+    box = page.eval_on_selector("nav.rail", "n => { const r = n.getBoundingClientRect(); return [r.top, r.height, r.width]; }")
+    assert box[0] + box[1] >= 843 and box[2] >= 389          # along the bottom edge, full width
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
-    assert page.evaluate("[...document.querySelectorAll('nav.sections a')].every(a => a.getBoundingClientRect().height >= 40)")
+    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).every(a => a.getBoundingClientRect().height >= 44)")
+    assert [t for t, _, _ in _rail(page) if t] and page.evaluate("getComputedStyle(document.body).paddingBottom") != "0px"   # the page leaves room
+    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 3   # Home, Start, Past cooks
     page.close()

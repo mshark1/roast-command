@@ -92,7 +92,9 @@ question: links are enough.
 | 3. Dashboard Menu key | small | `index.html`, header CSS, `settings.css`: the header width tests in `tests/browser` must keep passing at 1280, 1366 and 1512 px |
 | 4. Probes and Record entries | each with its own page | |
 
-Step 1 is built (#188): `web/js/nav.js`, the strip on the cooks, setup and past cooks pages, and a "Past cooks" link in the dashboard's settings drawer and at the foot of the phone page. The setup and past cooks pages lost their own "All cooks" and "Command center" links; the strip replaces them.
+**Changed after trying it (#193).** The header strip was replaced by a side menu, drawn in `mockups/nav-rail.html`. It folds to icons (the panel key at its top, or `[`) and remembers that; on a phone it is a bottom bar. It lists **Home** (the overview, `cooks.html`, with the number of running cooks), then the **running cooks**, each with a dot for how it is going and a link straight to that cook, then **Start a cook** (only with the control key), **Past cooks**, and greyed **Record** and **Probes** until those pages exist. Listing the cooks means no link has to guess which cook is meant, which is what made the Cook tab of the first version look dead with two cooks running. This covers step 2 (the phone bar) and replaces step 3 (the dashboard Menu key).
+
+Still to do: Home becomes an overview with the running cooks, the latest results and the latest achievements; the cook pages get chips to switch between cooks; the dashboard and the phone page get the menu (the TV opens on its cook as now, and hides the menu in full screen); and Settings joins the menu, which needs the settings panel on the pages that do not have it yet.
 
 Step 1 alone fixes the unreachable past cooks page, because the dashboard and the phone page get their own
 "Past cooks" link (with one cook they hide the overview link, so the strip alone would not reach it). No server change and no `VIEW_STATE.md` change is

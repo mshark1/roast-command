@@ -1,41 +1,71 @@
-// The section strip (#56, docs/NAVIGATION.md): the one place that knows which pages the app has.
+// The side menu (#56, docs/NAVIGATION.md, mockups/nav-rail.html): the one place that knows which pages the app has.
 //
 //   import { mountNav } from './nav.js';
-//   mountNav('cook' | 'cooks' | 'start' | 'past');   // draws <nav class="sections"> after the logo
+//   mountNav('home' | 'start' | 'past');   // draws <nav class="rail"> at the left edge (a bottom bar on a phone)
 //
-// Cook goes to the dashboard (the phone page at 600 px or less). It carries ?cook= only for an active cook in
-// /api/overview (this page's, else the last this tab followed): on debrief.html ?cook= names a finished cook, and
-// the id of a finished cook sends the dashboard to the overview. Start is drawn only once the overview says
-// this page may control, so a view-only link is never offered a page that would refuse it.
-import { COOK, LAST_COOK, getOverview } from './state.js';
-import { withKey } from './util.js';
+// Home is the overview of every cook. The running cooks are listed under it, each with a dot for how it is
+// going, and each links straight to that cook (the phone page at 600 px or less), so there is no question which
+// cook a link means. Start is drawn only once the overview says this page may control, so a view-only link is
+// never offered a page that would refuse it. The menu folds to icons (the panel key, or "[") and remembers it.
+import { getOverview } from './state.js';
+import { withKey, esc, cookLabel } from './util.js';
 
 const PHONE = '(max-width: 600px)';
+const FOLD = 'roastRail';
+const ICON = {
+  home: '<path d="M4 11.5 12 4l8 7.5"/><path d="M6 10.5V20h12v-9.5"/><path d="M10 20v-5h4v5"/>',
+  cook: '<path d="M12 3c1 3 4 4.5 4 8a4 4 0 0 1-8 0c0-1.4.6-2.3 1.4-3.2C10 9 11 8 11.2 6.5 11.5 5 12 4 12 3z"/><path d="M6 20h12"/>',
+  start: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  past: '<path d="M5 4.5h10a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10M9 8h5"/>',
+  record: '<circle cx="12" cy="9" r="5"/><path d="M9 13.5 7.5 21 12 18.5l4.5 2.5L15 13.5"/>',
+  probes: '<path d="M5 19V15M10 19V11M15 19V7M20 19V3"/>',
+  panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
+};
+const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+const DOT = { behind: 'late', on_track: 'ok', ahead: 'ok' };
 
-function link(id, text, href, here) {
-  const a = document.createElement('a');
-  a.dataset.section = id; a.textContent = text; a.href = withKey(href);
-  if (id === here) a.setAttribute('aria-current', 'page');
-  return a;
+const isPhone = () => matchMedia(PHONE).matches;
+function folded() {
+  try { const v = localStorage.getItem(FOLD); if (v) return v === 'icons'; } catch (e) { /* storage blocked */ }
+  return matchMedia('(max-width: 900px)').matches;
+}
+function setFolded(on, save = true) {
+  document.documentElement.classList.toggle('rail-icons', on);
+  const b = document.querySelector('nav.rail .fold');
+  if (b) { b.setAttribute('aria-expanded', String(!on)); b.setAttribute('aria-label', on ? 'Expand menu' : 'Collapse menu'); }
+  if (save) { try { localStorage.setItem(FOLD, on ? 'icons' : 'open'); } catch (e) { /* storage blocked */ } }
 }
 
-export function mountNav(here, mount = document.querySelector('header .logo')) {
+function item(id, text, icon, href, here, extra = '') {
+  const cur = id === here ? ' aria-current="page"' : '';
+  return `<a data-section="${esc(id)}" href="${esc(withKey(href))}" title="${esc(text)}"${cur}>${svg(icon)}<span class="t">${esc(text)}</span>${extra}</a>`;
+}
+const soon = (text, icon) => `<span class="item off" title="${text} (not built yet)" aria-disabled="true">${svg(icon)}<span class="t">${text}</span><small class="soon">SOON</small></span>`;
+
+export function mountNav(here, mount = document.body) {
   const nav = document.createElement('nav');
-  nav.className = 'sections'; nav.setAttribute('aria-label', 'Sections');
-  const cookPage = () => (matchMedia(PHONE).matches ? 'phone.html' : './');
-  // Drawn once the overview has answered (or failed), so nothing moves under a finger after it appears.
+  nav.className = 'rail'; nav.setAttribute('aria-label', 'Sections');
   const draw = ov => {
-    const active = (ov?.cooks || []).map(c => c.cook_id);
-    // this page's cook, else the one this tab followed last, if it is still running: with two cooks a bare
-    // dashboard link can only go to the overview
-    let last = ''; try { last = sessionStorage.getItem(LAST_COOK) || ''; } catch (e) { /* storage blocked */ }
-    const mine = [COOK, last].find(id => id && active.includes(id));
-    const carry = mine ? '?cook=' + encodeURIComponent(mine) : '';
-    nav.append(link('cook', 'Cook', cookPage() + carry, here), link('cooks', 'Cooks', 'cooks.html', here));
-    if (ov?.can_control) nav.append(link('start', 'Start', 'setup.html', here));
-    nav.append(link('past', 'Past cooks', 'debrief.html', here));
-    mount.after(nav);
+    const cooks = ov?.cooks || [];
+    const page = isPhone() ? 'phone.html' : './';
+    const running = cooks.map(c => item('cook:' + c.cook_id, c.name || cookLabel(c.cook_id) || c.cook_id, 'cook',
+      page + '?cook=' + encodeURIComponent(c.cook_id), here, `<i class="dot ${DOT[c.status] || ''}"></i>`)).join('');
+    nav.innerHTML =
+      `<button type="button" class="fold" aria-expanded="${!folded()}" aria-label="Collapse menu" title="Collapse or expand the menu ([)">${svg('panel')}</button><hr>` +
+      item('home', 'Home', 'home', 'cooks.html', here, cooks.length ? `<b class="badge">${cooks.length}</b>` : '') +
+      (cooks.length ? `<div class="grp">RUNNING NOW</div>${running}<div class="grp end"></div>` : '') +
+      (ov?.can_control ? item('start', 'Start a cook', 'start', 'setup.html', here) : '') +
+      item('past', 'Past cooks', 'past', 'debrief.html', here) +
+      `<hr class="soonrule">${soon('Record', 'record')}${soon('Probes', 'probes')}`;
+    nav.querySelector('.fold').onclick = () => setFolded(!document.documentElement.classList.contains('rail-icons'));
+    setFolded(folded(), false);
   };
-  getOverview().then(draw, () => draw(null));   // the server busy or gone: the strip without Start
+  document.documentElement.classList.add('has-rail');
+  mount.prepend(nav);
+  getOverview().then(draw, () => draw(null));   // the server busy or gone: the menu without Start or running cooks
+  document.addEventListener('keydown', e => {
+    if (e.key !== '[' || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+    setFolded(!document.documentElement.classList.contains('rail-icons'));
+  });
   return nav;
 }
