@@ -8,6 +8,7 @@ import copy
 import re
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from scenarios import prepare, run_app
@@ -187,7 +188,9 @@ def test_the_table_lists_no_missing_stories():
 def test_every_kit_plays_to_the_end(name, version):
     for kit in run_app.KITS:
         r = run_app.run(name, version, kit, every=60)
-        assert r["readings"] > 0
+        # Arthur in #173 never looks at his thermometer in does_nothing, so nothing is typed in
+        looked = run_app.looks(SCRIPTS[name], sim.merged_events(SCRIPTS[name], version))
+        assert (r["readings"] > 0) == bool(kit == "app" or looked)
         assert any(x["who"] == "app" and x["text"].startswith("Done") for x in r["log"])
 
 
@@ -197,6 +200,43 @@ def test_hidden_events_are_not_entered():
               {"at": "14:00", "hidden": False, "effect": {"type": "take_out", "food": "x"}},
               {"at": "14:05", "hidden": False, "effect": {"type": "oven_on", "set_f": 350}}]
     assert [(t, what) for t, what, _ in run_app.app_entries(events)] == [("12:00", "in"), ("14:00", "out")]
+
+
+def test_covering_or_keeping_warm_is_not_a_new_pull_or_start():
+    script = SCRIPTS["172-too-late-to-fix"]
+    for version in script["versions"]:
+        entries = run_app.app_entries(sim.merged_events(script, version))
+        assert [(t, what) for t, what, _ in entries] == [("15:45", "in"), ("17:05", "out"), ("18:15", "served")]
+
+
+def test_the_probes_go_in_with_the_food():
+    r = run_app.run("163-the-late-guests", "does_nothing", "app", every=60)
+    assert r["readings"] < 2 * (sim.to_minutes("18:45") - sim.to_minutes("14:00") + 1) + 1
+
+
+def test_a_probe_that_dies_is_reported_as_the_server_would():
+    r = run_app.run("177-the-handoff", "does_nothing", "app", every=60)
+    assert [x["at"] for x in r["log"] if x["text"].startswith("nothing from probe")] == ["17:05"]
+
+
+def test_the_middle_is_found_after_the_food_goes_in():
+    fields = [np.full((2, 3), 38.0) for _ in range(200)]
+    fields[60] = np.array([[37.0, 38, 38], [38, 38, 38]])  # still in the fridge
+    fields[160] = np.array([[90.0, 90, 90], [90, 50, 90]])
+    assert tuple(run_app.middle_of(fields, put_in=100)) == (1, 1)
+
+
+def test_a_question_without_a_true_answer_can_be_reported():
+    questions = SCRIPTS["174-the-recital"]["helper_questions"]
+    assert any(q["true_answer"] is None for q in questions)
+    text = run_app.markdown({"title": "x", "version": "v", "kit": "own", "readings": 0, "stand_in": None, "log": [],
+                             "questions": questions})
+    assert "True answer: none, a person judges" in text
+
+
+def test_a_story_can_say_its_roast_is_bone_in():
+    assert run_app.make_cook("163-the-late-guests", SCRIPTS["163-the-late-guests"])[0].bone_in
+    assert not run_app.make_cook("176-lights-out", SCRIPTS["176-lights-out"])[0].bone_in
 
 
 def test_the_cook_types_in_only_what_they_look_at():

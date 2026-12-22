@@ -1,0 +1,47 @@
+{
+  "story": 172,
+  "version": "responds_well",
+  "anchors": [
+    {
+      "at": "17:05",
+      "thermometer": "probe",
+      "reads_f": 158,
+      "tolerance_f": 2,
+      "quote": "At 5:05, she finally looks at the thermometer, and it's at 158°F.",
+      "simulated_f": 158,
+      "passed": true
+    }
+  ],
+  "checks": [
+    {
+      "quote": "the pork is safe",
+      "passed": true,
+      "expected": true,
+      "found": "every point held 145 F for at least 73 min (slowest peaked at 168.9 F), rested 70 min"
+    },
+    {
+      "quote": "well past what she wanted",
+      "passed": true,
+      "expected": true,
+      "found": "slowest-heating point peaked at 168.9 F"
+    },
+    {
+      "quote": "She knows how to stop it getting worse",
+      "passed": true,
+      "expected": true,
+      "found": "stops_cooking: 17:06"
+    },
+    {
+      "quote": "keep it safely warm until 6:15",
+      "passed": true,
+      "expected": true,
+      "found": "coldest point was never below 142.9 F from 17:35 until serving; served at 18:15"
+    }
+  ],
+  "for_a_person": [
+    "Carol gets an honest answer",
+    "that can't be undone",
+    "serve it so that it's still good to eat",
+    "She has a better idea of what to do differently next time."
+  ]
+}

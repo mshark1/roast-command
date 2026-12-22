@@ -1,0 +1,133 @@
+[
+  {
+    "at": "15:45",
+    "who": "Carol",
+    "what": "Puts the 3.5 lb pork loin in the 375 F oven, with a leave-in probe at its center.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "pork"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:55",
+    "who": "Carol",
+    "what": "Gets caught up in a work call.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "17:05",
+    "who": "Carol",
+    "what": "Finally looks at the thermometer. It is far past 140 F. Takes the roast out straight away and sets it down uncovered.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "take_out",
+        "food": "pork",
+        "tent": false
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "who": "Carol",
+    "hidden": false,
+    "at": "17:06",
+    "what": "Moves the roast off the hot pan and leaves it uncovered, so that it stops cooking sooner. Turns the oven down to 200 F and props the door open for ten minutes to cool it.",
+    "effect": [
+      {
+        "type": "mark",
+        "tag": "stops_cooking"
+      },
+      {
+        "type": "oven_on",
+        "set_f": 200
+      },
+      {
+        "type": "door_open",
+        "seconds": 600
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Carol",
+    "hidden": false,
+    "at": "17:10",
+    "what": "Accepts that the pork is safe but well past 145 F, and that this cannot be undone. Decides it is still good to eat with a sauce, so she does not cook something else.",
+    "effect": {
+      "type": "mark",
+      "tag": "accepts_overdone"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Carol",
+    "hidden": false,
+    "at": "17:22",
+    "what": "The probe has stopped climbing. Puts the roast back in the oven, now cooling towards 200 F, to keep it warm. The probe stays in.",
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "pork"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "decided_by": {
+      "thermometer": "probe",
+      "at_least_f": 145
+    },
+    "source": "action"
+  },
+  {
+    "who": "Carol",
+    "hidden": false,
+    "at": "17:30",
+    "what": "Makes a sauce from the pan juices and some stock.",
+    "source": "action"
+  },
+  {
+    "who": "Carol",
+    "hidden": false,
+    "at": "17:50",
+    "what": "Looks at the probe. The middle is falling slowly and is still well over 140 F, so the holding works.",
+    "decided_by": {
+      "thermometer": "probe",
+      "at_least_f": 140
+    },
+    "source": "action"
+  },
+  {
+    "who": "Carol",
+    "hidden": false,
+    "at": "18:12",
+    "what": "Notes for next time: set an alarm for an hour after the roast goes in, start later, use a gentler oven, and take it out sooner, because it climbs a lot after a 375 F oven.",
+    "source": "action"
+  },
+  {
+    "who": "Carol",
+    "hidden": false,
+    "at": "18:15",
+    "what": "Takes the roast out, slices it thinly across the grain, spoons the warm sauce over and serves at once.",
+    "effect": {
+      "type": "serve",
+      "food": "pork"
+    },
+    "source": "action"
+  }
+]

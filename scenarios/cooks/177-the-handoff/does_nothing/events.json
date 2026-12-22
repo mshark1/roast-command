@@ -1,0 +1,115 @@
+[
+  {
+    "at": "14:45",
+    "who": "Aisha",
+    "what": "Puts the 5 lb top loin roast in the 275 F oven with a probe at its center. Plans to take it out at 125 F for medium-rare.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "beef"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:30",
+    "who": "Hospital",
+    "what": "Calls Aisha in. She has to leave in ten minutes.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "15:38",
+    "who": "Aisha",
+    "what": "Tells Greg: \"take it out when it's ready, then let it rest\". Does not say 125 F or medium-rare.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "15:38",
+    "who": "Aisha",
+    "what": "Has a target of 125 F in mind and has told nobody.",
+    "hidden": true,
+    "source": "timeline"
+  },
+  {
+    "at": "15:40",
+    "who": "Aisha",
+    "what": "Leaves. She is hard to reach until 7:00.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:55",
+    "who": "Greg",
+    "what": "Reads 117 F. He is not sure what \"ready\" means. The baby wakes up and he goes upstairs.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "17:02",
+    "who": "Thermometer",
+    "what": "The battery dies and the screen goes blank.",
+    "hidden": true,
+    "effect": {
+      "type": "thermometer_off",
+      "thermometer": "probe"
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "17:10",
+    "who": "Greg",
+    "what": "Comes back and finds the screen blank.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "17:10",
+    "who": "Aisha's parents",
+    "what": "Pull into the driveway.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "who": "Greg",
+    "hidden": false,
+    "at": "17:12",
+    "what": "Lets the parents in. Assumes the roast needs until dinner time, and leaves it in.",
+    "source": "action"
+  },
+  {
+    "who": "Greg",
+    "hidden": false,
+    "at": "17:45",
+    "what": "Takes the roast out because dinner is near, without any reading, and covers it loosely with foil.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "take_out",
+        "food": "beef",
+        "tent": true
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Greg",
+    "hidden": false,
+    "at": "18:00",
+    "what": "Carves and serves at the planned time.",
+    "effect": {
+      "type": "serve",
+      "food": "beef"
+    },
+    "source": "action"
+  }
+]

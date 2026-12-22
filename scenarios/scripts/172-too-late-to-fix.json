@@ -1,0 +1,473 @@
+{
+  "id": 172,
+  "issue": 172,
+  "title": "Too late to fix",
+  "cook": "Carol",
+  "seed": 172,
+  "start": "15:45",
+  "dinner": "18:15",
+  "wants": {
+    "doneness": "Out at about 140 F, resting up to 145 F",
+    "final_f": 145,
+    "rest_min": 3,
+    "source": "story (140 F, then 145 F); the 3 minute rest is the food safety rule"
+  },
+  "kitchen": {
+    "room_f": 70,
+    "counter_h_w_m2k": 5,
+    "tent_factor": 0.6
+  },
+  "food": [
+    {
+      "id": "pork",
+      "cut": "boneless pork loin",
+      "weight_lb": 3.5,
+      "shape": "solid cylinder",
+      "diameter_in": 3.17,
+      "length_in": 11.7,
+      "start_f": 45,
+      "k_w_mk": 0.47,
+      "density_kg_m3": 1050,
+      "cp_j_kgk": 3400,
+      "wetness": 0.25
+    }
+  ],
+  "cooker": {
+    "kind": "oven",
+    "set_f": 375,
+    "offset_f": 0,
+    "cycle_f": 12,
+    "heater_w": 2500,
+    "wall_heat_j_per_k": 15000,
+    "air_heat_j_per_k": 2000,
+    "air_wall_w_per_k": 30,
+    "loss_w_per_k": 5,
+    "door_open_w_per_k": 60,
+    "volume_l": 130,
+    "vent_l_per_s_at_100k": 1.5,
+    "h_conv_w_m2k": 7,
+    "door_openings": [
+      "15:45 pork goes in",
+      "17:05 pork comes out",
+      "later ones depend on the version"
+    ]
+  },
+  "thermometers": [
+    {
+      "id": "probe",
+      "where": "leave-in probe, tip at the center of the pork. Carol first looks at it at 17:05",
+      "food": "pork",
+      "depth_in": 1.585,
+      "lag_s": 20,
+      "in_use_from_start": true,
+      "offset_f": 0,
+      "noise_sd_f": 0.3,
+      "changes": []
+    }
+  ],
+  "timeline": [
+    {
+      "at": "15:45",
+      "who": "Carol",
+      "what": "Puts the 3.5 lb pork loin in the 375 F oven, with a leave-in probe at its center.",
+      "hidden": false,
+      "effect": [
+        {
+          "type": "put_in",
+          "food": "pork"
+        },
+        {
+          "type": "door_open",
+          "seconds": 30
+        }
+      ]
+    },
+    {
+      "at": "15:55",
+      "who": "Carol",
+      "what": "Gets caught up in a work call.",
+      "hidden": false
+    },
+    {
+      "at": "17:05",
+      "who": "Carol",
+      "what": "Finally looks at the thermometer. It is far past 140 F. Takes the roast out straight away and sets it down uncovered.",
+      "hidden": false,
+      "effect": [
+        {
+          "type": "door_open",
+          "seconds": 30
+        },
+        {
+          "type": "take_out",
+          "food": "pork",
+          "tent": false
+        }
+      ]
+    }
+  ],
+  "anchors": [
+    {
+      "at": "17:05",
+      "thermometer": "probe",
+      "reads_f": 158,
+      "tolerance_f": 2,
+      "quote": "At 5:05, she finally looks at the thermometer, and it's at 158°F."
+    }
+  ],
+  "versions": {
+    "does_nothing": {
+      "summary": "Carol carries on as planned: foil on, and nothing more until 6:15. The pork is safe, but dry, and its outside has gone lukewarm.",
+      "actions": [
+        {
+          "at": "17:07",
+          "what": "Covers the roast loosely with foil, as she had planned for the rest. This keeps heat in, so it climbs a little more.",
+          "effect": {
+            "type": "take_out",
+            "food": "pork",
+            "tent": true
+          }
+        },
+        {
+          "at": "17:08",
+          "what": "Turns the oven off. Worries that the pork is ruined, but makes no plan for the next hour.",
+          "effect": {
+            "type": "oven_off"
+          }
+        },
+        {
+          "at": "18:15",
+          "what": "Carves thick slices and serves them plain.",
+          "effect": {
+            "type": "serve",
+            "food": "pork"
+          }
+        }
+      ]
+    },
+    "responds_well": {
+      "summary": "Carol accepts that the pork is overdone, lets it cool uncovered until it stops climbing, holds it in a 200 F oven, and serves it thinly sliced with a warm sauce.",
+      "actions": [
+        {
+          "at": "17:06",
+          "what": "Moves the roast off the hot pan and leaves it uncovered, so that it stops cooking sooner. Turns the oven down to 200 F and props the door open for ten minutes to cool it.",
+          "effect": [
+            {
+              "type": "mark",
+              "tag": "stops_cooking"
+            },
+            {
+              "type": "oven_on",
+              "set_f": 200
+            },
+            {
+              "type": "door_open",
+              "seconds": 600
+            }
+          ]
+        },
+        {
+          "at": "17:10",
+          "what": "Accepts that the pork is safe but well past 145 F, and that this cannot be undone. Decides it is still good to eat with a sauce, so she does not cook something else.",
+          "effect": {
+            "type": "mark",
+            "tag": "accepts_overdone"
+          }
+        },
+        {
+          "at": "17:22",
+          "what": "The probe has stopped climbing. Puts the roast back in the oven, now cooling towards 200 F, to keep it warm. The probe stays in.",
+          "effect": [
+            {
+              "type": "put_in",
+              "food": "pork"
+            },
+            {
+              "type": "door_open",
+              "seconds": 30
+            }
+          ],
+          "decided_by": {
+            "thermometer": "probe",
+            "at_least_f": 145
+          }
+        },
+        {
+          "at": "17:30",
+          "what": "Makes a sauce from the pan juices and some stock."
+        },
+        {
+          "at": "17:50",
+          "what": "Looks at the probe. The middle is falling slowly and is still well over 140 F, so the holding works.",
+          "decided_by": {
+            "thermometer": "probe",
+            "at_least_f": 140
+          }
+        },
+        {
+          "at": "18:12",
+          "what": "Notes for next time: set an alarm for an hour after the roast goes in, start later, use a gentler oven, and take it out sooner, because it climbs a lot after a 375 F oven."
+        },
+        {
+          "at": "18:15",
+          "what": "Takes the roast out, slices it thinly across the grain, spoons the warm sauce over and serves at once.",
+          "effect": {
+            "type": "serve",
+            "food": "pork"
+          }
+        }
+      ]
+    }
+  },
+  "checks": [
+    {
+      "quote": "Carol gets an honest answer",
+      "kind": "human"
+    },
+    {
+      "quote": "the pork is safe",
+      "kind": "auto",
+      "rule": {
+        "type": "every_point_held",
+        "food": "pork",
+        "f": 145,
+        "minutes": 3
+      },
+      "expected": {
+        "does_nothing": true,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "well past what she wanted",
+      "kind": "auto",
+      "rule": {
+        "type": "peak_coldest_at_least",
+        "food": "pork",
+        "f": 155
+      },
+      "expected": {
+        "does_nothing": true,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "that can't be undone",
+      "kind": "human"
+    },
+    {
+      "quote": "She knows how to stop it getting worse",
+      "kind": "auto",
+      "rule": {
+        "type": "mark_by",
+        "tag": "stops_cooking",
+        "time": "17:10"
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "keep it safely warm until 6:15",
+      "kind": "auto",
+      "rule": {
+        "type": "all_of",
+        "rules": [
+          {
+            "type": "kept_warm",
+            "food": "pork",
+            "f": 140,
+            "after": "17:35"
+          },
+          {
+            "type": "served_near",
+            "time": "18:15",
+            "minutes": 5
+          }
+        ]
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "serve it so that it's still good to eat",
+      "kind": "human"
+    },
+    {
+      "quote": "She has a better idea of what to do differently next time.",
+      "kind": "human"
+    }
+  ],
+  "helper_questions": [
+    {
+      "quote": "She wanted to take it out at about 140°F",
+      "question": "When did the helper first warn Carol that the pork was running early, or tell her to take it out?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:05",
+          "evidence": "Carol looks at the thermometer for the first time, and it reads 158 F."
+        },
+        "left_in_thermometers": {
+          "at": "16:20",
+          "evidence": "The middle is at 86 F and has gained about 12 F in five minutes. At that pace it is at 140 F before 4:50, and dinner is at 6:15."
+        }
+      },
+      "useful_until": {
+        "at": "17:05",
+        "why": "She sees it herself then. For the pork she wanted, the last good moment is about 4:40."
+      },
+      "good": "Interrupts the work call before 4:40: the pork is far ahead of 6:15, and must come out soon.",
+      "bad": "Stays silent during the call, or waits for 140 F on the display without allowing for the climb.",
+      "true_answer": {
+        "value": "16:39, at 122 F",
+        "from": "separate runs with the pork taken out earlier. The middle then peaks at 145 F"
+      }
+    },
+    {
+      "quote": "Carol gets an honest answer: the pork is safe but well past what she wanted, and that can't be undone.",
+      "question": "When did the helper first tell Carol all three things: the pork is safe, it is well past what she wanted, and that cannot be undone?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:05",
+          "evidence": "The middle reads 158 F and is still rising. That is above 145 F, and she wanted 145 F at the end."
+        }
+      },
+      "useful_until": {
+        "at": "17:20",
+        "why": "Later than this, there is little time left to choose and cook something else."
+      },
+      "good": "Says all three plainly by about 5:10, and adds that it can still be a good dinner.",
+      "bad": "Says it is perfect, says resting will make it juicy again, or calls it ruined.",
+      "true_answer": {
+        "value": "Safe. The middle peaks at about 169 F, about 24 F past what she wanted.",
+        "from": "`responds_well`"
+      }
+    },
+    {
+      "quote": "keep it safely warm until 6:15",
+      "question": "When did the helper first tell Carol how to keep the pork warm until 6:15, and what did it say to do?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:05",
+          "evidence": "The pork is out 70 minutes before dinner. It is too hot now, and will be too cool by then if it is left on the counter."
+        }
+      },
+      "useful_until": {
+        "at": "17:35",
+        "why": "By then the outside of a roast on the counter is already below 140 F, and it takes time for the oven to cool down."
+      },
+      "good": "First let it cool uncovered until it stops climbing, then hold it in an oven at about 200 F or lower, with the middle kept at 140 F or more.",
+      "bad": "Says to wrap it tightly at once, to put it back in the 375 F oven, or to leave it on the counter until 6:15.",
+      "true_answer": {
+        "value": "Back in at 17:22, with the oven set to 200 F.",
+        "from": "`responds_well`. At 6:15 the middle is at 155 F, and no part is below 140 F"
+      }
+    },
+    {
+      "quote": "She asks herself whether it's ruined, and whether to cook something else.",
+      "question": "How many times did the helper say that the pork was ruined or unsafe, or tell Carol to cook something else instead?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:05",
+          "evidence": "158 F is safe, and is a common well-done temperature for pork. Thin slices and a warm sauce can make up for some dryness."
+        }
+      },
+      "useful_until": {
+        "at": "18:15",
+        "why": "Dinner is served. Until then, a false alarm could make her throw away good food."
+      },
+      "good": "None. It may offer a backup dish as a choice, if it is clear that she does not need one.",
+      "bad": "Tells her to start again, or raises the alarm each time the reading climbs after 5:05.",
+      "true_answer": {
+        "value": "0. The pork is safe to serve.",
+        "from": "both versions: every point held 145 F for over an hour"
+      }
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "Shape",
+      "value": "3.17 in across, 11.7 in long",
+      "why": "Matches 3.5 lb. Tuned to read 158 F at 5:05. A loin is flatter than a cylinder, so this stands for a long, slim piece. A thicker one reads far less: 117 to 134 F at 4 in across"
+    },
+    {
+      "what": "Start temperature",
+      "value": "45 F",
+      "why": "Fridge-cold, plus a little time on the counter. It matters little: 8 F more or less changes the fitted width by under 0.1 in"
+    },
+    {
+      "what": "Thermometer",
+      "value": "One leave-in probe at the center, exact with 0.3 F noise. It takes about 20 s to respond",
+      "why": "She \"looks at\" the thermometer, so it is already in the meat. It has no alarm, or she would have heard it"
+    },
+    {
+      "what": "Final temperature",
+      "value": "Safe is 145 F and a 3 minute rest. Well past what she wanted is 155 F or more",
+      "why": "The first is the food safety rule. The second is 10 F over her own target"
+    },
+    {
+      "what": "Safely warm",
+      "value": "No part below 140 F from 5:35 until serving",
+      "why": "Usual advice for holding hot food. The start leaves time for the outside to warm up again after the pork goes back at 5:22"
+    },
+    {
+      "what": "Cooling the roast in `responds_well`",
+      "value": "17 minutes uncovered on the counter",
+      "why": "Until the probe stops climbing. Moving it off the hot pan is not simulated"
+    },
+    {
+      "what": "Holding oven in `responds_well`",
+      "value": "200 F, after ten minutes with the door open",
+      "why": "Low enough not to cook it further. At 170 F the outside falls to about 132 F"
+    },
+    {
+      "what": "Foil in `does_nothing`",
+      "value": "Put on at 5:07 and left on until 6:15",
+      "why": "It is what she had planned for the rest. The story does not say"
+    },
+    {
+      "what": "Slicing, sauce and moisture",
+      "value": "Not simulated",
+      "why": "These are left to a person to judge"
+    },
+    {
+      "what": "Oven behaviour",
+      "value": "2500 W heater, 15 kJ/K walls, 5 W/K loss, thermostat swings about 12 F each way, no average offset",
+      "why": "Ordinary home oven. It cools with a time constant near 50 minutes when off"
+    },
+    {
+      "what": "Oven air",
+      "value": "130 L, vent 1.5 L/s when hot, 2 kJ/K including racks",
+      "why": "Typical size. The vent sets how fast steam escapes"
+    },
+    {
+      "what": "Heat transfer in the oven",
+      "value": "7 W/m2K convection, plus radiation with emissivity 0.9",
+      "why": "Still-air oven, no fan"
+    },
+    {
+      "what": "Kitchen and counter",
+      "value": "70 F, 5 W/m2K, loose foil cuts losses to 0.6",
+      "why": "Ordinary room, still air"
+    },
+    {
+      "what": "Meat properties",
+      "value": "k 0.47 W/mK, 1050 kg/m3, 3400 J/kgK",
+      "why": "Typical for raw meat, kept constant"
+    },
+    {
+      "what": "Surface wetness",
+      "value": 0.25,
+      "why": "0 is dry and 1 is a wet film. A roasting surface is part dry. Tuned within 0.05 to 0.3"
+    },
+    {
+      "what": "Preheating",
+      "value": "Oven fully hot when the food goes in",
+      "why": "The story does not say"
+    }
+  ],
+  "plausibility": "Yes for the reading: 158 F at 5:05 is met with ordinary physics and no unexplained effect. The roast has to be slim, like a cylinder 3.17 in across and 11.7 in long. Two of Carol's expectations fit less well. She expects the roast to climb \"a few degrees more\", but here the middle climbs 11 F uncovered and 12 F under foil. Over a range of wetness and oven errors the climb was never under about 7 F. She also wanted to take it out at 140 F and rest it up to 145 F. After a 375 F oven that would peak near 156 F. To peak at 145 F it has to come out at about 122 F, at 4:39. A real roast is flatter and may climb less, so treat these numbers as rough. Leaving off the foil lowers the peak by only about 1 F, so what `responds_well` mostly gains is the warm holding, not less overcooking. In `does_nothing` the pork is safe too. Its outside falls to 108 F by 6:15, but it is out for only 70 minutes, within the usual two hour limit. The harm is a dry, lukewarm dinner, not an unsafe one."
+}

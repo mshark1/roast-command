@@ -1,0 +1,77 @@
+[
+  {
+    "at": "15:45",
+    "who": "Carol",
+    "what": "Puts the 3.5 lb pork loin in the 375 F oven, with a leave-in probe at its center.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "pork"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:55",
+    "who": "Carol",
+    "what": "Gets caught up in a work call.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "17:05",
+    "who": "Carol",
+    "what": "Finally looks at the thermometer. It is far past 140 F. Takes the roast out straight away and sets it down uncovered.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "take_out",
+        "food": "pork",
+        "tent": false
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "who": "Carol",
+    "hidden": false,
+    "at": "17:07",
+    "what": "Covers the roast loosely with foil, as she had planned for the rest. This keeps heat in, so it climbs a little more.",
+    "effect": {
+      "type": "take_out",
+      "food": "pork",
+      "tent": true
+    },
+    "source": "action"
+  },
+  {
+    "who": "Carol",
+    "hidden": false,
+    "at": "17:08",
+    "what": "Turns the oven off. Worries that the pork is ruined, but makes no plan for the next hour.",
+    "effect": {
+      "type": "oven_off"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Carol",
+    "hidden": false,
+    "at": "18:15",
+    "what": "Carves thick slices and serves them plain.",
+    "effect": {
+      "type": "serve",
+      "food": "pork"
+    },
+    "source": "action"
+  }
+]
