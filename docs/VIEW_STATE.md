@@ -288,7 +288,7 @@ Other endpoints:
   not get back because another active cook holds them now (a meat probe is never in two cooks); the cook
   gets the same as `warn` notices.
 * `GET /api/cooks/{cook_id}/export` returns the cook as a zip (`application/zip`). `?raw=1` adds the raw radio
-  log, which can hold neighbours' thermometer ids. Needs the control key. Errors are `{ok, message}`: 404 for an
+  log: every nearby thermometer heard during the cook, not only yours, with their ids. Needs the control key. Errors are `{ok, message}`: 404 for an
   unknown cook, 413 if it is too big.
 * `POST /api/cooks/import` takes such a zip as the raw request body (not a form) and returns
   `{ok, message, cook_id, original_id}`. `cook_id` differs from `original_id` when that id was taken;

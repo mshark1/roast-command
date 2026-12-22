@@ -518,13 +518,29 @@ new ResizeObserver(() => { drawT(); drawE(); }).observe($('tplot'));
 new ResizeObserver(() => drawE()).observe($('eplot'));
 
 // ------------------------------------------------------------------ controls
-// Escape answers `escaped` (Cancel's false unless a prompt says otherwise)
+// Escape answers `escaped` (Cancel's false unless a prompt says otherwise). It is a dialog: Tab stays inside it, and
+// focus goes back to what had it (the button that asked) when it closes, if that is still on the page.
 let modalEsc = null;
 function confirmBox(q, ok = 'Yes', no = 'Cancel', escaped = false) {
   return new Promise(res => {
+    const back = document.activeElement;
     $('modalQ').textContent = q; $('modalOk').textContent = ok; $('modalNo').textContent = no;
     $('modal').hidden = false; $('modalOk').focus();
-    const done = v => { $('modal').hidden = true; $('modalOk').onclick = $('modalNo').onclick = modalEsc = null; res(v); };
+    const trap = e => {
+      // a held Enter must not press Yes and, with focus back on the opener, open the box again, over and over
+      if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
+      if (e.key !== 'Tab') return;
+      const [first, last] = [$('modalOk'), $('modalNo')];
+      if (!$('modal').contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', trap, true);
+    const done = v => {
+      document.removeEventListener('keydown', trap, true);
+      $('modal').hidden = true; $('modalOk').onclick = $('modalNo').onclick = modalEsc = null; res(v);
+      if (back && back !== document.body && document.contains(back) && !back.disabled) back.focus();
+    };
     modalEsc = () => done(escaped);
     $('modalOk').onclick = () => done(true); $('modalNo').onclick = () => done(false);
   });
@@ -583,7 +599,12 @@ $('ptBtn').onclick = () => { const v = parseFloat($('ptIn').value); if (isNaN(v)
 $('undoBtn').onclick = () => run('undo', {}, 'Undo', 'Undo the most recent phase, oven, door or manual-reading entry?');
 $('ctlBtn').onclick = () => { $('drawer').classList.add('open'); };
 $('drawerX').onclick = () => { $('drawer').classList.remove('open'); };
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('drawer').classList.remove('open'); if (!$('modal').hidden && modalEsc) modalEsc(); } });
+// Escape closes the box if one is open, and only that, so focus goes back to a button that is still on screen
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('modal').hidden && modalEsc) { modalEsc(); return; }
+  $('drawer').classList.remove('open');
+});
 $('rec').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const P = V.state.prediction, r = P && P.recommendation;

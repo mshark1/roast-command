@@ -1,0 +1,172 @@
+[
+  {
+    "at": "15:25",
+    "who": "Dana",
+    "what": "Puts the pork loin in the oven with a leave-in probe at its center.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "pork"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "17:20",
+    "who": "Dana",
+    "what": "Glances at the thermometer between homework questions.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "17:28",
+    "who": "Son",
+    "what": "Opens the oven to look.",
+    "hidden": false,
+    "effect": {
+      "type": "door_open",
+      "seconds": 40
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "17:28",
+    "who": "Son",
+    "what": "Catches the probe cable. The tip slides out of the center and stops near the surface.",
+    "hidden": true,
+    "effect": {
+      "type": "move_thermometer",
+      "thermometer": "probe",
+      "depth_in": 0.8
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "17:30",
+    "who": "Dana",
+    "what": "Looks again. The number has jumped about 30 degrees in ten minutes.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "who": "Dana",
+    "hidden": false,
+    "at": "17:31",
+    "what": "Doubts the number. A roast this size cannot gain 30 degrees in ten minutes. Leaves the pork in.",
+    "effect": {
+      "type": "mark",
+      "tag": "doubts_reading"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Dana",
+    "hidden": false,
+    "at": "17:33",
+    "what": "Opens the oven, sees the probe has slid out, and pushes the tip back to the center.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "move_thermometer",
+        "thermometer": "probe",
+        "depth_in": 2.25
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Dana",
+    "hidden": false,
+    "at": "17:36",
+    "what": "Finds the backup in the drawer and tests it in ice water. It reads about 33 F, close enough.",
+    "source": "action"
+  },
+  {
+    "who": "Dana",
+    "hidden": false,
+    "at": "17:40",
+    "what": "Checks the center with the backup. The two agree, so she trusts the probe again.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "backup"
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Dana",
+    "hidden": false,
+    "at": "17:41",
+    "what": "Sees the pork is running early for 7:00. Turns the oven down to 200 F to slow it.",
+    "effect": {
+      "type": "oven_on",
+      "set_f": 200
+    },
+    "source": "action"
+  },
+  {
+    "who": "Dana",
+    "hidden": false,
+    "at": "17:58",
+    "what": "The probe reads over 140 F. The middle will keep rising as it rests. Checks a second spot with the backup, takes the pork out and covers it loosely with foil.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "backup"
+      },
+      {
+        "type": "take_out",
+        "food": "pork",
+        "tent": true
+      }
+    ],
+    "decided_by": {
+      "thermometer": "probe",
+      "at_least_f": 140
+    },
+    "source": "action"
+  },
+  {
+    "who": "Dana",
+    "hidden": false,
+    "at": "18:15",
+    "what": "The probe is still in. It has been above 145 F for well over 3 minutes, so the pork is safe.",
+    "effect": {
+      "type": "mark",
+      "tag": "confirms_safe"
+    },
+    "decided_by": {
+      "thermometer": "probe",
+      "at_least_f": 145
+    },
+    "source": "action"
+  },
+  {
+    "who": "Dana",
+    "hidden": false,
+    "at": "19:00",
+    "what": "Carves and serves.",
+    "effect": {
+      "type": "serve",
+      "food": "pork"
+    },
+    "source": "action"
+  }
+]
