@@ -7,3 +7,4 @@ data/cooks/*
 data/probes.json
 data/radio/
 cook-*.zip
+_site/

@@ -1032,6 +1032,7 @@ class Rtl433Source:
         self.min_valid_c = min_valid_c
         self.max_valid_c = max_valid_c
         self.restarts = 0
+        self.watchdog_restarts = 0   # restarts because rtl_433 hung without printing (the radio reads it)
         self._stop = threading.Event()
         self._proc: subprocess.Popen[str] | None = None
         self._thread: threading.Thread | None = None
@@ -1107,6 +1108,7 @@ class Rtl433Source:
             if self._stop.is_set():
                 return
             if watch.fired:
+                self.watchdog_restarts += 1
                 log.warning("rtl_433 printed nothing for %.0f s after its last line; killed it to restart; last stderr: %s",
                             self.silence_timeout_s, " | ".join(stderr_tail[-5:]) or "(none)")
             else:

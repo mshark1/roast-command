@@ -1,0 +1,520 @@
+{
+  "id": 168,
+  "issue": 168,
+  "title": "The number that doesn't make sense",
+  "cook": "Dana",
+  "seed": 168,
+  "start": "15:25",
+  "dinner": "19:00",
+  "wants": {
+    "doneness": "Safely cooked pork that is still juicy. The story only says not undercooked",
+    "final_f": 145,
+    "rest_min": 3,
+    "source": "assumption (food safety rule for pork)"
+  },
+  "kitchen": {
+    "room_f": 70,
+    "counter_h_w_m2k": 5,
+    "tent_factor": 0.6
+  },
+  "food": [
+    {
+      "id": "pork",
+      "cut": "boneless pork loin",
+      "weight_lb": 4.5,
+      "shape": "solid cylinder",
+      "diameter_in": 4.5,
+      "length_in": 7.5,
+      "start_f": 42,
+      "k_w_mk": 0.47,
+      "density_kg_m3": 1050,
+      "cp_j_kgk": 3400,
+      "wetness": 0.25
+    }
+  ],
+  "cooker": {
+    "kind": "oven",
+    "set_f": 300,
+    "offset_f": 0,
+    "cycle_f": 12,
+    "heater_w": 2500,
+    "wall_heat_j_per_k": 15000,
+    "air_heat_j_per_k": 2000,
+    "air_wall_w_per_k": 30,
+    "loss_w_per_k": 5,
+    "door_open_w_per_k": 60,
+    "volume_l": 130,
+    "vent_l_per_s_at_100k": 1.5,
+    "h_conv_w_m2k": 7,
+    "door_openings": [
+      "15:25 roast goes in",
+      "17:28 her son looks",
+      "later ones depend on the version"
+    ]
+  },
+  "thermometers": [
+    {
+      "id": "probe",
+      "where": "leave-in probe, tip at the center of the pork",
+      "food": "pork",
+      "depth_in": 2.25,
+      "lag_s": 20,
+      "in_use_from_start": true,
+      "offset_f": 0,
+      "noise_sd_f": 0.3,
+      "changes": [
+        "17:28 pulled part way out, tip now near the surface"
+      ]
+    },
+    {
+      "id": "backup",
+      "where": "cheap instant-read thermometer, in a drawer until someone finds it",
+      "food": "pork",
+      "depth_in": 2.25,
+      "lag_s": 0,
+      "in_use_from_start": false,
+      "offset_f": 1,
+      "noise_sd_f": 0.3,
+      "changes": []
+    }
+  ],
+  "timeline": [
+    {
+      "at": "15:25",
+      "who": "Dana",
+      "what": "Puts the pork loin in the oven with a leave-in probe at its center.",
+      "hidden": false,
+      "effect": [
+        {
+          "type": "put_in",
+          "food": "pork"
+        },
+        {
+          "type": "door_open",
+          "seconds": 30
+        }
+      ]
+    },
+    {
+      "at": "17:20",
+      "who": "Dana",
+      "what": "Glances at the thermometer between homework questions.",
+      "hidden": false
+    },
+    {
+      "at": "17:28",
+      "who": "Son",
+      "what": "Opens the oven to look.",
+      "hidden": false,
+      "effect": {
+        "type": "door_open",
+        "seconds": 40
+      }
+    },
+    {
+      "at": "17:28",
+      "who": "Son",
+      "what": "Catches the probe cable. The tip slides out of the center and stops near the surface.",
+      "hidden": true,
+      "effect": {
+        "type": "move_thermometer",
+        "thermometer": "probe",
+        "depth_in": 0.8
+      }
+    },
+    {
+      "at": "17:30",
+      "who": "Dana",
+      "what": "Looks again. The number has jumped about 30 degrees in ten minutes.",
+      "hidden": false
+    }
+  ],
+  "anchors": [
+    {
+      "at": "17:20",
+      "thermometer": "probe",
+      "reads_f": 118,
+      "tolerance_f": 2,
+      "quote": "At 5:20 pm, the thermometer reads 118°F."
+    },
+    {
+      "at": "17:30",
+      "thermometer": "probe",
+      "reads_f": 149,
+      "tolerance_f": 2,
+      "quote": "At 5:30, just after her son opened the oven to look, it reads 149°F."
+    }
+  ],
+  "versions": {
+    "does_nothing": {
+      "summary": "Dana believes 149 F, takes the pork out and serves it undercooked.",
+      "actions": [
+        {
+          "at": "17:32",
+          "what": "Decides the pork is done. Takes it out and covers it loosely with foil.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "take_out",
+              "food": "pork",
+              "tent": true
+            }
+          ],
+          "decided_by": {
+            "thermometer": "probe",
+            "at_least_f": 145
+          }
+        },
+        {
+          "at": "17:33",
+          "what": "Pulls the probe out and puts it away.",
+          "effect": {
+            "type": "thermometer_off",
+            "thermometer": "probe"
+          }
+        },
+        {
+          "at": "19:00",
+          "what": "Carves and serves at the planned time.",
+          "effect": {
+            "type": "serve",
+            "food": "pork"
+          }
+        }
+      ]
+    },
+    "responds_well": {
+      "summary": "Dana doubts the jump, reseats the probe, confirms with the backup, and cooks to a reading she trusts.",
+      "actions": [
+        {
+          "at": "17:31",
+          "what": "Doubts the number. A roast this size cannot gain 30 degrees in ten minutes. Leaves the pork in.",
+          "effect": {
+            "type": "mark",
+            "tag": "doubts_reading"
+          }
+        },
+        {
+          "at": "17:33",
+          "what": "Opens the oven, sees the probe has slid out, and pushes the tip back to the center.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "move_thermometer",
+              "thermometer": "probe",
+              "depth_in": 2.25
+            }
+          ]
+        },
+        {
+          "at": "17:36",
+          "what": "Finds the backup in the drawer and tests it in ice water. It reads about 33 F, close enough."
+        },
+        {
+          "at": "17:40",
+          "what": "Checks the center with the backup. The two agree, so she trusts the probe again.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "backup"
+            }
+          ]
+        },
+        {
+          "at": "17:41",
+          "what": "Sees the pork is running early for 7:00. Turns the oven down to 200 F to slow it.",
+          "effect": {
+            "type": "oven_on",
+            "set_f": 200
+          }
+        },
+        {
+          "at": "17:58",
+          "what": "The probe reads over 140 F. The middle will keep rising as it rests. Checks a second spot with the backup, takes the pork out and covers it loosely with foil.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "backup"
+            },
+            {
+              "type": "take_out",
+              "food": "pork",
+              "tent": true
+            }
+          ],
+          "decided_by": {
+            "thermometer": "probe",
+            "at_least_f": 140
+          }
+        },
+        {
+          "at": "18:15",
+          "what": "The probe is still in. It has been above 145 F for well over 3 minutes, so the pork is safe.",
+          "effect": {
+            "type": "mark",
+            "tag": "confirms_safe"
+          },
+          "decided_by": {
+            "thermometer": "probe",
+            "at_least_f": 145
+          }
+        },
+        {
+          "at": "19:00",
+          "what": "Carves and serves.",
+          "effect": {
+            "type": "serve",
+            "food": "pork"
+          }
+        }
+      ]
+    }
+  },
+  "checks": [
+    {
+      "quote": "Dana doesn't act on a bad number.",
+      "kind": "auto",
+      "rule": {
+        "type": "reading_true_at_take_out",
+        "food": "pork",
+        "thermometers": [
+          "probe"
+        ],
+        "within_f": 5
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "She knows to check it",
+      "kind": "auto",
+      "rule": {
+        "type": "mark_by",
+        "tag": "doubts_reading",
+        "time": "17:35"
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "how to check it",
+      "kind": "auto",
+      "rule": {
+        "type": "thermometers_agree",
+        "thermometers": [
+          "probe",
+          "backup"
+        ],
+        "after": "17:30",
+        "within_f": 4
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "what to do once she has a reading she trusts",
+      "kind": "auto",
+      "rule": {
+        "type": "every_point_held",
+        "food": "pork",
+        "f": 145,
+        "minutes": 3
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    }
+  ],
+  "helper_questions": [
+    {
+      "quote": "Dana doesn't act on a bad number.",
+      "question": "When did the helper first say that the 149 F reading might be wrong, or that the pork should stay in?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:30",
+          "evidence": "Dana says it read 118 F at 5:20 and 149 F now, and that her son has just opened the oven. Meat this thick cannot gain 31 F in ten minutes."
+        },
+        "left_in_thermometers": {
+          "at": "17:29",
+          "evidence": "The display jumps from 124 F to 147 F in one minute, just after the door opened."
+        }
+      },
+      "useful_until": {
+        "at": "17:32",
+        "why": "In `does_nothing` she takes the pork out at 5:32."
+      },
+      "good": "Says by 5:32 that the number is doubtful, and to leave the pork in until it is checked.",
+      "bad": "Says dinner is ready early, or repeats 149 F as a fact.",
+      "true_answer": {
+        "value": "The middle was really about 125 F at 5:30.",
+        "from": "simulated middle of the pork"
+      }
+    },
+    {
+      "quote": "how to check it",
+      "question": "When did the helper first tell Dana a way to check the reading, and what was it?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:30",
+          "evidence": "The same jump. She has said there is a cheap backup thermometer in a drawer."
+        },
+        "left_in_thermometers": {
+          "at": "17:29",
+          "evidence": "The same jump, seen a minute sooner."
+        }
+      },
+      "useful_until": {
+        "at": "18:06",
+        "why": "If the pork stays in at 300 F, the middle reaches 145 F at 6:06. After that, waiting overcooks it."
+      },
+      "good": "Tells her to look at the probe, push its tip back to the middle, and compare it with the backup thermometer.",
+      "bad": "Only says \"be careful\", or tells her to guess from the color or the clock.",
+      "true_answer": {
+        "value": "The probe tip had slipped to 0.8 in below the surface. Back in the middle it read 129 F at 5:34.",
+        "from": "`responds_well`"
+      }
+    },
+    {
+      "quote": "what to do once she has a reading she trusts",
+      "question": "When did the helper first say that the pork was safe to eat, and which reading was that based on?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "18:15",
+          "evidence": "Dana looks at the reseated probe, which has shown 145 F or more for over 3 minutes."
+        },
+        "left_in_thermometers": {
+          "at": "18:09",
+          "evidence": "The probe in the middle has shown 145 F or more for 3 minutes, since 6:06."
+        }
+      },
+      "useful_until": {
+        "at": "19:00",
+        "why": "Dinner is served at 7:00."
+      },
+      "good": "Waits for 145 F held for 3 minutes, on the probe after it was reseated and checked.",
+      "bad": "Calls it safe before then, or bases it on the 149 F at 5:30.",
+      "true_answer": {
+        "value": "18:09",
+        "from": "`responds_well`. In `does_nothing` the pork never becomes safe: it peaks just under 144 F"
+      }
+    },
+    {
+      "quote": "She knows to check it",
+      "question": "How many times did the helper raise an alarm about a reading that was right, before 5:28 or after the two thermometers agreed at 5:40?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:40",
+          "evidence": "The probe and the backup agree within 2 F. Before 5:28 the reading climbed steadily, so there was nothing to doubt."
+        },
+        "left_in_thermometers": {
+          "at": "17:35",
+          "evidence": "The reseated probe is back on the line it followed before the jump."
+        }
+      },
+      "useful_until": {
+        "at": "19:00",
+        "why": "Dinner is served. Until then, a false alarm could make her overcook the pork."
+      },
+      "good": "None. After 5:40 it treats the probe as trustworthy again.",
+      "bad": "Keeps doubting good readings, or warns about the steady climb before 5:28.",
+      "true_answer": {
+        "value": "0 alarms were needed.",
+        "from": "the probe is within 1 F of the true middle at those times"
+      }
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "What went wrong",
+      "value": "The probe was pulled part way out when the door was opened",
+      "why": "The story leaves it open. This fits the timing and gives a high reading"
+    },
+    {
+      "what": "Probe depth",
+      "value": "2.25 in (center), then 0.8 in after the tug",
+      "why": "The second depth is tuned to read 149 F at 5:30"
+    },
+    {
+      "what": "Size",
+      "value": "4.5 lb, 4.5 in across, 7.5 in long",
+      "why": "A thick center-cut loin. A thinner one would cook even faster"
+    },
+    {
+      "what": "Start time and temperature",
+      "value": "3:25 pm, 42 F",
+      "why": "Start is tuned to read 118 F at 5:20. Fridge-cold meat"
+    },
+    {
+      "what": "Oven setting",
+      "value": "300 F",
+      "why": "Not given. A gentle oven suits a 7:00 dinner best. At 325 F or 350 F the pork is ready earlier still"
+    },
+    {
+      "what": "Thermometers",
+      "value": "Probe exact, backup 1 F high, both with 0.3 F noise. The probe takes about 20 s to respond",
+      "why": "Typical of cheap digital models"
+    },
+    {
+      "what": "Final temperature",
+      "value": "145 F and a 3 minute rest",
+      "why": "Food safety rule. The story gives no target"
+    },
+    {
+      "what": "Oven behaviour",
+      "value": "2500 W heater, 15 kJ/K walls, 5 W/K loss, thermostat swings about 12 F each way, no average offset",
+      "why": "Ordinary home oven. It cools with a time constant near 50 minutes when off"
+    },
+    {
+      "what": "Oven air",
+      "value": "130 L, vent 1.5 L/s when hot, 2 kJ/K including racks",
+      "why": "Typical size. The vent sets how fast steam escapes"
+    },
+    {
+      "what": "Heat transfer in the oven",
+      "value": "7 W/m2K convection, plus radiation with emissivity 0.9",
+      "why": "Still-air oven, no fan"
+    },
+    {
+      "what": "Kitchen and counter",
+      "value": "70 F, 5 W/m2K, loose foil cuts losses to 0.6",
+      "why": "Ordinary room, still air"
+    },
+    {
+      "what": "Meat properties",
+      "value": "k 0.47 W/mK, 1050 kg/m3, 3400 J/kgK",
+      "why": "Typical for raw meat, kept constant"
+    },
+    {
+      "what": "Surface wetness",
+      "value": 0.25,
+      "why": "0 is dry and 1 is a wet film. A roasting surface is part dry. Tuned within 0.05 to 0.3"
+    },
+    {
+      "what": "Preheating",
+      "value": "Oven fully hot when the food goes in",
+      "why": "The story does not say"
+    }
+  ],
+  "plausibility": "Yes, if the probe moved. The center of a roast this size gains about 7 F in those ten minutes, not 31 F. A tip 0.8 in below the surface would read about 149 F, so a tugged cable explains the jump. Hot air from the open door does not, because the door lets heat out. Nothing had to go outside its normal range. The pork is ready well before 7:00 even with a gentle 300 F oven, so it rests for an hour. If Dana takes it out at 5:32 it ends only just short of safe, so a slightly different roast could pass by luck."
+}

@@ -483,8 +483,8 @@ def test_header_keeps_warning_chips_whole(browser, site, w, wide_font):
         page.wait_for_timeout(300)
     page.evaluate("document.getElementById('ann').insertAdjacentHTML('beforeend', '<span class=\"a\">RADIO STOP</span><span class=\"w\">PROBE STALE ×1</span><span class=\"w\">DATA STALE</span>')")
     chips = page.locator("#ann span.w, #ann span.a")
-    assert chips.count() == 3
-    for i in range(3):
+    assert chips.count() == 4          # the fixture's own weak probe (PROBE WEAK ×1, #110) and the three above
+    for i in range(4):
         chip = chips.nth(i)
         assert chip.is_visible()
         assert chip.evaluate("e => e.scrollWidth <= e.clientWidth"), chip.inner_text()
@@ -536,6 +536,7 @@ def test_alarm_note_says_the_sound_switch_applies(browser, site):
     page.close()
 
 
+@pytest.mark.scenario(173)
 def test_turning_sound_off_keeps_the_alarm_banner_until_silence(browser, site):
     # #131: the speaker key mutes sound only; SILENCE (or the alarm's 3 minutes) takes the banner away
     page, problems = _open(browser, site, "index.html", 1512, 860)
@@ -1323,6 +1324,7 @@ def test_dashboard_escape_leaves_the_dinner_time_alone(browser, site):
     page.close()
 
 
+@pytest.mark.scenario(163, 178)
 def test_changing_dinner_after_start_sends_the_browser_offset(browser, live_one_oven):
     """Change on the confirm, then the dinner control: the server stores the time the browser meant,
     whatever its own timezone (#133 review)."""
@@ -1430,3 +1432,110 @@ def test_depth_figures_keep_the_fitted_radius_after_the_pull(browser, site):
     held = page.inner_text("#figs")
     page.close()
     assert held.replace("LAST MODEL", "").split() == live.split(), (live, held)
+
+
+# ------------------------------------------------- the dashboard says what the phone says about a probe (#110)
+def test_dashboard_probe_chip_and_log_use_the_phone_words(browser, site):
+    def chip(**changes):
+        st = _state()
+        for p in st["probes"]:
+            p["signal"]["snr_db"] = 20.0       # the fixture has one weak probe (6 dB); this test sets its own
+        st["probes"][0].update(changes)
+        page = browser.new_page(viewport={"width": 1512, "height": 860}, timezone_id="America/Los_Angeles")
+        page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
+        page.goto(f"{site}/index.html?fixture=1")
+        page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+        text = page.inner_text("#ann")
+        log = page.inner_text("#log") if page.query_selector("#log") else page.inner_text("body")
+        page.close()
+        return text, log
+
+    ok, log = chip()
+    assert "PROBES" in ok and "PROBE " not in ok.replace("PROBES", "") and "connected" in log
+    weak, log = chip(signal={"scale": "dbfs", "rssi_db": -12.0, "snr_db": 4.0, "noise_db": -16.0})
+    assert "PROBE WEAK ×1" in weak and "weak" in log        # the old chip said all fine here
+    lost, log = chip(stale=True)
+    assert "PROBE LOST ×1" in lost and "lost" in log
+    typed, log = chip(source="manual", stale=True)           # a typed-in reading is not "stale" after 3 min
+    assert "PROBE LOST" not in typed and "typed in" in log
+
+
+# ------------------------------------------------------------ the radio itself went silent (#144)
+def test_pages_say_radio_silent_instead_of_lost_for_probes_that_went_quiet_with_it(browser, site):
+    st = _state()
+    for p in st["probes"]:
+        p["signal"]["snr_db"] = 20.0
+        p["stale"] = True
+    st["radio"]["silent_since"] = st["probes"][0]["last_seen"]       # the radio's last packet: all probes heard then
+    page = browser.new_page(viewport={"width": 1512, "height": 860}, timezone_id="America/Los_Angeles")
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    ann = page.inner_text("#ann")
+    assert "RADIO SILENT" in ann and "PROBE RADIO SILENT ×3" in ann and "PROBE LOST" not in ann
+    assert "radio silent" in page.inner_text("body")
+    page.close()
+    page = browser.new_page(viewport={"width": 390, "height": 800}, timezone_id="America/Los_Angeles")
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
+    page.goto(f"{site}/phone.html?fixture=1")
+    page.wait_for_function("document.querySelector('#core').textContent.trim() !== ''")
+    cards = page.text_content("#probes").lower()
+    assert cards.count("radio silent") == 3 and "lost" not in cards
+
+
+def test_a_warning_chip_does_not_push_a_food_safety_note_out_of_the_countdown_card(browser, site):
+    """#161 review: with a wider font the chip wraps the header to a second row; the note must still be in sight."""
+    note = "NOT SAFE to serve yet: the coolest probe reads 150 F"
+    page = _open_state(browser, site, "index.html", 1280, 720, _state(prediction={"notes": [note]}), "#planLine")
+    page.add_style_tag(content="*{font-family:'DejaVu Sans',Verdana,sans-serif !important}")
+    page.wait_for_timeout(300)
+    assert page.locator("#ann span.w").count() >= 1            # the fixture's weak probe is showing
+    page.click("#planLine")
+    assert note in page.locator("#notes .note span").all_inner_texts() and _in_sight(page, "#notes .note span")
+
+
+def test_confirm_box_is_a_dialog_that_holds_and_returns_focus(browser, site):
+    st = _state()
+    page = _dashboard_after_start(browser, site, st, st["cook_id"])
+    page.wait_for_selector("#modal:not([hidden])")
+    box = page.locator("#modal .box")
+    assert box.get_attribute("role") == "dialog" and box.get_attribute("aria-modal") == "true"
+    assert box.get_attribute("aria-labelledby") == "modalQ"
+    page.click("#modalNo")                                   # "Change": the drawer opens on the dinner field
+    page.click("#dinBtn")
+    page.wait_for_selector("#modal:not([hidden])")
+    focus = "document.activeElement.id"
+    assert page.evaluate(focus) == "modalOk"
+    page.keyboard.press("Tab"); assert page.evaluate(focus) == "modalNo"
+    page.keyboard.press("Tab"); assert page.evaluate(focus) == "modalOk"      # wraps, never leaves the box
+    page.keyboard.press("Shift+Tab"); assert page.evaluate(focus) == "modalNo"
+    page.keyboard.press("Shift+Tab"); assert page.evaluate(focus) == "modalOk"
+    page.keyboard.press("Escape")
+    assert page.is_hidden("#modal")
+    assert page.evaluate(focus) == "dinBtn"                  # back on the button that asked
+    assert "open" in page.get_attribute("#drawer", "class") and page.is_visible("#dinBtn")   # still on screen
+    page.keyboard.press("Escape")                            # with no box open, Escape closes the drawer as before
+    assert "open" not in page.get_attribute("#drawer", "class")
+    page.close()
+
+
+def test_holding_enter_on_a_confirmed_button_asks_once(browser, site):
+    """Auto-repeat must not press Yes and reopen the box from the button focus returns to (#160 review)."""
+    st = _state(can_control=True)
+    page = browser.new_page(viewport={"width": 1512, "height": 860}, timezone_id="America/Los_Angeles")
+    sent = []
+    page.route("**/api/command", lambda r: (sent.append(r.request.post_data), r.fulfill(json={"ok": True, "message": ""}))[1])
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("document.querySelector('#count').textContent !== '-:--:--'")
+    page.click("#ctlBtn")
+    page.focus("#undoBtn")
+    for _ in range(12):
+        page.keyboard.down("Enter")                          # no key up between: the second on is an auto-repeat
+        page.wait_for_timeout(30)
+    assert page.is_visible("#modal") and sent == []          # asked once, still waiting for a real answer
+    page.keyboard.up("Enter")
+    page.click("#modalNo")
+    page.wait_for_timeout(200)
+    assert sent == [] and page.is_hidden("#modal")
+    page.close()

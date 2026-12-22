@@ -1,7 +1,7 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
-import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, notYetSafe, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
 import { initAlerts, soundApi } from './alerts.js';
 import { initSettings } from './settings.js';
@@ -56,9 +56,12 @@ function renderAnn() {
   out.push(conn === 'live' ? ['ok', 'LINK'] : conn === 'fixture' ? ['i', PLAY ? 'REPLAY' : 'FIXTURE'] : conn === 'lost' ? ['a', 'LINK LOST'] : ['', 'LINK …']);
   if (st) {
     const r = st.radio || {};
-    out.push(!r.enabled ? ['', 'RADIO OFF'] : r.running ? ['ok', 'RF 433'] : ['a', 'RADIO STOP']);
-    const stale = (st.probes || []).filter(p => p.stale && !probeOutExpected(st, p));
-    out.push(stale.length ? ['w', 'PROBE STALE ×' + stale.length] : ['ok', 'PROBES']);
+    out.push(!r.enabled ? ['', 'RADIO OFF'] : r.running ? (r.silent_since ? ['a', 'RADIO SILENT'] : ['ok', 'RF 433']) : ['a', 'RADIO STOP']);
+    // the same words as the phone (linkStatus): a weak, not heard or old typed-in probe shows here too
+    const links = (st.probes || []).map(p => linkStatus(st, p, V.now(), V.series[p.probe_id]).state);
+    const bad = [['radio', 'PROBE RADIO SILENT'], ['lost', 'PROBE LOST'], ['none', 'PROBE NOT HEARD'], ['weak', 'PROBE WEAK'], ['old', 'TYPED IN OLD']]
+      .map(([k, w]) => [w, links.filter(x => x === k).length]).find(x => x[1]);
+    out.push(bad ? ['w', bad[0] + ' ×' + bad[1]] : ['ok', 'PROBES']);
     const cooking = ['low_roast', 'rest', 'sear_preheat', 'sear'].includes(st.phase);
     const age = V.lastReadingAt ? (V.now() - V.lastReadingAt) / 1000 : Infinity;
     out.push(cooking && age > 60 && Date.now() - (V.lastReadingRx || 0) > 60000 ? ['w', 'DATA STALE'] : ['ok', 'DATA']);
@@ -446,7 +449,7 @@ function renderLog(d) {
   }
   for (const p of d.probes) {
     const s = V.series[p.probe_id], e = s && s[s.length - 1];
-    if (e) E.push([e[0], p.source === 'manual' ? 'MANUAL' : 'RF433', `${p.probe_id} ${f1(e[1])} F · ${p.stale ? 'w:STALE' : 'crc ok'}`]);
+    if (e) { const ln = linkStatus(st, p, now, s); E.push([e[0], p.source === 'manual' ? 'MANUAL' : 'RF433', `${p.probe_id} ${f1(e[1])} F · ${['ok', 'typed', 'out'].includes(ln.state) ? '' : 'w:'}${ln.text}`]); }
   }
   const r = st.radio || {};
   E.push([now - 4000, 'RADIO', `rtl_433 ${r.running ? 'listening 433.92 MHz' : 'idle'} · gain ${r.gain ?? '--'} dB${r.last_packet ? ' · last pkt ' + hhmmss(T(r.last_packet)) : ''}`]);
@@ -515,13 +518,29 @@ new ResizeObserver(() => { drawT(); drawE(); }).observe($('tplot'));
 new ResizeObserver(() => drawE()).observe($('eplot'));
 
 // ------------------------------------------------------------------ controls
-// Escape answers `escaped` (Cancel's false unless a prompt says otherwise)
+// Escape answers `escaped` (Cancel's false unless a prompt says otherwise). It is a dialog: Tab stays inside it, and
+// focus goes back to what had it (the button that asked) when it closes, if that is still on the page.
 let modalEsc = null;
 function confirmBox(q, ok = 'Yes', no = 'Cancel', escaped = false) {
   return new Promise(res => {
+    const back = document.activeElement;
     $('modalQ').textContent = q; $('modalOk').textContent = ok; $('modalNo').textContent = no;
     $('modal').hidden = false; $('modalOk').focus();
-    const done = v => { $('modal').hidden = true; $('modalOk').onclick = $('modalNo').onclick = modalEsc = null; res(v); };
+    const trap = e => {
+      // a held Enter must not press Yes and, with focus back on the opener, open the box again, over and over
+      if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
+      if (e.key !== 'Tab') return;
+      const [first, last] = [$('modalOk'), $('modalNo')];
+      if (!$('modal').contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', trap, true);
+    const done = v => {
+      document.removeEventListener('keydown', trap, true);
+      $('modal').hidden = true; $('modalOk').onclick = $('modalNo').onclick = modalEsc = null; res(v);
+      if (back && back !== document.body && document.contains(back) && !back.disabled) back.focus();
+    };
     modalEsc = () => done(escaped);
     $('modalOk').onclick = () => done(true); $('modalNo').onclick = () => done(false);
   });
@@ -580,7 +599,12 @@ $('ptBtn').onclick = () => { const v = parseFloat($('ptIn').value); if (isNaN(v)
 $('undoBtn').onclick = () => run('undo', {}, 'Undo', 'Undo the most recent phase, oven, door or manual-reading entry?');
 $('ctlBtn').onclick = () => { $('drawer').classList.add('open'); };
 $('drawerX').onclick = () => { $('drawer').classList.remove('open'); };
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('drawer').classList.remove('open'); if (!$('modal').hidden && modalEsc) modalEsc(); } });
+// Escape closes the box if one is open, and only that, so focus goes back to a button that is still on screen
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('modal').hidden && modalEsc) { modalEsc(); return; }
+  $('drawer').classList.remove('open');
+});
 $('rec').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const P = V.state.prediction, r = P && P.recommendation;

@@ -71,7 +71,7 @@ closed. A page that gets either should let the person pick a cook (the overview)
 // Overview
 {
   "now": "...", "speed": 1, "mode": "live", "can_control": false,
-  "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "...",  // the one radio
+  "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "...", "silent_since": null,  // the one radio
              "relink": [] },          // every open battery-change question (see the cook State)
   "probes": [                         // every probe in data/probes.json; [] without --radio
     { "probe_id": "tp07s-1", "role": "ambient", "label": "oven air",
@@ -178,13 +178,18 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
   "schedule": [                      // planned phase starts; from the engine/plan
     { "phase": "rest", "start": "...", "estimated": true }
   ],
-  "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "...",
+  "radio": { "enabled": true, "running": true, "gain": 30, "last_packet": "...", "silent_since": null,
              "relink": [             // open battery-change questions about this cook's probes, or probes
                                      // no active cook holds (no cook: all of them); [] when none
                { "model": "Thermopro-TP12", "old_id": "53", "new_id": "118",
                  "probe_ids": ["tp08s-1", "tp08s-2"], "text": "tp08s-1 and tp08s-2 have been silent 12 min, ..." } ] },
                                      // enabled/running/gain: the server's one radio. last_packet: the last
                                      // radio reading from a probe this cook holds (no cook: from any probe)
+                                     // silent_since: set once rtl_433 has printed nothing at all for 2.5 min while a cook holds probes: to
+                                     // the last line it printed, or to when that cook began waiting if later. null again when
+                                     // it prints. The pages then call a probe that was still heard at that time "radio
+                                     // silent", not "lost". A radio that printed nothing this run is never silent: rtl_433 prints
+                                     // nothing when no probe is on.
   "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, for chicken,
                                      // and for pork until it has risen in the rest (see below)
 }
@@ -231,7 +236,10 @@ Notes for page builders:
   rising (`rest_min` + 45 min from the pull), so the value keeps moving after a cook is marked done.
 * `prediction.status`: `insufficient_data` | `ahead` | `on_track` | `behind`. It stays `insufficient_data`, with no
   `recommendation`, until the coolest meat probe is a fifth of the way from its start to the pull temp;
-  a note says at what temperature advice starts.
+  a note says at what temperature advice starts. The exception is a cook that is clearly late: from 20 min in, if
+  even `pull_time_lo` misses the target pull by more than the on-track band (10-20 min), it is `behind` and can have a
+  `recommendation` (never to lower the oven). It goes back to `insufficient_data` once `pull_time_lo` no longer
+  misses the target, for example after the oven is raised.
 * In the `setup` phase the last note compares the oven probe with the start the plan assumes (`oven.oven_check`). It
   is a warning when a cold-start oven is already hot, or a preheated one is holding away from its set point (and has
   stopped climbing or cooling). A preheated oven whose air has held near the set point for 5 min gets a note that the
@@ -288,7 +296,7 @@ Other endpoints:
   not get back because another active cook holds them now (a meat probe is never in two cooks); the cook
   gets the same as `warn` notices.
 * `GET /api/cooks/{cook_id}/export` returns the cook as a zip (`application/zip`). `?raw=1` adds the raw radio
-  log, which can hold neighbours' thermometer ids. Needs the control key. Errors are `{ok, message}`: 404 for an
+  log: every nearby thermometer heard during the cook, not only yours, with their ids. Needs the control key. Errors are `{ok, message}`: 404 for an
   unknown cook, 413 if it is too big.
 * `POST /api/cooks/import` takes such a zip as the raw request body (not a form) and returns
   `{ok, message, cook_id, original_id}`. `cook_id` differs from `original_id` when that id was taken;

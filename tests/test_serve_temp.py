@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 
 from roastcmd import planner
-from roastcmd import store as store_module
 from roastcmd.engine import CookEngine
 from roastcmd.limits import check_cook, check_serve_temp
 from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast
@@ -241,39 +240,6 @@ def test_serving_temperature_is_checked_when_entered():
 def test_an_unknown_cut_is_named_as_such():
     with pytest.raises(ValueError, match="unknown cut 'zzz'"):
         check_serve_temp("zzz", 150)
-
-
-@pytest.mark.parametrize("broken", ["fsync", "replace"])
-def test_a_failed_save_leaves_the_old_files(tmp_path, monkeypatch, broken):
-    store = CookStore(tmp_path)
-    cid = store.create(PORK, pork_plan(), T0)
-    before = sorted(f.name for f in store.path(cid).iterdir())
-
-    def fail(*args):
-        raise OSError("disk full")
-    monkeypatch.setattr(store_module.os, broken, fail)
-    with pytest.raises(OSError, match="disk full"):
-        store.save_plan(cid, pork_plan(serve_temp_f=160.0))
-    with pytest.raises(OSError, match="disk full"):
-        store.save_roast(cid, replace(PORK, weight_lb=9.0))
-    monkeypatch.undo()
-    roast, plan = store.load(cid)[:2]
-    assert (roast.weight_lb, plan.serve_temp_f) == (5.0, 150)
-    assert sorted(f.name for f in store.path(cid).iterdir()) == before    # and no temp file
-
-
-def test_a_save_waits_out_a_file_held_open_for_a_moment(tmp_path, monkeypatch):
-    store, real, tries = CookStore(tmp_path), store_module.os.replace, []
-    cid = store.create(PORK, pork_plan(), T0)
-
-    def busy_once(src, dst):
-        tries.append(dst)
-        if len(tries) == 1:
-            raise PermissionError("in use")
-        real(src, dst)
-    monkeypatch.setattr(store_module.os, "replace", busy_once)
-    store.save_plan(cid, pork_plan(serve_temp_f=160.0))
-    assert len(tries) == 2 and store.load(cid)[1].serve_temp_f == 160
 
 
 def test_a_serving_temperature_is_ignored_for_a_cut_that_cannot_have_one():

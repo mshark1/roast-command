@@ -137,7 +137,13 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
                            + catch_up + (" a little." if sear else "."))
         return hold
     lo, hi = plan.oven_min_f, plan.oven_max_f
-    cands = [float(s) for s in np.arange(round5(lo), round5(hi) + 0.1, 5.0) if lo <= s <= hi]
+    if diff < 0 and current_sp >= hi:
+        hold.reason = _diff_text(diff) + ". The oven is already as hot as the plan allows: " + catch_up + "."
+        return hold
+    # The oven can be set outside the plan's limits, so the limits alone could lower it for a late cook
+    # or raise it for an early one.
+    cands = [float(s) for s in np.arange(round5(lo), round5(hi) + 0.1, 5.0)
+             if lo <= s <= hi and (s >= current_sp if diff < 0 else s <= current_sp)]
     now_out = outcome_for(current_sp)
     best, best_err = None, None
     for s in cands:

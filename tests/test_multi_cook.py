@@ -57,6 +57,7 @@ def poll(fn, timeout=20.0):
     raise AssertionError("condition not reached")
 
 
+@pytest.mark.scenario(167)
 def test_two_cooks_both_in_state(live):
     c, hub = live
     a, b = start(c, RIB), start(c, LOIN)
@@ -181,6 +182,7 @@ def test_finishing_or_failing_one_cook_leaves_the_other_running(live):
         assert m["state"]["cook_id"] == b
 
 
+@pytest.mark.scenario(176)
 def test_resume_after_restart_restores_both(tmp_path):
     store = CookStore(tmp_path / "cooks")
     hub = Hub(store, mode="live", key=KEY)
@@ -245,6 +247,7 @@ def test_sockets_get_their_own_cooks_readings_and_every_cooks_notices(live):
             assert n["id"].startswith(f"{b}/")    # ids stay unique across cooks
 
 
+@pytest.mark.scenario(167)
 def test_each_cooks_predictions_match_the_cook_run_alone(tmp_path):
     t0 = datetime(2026, 12, 20, 13, 0).astimezone()
     now = t0 + timedelta(hours=2)

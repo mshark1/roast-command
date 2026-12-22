@@ -1,0 +1,2 @@
+# simulate.py writes LF, and a test compares its output byte for byte
+* text=auto eol=lf

@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import tempfile
 import time
 from dataclasses import asdict, fields
 from datetime import datetime
@@ -88,25 +87,31 @@ def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:30]
 
 
+def _replace(tmp: Path, path: Path, tries: int = 10, wait_s: float = 0.02) -> None:
+    """os.replace, trying again for a moment if Windows refuses because a reader (the debrief page, an export, a
+    backup or virus scanner) has `path` open. Other errors, and a reader that never lets go, raise as before."""
+    for attempt in range(tries):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(wait_s)
+
+
 def _write_whole(path: Path, text: str) -> None:
-    """Replace a file in one step, so a crash or a failed write leaves the old one intact. plan.json is saved
-    many times in a cook with a serving temperature, and a cook with half a plan can't be resumed."""
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}-", suffix=".tmp")
+    """Replace `path` with `text` so a crash or power cut leaves the old file or the new one, never half of it.
+    plan.json is rewritten as the pull moves, and a cook whose file is cut short cannot be resumed."""
+    tmp = path.with_name(path.name + ".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        for wait in (0.02, 0.05, 0.1, None):
-            try:
-                os.replace(tmp, path)
-                break
-            except PermissionError:  # Windows: something has the file open for a moment
-                if wait is None:
-                    raise
-                time.sleep(wait)
+        _replace(tmp, path)
     except BaseException:
-        Path(tmp).unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
         raise
 
 

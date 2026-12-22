@@ -310,6 +310,7 @@ def test_a_silent_rtl433_is_killed_and_restarted(pm, caplog):
     per_run = sum(1 for line in SESSION.read_text().splitlines() if '"model"' in line)
     assert len(msgs) == 2 * per_run       # readings resumed after the restart
     assert src.restarts == 1              # the watchdog counts towards max_restarts
+    assert src.watchdog_restarts == 2     # told apart from a crash, for the radio's notice (#144); the fake hangs on both runs
     assert any("printed nothing" in r.getMessage() for r in caplog.records)
 
 
@@ -320,7 +321,7 @@ def test_rtl433_that_keeps_printing_is_never_restarted(pm):
     msgs = list(src.iter_messages())
     per_run = sum(1 for line in SESSION.read_text().splitlines() if '"model"' in line)
     assert len(msgs) == per_run
-    assert src.restarts == 0
+    assert src.restarts == 0 and src.watchdog_restarts == 0
 
 
 def test_a_radio_that_has_printed_nothing_yet_is_left_alone(pm, caplog):

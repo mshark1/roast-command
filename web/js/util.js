@@ -147,6 +147,10 @@ export function linkStatus(st, p, nowMs, series) {
   // Pulled for the sear: silence is the plan, so decide this before the age checks.
   if (probeOutExpected(st, p) && (p.stale || age == null || age >= LINK.weakGapS)) return { state: 'out', text: 'out', age };
   if (age == null) return { state: 'none', text: 'not heard', age };
+  // The radio itself went quiet (radio.silent_since is its last packet): a probe that was still being heard then is
+  // silent because of it, not lost on its own.
+  const rs = st.radio && st.radio.silent_since ? T(st.radio.silent_since) : null;
+  if (rs != null && (p.stale || age >= LINK.weakGapS) && seen >= rs - LINK.lostGapS * 1000) return { state: 'radio', text: 'radio silent', age };
   // lost is the server's call (p.stale, silent > STALE_AFTER); the page's own count only grades weak.
   if (p.stale) return { state: 'lost', text: 'lost', age };
   // Levels compare only within one scale (CONTRACT.md); the limit is for rtl_433 (dbfs).

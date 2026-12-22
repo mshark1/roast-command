@@ -196,6 +196,11 @@ class _RawByDay:
             self._f, self._day = None, None
 
 
+# No packet at all for this long while a cook expects probes: the receiver is the likely cause, not the probes.
+# Less than a probe's own 3 min stale limit (engine.STALE_AFTER), so this notice comes before the per-probe ones.
+SILENT_AFTER_S = 150.0
+
+
 class RadioService:
     """One rtl_433 with the probe map and the relinker. Readings go to `on_reading`; notices
     (relinks, a stopped radio) to `notice`. `folder` is `data/radio/` (raw log); None keeps none."""
@@ -214,6 +219,9 @@ class RadioService:
         self.running = False
         self.started: datetime | None = None
         self.last_packet: datetime | None = None
+        self.last_heard: datetime | None = None   # any line rtl_433 printed, usable or not (new id, probe unplugged)
+        self.silent_since: datetime | None = None   # last_packet when the radio went silent; None = not silent
+        self._wd_at_heard = 0   # source.watchdog_restarts when the last line came
         self._stop = threading.Event()
         self._starting = threading.Lock()  # one rtl_433 per dongle, however many callers start it
 
@@ -327,10 +335,14 @@ class RadioService:
             self.gain = float(args[args.index("-g") + 1])
         raw = _RawByDay(self.folder) if self.folder is not None else None
 
+        service = self
+
         class Source(Rtl433Source):
             def iter_lines(self):
                 try:
                     for line, received in super().iter_lines():
+                        service.last_heard = received
+                        service._wd_at_heard = getattr(service.source, "watchdog_restarts", 0)
                         if raw is not None:
                             raw.write(line, received)
                         yield line, received
@@ -344,6 +356,7 @@ class RadioService:
 
         self.source = Source(pm, exe=self.exe, args=args, relinker=relinker, max_restarts=self._max_restarts)
         self.started = self.now()
+        self.silent_since = None
         self._stop.clear()
         self.source.start(deliver)
         self.running = True
@@ -360,6 +373,31 @@ class RadioService:
                     on_watch()
                 except Exception:  # a dropout check must not stop the watch
                     pass
+
+    def check_silence(self, waiting_since: datetime | None) -> None:
+        """Say once when rtl_433 has printed nothing at all for SILENT_AFTER_S, and once when it prints again.
+        `waiting_since`: when the earliest cook that is waiting on probes began (None: no cook is). Silence is
+        counted from the later of that and the last line heard, so a cook started before its probes were switched
+        on is not told about the time before it began. rtl_433 prints nothing when no probe is on, so a radio that
+        has printed nothing this run, or one nobody is waiting on, says nothing."""
+        if not self.running or self.last_heard is None or self.started is None or self.last_heard < self.started:
+            return
+        if self.silent_since is not None:
+            if self.last_heard > self.silent_since:
+                self.silent_since = None
+                self.notice("The radio hears probes again.", "info")
+            return
+        if waiting_since is None:
+            return
+        since = max(self.last_heard, waiting_since)
+        age = (self.now() - since).total_seconds()
+        if age > SILENT_AFTER_S:
+            self.silent_since = since
+            restarted = getattr(self.source, "watchdog_restarts", 0) - self._wd_at_heard
+            self.notice(f"The radio has heard nothing for {max(1, round(age / 60))} min. "
+                        + (f"rtl_433 was restarted {restarted} time{'s' if restarted != 1 else ''} in case it had hung, "
+                           "and still hears nothing. " if restarted else "")
+                        + "Check the USB receiver, or that a probe is on.", "warn")
 
     def check(self) -> bool:
         """Crash check. Returns False once the radio has stopped (and says so once)."""

@@ -32,7 +32,7 @@ def check_state(st, readings=True):
         assert isinstance(st[k], TOP[k]), (k, st[k])
     datetime.fromisoformat(st["now"])
     assert st["mode"] in ("live", "demo", "replay") and st["phase"] in PHASES
-    assert set(st["radio"]) == {"enabled", "running", "gain", "last_packet", "relink"}
+    assert set(st["radio"]) == {"enabled", "running", "gain", "last_packet", "silent_since", "relink"}
     assert isinstance(st["radio"]["relink"], list)
     for p in st["probes"]:
         assert set(p) == {"probe_id", "role", "label", "source", "last_seen", "last_temp_f", "stale", "signal"}

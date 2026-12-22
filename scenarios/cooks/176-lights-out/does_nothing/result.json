@@ -1,0 +1,74 @@
+{
+  "story": 176,
+  "version": "does_nothing",
+  "anchors": [
+    {
+      "at": "15:40",
+      "thermometer": "instant",
+      "reads_f": 88,
+      "tolerance_f": 2,
+      "quote": "At 3:40 pm, the power goes out with the center at 88°F.",
+      "simulated_f": 88,
+      "passed": true
+    },
+    {
+      "at": "16:50",
+      "thermometer": "instant",
+      "reads_f": 93,
+      "tolerance_f": 2,
+      "quote": "At 4:50, she checks the roast and it's at 93°F",
+      "simulated_f": 93,
+      "passed": true
+    }
+  ],
+  "checks": [
+    {
+      "quote": "Ruth finds out that the oven is off as soon as possible",
+      "passed": false,
+      "expected": false,
+      "found": "knows_oven_off: never"
+    },
+    {
+      "quote": "gets a realistic new dinner time that allows for the lost heat",
+      "passed": false,
+      "expected": false,
+      "found": "no new time was worked out"
+    },
+    {
+      "quote": "Her guests hear about any delay before they leave home",
+      "passed": false,
+      "expected": false,
+      "found": "tells_guests: never"
+    },
+    {
+      "quote": "the roast is still medium-rare",
+      "passed": false,
+      "expected": false,
+      "found": "slowest-heating point peaked at 96.0 F"
+    }
+  ],
+  "for_a_person": [],
+  "unexplained": [
+    {
+      "food": "beef",
+      "from": "15:40",
+      "until": "16:50",
+      "cause": "unknown",
+      "heat_added_kj": -206.8,
+      "story_reads_f": 93,
+      "physics_alone_reads_f": 119.4,
+      "with_effect_at_end": {
+        "middle_f": 93.0,
+        "half_inch_deep_f": 98.6,
+        "surface_f": 98.4,
+        "average_f": 98.2
+      },
+      "physics_alone_at_end": {
+        "middle_f": 119.4,
+        "half_inch_deep_f": 120.7,
+        "surface_f": 112.5,
+        "average_f": 120.7
+      }
+    }
+  ]
+}

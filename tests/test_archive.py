@@ -94,6 +94,25 @@ def test_raw_radio_log_only_on_request(tmp_path):
     assert (dst.path(cid) / archive.RAW).read_bytes().decode() == RAW_LINE
 
 
+def test_raw_radio_log_too_big_stops_reading(tmp_path, monkeypatch):
+    store = CookStore(tmp_path / "a")
+    cid = make_cook(store)
+    (store.path(cid) / archive.RAW).unlink(missing_ok=True)   # a cook without its own copy reads the shared log
+    monkeypatch.setitem(archive.MAX_FILE, archive.RAW, 100)
+    read = []
+
+    def lines(*_):
+        for i in range(1000):
+            read.append(i)
+            yield "x" * 40 + "\n"
+
+    import roastcmd.radio as radio
+    monkeypatch.setattr(radio, "raw_lines_between", lines)
+    with pytest.raises(TooLarge, match="raw radio log"):
+        export_cook(store, cid, raw=True)
+    assert len(read) < 10   # gave up early, did not read the whole log
+
+
 def test_fields_this_version_does_not_know_survive(tmp_path, good):
     files = dict(good[0])
     line = {"t": T0.isoformat(), "probe_id": "p", "role": "meat", "temp_f": 40, "source": "rtl_433", "later": {"a": 1}}

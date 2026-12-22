@@ -220,7 +220,10 @@ class Session:
                              notice=lambda text, level, **_: self.core.notice(text, level))
         roles, labels = radio.roles(), radio.labels()   # the CLI's one cook holds every probe
         try:
-            probes = radio.start(self.core.ingest_reading, on_watch=self.core.check_probes)
+            def watch() -> None:
+                radio.check_silence(self.core.radio_started)   # None until the cook holds probes
+                self.core.check_probes()
+            probes = radio.start(self.core.ingest_reading, on_watch=watch)
         except RadioError as e:
             print(f"  ! radio: {e}")
             return False
