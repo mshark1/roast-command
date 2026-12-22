@@ -311,6 +311,43 @@ def test_open_plan_follows_changes(browser, site):
     assert not page.is_visible("dialog.plan") and not page.is_visible("#plan")
 
 
+def test_main_page_shows_the_expected_peak_in_the_rest_and_after_done(browser, site):
+    page = _open_state(browser, site, "index.html", 1512, 860, _state(), "#pullat")
+    sub = lambda: page.inner_text("#pullat")
+    assert "expected peak" not in sub()
+    _change(page, "st.phase = 'rest'; st.peak_temp_f = 167.2; "
+                  "st.events.push({t: new Date(Date.now() - 6 * 60000).toISOString(), phase: 'rest', oven_setpoint_f: null, note: ''})")
+    assert "expected peak 167°F" in sub()
+    _change(page, "st.phase = 'done'; st.events.push({t: new Date().toISOString(), phase: 'done', oven_setpoint_f: null, note: ''})")
+    assert "Carve and enjoy" in sub() and "expected peak 167°F" in sub()   # marked done early: still resting
+    _change(page, "st.events.splice(-1, 0, {t: new Date(Date.now() - 60000).toISOString(), phase: 'sear', oven_setpoint_f: null, note: ''})")
+    assert "expected peak" not in sub()                                       # seared: the rest peak no longer applies
+    _change(page, "st.phase = 'rest'; st.peak_temp_f = null; st.events = st.events.filter(e => !['sear', 'done'].includes(e.phase))")
+    assert "expected peak" not in sub()
+    page.close()
+
+
+def test_an_expected_peak_never_hides_the_safe_temperature(browser, site):
+    # pork 5 min into the rest: the peak is predicted past 145, the readings are not there yet
+    pork = _state(profile={"safe_temp_f": 145.0, "safe_spot": "the thickest part"})
+    unsafe = ("st.peak_temp_f = 152.2; st.prediction.notes = ['NOT SAFE YET: peak so far 142 F, needs 145 F.']; "
+              "st.events.push({t: new Date(Date.now() - 5 * 60000).toISOString(), phase: 'rest', oven_setpoint_f: null, note: ''})")
+    page = _open_state(browser, site, "phone.html", 390, 844, pork, "#coreS")
+    _change(page, "st.phase = 'rest'; " + unsafe)
+    assert page.inner_text("#coreS").startswith("must reach 145°F") and "152.2" in page.inner_text("#coreS")
+    _change(page, "st.phase = 'done'; st.events.push({t: new Date().toISOString(), phase: 'done', oven_setpoint_f: null, note: ''})")
+    assert "Check for 145°F before carving" in page.inner_text("body") and "Carve and serve" not in page.inner_text("body")
+    _change(page, "st.prediction.notes = ['Reached 145 F at the probe.']")             # safe now: the peak may lead
+    assert page.inner_text("#coreS") == "expected peak 152.2°F"
+    page.close()
+    page = _open_state(browser, site, "index.html", 1512, 860, pork, "#pullat")
+    _change(page, "st.phase = 'rest'; " + unsafe)
+    assert "expected peak 152°F" in page.inner_text("#pullat") and "must reach 145°F first" in page.inner_text("#pullat")
+    _change(page, "st.phase = 'done'; st.events.push({t: new Date().toISOString(), phase: 'done', oven_setpoint_f: null, note: ''})")
+    assert page.inner_text("#pullat").startswith("Check for 145°F before carving")
+    page.close()
+
+
 @pytest.mark.parametrize("page_name,w,h", [("index.html", 1512, 860), ("index.html", 1280, 800), ("phone.html", 390, 844)])
 def test_settings_panel_opens_saves_and_closes(browser, site, page_name, w, h):
     page, problems = _open(browser, site, page_name, w, h)

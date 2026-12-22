@@ -392,3 +392,26 @@ def test_radio_relink_needs_the_key_and_a_radio(live):
     assert c.post("/api/radio/relink", json=body, headers=h).status_code == 404  # no radio
     assert c.post("/api/radio/relink", json={**body, "accept": "yes"}, headers=h).status_code == 400
     assert c.post("/api/radio/relink", json={**body, "new_id": ""}, headers=h).status_code == 400
+
+
+@pytest.mark.parametrize("pulled_min, seared, due", [(10, False, True), (90, False, False), (10, True, False)])
+def test_a_done_cook_keeps_predicting_while_its_rest_may_still_rise(tmp_path, pulled_min, seared, due):
+    # marked done early, as on the 2026-12-20 pork cook: the expected peak must keep following the probe
+    from roastcmd.server.app import Slot
+    from roastcmd.session import CookSession
+    roast = Roast(5.0, 8.0, 15.5, bone_in=True, start_temp_f=38, cut="pork_rib_roast")
+    plan = plan_for("pork-rib-roast")
+    store = CookStore(tmp_path)
+    now = datetime.now().astimezone()
+    cid = store.create(roast, plan, now - timedelta(hours=4))
+    eng = CookEngine(roast, plan)
+    pull = now - timedelta(minutes=pulled_min)
+    eng.add_event(PhaseEvent(now - timedelta(hours=3), Phase.LOW_ROAST, oven_setpoint_f=250))
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    if seared:
+        eng.add_event(PhaseEvent(pull + timedelta(minutes=2), Phase.SEAR))
+    eng.add_event(PhaseEvent(pull + timedelta(minutes=4), Phase.DONE))
+    sl = Slot(CookSession(store, cid, eng))
+    sl.predict_now = False
+    hub = Hub(CookStore(tmp_path / "hub"), mode="live", key=KEY)
+    assert hub._predict_due(sl) is due

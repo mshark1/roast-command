@@ -243,20 +243,33 @@ def oven_start_text(plan: CookPlan) -> str:
     return "cold oven, then turn it on" if plan.cold_start else "preheated"
 
 
-def carryover_f(params, field_at_pull_c: np.ndarray, rho: float, rest_min: float,
-                room_f: float = 70.0, uncovered: bool = False) -> tuple[float, float, float]:
-    """Carryover during a tented rest at radial position rho.
+REST_CURVE_EXTRA_MIN = 45   # the rest curve runs this long past rest_min, for a peak after the planned rest
 
-    Returns (rise at end of rest F, peak rise F, minutes to peak). The wet surface keeps
-    evaporating during the rest, which is included as a steady surface loss.
+
+def rest_rise_f(params, field_at_pull_c: np.ndarray, rho: float, rest_min: float,
+                room_f: float = 70.0, uncovered: bool = False) -> np.ndarray:
+    """Model rise (F) at radial position rho during the rest, one value a minute from the pull.
+
+    Runs REST_CURVE_EXTRA_MIN past rest_min, so a peak after the planned rest is still in it. The wet surface
+    keeps evaporating during the rest, which is included as a steady surface loss.
     """
     from dataclasses import replace
     h_rest = H_REST_UNCOVERED if uncovered else H_REST_TENTED
     p = replace(with_fit(params, 1.0, h_rest / params.h), evap_frac=0.7 if uncovered else 0.5,
                 t_wb_c=18.0, evap_wm2=0.0)
-    steps = int(max(rest_min, 1) + 45)
+    steps = int(max(rest_min, 1) + REST_CURVE_EXTRA_MIN)
     fld = simulate(p, field_at_pull_c, np.full(steps, f2c(room_f)), evap=True)
     s = c2f(temp_at(fld, rho))
+    return s - s[0]
+
+
+def carryover_f(params, field_at_pull_c: np.ndarray, rho: float, rest_min: float,
+                room_f: float = 70.0, uncovered: bool = False) -> tuple[float, float, float]:
+    """Carryover during a tented rest at radial position rho.
+
+    Returns (rise at end of rest F, peak rise F, minutes to peak).
+    """
+    s = rest_rise_f(params, field_at_pull_c, rho, rest_min, room_f, uncovered)
     i = int(np.argmax(s))
     j = int(min(len(s) - 1, round(rest_min)))
-    return float(s[j] - s[0]), float(s[i] - s[0]), float(i)
+    return float(s[j]), float(s[i]), float(i)

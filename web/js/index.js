@@ -1,7 +1,7 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
-import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, notYetSafe, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
 import { initAlerts, soundApi } from './alerts.js';
 import { initSettings } from './settings.js';
@@ -78,15 +78,20 @@ const ST = {
   ahead: ['Ahead', 'var(--good)', '#0f2419', '#1f5a3a', '<circle cx="12" cy="12" r="10" fill="none" stroke="#35d07f" stroke-width="2"/><path d="M12 7v10M7 12l5-5 5 5" fill="none" stroke="#35d07f" stroke-width="2.2"/>'],
   insufficient_data: ['Learning', 'var(--ink2)', '#171c22', '#252c35', '<circle cx="12" cy="12" r="10" fill="none" stroke="#a3afbd" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="#a3afbd" stroke-width="2.2"/>'],
 };
+// a prediction for the coolest meat probe if the roast keeps resting (VIEW_STATE peak_temp_f): "expected", never "peaked at"
+// While the readings are under a safe minimum the safe temperature stays next to it (`said`: the text already has it).
+const expectedPeak = (st, said = false) => st.peak_temp_f == null ? '' : ` · expected peak <span class="v">${f0(st.peak_temp_f)}°F</span>`
+  + (notYetSafe(st) && !said ? ` · must reach ${f0(st.profile.safe_temp_f)}°F first` : '');
 function countTarget(d) {
   const { phase, pt, pull, P, plan } = d;
   switch (phase) {
     case 'setup': return ['Not in the oven yet · est. ' + roastName(plan).toLowerCase(), null, `Pull ~${ampm(pull)} <span>if in now</span>`];
     case 'low_roast': return ['Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${f0(plan.pull_temp_f)}°F`];
-    case 'rest': return ['Rest ends in', restEnd(d.st, pt), `Resting ${restStyle(plan)} · ` + (hasSear(plan) ? `heat the oven to ${f0(plan.sear_oven_f)}°F` : d.st.profile?.safe_temp_f ? `check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'then carve and serve')];
-    case 'sear_preheat': return ['Roast back in for the sear in', pt.t.sear, `Oven heating to ${f0(plan.sear_oven_f)}°F`];
+    case 'rest': return ['Rest ends in', restEnd(d.st, pt), `Resting ${restStyle(plan)} · ` + (hasSear(plan) ? `heat the oven to ${f0(plan.sear_oven_f)}°F` : d.st.profile?.safe_temp_f ? `check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'then carve and serve') + expectedPeak(d.st, !hasSear(plan))];
+    case 'sear_preheat': return ['Roast back in for the sear in', pt.t.sear, `Oven heating to ${f0(plan.sear_oven_f)}°F` + expectedPeak(d.st)];
     case 'sear': return ['Out of the oven in', pt.t.done ?? T(P.dinner_ready_time), `Searing at ${f0(plan.sear_oven_f)}°F · ${f0(plan.sear_min)} min`];
-    case 'done': return ['Served', null, 'Carve and enjoy'];
+    case 'done': return ['Served', null, (notYetSafe(d.st) ? `Check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'Carve and enjoy')
+      + (pt.actual.sear == null ? expectedPeak(d.st, true) : '')];
     default: return ['--', null, '--'];
   }
 }

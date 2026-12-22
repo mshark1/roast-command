@@ -42,6 +42,16 @@ NOWCAST_W = 0.5
 NOWCAST_GAP_F = 25.0
 STALE_AFTER = timedelta(minutes=3)   # a probe silent for longer is stale: shown as such, and the pull stops waiting for it
 MANUAL_STALE_AFTER = timedelta(minutes=10)   # a hand check is made once, so the pull waits for it longer
+# The expected peak in the rest follows the probe once it has this much to go on: the model's rest curve
+# is scaled to the rise read since the pull. On the 2026-12-20 pork rib roast (local log) the model's rise
+# 12 min in was 1.35 times the probe's; on the 2026-12-19 beef cook 0.84 times. The clamp keeps one
+# bad reading from sending it anywhere.
+# PROVISIONAL: these values come from those two cooks only, and neither was logged to its peak. Check them
+# against a cook logged through its whole rest (#128).
+LIVE_PEAK_MIN = 5.0
+LIVE_PEAK_RISE_F = 2.0
+LIVE_PEAK_SCALE = (0.3, 2.0)
+PULL_READING_S = 120   # a probe reading this close to the pull is its temperature at the pull
 
 
 def _note_kind(e: PhaseEvent) -> str:
@@ -71,7 +81,7 @@ class CookEngine:
         self._warm_key: tuple | None = None
         self._last_rec_sp: float | None = None
         self._last_rec_from_sp: float | None = None
-        self._peak_cache: tuple[tuple, tuple[str, float] | None] | None = None  # (inputs, result)
+        self._peak_cache: tuple[tuple, tuple[str, float, np.ndarray]] | None = None  # (inputs, result)
         # probe_id -> when the probe left this cook (moved to another one). Its readings stay in the
         # fit and the chart, but from then on the pull no longer waits for it or warns about it.
         self.released: dict[str, datetime] = {}
@@ -107,6 +117,16 @@ class CookEngine:
     @property
     def t_in(self) -> datetime | None:
         return self.phase_start(Phase.LOW_ROAST)
+
+    def rest_rising(self, now: datetime) -> bool:
+        """True while a roast that was pulled and not seared may still be rising in the rest: up to the
+        end of the model's rest curve (planner.REST_CURVE_EXTRA_MIN past rest_min). Marking a cook done early must
+        not freeze its expected peak."""
+        pull = self.phase_start(Phase.REST) or self.phase_start(Phase.SEAR_PREHEAT)
+        sear = self.phase_start(Phase.SEAR)
+        if pull is None or (sear is not None and sear <= now):
+            return False
+        return now < pull + timedelta(minutes=self.plan.rest_min + planner.REST_CURVE_EXTRA_MIN)
 
     def schedule(self, t_in: datetime) -> OvenSchedule:
         sps: list[tuple[datetime, float]] = []
@@ -520,17 +540,12 @@ class CookEngine:
             return f"Reached {safe:.0f} F at all {len(peaks)} meat probes."
         return f"Reached {safe:.0f} F at the probe." + (" Check the thigh too before carving." if two_spots(self.roast.cut) else "")
 
-    def _carryover_peak(self, pull: datetime) -> tuple[str, float] | None:
-        """(pull probe id, predicted peak F at that probe) for a roast pulled at `pull`.
+    def _rest_model(self, pull: datetime) -> tuple[str, float, np.ndarray] | None:
+        """(pull probe id, fitted temp F at that probe at the pull, model rise F a minute from the pull).
 
         Refits the low roast from what was logged up to the pull, so it is the same after a
-        resume and is not disturbed by rest or sear readings. The peak builds on the fitted
-        temperature at the actual pull, not plan.pull_temp_f. None if there is nothing to fit, or
-        for a cut with a fixed carryover: the model's rise is far too high there, and showing a
-        peak above the safe temperature would be false reassurance.
+        resume and is not disturbed by rest or sear readings. None if there is nothing to fit.
         """
-        if fixed_carryover_f(self.roast.cut) is not None:
-            return None
         t_in = self.t_in
         before = [r for r in self.readings if r.t <= pull]
         if t_in is None or pull <= t_in or not any(r.role == ProbeRole.MEAT and r.t >= t_in for r in before):
@@ -544,10 +559,47 @@ class CookEngine:
             fc = eng._build(pull)
             p, fld = eng._simulate(fc, fc.fit.theta)
             at_pull, rho = fld[round(fc.now_step)], fc.rho_pull
-            _, rise, _ = planner.carryover_f(p, at_pull, rho, self.plan.rest_min, uncovered=self.plan.rest_uncovered)
+            rise = planner.rest_rise_f(p, at_pull, rho, self.plan.rest_min, uncovered=self.plan.rest_uncovered)
             pid = fc.fit.probe_ids[int(np.argmin(fc.fit.rho()))]
-            self._peak_cache = key, (pid, float(c2f(temp_at(at_pull[None, :], rho)[0])) + rise)
+            self._peak_cache = key, (pid, float(c2f(temp_at(at_pull[None, :], rho)[0])), rise)
         return self._peak_cache[1]
+
+    def _carryover_peak(self, pull: datetime, now: datetime) -> tuple[str, float, datetime, bool] | None:
+        """(pull probe id, predicted peak F, when, live) for a roast pulled at `pull`.
+
+        live = the model's rest curve was scaled to the rise that probe has read since the pull, which
+        needs LIVE_PEAK_MIN of rest and a rise of LIVE_PEAK_RISE_F. Readings from the sear on don't count.
+        Before that the peak is the model's alone, which is None for a cut with a fixed carryover:
+        the rule of thumb is there because the model's rise is not trusted. Never for a bird
+        (two_spots): it is hollow, so the curve has the wrong shape and no scale fixes it.
+        A silent probe keeps its last scale, whatever its age: the rest goes on without it. One that reads
+        less than LIVE_PEAK_RISE_F above the pull again (out of the meat) is no longer followed.
+        """
+        if two_spots(self.roast.cut):
+            return None
+        model = self._rest_model(pull)
+        if model is None:
+            return None
+        pid, fitted, rise = model
+        end = min(now, self.phase_start(Phase.SEAR) or now)
+        rs = [r for r in self.readings if r.probe_id == pid and r.role == ProbeRole.MEAT]
+        # its own reading at the pull, the last one before it if there is one (after it, it has started to rise)
+        near = [r for r in rs if abs((r.t - pull).total_seconds()) <= PULL_READING_S]
+        near.sort(key=lambda r: (r.t > pull, abs((r.t - pull).total_seconds())))
+        base = near[0].temp_f if near else fitted
+        rest = [r for r in rs if pull < r.t <= end]
+        minutes = np.array([(r.t - pull).total_seconds() / 60 for r in rest])
+        y = np.array([r.temp_f - base for r in rest])
+        live = bool(len(rest)) and minutes[-1] >= LIVE_PEAK_MIN and y[-1] >= LIVE_PEAK_RISE_F
+        if live:
+            m = np.interp(minutes, np.arange(len(rise)), rise)
+            k = float(np.clip(m @ y / max(m @ m, 1e-9), *LIVE_PEAK_SCALE))
+        elif fixed_carryover_f(self.roast.cut) is not None:
+            return None
+        else:
+            k, base = 1.0, fitted
+        i = int(np.argmax(rise))
+        return pid, base + k * float(rise[i]), pull + timedelta(minutes=i), live
 
     def _predict_post(self, now: datetime, phase: Phase) -> Prediction:
         plan = self.plan
@@ -590,13 +642,16 @@ class CookEngine:
             peak = max(r.temp_f for r in meat)
             notes.append(f"Meat peak since pull: {peak:.0f} F.")
         peak_f = None
-        carry = self._carryover_peak(logged_pull) if logged_pull else None
+        carry = self._carryover_peak(logged_pull, now) if logged_pull else None
         if carry:
             # never below what the same probe has already read in the rest; the sear is not carryover
-            pid, peak_f = carry
-            sear_t = self.phase_start(Phase.SEAR) or self.phase_start(Phase.DONE)
-            peak_f = round(max([peak_f] + [r.temp_f for r in meat if r.probe_id == pid
-                                           and (sear_t is None or r.t < sear_t)]), 1)
+            pid, peak_f, peak_t, live = carry
+            sear_t = self.phase_start(Phase.SEAR)
+            seen = [r.temp_f for r in meat if r.probe_id == pid and (sear_t is None or r.t < sear_t)]
+            peak_f = round(max([peak_f] + seen), 1)
+            if live and (sear_t is None or sear_t > now):
+                when = f" around {peak_t:%H:%M}" if peak_t > now else ""
+                notes.append(f"Expected peak ~{peak_f:.0f} F{when}, from how fast it has risen since the pull.")
         return Prediction(computed_at=now, status=status, pull_time=pull, pull_time_lo=pull, pull_time_hi=pull,
                           dinner_ready_time=ready, minutes_vs_target=None if mvt is None else round(mvt, 1),
                           recommendation=None, fitted_params={"phase": phase.value, "peak_temp_f": peak_f}, notes=notes)
