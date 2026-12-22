@@ -43,15 +43,6 @@ KITS = ("own", "app")
 DAY = datetime(2026, 1, 4, tzinfo=timezone(timedelta(hours=-8)))  # a fixed zone, so runs repeat anywhere
 CENTER, AIR = "app-center", "app-air"
 
-# How each cook would set the app up. The rest comes from the script. `pull_f` is one of the
-# app's own choices for what the cook wants, not the reading at which the script's cook takes the food out.
-# No story has a sear, so sear_min is 0.
-SETUP = {
-    "168-suspicious-reading": {"profile": "pork-loin", "pull_f": 140.0},
-    "169-ordinary-sunday": {"profile": "roast-chicken", "pull_f": 165.0},
-    "176-lights-out": {"profile": "prime-rib-cold-start", "pull_f": 118.0},  # its 250 F, but the oven is hot
-}
-
 
 class StepClock:
     speed = 1.0
@@ -67,9 +58,17 @@ def at(clock: str) -> datetime:
     return DAY + timedelta(minutes=sim.to_minutes(clock))
 
 
+def setup(name: str) -> dict:
+    """How this cook would set the app up, from app_setup/, or why the app cannot be run on it (`not_run`)."""
+    return json.loads((HERE / "app_setup" / f"{name}.json").read_text(encoding="utf-8"))
+
+
 def make_cook(name: str, script: dict):
-    s, food = SETUP[name], script["food"][0]
-    plan = plan_for(s["profile"], pull_temp_f=s["pull_f"], low_oven_f=float(script["cooker"]["set_f"]),
+    """The roast and plan as the cook would enter them. No story so far has a sear, so sear_min is 0."""
+    if len(script["food"]) != 1:
+        raise ValueError(f"{name} has {len(script['food'])} foods, and this adapter runs one cook at a time")
+    s, food = setup(name), script["food"][0]
+    plan = plan_for(s["profile"], pull_temp_f=float(s["pull_f"]), low_oven_f=float(script["cooker"]["set_f"]),
                     dinner_time=at(script["dinner"]), sear_min=0.0, sear_preheat_min=0.0,
                     rest_uncovered=False, cold_start=False)
     cut = next(p.cut for p in PROFILES if p.id == s["profile"])
@@ -209,13 +208,14 @@ def run(name: str, version: str, kit: str, every: int = 1) -> dict:
             for x in log:
                 if "true_f" not in x:
                     x.update(true_f=round(float(fields[row["minute"]][middle]), 1), oven_f=row["cooker_true_f"])
-    return {"story": name, "title": script["title"], "version": version, "kit": kit, "readings": sent,
+    return {"story": name, "title": script["title"], "stand_in": setup(name).get("stand_in"), "version": version, "kit": kit, "readings": sent,
             "questions": script["helper_questions"], "log": log}
 
 
 def markdown(r: dict) -> str:
     out = [f"# {r['title']}: {r['version']}, {r['kit']} kit", "",
            f"{r['readings']} readings reached the app. Meat is the true temperature in the middle.", "",
+           *([f"**Stand-in profile:** {r['stand_in']}", ""] if r["stand_in"] else []),
            "| Time | Meat | Oven | Who | What |", "|---|---|---|---|---|"]
     for x in r["log"]:
         who = f"**app** {x['kind']}" if x["who"] == "app" else x["who"]
@@ -238,7 +238,11 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=HERE / "out")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    jobs = [(name, version, kit, args.every) for name, script in sim.load_scripts().items() if args.story in name
+    scripts = {n: s for n, s in sim.load_scripts().items() if args.story in n}
+    for name in [n for n in scripts if "not_run" in setup(n)]:
+        print(f"{name} not run: {setup(name)['not_run']}")
+        del scripts[name]
+    jobs = [(name, version, kit, args.every) for name, script in scripts.items()
             for version in script["versions"] for kit in ([args.kit] if args.kit else KITS)]
     with ProcessPoolExecutor(max_workers=min(4, len(jobs) or 1)) as pool:
         for r in pool.map(run, *zip(*jobs)) if jobs else ():

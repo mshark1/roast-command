@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from scenarios import run_app
+from scenarios import prepare, run_app
 from scenarios import simulate as sim
 
 SCRIPTS = sim.load_scripts()
-COOKS = [(n, v) for n, s in SCRIPTS.items() for v in s["versions"]]
+COOKS = [(n, v) for n, s in SCRIPTS.items() if "not_run" not in run_app.setup(n) for v in s["versions"]]
 
 
 def test_the_simulator_does_not_know_the_app():
@@ -23,8 +23,43 @@ def test_the_simulator_does_not_know_the_app():
     assert not any(n.split(".")[0] == "roastcmd" for n in names)
 
 
-def test_every_script_has_a_setup():
-    assert set(run_app.SETUP) == set(SCRIPTS)
+def test_every_script_has_a_story_a_setup_and_results():
+    folder = Path(sim.__file__).parent
+    for name, script in SCRIPTS.items():
+        assert (folder / "stories" / f"{name}.md").exists()
+        assert (folder / "results" / f"{name}.md").exists()
+        s = run_app.setup(name)
+        assert s.get("not_run") or (s["why"] and s["pull_f"])
+
+
+def test_the_files_an_agent_gets_do_not_mention_the_app(tmp_path):
+    prepare.copy_shared(tmp_path)
+    assert prepare.leaks(tmp_path) == []
+    (tmp_path / "NOTES.md").write_text("as roastcmd does", encoding="utf-8")
+    assert prepare.leaks(tmp_path) == ["NOTES.md"]
+
+
+def test_collect_takes_new_cooks_and_refuses_changes_to_old_ones(tmp_path):
+    here, there = tmp_path / "here", tmp_path / "there"
+    for folder in (here, there):
+        folder.mkdir()
+        prepare.copy_shared(folder)
+    (there / "scripts" / "1-new.json").write_text("{}", encoding="utf-8")
+    assert prepare.collect(there, here) == ["scripts/1-new.json"]
+    assert (here / "scripts" / "1-new.json").exists()
+    old = there / "cooks" / "176-lights-out" / "does_nothing" / "temps.csv"
+    old.write_text("changed", encoding="utf-8")
+    (there / "scripts" / "2-new.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="temps.csv"):
+        prepare.collect(there, here)
+    assert not (here / "scripts" / "2-new.json").exists()
+
+
+@pytest.mark.parametrize("title,name", [("Scenario: Lights out", "lights-out"),
+                                        ("Scenario: The number that doesn't make sense",
+                                         "the-number-that-doesnt-make-sense")])
+def test_slug(title, name):
+    assert prepare.slug(title) == name
 
 
 @pytest.mark.parametrize("name,version", COOKS)

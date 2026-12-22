@@ -1,7 +1,9 @@
 # Simulated cooks from the scenario stories
 
 The stories in [#162](https://github.com/mshark1/roast-command/issues/162) as cooks the app can be run against,
-to see whether it helps the person cooking at the right moment. This is a pilot with three of them.
+to see whether it helps the person cooking at the right moment. Three are done.
+
+**To add a story, follow [PROCESS.md](PROCESS.md).** This page says what is here.
 
 **Do not use these to judge prediction accuracy.** The people and cooks are invented, and the heat simulation is
 tuned to match the story, not a real roast.
@@ -10,7 +12,8 @@ tuned to match the story, not a real roast.
 |---|---|---|
 | 1. Story to script | `stories/` to `scripts/`, in the format of `FORMAT.md` | No |
 | 2. Script to temperatures | `simulate.py`, output in `cooks/`, physics in `NOTES.md` | No |
-| 3. Temperatures to app | `run_app.py`, reports in `out/` (not committed) | Yes, only this file |
+| 3. Temperatures to app | `run_app.py`, settings in `app_setup/`, reports in `out/` (not committed) | Yes |
+| 4. Judge the app | `results/`, one page a story | Yes |
 
 `stories/` holds copies of the issues as they were on 2026-12-22. The issues are the originals.
 
@@ -48,6 +51,17 @@ Limits of the adapter:
   `BRIEF.md`. Those two files were written by an agent that had read this repo's docs, but not its code.
 - The scripts were committed before `run_app.py` was written, and later script changes before the app was run on them.
 - The second round (story readings, helper questions) was done the same way, without showing the agent any app result.
-- To add stories, do the same: copy `FORMAT.md`, `BRIEF.md`, `simulate.py`, `tests/` and the new stories to an empty
-  folder, and start an agent there, not in the repo.
 - If a story does not fit the app, or the app handles it badly, that is a finding. Do not change the script to suit.
+
+## The stories
+
+Done: #168, #169, #176. The rest, by what they need. This is a first look at the stories, not a check.
+
+| Stories | What is new |
+|---|---|
+| #163 rib roast, #172 and #174 pork, #173 chicken, #177 top loin | Nothing expected. Best to start with |
+| #178 rib roast | A sear at the end, which `run_app.py` does not enter yet, and dinner moves four times |
+| #170 pork loin | Frozen in the middle: `simulate.py` has no thawing |
+| #166 sirloin, #171 leg of lamb, #180 turkey | No profile in the app, so a stand-in |
+| #167 beef and pork, #175 two tri-tips | Two foods. `run_app.py` runs one cook at a time. #175 also needs a grill |
+| #165 pork shoulder, #179 brisket | A smoker, a stall and an overnight cook. No profile in the app |

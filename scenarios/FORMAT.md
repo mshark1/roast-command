@@ -26,6 +26,24 @@ not notice or react to the problem. **`responds_well`**: the cook does what a se
 cook could do with what they own, no earlier than they could plausibly know. If nothing goes wrong in
 the story, say how the two versions differ, or give only one and explain why.
 
+## Effects
+
+What an `effect` can be: one, or a list. Anything else the story needs has to be added to `simulate.py`.
+
+| `type` | Other keys | Meaning |
+|---|---|---|
+| `put_in`, `take_out` | `food`; `tent` on `take_out` | Into the cooker, or out to the counter. `tent`: loosely covered with foil |
+| `serve` | `food` | The cook ends here |
+| `oven_on`, `oven_off` | `set_f` on `oven_on` | A new setting, or no heat at all |
+| `door_open` | `seconds` | |
+| `spot_check` | `thermometer`, `minutes` | The cook reads a thermometer that is not left in |
+| `move_thermometer` | `thermometer`, `depth_in` | |
+| `thermometer_off` | `thermometer` | |
+| `mark` | `tag`; `dinner` if dinner moves | Something the cook knows, decides or says, for a check to find. Use `dinner` (`HH:MM`) every time the cook accepts a new dinner time, also when a guest asks for it |
+| `unexplained` | `food`, `thermometer`, `until` | See below |
+
+An action the cook takes because of a reading also has `decided_by`: a `thermometer`, and `at_least_f` or `below_f`.
+
 ## Unexplained effects
 
 A reading in the story is a fact. First tune ordinary things within realistic ranges. If the reading still
