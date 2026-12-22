@@ -18,7 +18,7 @@ header.top .cog{width:max(34px,calc(var(--u)*2.2));padding:0}
 .set-vol input{flex:1}
 .set-vol output{min-width:3.2em;text-align:right;color:var(--ink2)}
 .set-panel input[type=checkbox],.set-panel input[type=radio]{width:22px;height:22px;accent-color:var(--p1)}
-.set-panel button{font:inherit;min-height:40px;padding:0 14px;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.set-panel button{white-space:nowrap;font:inherit;min-height:40px;padding:0 14px;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:6px;cursor:pointer}
 .set-panel button:focus-visible,.cog:focus-visible{outline:2px solid var(--p1);outline-offset:2px}
 /* the header keys keep their size; the cook name and the status chips give way when the screen is narrow */
 header.top .tbtn,header.top .cog,header.top .snd{flex-shrink:0}

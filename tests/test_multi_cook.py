@@ -341,3 +341,21 @@ def test_a_stuck_socket_is_closed_when_sent_away(tmp_path):
         await asyncio.sleep(0.01)
         return ws not in hub.clients
     assert asyncio.run(go()) and closed == [4404]
+
+
+def test_overview_flags_a_cook_with_an_alarm_or_warning_until_it_expires(live):
+    c, hub = live
+    a, b = start(c, RIB), start(c, LOIN)
+    assert [x["attention"] for x in c.get("/api/overview").json()["cooks"]] == [None, None]
+    sl = hub.slots[a]
+    with hub._mx:
+        hub._flag(sl, "info", f"{a}/n1", hub.now())          # information does not flag a cook
+        hub._flag(sl, "warn", f"{a}/n2", hub.now())
+    ov = {x["cook_id"]: x for x in c.get("/api/overview").json()["cooks"]}
+    assert ov[a]["attention"]["level"] == "warn" and ov[a]["attention"]["id"] == f"{a}/n2"
+    assert ov[b]["attention"] is None
+    with hub._mx:
+        hub._flag(sl, "alarm", f"{a}/n3", hub.now())
+    assert c.get("/api/overview").json()["cooks"][0]["attention"]["level"] == "alarm"
+    sl.attention["t"] = hub.now() - hub.ATTENTION_FOR - timedelta(seconds=1)
+    assert c.get("/api/overview").json()["cooks"][0]["attention"] is None

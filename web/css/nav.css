@@ -1,12 +1,20 @@
 /* The side menu (js/nav.js): fixed at the left edge; the page is pushed over by its width. On a phone it is a
    bottom bar. The Past cooks links on the dashboard drawer and the phone page share the last rule. */
-:root{--rail-w:0px}
+:root{--rail-w:0px;--row:clamp(32px,5.4vh,44px)}   /* rows shrink on a short screen (a TV at 200%) so the menu scrolls only when it cannot fit */
+/* A page change keeps the menu still (drawn at once from the last overview) and eases the page beside it in */
+@keyframes rc-in{from{opacity:.35}to{opacity:1}}
+html.has-rail body>:not(nav.rail){animation:rc-in .16s ease-out}
+@media (prefers-reduced-motion:reduce){html.has-rail body>:not(nav.rail){animation:none}}
 html.has-rail{--rail-w:208px}
 html.has-rail.rail-icons{--rail-w:60px}
-html.has-rail body{padding-left:var(--rail-w);transition:padding-left .18s ease}
+html.has-rail body{padding-left:var(--rail-w)}
+html.rail-anim body{transition:padding-left .18s ease}
+/* the menu's column is painted from the first frame, before nav.js fills it in */
+html.has-rail::before{content:"";position:fixed;left:0;top:0;bottom:0;width:var(--rail-w);background:var(--panel,#10151b);border-right:1px solid var(--line,#222b36);z-index:19}
 nav.rail{position:fixed;left:0;top:0;bottom:0;width:var(--rail-w);z-index:20;background:var(--panel);border-right:1px solid var(--line);
-  display:flex;flex-direction:column;gap:2px;padding:8px 6px;overflow:hidden auto;transition:width .18s ease}
-nav.rail a,nav.rail .item,nav.rail .fold,nav.rail button{display:flex;align-items:center;gap:14px;height:44px;padding:0 13px;border-radius:7px;color:var(--ink2);
+  display:flex;flex-direction:column;gap:2px;padding:8px 6px;overflow:hidden auto}
+html.rail-anim nav.rail{transition:width .18s ease}
+nav.rail a,nav.rail .item,nav.rail .fold,nav.rail button{display:flex;align-items:center;gap:14px;height:var(--row);padding:0 13px;border-radius:7px;color:var(--ink2);
   background:none;border:0;font:600 15px var(--font);cursor:pointer;white-space:nowrap;text-decoration:none;position:relative;flex:none}
 nav.rail svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 nav.rail .t{overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -14,17 +22,12 @@ html.rail-icons nav.rail .t,html.rail-icons nav.rail .soon,html.rail-icons nav.r
 nav.rail a:hover,nav.rail .fold:hover,nav.rail button.item:hover{color:var(--ink);background:var(--panel2)}
 nav.rail a[aria-current="page"]{color:var(--ink);background:var(--panel2);box-shadow:inset 3px 0 0 var(--p1)}
 nav.rail a:focus-visible,nav.rail .fold:focus-visible,nav.rail button:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
-nav.rail .fold{color:var(--ink3)}
+nav.rail .fold{color:var(--ink3);justify-content:flex-start}
 nav.rail .gap{flex:1}
-nav.rail .tools{display:flex;flex-direction:row;align-items:center;gap:2px;flex:none}
-nav.rail .tools .snd{order:-1;width:44px;min-height:44px;height:44px;padding:0;justify-content:center;flex:none;border:1px solid transparent;border-radius:7px;background:none}
-nav.rail .tools .snd.snd-on{color:var(--good)}
-nav.rail .tools .snd.snd-ask,nav.rail .tools .snd.snd-alarm{color:var(--warn)}
-nav.rail .tools .snd svg{width:22px;height:22px}
-nav.rail .tools .cog{flex:1}
-html.rail-icons nav.rail .tools{flex-direction:column;align-items:stretch}
-html.rail-icons nav.rail .tools .snd{width:auto}
-nav.rail hr{border:0;border-top:1px solid var(--line);margin:6px 8px;width:calc(100% - 16px)}
+nav.rail .tools{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:2px;flex:none;padding-left:2px}
+nav.rail .tools .cog{flex:none;width:var(--row);padding:0;justify-content:center}
+html.rail-icons nav.rail .tools{flex-direction:column;align-items:stretch;padding-left:0}
+html.rail-icons nav.rail hr{border:0;border-top:1px solid var(--line);margin:6px 8px;width:calc(100% - 16px)}
 nav.rail .item.off{opacity:.4;cursor:default}
 nav.rail .soon{margin-left:auto;font-size:11px;letter-spacing:.06em}
 nav.rail .grp{font-size:11px;letter-spacing:.08em;color:var(--ink3);padding:10px 14px 2px;height:26px;white-space:nowrap;overflow:hidden}
@@ -57,3 +60,20 @@ html.has-rail .app:has(header.top .ann .w, header.top .ann .a){--u:min(calc((100
 /* a TV in full screen shows the cook and nothing else */
 html:fullscreen{--rail-w:0px!important}
 html:fullscreen nav.rail{display:none}
+
+/* A cook with an unseen alarm or warning: a "!" in a ring, so it is not told by colour alone */
+nav.rail .attn{position:absolute;right:11px;top:11px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font:800 13px/1 var(--font);
+  color:#10151b;background:var(--warn);box-shadow:0 0 0 2px var(--panel)}
+nav.rail .attn.alarm{background:var(--crit,#ff4d4d);color:#fff}
+nav.rail .badge.alert{background:var(--warn);color:#10151b}
+nav.rail .dot:has(~ .attn){display:none}
+html.rail-icons nav.rail .attn{right:3px;top:3px;width:16px;height:16px;font-size:11px}
+@media (prefers-reduced-motion:no-preference){nav.rail .attn.alarm{animation:rc-pulse 1.4s ease-in-out infinite}}
+@keyframes rc-pulse{50%{transform:scale(1.18)}}
+
+/* A short screen: drop the greyed "soon" entries first, then the spacing; scrolling is the last resort */
+@media (min-width:601px) and (max-height:640px){nav.rail .item.off,nav.rail .soonrule{display:none}nav.rail{padding:4px 6px}nav.rail hr{margin:3px 8px}nav.rail .grp{padding-top:4px}}
+nav.rail{scrollbar-width:thin}
+
+nav.rail .cog-t{display:none}   /* the cog says it without a word; the phone bar keeps the word under it */
+@media (max-width:600px){html.has-rail::before{display:none}nav.rail .tools{flex:1;padding:0}nav.rail .tools .cog{flex:1;width:auto}nav.rail .cog-t{display:inline}}

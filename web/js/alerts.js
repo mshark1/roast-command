@@ -111,6 +111,9 @@ function onNotice(view) {
   }
 }
 
+// the key itself: kept off the page except where nothing else can reach the setting (full screen hides the menu)
+export const soundKey = () => keyEl;
+
 export function initAlerts(store, { mount, keyClass = '', group = false } = {}) {
   window.addEventListener('rc-prefs', render);   // volume or Warning changed in the settings: the key's label follows
   keyEl = document.createElement('button');

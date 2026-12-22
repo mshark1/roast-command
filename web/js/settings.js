@@ -86,6 +86,14 @@ export function initSettings({ mount, keyClass = '', group = false, sound } = {}
       box.append(row(s.name, k === 'plain' ? 'The original tones' : '', el('div', { className: 'set-ctl' }, r), r));
     }
 
+    if (document.documentElement.requestFullscreen && matchMedia('(min-width: 601px)').matches) {
+      const full = document.fullscreenElement;
+      box.append(el('h3', { textContent: 'Display' }));
+      const go = Object.assign(el('button', { type: 'button', textContent: full ? 'Leave full screen' : 'Full screen' }), {
+        onclick: () => { close(); (full ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); } });
+      box.append(row('Full screen', 'For a TV. The menu hides while it is on; Esc leaves. Not remembered between visits.', go, go));
+    }
+
     if (navigator.vibrate) {
       box.append(el('h3', { textContent: 'Phone' }));
       const vb = check(prefs.vibrate, v => { prefs.vibrate = v; save(); }, 'Vibrate on an alarm');

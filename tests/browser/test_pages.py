@@ -497,32 +497,40 @@ def test_header_keeps_warning_chips_whole(browser, site, w, wide_font):
     page.close()
 
 
+def _fake_fullscreen(page):
+    """The sound key shows in the header only in full screen; the test browser cannot really enter it."""
+    page.evaluate("""() => { Object.defineProperty(document, 'fullscreenElement', {configurable: true, get: () => document.documentElement});
+      document.dispatchEvent(new Event('fullscreenchange')); }""")
+
+
 def test_speaker_key_says_when_only_the_alarm_sounds(browser, site):
     for saved, why in (('{"volume":0}', "volume is 0"), ('{"levels":{"warn":false}}', "warnings are switched off")):
         page = _with_settings(browser, site, saved)
-        page.click("nav.rail .snd")   # first tap: the page may now play sound
+        _fake_fullscreen(page)
+        page.click("header.top .snd")   # first tap: the page may now play sound
         page.wait_for_timeout(500)
-        if page.evaluate("document.querySelector('nav.rail .snd').classList.contains('snd-ask')"):
+        if page.evaluate("document.querySelector('header.top .snd').classList.contains('snd-ask')"):
             page.close()
             pytest.skip("this browser would not start audio")
-        label = page.get_attribute("nav.rail .snd", "aria-label")
+        label = page.get_attribute("header.top .snd", "aria-label")
         assert "only the alarm sounds" in label and why in label, label
-        assert page.get_attribute("nav.rail .snd", "title") == label
+        assert page.get_attribute("header.top .snd", "title") == label
         # amber like the "tap to enable" key, not the green of a key that plays everything
         amber = page.evaluate("""() => { const t = document.createElement('i'); t.style.color = 'var(--warn)'; document.body.append(t);
-          const c = getComputedStyle(t).color; t.remove(); return [c, getComputedStyle(document.querySelector('nav.rail .snd')).color]; }""")
+          const c = getComputedStyle(t).color; t.remove(); return [c, getComputedStyle(document.querySelector('header.top .snd')).color]; }""")
         assert amber[0] == amber[1], amber
         # changing it in the settings updates the key without a reload
         page.click(".cog")
         page.locator("input[aria-label='Volume']").fill("60")
         page.locator("input[aria-label='Warning makes a sound']").check()
-        assert page.get_attribute("nav.rail .snd", "aria-label").startswith("Sound on. Alerts play a sound.")
+        assert page.get_attribute("header.top .snd", "aria-label").startswith("Sound on. Alerts play a sound.")
         page.close()
 
 
 def test_sound_switch_agrees_with_the_key_before_the_first_tap(browser, site):
     page = _with_settings(browser, site, "{}")
-    assert "not enabled" in page.get_attribute("nav.rail .snd", "aria-label")
+    _fake_fullscreen(page)
+    assert "not enabled" in page.get_attribute("header.top .snd", "aria-label")
     page.evaluate("document.querySelector('.cog').click()")   # a pointer press would unlock the audio first
     assert not page.locator("input[aria-label='Sound on']").is_checked()
     page.close()
@@ -548,6 +556,7 @@ def test_turning_sound_off_keeps_the_alarm_banner_until_silence(browser, site):
     page.evaluate("window.__alerts.soundApi.set(false)")   # what a press on the key does when sound is on
     page.wait_for_timeout(200)
     assert page.locator(".banner-alarm").count() == 1
+    _fake_fullscreen(page)
     assert page.locator(".snd").get_attribute("aria-pressed") == "false"
     page.locator(".banner-alarm button", has_text="SILENCE").click()
     assert page.locator(".banner-alarm").count() == 0
@@ -866,7 +875,7 @@ def test_overview_in_fixture_mode(browser, site, w, h):
 def test_dashboard_links_to_the_overview_and_names_other_cooks(browser, site):
     page, _ = _open(browser, site, "index.html", 1920, 1080)
     page.wait_for_selector("nav.rail a[data-section='home'] .badge")
-    assert page.inner_text("nav.rail a[data-section='home'] .badge") == "2"
+    assert "2 running" in page.text_content("nav.rail a[data-section='home']")
     assert page.locator("#cooksLink").count() == 0   # the header link is gone: the menu names the running cooks
     assert "Prime rib, medium-rare" in page.inner_text("#mission")
     page.evaluate("""async () => {
@@ -1570,7 +1579,7 @@ def test_the_menu_lists_the_running_cooks_and_each_link_names_its_cook(browser, 
         assert f"cook={c['cook_id']}" in links[c["name"]]
     dots = page.evaluate("[...document.querySelectorAll('nav.rail a[data-section^=\"cook:\"] .dot')].map(d => d.className)")
     assert dots == ["dot ok", "dot late"]                    # on track, behind
-    assert page.inner_text("nav.rail .badge") == str(len(ov))
+    assert f"{len(ov)} running" in page.text_content("nav.rail a[data-section='home']")
     page.close()
 
 
@@ -1664,12 +1673,12 @@ def test_the_menu_follows_cooks_starting_and_closing(browser, site):
     page.route("**/fixtures/overview.json", lambda r: r.fulfill(json=now["ov"]))
     page.goto(f"{site}/debrief.html?fixture=1")
     page.wait_for_selector("nav.rail a[data-section^='cook:']")
-    assert page.locator("nav.rail a[data-section^='cook:']").count() == 2 and page.inner_text("nav.rail .badge") == "2"
+    assert page.locator("nav.rail a[data-section^='cook:']").count() == 2 and "2 running" in page.text_content("nav.rail a[data-section='home']")
     page.focus("nav.rail a[data-section='past']")
     now["ov"] = one                                          # a cook was closed somewhere
     page.clock.run_for(11000)
     page.wait_for_function("document.querySelectorAll(\"nav.rail a[data-section^='cook:']\").length === 1")
-    assert page.inner_text("nav.rail .badge") == "1"
+    assert "1 running" in page.text_content("nav.rail a[data-section='home']")
     assert page.evaluate("document.activeElement.dataset.section") == "past"      # the redraw kept the focus
     page.close()
 
@@ -1699,17 +1708,105 @@ def test_the_menu_says_what_its_dots_and_badge_mean_without_colour(browser, site
     page.close()
 
 
-def test_sound_key_sits_beside_settings_and_moves_up_in_full_screen(browser, site):
+def test_sound_key_is_off_the_page_until_full_screen(browser, site):
     page = browser.new_page(viewport={"width": 1512, "height": 860})
     page.goto(f"{site}/index.html?fixture=1")
-    page.wait_for_selector("nav.rail .tools .snd")
-    assert page.is_visible("nav.rail .tools .cog")
-    assert page.locator("header.top .snd").count() == 0
-    # the menu hides in full screen, so the key goes to the header and comes back
-    page.evaluate("""() => { Object.defineProperty(document, 'fullscreenElement', {configurable: true, get: () => document.documentElement});
-      document.dispatchEvent(new Event('fullscreenchange')); }""")
+    page.wait_for_selector("nav.rail .tools .cog")
+    assert page.locator(".snd").count() == 0                  # sound is switched in the Settings popup
+    _fake_fullscreen(page)                                    # the menu is hidden there, so the key shows in the header
     assert page.locator("header.top .snd").count() == 1
     page.evaluate("""() => { Object.defineProperty(document, 'fullscreenElement', {configurable: true, get: () => null});
       document.dispatchEvent(new Event('fullscreenchange')); }""")
-    assert page.locator("nav.rail .tools .snd").count() == 1
+    assert page.locator(".snd").count() == 0
+    page.close()
+
+
+@pytest.mark.parametrize("name", ["cooks.html", "index.html"])
+def test_settings_has_a_full_screen_row_on_a_laptop_but_not_a_phone(browser, site, name):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.goto(f"{site}/{name}?fixture=1")
+    page.click("nav.rail .cog")
+    assert page.locator(".set-panel button", has_text="Full screen").count() == 1
+    page.close()
+    page = browser.new_page(viewport={"width": 390, "height": 800})
+    page.goto(f"{site}/phone.html?fixture=1")
+    page.click("nav.rail .cog")
+    assert page.locator(".set-panel button", has_text="Full screen").count() == 0
+    page.close()
+
+
+def test_menu_draws_from_the_last_overview_before_the_fetch_answers(browser, site):
+    page = browser.new_page(viewport={"width": 1400, "height": 800})
+    page.goto(f"{site}/cooks.html?fixture=1")
+    page.wait_for_selector("nav.rail a[data-section='past']")
+    # the next page's overview never answers: the menu must still be there, from what the last page saw
+    page.route("**/overview*", lambda r: None)
+    page.route("**/fixtures/overview.json*", lambda r: None)
+    page.goto(f"{site}/debrief.html?fixture=1")
+    page.wait_for_selector("nav.rail a[data-section='past']", timeout=1500)
+    assert page.get_attribute("nav.rail a[data-section='past']", "aria-current") == "page"
+    page.close()
+
+
+def test_menu_flags_a_cook_with_an_unseen_warning_until_you_open_it(browser, site):
+    page = browser.new_page(viewport={"width": 1400, "height": 800})
+    page.goto(f"{site}/cooks.html?fixture=1")
+    flagged = "nav.rail a[data-section^='cook:']:has(.attn)"
+    page.wait_for_selector(flagged)
+    assert page.locator(flagged).count() == 1
+    assert page.inner_text(f"{flagged} .attn") == "!"
+    assert "warning" in page.inner_text(f"{flagged} .attn-said")
+    assert page.inner_text("nav.rail a[data-section='home'] .badge") == "!"      # Home says one needs a look
+    section = page.get_attribute(flagged, "data-section")
+    # opening that cook marks it seen
+    page.goto(f"{site}/?cook={section[5:]}&fixture=1")
+    page.wait_for_selector("nav.rail a[data-section^='cook:']")
+    page.wait_for_timeout(300)
+    page.goto(f"{site}/cooks.html?fixture=1")
+    page.wait_for_selector("nav.rail a[data-section='home']")
+    assert page.locator("nav.rail .attn").count() == 0
+    page.close()
+
+
+@pytest.mark.parametrize("w,h", [(1920, 540), (1366, 600), (1280, 480), (2560, 1440)])
+def test_menu_scrolls_only_when_it_cannot_fit(browser, site, w, h):
+    page = browser.new_page(viewport={"width": w, "height": h})
+    page.goto(f"{site}/cooks.html?fixture=1")
+    page.wait_for_selector("nav.rail .tools")
+    assert page.evaluate("(() => { const n = document.querySelector('nav.rail'); return n.scrollHeight <= n.clientHeight; })()")
+    page.close()
+
+
+@pytest.mark.parametrize("name", ["cooks.html", "setup.html", "debrief.html", "index.html", "phone.html"])
+def test_settings_opens_as_a_popup_on_every_page(browser, site, name):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.goto(f"{site}/{name}?fixture=1")
+    page.click("nav.rail .cog")
+    assert page.evaluate("getComputedStyle(document.querySelector('.set-wrap')).position") == "fixed"
+    box = page.locator(".set-panel").bounding_box()
+    assert 0 <= box["y"] < 400 and box["width"] <= 520   # in view, not dropped at the foot of the page
+    page.keyboard.press("Escape")
+    assert page.evaluate("document.querySelector('.set-wrap').hidden")
+    page.close()
+
+
+def test_clicking_the_page_you_are_on_does_not_reload_it(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.goto(f"{site}/cooks.html?fixture=1")
+    page.wait_for_selector("nav.rail a[data-section='home']")
+    page.evaluate("window.__same = 1")
+    page.click("nav.rail a[data-section='home']")
+    page.wait_for_timeout(300)
+    assert page.evaluate("window.__same") == 1               # the page was not reloaded
+    page.click("nav.rail a[data-section='past']")            # another page still loads
+    page.wait_for_url("**/debrief.html*")
+    page.close()
+
+
+def test_the_menu_width_is_on_the_page_before_scripts_run(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.add_init_script("document.addEventListener('DOMContentLoaded', () => { window.__early = document.documentElement.className; })")
+    page.goto(f"{site}/debrief.html?fixture=1")
+    assert "has-rail" in page.evaluate("window.__early")    # so the page never slides over when the menu arrives
+    assert page.locator("nav.rail .cog .cog-t").is_hidden()  # the cog stands alone on a laptop
     page.close()

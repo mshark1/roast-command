@@ -163,7 +163,7 @@ store.subscribe(() => { if (pend) return; pend = true; requestAnimationFrame(() 
 setInterval(tick, 500);
 new ResizeObserver(() => { if (V.state && V.state.cook_id) draw(derive()); }).observe($('chart'));
 initWake(store, { mount: document.querySelectorAll('.ph .bar')[1] });
-initAlerts(store, { mount: document.querySelectorAll('.ph .bar')[1], group: true });
+initAlerts(store);   // sound is switched in Settings (the menu's cog)
 mountNav('cook:' + COOK);
 store.subscribe(v => { if (v.state?.cook_id) setHere('cook:' + v.state.cook_id); });
 initBanners(store, { after: document.querySelectorAll('.ph .bar')[1] });

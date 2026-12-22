@@ -3,8 +3,8 @@ import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from '
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
 import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
-import { initAlerts } from './alerts.js';
-import { mountNav, setHere, railTools } from './nav.js';
+import { initAlerts, soundKey } from './alerts.js';
+import { mountNav, setHere } from './nav.js';
 import { initBanners } from './banners.js';
 
 const C = cssVar;
@@ -617,12 +617,12 @@ document.addEventListener('visibilitychange', wake); wake();
 
 renderLegend();
 mountNav('cook:' + COOK);
-initAlerts(store, { mount: railTools(), keyClass: 'item' });   // the sound key sits by Settings in the menu
-// the menu hides in full screen (the TV), so the key moves up to the header there
+initAlerts(store, { keyClass: 'tbtn' });   // sound lives in the Settings popup; the key itself shows only in full screen
+// the menu and its Settings are out of reach in full screen (the TV), so the sound key shows in the header there
 document.addEventListener('fullscreenchange', () => {
-  const k = document.querySelector('.snd');
-  if (k) (document.fullscreenElement ? document.querySelector('header.top') : railTools()).append(k);
-  if (k) k.classList.toggle('tbtn', !!document.fullscreenElement);
+  const k = soundKey();
+  if (!k) return;
+  if (document.fullscreenElement) document.querySelector('header.top').append(k); else k.remove();
 });
 store.subscribe(v => { if (v.state?.cook_id) setHere('cook:' + v.state.cook_id); });   // the menu marks this cook
 initBanners(store, { overlay: true });   // over the page top: banners must not push the alarm or the NOT SAFE notes out of the countdown panel

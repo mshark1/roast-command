@@ -88,7 +88,11 @@ closed. A page that gets either should let the person pick a cook (the overview)
       "oven_setpoint_f": 250, "pull_temp_f": 118,
       "status": "on_track",           // prediction.status, or null before the first prediction
       "pull_time": "...", "dinner_ready_time": "...",   // from the prediction, or null
-      "probe_ids": ["tp08s-1", "tp08s-2", "tp07s-1"] }   // radio probes this cook holds
+      "probe_ids": ["tp08s-1", "tp08s-2", "tp07s-1"],  // radio probes this cook holds
+      "attention": { "level": "alarm", "id": "20261224-1340-rib/n7", "t": "..." } }  // newest alarm or warning
+                                      // (level "alarm" or "warn"; id = that notice's id), or null. Dropped
+                                      // 10 minutes after `t`. The menu badges a cook you are not viewing
+                                      // until the viewer's browser has seen that id (opening the cook counts).
   ],
   "resumable": ["20261223-1700-loin"] // unfinished cooks from the last 24 h that are not active
 }

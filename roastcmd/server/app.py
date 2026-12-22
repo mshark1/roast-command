@@ -136,6 +136,7 @@ class Slot:
         self.last_state = 0.0
         self.last_readings = 0.0
         self.headline: dict[str, Any] | None = None  # last overview entry, used while the cook is busy
+        self.attention: dict[str, Any] | None = None  # newest alarm or warning: {"level", "id", "t"}, for the overview
 
 
 def cook_name(s: CookSession) -> str:
@@ -260,8 +261,22 @@ class Hub:
         self._roster_changed = True
         return sl.session
 
+    ATTENTION_FOR = timedelta(minutes=10)   # how long an alarm or warning keeps its cook flagged in the overview
+
+    def _flag(self, sl: Slot, level: str, nid: str, t: Any) -> None:
+        """Remember the newest alarm or warning of a cook, so the overview can point at it. Caller holds `_mx`."""
+        if level in ("alarm", "warn"):
+            sl.attention = {"level": level, "id": nid, "t": t}
+
+    def _attention(self, sl: Slot) -> dict[str, Any] | None:
+        a = sl.attention
+        if a is not None and self.now() - a["t"] > self.ATTENTION_FOR:
+            sl.attention = a = None
+        return dict(a) if a else None
+
     def _cook_notice(self, sl: Slot, text: str, level: str = "info", **extra: Any) -> None:
         with self._mx:
+            self._flag(sl, level, f"{sl.cid}/h{time.monotonic_ns()}", self.now())
             self._notices.append({"type": "notice", "id": f"{sl.cid}/h{time.monotonic_ns()}", "level": level,
                                   "text": text, "t": self.now(), "cook_id": sl.cid, "cook_name": sl.name,
                                   **extra})
@@ -464,6 +479,7 @@ class Hub:
             if ev["type"] == "readings":
                 sl.readings.extend(ev["readings"])
             elif ev["type"] == "notice":
+                self._flag(sl, ev["level"], f"{sl.cid}/{ev['id']}", ev["t"])
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
                                       "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name})
             else:
@@ -602,10 +618,12 @@ class Hub:
                     sl.headline = self._headline(sl)
                 finally:
                     sl.session.lock.release()
-            cooks.append(sl.headline or {  # busy since it started: nothing measured to show yet
+            with self._mx:
+                attention = self._attention(sl)
+            cooks.append({**(sl.headline or {  # busy since it started: nothing measured to show yet
                 "cook_id": sl.cid, "name": sl.name, "phase": None, "profile": None, "meat_f": None,
                 "oven_f": None, "oven_setpoint_f": None, "pull_temp_f": None, "status": None,
-                "pull_time": None, "dinner_ready_time": None, "probe_ids": []})
+                "pull_time": None, "dinner_ready_time": None, "probe_ids": []}), "attention": jsonable(attention)})
         active = {sl.cid for sl in slots}
         probes = []
         if self.radio is not None:
