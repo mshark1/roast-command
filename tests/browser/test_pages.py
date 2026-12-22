@@ -1559,15 +1559,26 @@ def test_the_strip_is_on_every_page_and_marks_where_you_are(browser, site, page_
     assert not problems, "\n".join(problems)
 
 
-def test_every_link_in_the_strip_opens_a_page_that_loads(browser, site):
-    page, _ = _open(browser, site, "cooks.html", 1280, 900)
-    hrefs = [h for _, h, _ in _strip(page)]
-    for h in hrefs:
-        p, problems = _open(browser, site, "cooks.html", 1280, 900)
-        p.goto(f"{site}{h}")
-        p.wait_for_timeout(1500)
-        assert p.inner_text("body").strip() != "" and not problems, (h, problems)
-        p.close()
+def test_every_link_in_the_strip_opens_the_page_it_names(browser, site):
+    pages = {"Cook": "/", "Cooks": "/cooks.html", "Start": "/setup.html", "Past cooks": "/debrief.html"}
+    for text, path in pages.items():
+        page, problems = _open(browser, site, "cooks.html", 1280, 900)
+        _strip(page)
+        page.click(f"nav.sections a:text-is('{text}')")
+        page.wait_for_load_state()
+        assert page.evaluate("location.pathname").rstrip("/") in (path.rstrip("/"), "/index.html" if path == "/" else path), text
+        assert "fixture=1" in page.url
+        if text != "Cook":      # the dashboard has no strip; on the others the clicked section is the marked one
+            _strip(page)
+            assert page.inner_text("nav.sections a[aria-current=page]") == text
+        page.wait_for_timeout(1500)
+        page.close()
+        assert not problems, (text, problems)
+
+
+def test_on_a_phone_the_cook_link_goes_to_the_phone_page(browser, site):
+    page, _ = _open(browser, site, "cooks.html", 390, 844)
+    assert dict((t, h) for t, h, _ in _strip(page))["Cook"].lstrip("/").startswith("phone.html")
     page.close()
 
 
@@ -1575,11 +1586,11 @@ def test_a_view_only_page_is_not_offered_start(browser, site):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     ov = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))
     ov["can_control"] = False
-    page.route("**/fixtures/overview.json", lambda r: r.fulfill(json=ov))
+    asked = []
+    page.route("**/fixtures/overview.json", lambda r: (asked.append(1), r.fulfill(json=ov))[1])
     page.goto(f"{site}/cooks.html?fixture=1")
-    page.wait_for_function("document.querySelectorAll('nav.sections a').length >= 3")
-    page.wait_for_timeout(500)
-    assert [t for t, _, _ in _strip(page)] == ["Cook", "Cooks", "Past cooks"]
+    assert [t for t, _, _ in _strip(page)] == ["Cook", "Cooks", "Past cooks"]   # drawn after the overview answered
+    assert asked
     page.close()
 
 
@@ -1587,13 +1598,16 @@ def test_only_the_cook_link_carries_the_cook_and_only_an_active_one(browser, sit
     active = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))["cooks"][0]["cook_id"]
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.goto(f"{site}/setup.html?fixture=1&cook={active}")
-    page.wait_for_function("document.querySelectorAll('nav.sections a').length >= 4")
+    page.wait_for_selector("nav.sections a")
     links = {t: h for t, h, _ in _strip(page)}
     assert f"cook={active}" in links["Cook"]
     assert not any("cook=" in h for t, h in links.items() if t != "Cook")   # on debrief.html ?cook= opens a debrief
     page.goto(f"{site}/debrief.html?fixture=1&cook=not-running")
-    page.wait_for_function("document.querySelectorAll('nav.sections a').length >= 4")
-    assert "cook=" not in {t: h for t, h, _ in _strip(page)}["Cook"]       # a finished cook's id would send it to the overview
+    page.wait_for_selector("nav.sections a")
+    # the debrief's own ?cook= is a cook that is not running and must not be carried (it would send the dashboard
+    # to the overview); the Cook link goes back to the last cook this tab followed instead
+    cook_href = {t: h for t, h, _ in _strip(page)}["Cook"]
+    assert "not-running" not in cook_href
     page.close()
 
 
@@ -1603,6 +1617,7 @@ def test_past_cooks_is_one_tap_from_the_dashboard_and_the_phone_page(browser, si
     page.close()
     page, _ = _open(browser, site, "phone.html", 390, 844)
     assert "debrief.html" in page.get_attribute("#pastLink", "href") and page.is_visible("#pastLink")
+    assert page.eval_on_selector("#pastLink", "a => a.getBoundingClientRect().height") >= 40
     page.close()
 
 

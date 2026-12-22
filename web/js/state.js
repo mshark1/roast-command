@@ -19,6 +19,8 @@ if (q.get('key')) {
   q.delete('key');
   history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
 }
+// the last cook a page of this tab followed: the strip's Cook link goes back to it (js/nav.js)
+export const LAST_COOK = 'roastLastCook';
 export const KEY = sessionStorage.getItem('roastKey') || '';
 export const FIXTURE = q.get('fixture') === '1';
 export const PLAY = FIXTURE && q.get('play') === '1';
@@ -44,6 +46,7 @@ function emit(why) { for (const f of subs) { try { f(view, why); } catch (e) { c
 function setState(st, withReadings) {
   if (PLAY) st.speed = PLAY_SPEED;
   view.state = st;
+  if (st.cook_id) { try { sessionStorage.setItem(LAST_COOK, st.cook_id); } catch (e) { /* storage blocked */ } }
   view._now0 = T(st.now); view._recv = performance.now();
   if (withReadings) {
     view.series = {}; view.roles = {};
