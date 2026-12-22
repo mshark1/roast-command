@@ -1,0 +1,162 @@
+[
+  {
+    "at": "07:00",
+    "who": "Jane",
+    "what": "Plans her day around the roast, which is in the fridge. Dinner for six friends is at 6:00.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "07:10",
+    "who": "Jane",
+    "what": "Settles on a plan: oven on at 1:35, roast in at 2:00, out at about 5:10 to rest, then potatoes in the hot oven until 6:00.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "09:00",
+    "who": "Jane",
+    "what": "Goes out on her errands.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "12:00",
+    "who": "Jane",
+    "what": "Finishes her errands.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "13:35",
+    "who": "Jane",
+    "what": "Turns the oven on to heat up to 250 F.",
+    "hidden": false,
+    "effect": {
+      "type": "oven_on",
+      "set_f": 250
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "14:00",
+    "who": "Jane",
+    "what": "Puts the 7 lb rib roast in the 250 F oven, straight from the fridge.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "beef"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:58",
+    "who": "Jane",
+    "what": "Checks the center of the roast. It is on track for 6:00.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 20
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "16:00",
+    "who": "Friends",
+    "what": "Several of them text that they will be 45 minutes late. That makes dinner 6:45.",
+    "hidden": false,
+    "effect": {
+      "type": "mark",
+      "tag": "guests_late",
+      "dinner": "18:45"
+    },
+    "source": "timeline"
+  },
+  {
+    "who": "Jane",
+    "hidden": false,
+    "at": "17:10",
+    "what": "Takes the roast out as planned and covers it loosely with foil.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      },
+      {
+        "type": "take_out",
+        "food": "beef",
+        "tent": true
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "at_least_f": 113
+    },
+    "source": "action"
+  },
+  {
+    "who": "Jane",
+    "hidden": false,
+    "at": "17:12",
+    "what": "Turns the oven up to 425 F for the potatoes.",
+    "effect": {
+      "type": "oven_on",
+      "set_f": 425
+    },
+    "source": "action"
+  },
+  {
+    "who": "Jane",
+    "hidden": false,
+    "at": "17:20",
+    "what": "Puts the potatoes in.",
+    "effect": {
+      "type": "door_open",
+      "seconds": 30
+    },
+    "source": "action"
+  },
+  {
+    "who": "Jane",
+    "hidden": false,
+    "at": "18:00",
+    "what": "Takes the potatoes out and turns the oven off. Everything is ready, but several friends are not there.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "oven_off"
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Jane",
+    "hidden": false,
+    "at": "18:45",
+    "what": "The last friends are there. Carves and serves. The potatoes have been out for 45 minutes.",
+    "effect": {
+      "type": "serve",
+      "food": "beef"
+    },
+    "source": "action"
+  }
+]

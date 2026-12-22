@@ -1,0 +1,38 @@
+{
+  "story": 173,
+  "version": "responds_well",
+  "anchors": [],
+  "checks": [
+    {
+      "quote": "Arthur finds out when the chicken needs him in a way that he notices",
+      "passed": true,
+      "expected": true,
+      "found": "knows_it_is_ready: 17:11"
+    },
+    {
+      "quote": "can read how it's doing without help",
+      "passed": true,
+      "expected": true,
+      "found": "reads_it_himself: 17:02"
+    },
+    {
+      "quote": "The chicken has reached 165°F",
+      "passed": true,
+      "expected": true,
+      "found": "slowest-heating point peaked at 179.1 F"
+    },
+    {
+      "quote": "isn't dried out",
+      "passed": true,
+      "expected": true,
+      "found": "slowest-heating point peaked at 179.1 F"
+    },
+    {
+      "quote": "he's the one who serves it",
+      "passed": true,
+      "expected": true,
+      "found": "arthur_serves: 17:45"
+    }
+  ],
+  "for_a_person": []
+}

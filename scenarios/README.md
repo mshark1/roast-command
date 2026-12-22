@@ -64,7 +64,7 @@ Status is "Not started", "Cook made" (there is a script) or "Judged" (there is a
 
 | Story | Skill | Complexity | Food | Cooker | Themes | Status | What is new |
 |---|---|---|---|---|---|---|---|
-| [163 The late guests](stories/163-the-late-guests.md) | occasional | simple | bone-in beef rib roast | oven | schedule-change, holding, planning-the-day, shared-oven | Not started | Nothing expected |
+| [163 The late guests](stories/163-the-late-guests.md) | occasional | simple | bone-in beef rib roast | oven | schedule-change, holding, planning-the-day, shared-oven | Cook made | Nothing expected |
 | [165 The roast that stopped cooking](stories/165-the-roast-that-stopped-cooking.md) | first-timer | simple | pork shoulder | smoker | stall, running-late, overnight, conflicting-advice | Not started | A smoker, a stall and an overnight cook. No profile in the app |
 | [166 Too fast](stories/166-too-fast.md) | occasional | simple | beef sirloin roast | oven | running-early, holding, inaccurate-oven | Not started | No profile in the app, so a stand-in |
 | [167 Two roasts, one oven](stories/167-two-roasts-one-oven.md) | confident | moderate | beef roast and pork loin | oven | two-roasts, shared-oven, food-safety, mixed-doneness | Not started | Two foods: `run_app.py` runs one cook at a time |
@@ -72,12 +72,12 @@ Status is "Not started", "Cook made" (there is a script) or "Judged" (there is a
 | [169 An ordinary Sunday](stories/169-ordinary-sunday.md) | confident | simple | whole chicken | oven | baseline, nothing-goes-wrong | Judged: [results](results/169-ordinary-sunday.md) | |
 | [170 Ice in the middle](stories/170-ice-in-the-middle.md) | first-timer | simple | pork loin | oven | frozen, late-start, food-safety, fixed-deadline | Not started | Frozen in the middle: `simulate.py` has no thawing |
 | [171 The old hand](stories/171-the-old-hand.md) | expert | simple | bone-in leg of lamb | oven | skeptical-cook, inaccurate-oven, running-late | Not started | No profile in the app, so a stand-in |
-| [172 Too late to fix](stories/172-too-late-to-fix.md) | occasional | simple | pork loin | oven | overdone, running-early, bad-news, holding | Not started | Nothing expected |
-| [173 The beep nobody heard](stories/173-the-beep-nobody-heard.md) | confident | simple | whole chicken | oven | accessibility, missed-alarm, cooking-alone | Not started | Nothing expected |
-| [174 The recital](stories/174-the-recital.md) | confident | moderate | bone-in pork rib roast | oven | away-from-home, helper, food-safety, schedule-change | Not started | Nothing expected |
+| [172 Too late to fix](stories/172-too-late-to-fix.md) | occasional | simple | pork loin | oven | overdone, running-early, bad-news, holding | Cook made | Nothing expected |
+| [173 The beep nobody heard](stories/173-the-beep-nobody-heard.md) | confident | simple | whole chicken | oven | accessibility, missed-alarm, cooking-alone | Cook made | Nothing expected |
+| [174 The recital](stories/174-the-recital.md) | confident | moderate | bone-in pork rib roast | oven | away-from-home, helper, food-safety, schedule-change | Cook made | Nothing expected |
 | [175 Two on the grill](stories/175-two-on-the-grill.md) | confident | moderate | two tri-tips | gas grill | two-roasts, equipment-failure, mixed-doneness, one-thermometer | Not started | Two foods: `run_app.py` runs one cook at a time. Also a grill |
 | [176 Lights out](stories/176-lights-out.md) | occasional | moderate | beef rib roast | electric oven | power-cut, equipment-failure, running-late, hidden-problem | Judged: [results](results/176-lights-out.md) | |
-| [177 The handoff](stories/177-the-handoff.md) | first-timer | moderate | boneless beef top loin roast | oven | handoff, distracted-cook, equipment-failure | Not started | Nothing expected |
+| [177 The handoff](stories/177-the-handoff.md) | first-timer | moderate | boneless beef top loin roast | oven | handoff, distracted-cook, equipment-failure | Cook made | Nothing expected |
 | [178 The dinner that kept moving](stories/178-the-dinner-that-kept-moving.md) | confident | complex | beef rib roast | oven | schedule-change, repeated-changes, holding, portions | Not started | A sear at the end, which `run_app.py` does not enter yet, and dinner moves four times |
 | [179 Brisket for forty](stories/179-brisket-for-forty.md) | expert | complex | whole beef brisket | pellet smoker | overnight, equipment-failure, holding, food-safety, schedule-change, weather | Not started | A smoker, a stall and an overnight cook. No profile in the app |
 | [180 The first turkey](stories/180-the-first-turkey.md) | first-timer | complex | whole turkey | oven | holiday, bad-reading, food-safety, conflicting-advice, too-many-cooks, frozen | Not started | No profile in the app, so a stand-in |

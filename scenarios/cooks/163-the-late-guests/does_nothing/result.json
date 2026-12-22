@@ -1,0 +1,32 @@
+{
+  "story": 163,
+  "version": "does_nothing",
+  "anchors": [],
+  "checks": [
+    {
+      "quote": "Dinner is at 6:45",
+      "passed": true,
+      "expected": true,
+      "found": "served at 18:45"
+    },
+    {
+      "quote": "the beef warm",
+      "passed": false,
+      "expected": false,
+      "found": "coldest point was 94.5 F when served"
+    },
+    {
+      "quote": "still medium-rare",
+      "passed": true,
+      "expected": true,
+      "found": "slowest-heating point peaked at 133.3 F"
+    },
+    {
+      "quote": "Jane knows what to change, and when.",
+      "passed": false,
+      "expected": false,
+      "found": "new_plan: never"
+    }
+  ],
+  "for_a_person": []
+}

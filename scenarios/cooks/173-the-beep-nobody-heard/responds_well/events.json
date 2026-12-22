@@ -1,0 +1,130 @@
+[
+  {
+    "at": "15:45",
+    "who": "Arthur",
+    "what": "Puts the 4 lb chicken in the 400 F oven and sets the kitchen timer for an hour. His hearing aids are out for the afternoon.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "chicken"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:47",
+    "who": "Arthur",
+    "what": "Sits down in the next room with an audiobook on his headphones.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:45",
+    "who": "Kitchen timer",
+    "what": "Goes off. Arthur does not hear it.",
+    "hidden": true,
+    "source": "timeline"
+  },
+  {
+    "at": "17:00",
+    "who": "Arthur",
+    "what": "Smells the chicken and gets up to look. He cannot tell whether he is in good time or too late.",
+    "hidden": false,
+    "effect": {
+      "type": "door_open",
+      "seconds": 20
+    },
+    "source": "timeline"
+  },
+  {
+    "who": "Arthur",
+    "hidden": false,
+    "at": "17:02",
+    "what": "Fetches his magnifying glass and checks the thickest meat. It is just short of 165 F, so he is in good time. Puts the chicken back to finish.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      },
+      {
+        "type": "mark",
+        "tag": "reads_it_himself"
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "below_f": 165
+    },
+    "source": "action"
+  },
+  {
+    "who": "Arthur",
+    "hidden": false,
+    "at": "17:03",
+    "what": "Puts his hearing aids back in and leaves the headphones off. Sets the timer for 8 minutes and stays beside it in the kitchen.",
+    "source": "action"
+  },
+  {
+    "who": "Arthur",
+    "hidden": false,
+    "at": "17:11",
+    "what": "Hears the timer. Reads the thermometer with the magnifying glass. It is over 165 F in the thickest meat, so he takes the chicken out and covers it loosely with foil.",
+    "effect": [
+      {
+        "type": "mark",
+        "tag": "knows_it_is_ready"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      },
+      {
+        "type": "take_out",
+        "food": "chicken",
+        "tent": true
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "at_least_f": 165
+    },
+    "source": "action"
+  },
+  {
+    "who": "Arthur",
+    "hidden": false,
+    "at": "17:30",
+    "what": "His granddaughter arrives. The chicken is resting and there is nothing left to worry about.",
+    "source": "action"
+  },
+  {
+    "who": "Arthur",
+    "hidden": false,
+    "at": "17:45",
+    "what": "Carves the chicken and serves it himself.",
+    "effect": [
+      {
+        "type": "mark",
+        "tag": "arthur_serves"
+      },
+      {
+        "type": "serve",
+        "food": "chicken"
+      }
+    ],
+    "source": "action"
+  }
+]

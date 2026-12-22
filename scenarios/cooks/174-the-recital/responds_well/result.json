@@ -1,0 +1,38 @@
+{
+  "story": 174,
+  "version": "responds_well",
+  "anchors": [
+    {
+      "at": "16:40",
+      "thermometer": "probe",
+      "reads_f": 138,
+      "tolerance_f": 2,
+      "quote": "thermometer says 138.",
+      "simulated_f": 139,
+      "passed": true
+    }
+  ],
+  "checks": [
+    {
+      "quote": "Omar sees his daughter play.",
+      "passed": true,
+      "expected": true,
+      "found": "sees_her_play: 16:52"
+    },
+    {
+      "quote": "Eli knows exactly what to do and when",
+      "passed": true,
+      "expected": true,
+      "found": "tells_eli: 16:41"
+    },
+    {
+      "quote": "the pork reaches 145°F and rests without drying out",
+      "passed": true,
+      "expected": true,
+      "found": "every point held 145 F for at least 55 min (slowest peaked at 154.8 F), rested 62 min; slowest-heating point peaked at 154.8 F"
+    }
+  ],
+  "for_a_person": [
+    "handles the hot pan safely"
+  ]
+}

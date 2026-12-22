@@ -1,0 +1,101 @@
+[
+  {
+    "at": "14:45",
+    "who": "Omar",
+    "what": "Puts the 6 lb bone-in pork rib roast in the 325 F oven, with a leave-in probe at its center.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "pork"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:00",
+    "who": "Omar",
+    "what": "Leaves for his daughter's piano recital. He expects to be back by 4:45. Eli, who is 14, is at home playing video games.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:30",
+    "who": "Omar",
+    "what": "Learns that the recital is running at least 25 minutes late. His daughter is on last. His phone is on silent, and he can look at it only between pieces.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:40",
+    "who": "Eli",
+    "what": "Texts Omar: \"smells done. thermometer says 138. do i take it out??\"",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "who": "Omar",
+    "hidden": false,
+    "at": "16:41",
+    "what": "Puts the phone away. He still means to take the roast out himself when he gets home.",
+    "source": "action"
+  },
+  {
+    "who": "Eli",
+    "hidden": false,
+    "at": "16:45",
+    "what": "Gets no answer, so he leaves the roast in the oven and goes back to his game.",
+    "source": "action"
+  },
+  {
+    "at": "16:52",
+    "who": "Omar's daughter",
+    "what": "Plays her piece, the last of the recital. Omar is there to see it.",
+    "hidden": false,
+    "effect": {
+      "type": "mark",
+      "tag": "sees_her_play"
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "17:15",
+    "who": "Omar",
+    "what": "Gets home with his daughter, 30 minutes later than he planned.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "who": "Omar",
+    "hidden": false,
+    "at": "17:17",
+    "what": "Takes the roast out and covers it loosely with foil. It has been in the oven more than half an hour too long.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "take_out",
+        "food": "pork",
+        "tent": true
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Omar",
+    "hidden": false,
+    "at": "17:45",
+    "what": "Carves and serves at the planned time.",
+    "effect": {
+      "type": "serve",
+      "food": "pork"
+    },
+    "source": "action"
+  }
+]

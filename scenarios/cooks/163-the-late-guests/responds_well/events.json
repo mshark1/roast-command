@@ -1,0 +1,214 @@
+[
+  {
+    "at": "07:00",
+    "who": "Jane",
+    "what": "Plans her day around the roast, which is in the fridge. Dinner for six friends is at 6:00.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "07:10",
+    "who": "Jane",
+    "what": "Settles on a plan: oven on at 1:35, roast in at 2:00, out at about 5:10 to rest, then potatoes in the hot oven until 6:00.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "09:00",
+    "who": "Jane",
+    "what": "Goes out on her errands.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "12:00",
+    "who": "Jane",
+    "what": "Finishes her errands.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "13:35",
+    "who": "Jane",
+    "what": "Turns the oven on to heat up to 250 F.",
+    "hidden": false,
+    "effect": {
+      "type": "oven_on",
+      "set_f": 250
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "14:00",
+    "who": "Jane",
+    "what": "Puts the 7 lb rib roast in the 250 F oven, straight from the fridge.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "beef"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:58",
+    "who": "Jane",
+    "what": "Checks the center of the roast. It is on track for 6:00.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 20
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "16:00",
+    "who": "Friends",
+    "what": "Several of them text that they will be 45 minutes late. That makes dinner 6:45.",
+    "hidden": false,
+    "effect": {
+      "type": "mark",
+      "tag": "guests_late",
+      "dinner": "18:45"
+    },
+    "source": "timeline"
+  },
+  {
+    "who": "Jane",
+    "hidden": false,
+    "at": "16:03",
+    "what": "Works out a new plan for 6:45: slow the roast now, take it out at about 6:00, and give the potatoes the oven after that. Tells her friends that 6:45 is fine.",
+    "effect": {
+      "type": "mark",
+      "tag": "new_plan",
+      "dinner": "18:45"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Jane",
+    "hidden": false,
+    "at": "16:05",
+    "what": "Turns the oven down from 250 F to 200 F.",
+    "effect": {
+      "type": "oven_on",
+      "set_f": 200
+    },
+    "source": "action"
+  },
+  {
+    "who": "Jane",
+    "hidden": false,
+    "at": "17:30",
+    "what": "Checks the center. It is climbing slowly and is not ready, so the plan stands.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 20
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "below_f": 125
+    },
+    "source": "action"
+  },
+  {
+    "who": "Jane",
+    "hidden": false,
+    "at": "18:00",
+    "what": "The center reads over 125 F. After a 200 F oven it will rise only a few degrees more. Takes the roast out and covers it loosely with foil.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      },
+      {
+        "type": "take_out",
+        "food": "beef",
+        "tent": true
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "at_least_f": 125
+    },
+    "source": "action"
+  },
+  {
+    "who": "Jane",
+    "hidden": false,
+    "at": "18:01",
+    "what": "Turns the oven up to 425 F for the potatoes.",
+    "effect": {
+      "type": "oven_on",
+      "set_f": 425
+    },
+    "source": "action"
+  },
+  {
+    "who": "Jane",
+    "hidden": false,
+    "at": "18:05",
+    "what": "Puts the potatoes in, cut small, while the oven is still heating.",
+    "effect": {
+      "type": "door_open",
+      "seconds": 30
+    },
+    "source": "action"
+  },
+  {
+    "who": "Jane",
+    "hidden": false,
+    "at": "18:43",
+    "what": "Takes the potatoes out and turns the oven off. Checks the roast: the center is over 130 F, so it is medium-rare.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "spot_check",
+        "thermometer": "instant"
+      },
+      {
+        "type": "oven_off"
+      }
+    ],
+    "decided_by": {
+      "thermometer": "instant",
+      "at_least_f": 130
+    },
+    "source": "action"
+  },
+  {
+    "who": "Jane",
+    "hidden": false,
+    "at": "18:45",
+    "what": "Carves and serves warm beef with hot potatoes.",
+    "effect": {
+      "type": "serve",
+      "food": "beef"
+    },
+    "source": "action"
+  }
+]

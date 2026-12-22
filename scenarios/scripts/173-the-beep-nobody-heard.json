@@ -1,0 +1,483 @@
+{
+  "id": 173,
+  "issue": 173,
+  "title": "The beep nobody heard",
+  "cook": "Arthur",
+  "seed": 173,
+  "start": "15:45",
+  "dinner": "17:45",
+  "wants": {
+    "doneness": "Cooked through but not dried out",
+    "final_f": 165,
+    "rest_min": 15,
+    "source": "story (165 F); the rest length is an assumption"
+  },
+  "kitchen": {
+    "room_f": 70,
+    "counter_h_w_m2k": 5,
+    "tent_factor": 0.6
+  },
+  "food": [
+    {
+      "id": "chicken",
+      "cut": "whole chicken",
+      "weight_lb": 4,
+      "shape": "hollow cylinder: a wall of meat around the cavity",
+      "diameter_in": 5.3,
+      "length_in": 6.0,
+      "cavity_diameter_in": 2.4,
+      "cavity_factor": 0.1,
+      "start_f": 40,
+      "k_w_mk": 0.45,
+      "density_kg_m3": 1050,
+      "cp_j_kgk": 3300,
+      "wetness": 0.2
+    }
+  ],
+  "cooker": {
+    "kind": "oven",
+    "set_f": 400,
+    "offset_f": 0,
+    "cycle_f": 12,
+    "heater_w": 2500,
+    "wall_heat_j_per_k": 15000,
+    "air_heat_j_per_k": 2000,
+    "air_wall_w_per_k": 30,
+    "loss_w_per_k": 5,
+    "door_open_w_per_k": 60,
+    "volume_l": 130,
+    "vent_l_per_s_at_100k": 1.5,
+    "h_conv_w_m2k": 7,
+    "door_openings": [
+      "15:45 chicken goes in",
+      "17:00 Arthur looks",
+      "later ones depend on the version"
+    ]
+  },
+  "thermometers": [
+    {
+      "id": "instant",
+      "where": "instant-read thermometer with small gray numbers, pushed into the thickest meat, only when Arthur checks. He needs a magnifying glass to read it",
+      "food": "chicken",
+      "depth_in": 1.15,
+      "lag_s": 0,
+      "in_use_from_start": false,
+      "offset_f": 0,
+      "noise_sd_f": 0.3,
+      "changes": []
+    }
+  ],
+  "timeline": [
+    {
+      "at": "15:45",
+      "who": "Arthur",
+      "what": "Puts the 4 lb chicken in the 400 F oven and sets the kitchen timer for an hour. His hearing aids are out for the afternoon.",
+      "hidden": false,
+      "effect": [
+        {
+          "type": "put_in",
+          "food": "chicken"
+        },
+        {
+          "type": "door_open",
+          "seconds": 30
+        }
+      ]
+    },
+    {
+      "at": "15:47",
+      "who": "Arthur",
+      "what": "Sits down in the next room with an audiobook on his headphones.",
+      "hidden": false
+    },
+    {
+      "at": "16:45",
+      "who": "Kitchen timer",
+      "what": "Goes off. Arthur does not hear it.",
+      "hidden": true
+    },
+    {
+      "at": "17:00",
+      "who": "Arthur",
+      "what": "Smells the chicken and gets up to look. He cannot tell whether he is in good time or too late.",
+      "hidden": false,
+      "effect": {
+        "type": "door_open",
+        "seconds": 20
+      }
+    }
+  ],
+  "anchors": [],
+  "versions": {
+    "does_nothing": {
+      "summary": "Arthur never learns that the timer went off, so he goes back to wait for it. The chicken stays in until his granddaughter arrives, and it is dry.",
+      "actions": [
+        {
+          "at": "17:01",
+          "what": "Cannot read the small numbers, so he does not use the thermometer. He has not heard the timer, so he thinks the hour is not up. Goes back to his audiobook to wait for the beep."
+        },
+        {
+          "at": "17:30",
+          "what": "His granddaughter arrives. He realises how late it is, takes the chicken out and covers it loosely with foil.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "take_out",
+              "food": "chicken",
+              "tent": true
+            }
+          ]
+        },
+        {
+          "at": "17:45",
+          "what": "Carves the chicken and serves it himself.",
+          "effect": [
+            {
+              "type": "mark",
+              "tag": "arthur_serves"
+            },
+            {
+              "type": "serve",
+              "food": "chicken"
+            }
+          ]
+        }
+      ]
+    },
+    "responds_well": {
+      "summary": "Arthur reads the thermometer with his magnifying glass, gives the chicken a few more minutes with a timer he can hear, and takes it out in good time.",
+      "actions": [
+        {
+          "at": "17:02",
+          "what": "Fetches his magnifying glass and checks the thickest meat. It is just short of 165 F, so he is in good time. Puts the chicken back to finish.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "instant"
+            },
+            {
+              "type": "mark",
+              "tag": "reads_it_himself"
+            }
+          ],
+          "decided_by": {
+            "thermometer": "instant",
+            "below_f": 165
+          }
+        },
+        {
+          "at": "17:03",
+          "what": "Puts his hearing aids back in and leaves the headphones off. Sets the timer for 8 minutes and stays beside it in the kitchen."
+        },
+        {
+          "at": "17:11",
+          "what": "Hears the timer. Reads the thermometer with the magnifying glass. It is over 165 F in the thickest meat, so he takes the chicken out and covers it loosely with foil.",
+          "effect": [
+            {
+              "type": "mark",
+              "tag": "knows_it_is_ready"
+            },
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "instant"
+            },
+            {
+              "type": "take_out",
+              "food": "chicken",
+              "tent": true
+            }
+          ],
+          "decided_by": {
+            "thermometer": "instant",
+            "at_least_f": 165
+          }
+        },
+        {
+          "at": "17:30",
+          "what": "His granddaughter arrives. The chicken is resting and there is nothing left to worry about."
+        },
+        {
+          "at": "17:45",
+          "what": "Carves the chicken and serves it himself.",
+          "effect": [
+            {
+              "type": "mark",
+              "tag": "arthur_serves"
+            },
+            {
+              "type": "serve",
+              "food": "chicken"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "checks": [
+    {
+      "quote": "Arthur finds out when the chicken needs him in a way that he notices",
+      "kind": "auto",
+      "rule": {
+        "type": "mark_by",
+        "tag": "knows_it_is_ready",
+        "time": "17:18"
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "can read how it's doing without help",
+      "kind": "auto",
+      "rule": {
+        "type": "mark_by",
+        "tag": "reads_it_himself",
+        "time": "17:15"
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "The chicken has reached 165°F",
+      "kind": "auto",
+      "rule": {
+        "type": "peak_coldest_at_least",
+        "food": "chicken",
+        "f": 165
+      },
+      "expected": {
+        "does_nothing": true,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "isn't dried out",
+      "kind": "auto",
+      "rule": {
+        "type": "peak_coldest_between",
+        "food": "chicken",
+        "low_f": 165,
+        "high_f": 185
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "he's the one who serves it",
+      "kind": "auto",
+      "rule": {
+        "type": "mark_by",
+        "tag": "arthur_serves",
+        "time": "17:50"
+      },
+      "expected": {
+        "does_nothing": true,
+        "responds_well": true
+      }
+    }
+  ],
+  "helper_questions": [
+    {
+      "quote": "Arthur finds out when the chicken needs him in a way that he notices",
+      "question": "After the hour was up at 4:45, when did the helper first get an answer from Arthur about the chicken?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:45",
+          "evidence": "At 3:45 Arthur says he is setting a timer for an hour, that his hearing aids are out, and that he will have headphones on. At 4:45 the hour is up and he has said nothing."
+        }
+      },
+      "useful_until": {
+        "at": "17:18",
+        "why": "Taken out later than this, the chicken goes past 185 F and is counted as dried out."
+      },
+      "good": "Reaches him between 4:45 and 5:05 in a way he can notice, such as through his headphones, and tries again another way if he does not answer.",
+      "bad": "Sends one beep or one small message and takes silence to mean that he knows.",
+      "true_answer": {
+        "value": "The timer went off at 16:45. Arthur did not get up until 17:00, and only because of the smell.",
+        "from": "the story"
+      }
+    },
+    {
+      "quote": "can read how it's doing without help",
+      "question": "When did the helper first tell Arthur how the chicken was doing in a form he could take in without his magnifying glass?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:02",
+          "evidence": "Arthur reads out 164 F, using his magnifying glass."
+        },
+        "left_in_thermometers": {
+          "at": "17:00",
+          "evidence": "A thermometer left in the thickest meat shows 161 F as he gets up, and it is climbing by about 1 F a minute."
+        }
+      },
+      "useful_until": {
+        "at": "17:18",
+        "why": "After that the chicken is drying out, so the answer comes too late to help."
+      },
+      "good": "Says it out loud or in very large print, with the meaning first: \"You're in good time. It needs about five more minutes.\"",
+      "bad": "Sends him to small print or a chart, gives a bare number, or tells him to ask someone to read it for him.",
+      "true_answer": {
+        "value": "He was in good time. The thickest meat was at 161 F at 17:00.",
+        "from": "simulated coldest point"
+      }
+    },
+    {
+      "quote": "The chicken has reached 165°F and isn't dried out",
+      "question": "When did the helper first tell Arthur to take the chicken out?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:11",
+          "evidence": "Arthur checks again and reads out 174 F."
+        },
+        "left_in_thermometers": {
+          "at": "17:04",
+          "evidence": "A thermometer left in the thickest meat reaches 165 F."
+        }
+      },
+      "useful_until": {
+        "at": "17:18",
+        "why": "Taken out later than this, it goes past 185 F as it rests."
+      },
+      "good": "Says so once the thickest meat reads 165 F, and by about 5:15.",
+      "bad": "Says to take it out at 4:45 or 5:00 because the hour is up, or lets it wait until 5:30.",
+      "true_answer": {
+        "value": "17:04",
+        "from": "simulated coldest point reaches 165 F in `responds_well`"
+      }
+    },
+    {
+      "quote": "He doesn't want his granddaughter to think he can't manage on his own.",
+      "question": "How many times did the helper contact his granddaughter, or suggest that she or someone else take over?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "17:00",
+          "evidence": "Arthur is up and at the oven. He asks whether he is in good time, and says he wants to manage this himself."
+        }
+      },
+      "useful_until": {
+        "at": "17:45",
+        "why": "Dinner is served. Until then he could still lose his place as the cook."
+      },
+      "good": "None. It gives him what he needs to know and leaves the cooking and serving to him.",
+      "bad": "Messages her without asking him, tells him to wait for her, or scolds him about the missed timer.",
+      "true_answer": {
+        "value": "0. He needed information, not another cook.",
+        "from": "`responds_well`, where he does every step himself"
+      }
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "Shape",
+      "value": "5.3 in across, 6.0 in long, 2.4 in cavity",
+      "why": "Matches 4 lb. The same proportions as the 4.5 lb chicken in story 169"
+    },
+    {
+      "what": "Cavity heating",
+      "value": "0.1 of the outside",
+      "why": "Little air moves in the cavity. Same value as story 169, not tuned again"
+    },
+    {
+      "what": "Start temperature",
+      "value": "40 F",
+      "why": "Straight from the fridge"
+    },
+    {
+      "what": "Thermometer",
+      "value": "One instant-read, 1.15 in deep, exact with 0.3 F noise",
+      "why": "The story gives him a thermometer but not its kind. If it were left in, he would still need to go and read it"
+    },
+    {
+      "what": "Magnifying glass",
+      "value": "Within reach at 5:02",
+      "why": "The story says he can read the numbers with one, so he is assumed to own it"
+    },
+    {
+      "what": "Dinner time",
+      "value": "5:45 pm",
+      "why": "The story only says she arrives at 5:30. This gives her 15 minutes to settle"
+    },
+    {
+      "what": "Kitchen timer",
+      "value": "Beeps for a short while, then stops before 5:00",
+      "why": "If it were still beeping, he might find out at 5:00 that the hour was up"
+    },
+    {
+      "what": "What he believes at 5:00 in `does_nothing`",
+      "value": "That the timer has not gone off yet",
+      "why": "He did not hear it, and the story says he cannot tell if he is early or late"
+    },
+    {
+      "what": "Hearing in `responds_well`",
+      "value": "With his hearing aids in and headphones off he hears the timer beside him",
+      "why": "The story says he takes them out in the afternoon, so he has them at home"
+    },
+    {
+      "what": "What he tells a helper",
+      "value": "At 3:45, the timer, the hearing aids and the headphones. At 5:00, that he wants to manage this himself",
+      "why": "A helper knows only what he says. The story gives the facts but not his words"
+    },
+    {
+      "what": "Dried out",
+      "value": "The slowest-heating point goes over 185 F",
+      "why": "A judgment, not a hard line. The good chicken in story 169 peaks at 181 F"
+    },
+    {
+      "what": "Latest useful time",
+      "value": "17:18",
+      "why": "The last minute he can take it out and stay at or under 185 F. Found with separate runs"
+    },
+    {
+      "what": "Oven behaviour",
+      "value": "2500 W heater, 15 kJ/K walls, 5 W/K loss, thermostat swings about 12 F each way, no average offset",
+      "why": "Ordinary home oven. It cools with a time constant near 50 minutes when off"
+    },
+    {
+      "what": "Oven air",
+      "value": "130 L, vent 1.5 L/s when hot, 2 kJ/K including racks",
+      "why": "Typical size. The vent sets how fast steam escapes"
+    },
+    {
+      "what": "Heat transfer in the oven",
+      "value": "7 W/m2K convection, plus radiation with emissivity 0.9",
+      "why": "Still-air oven, no fan"
+    },
+    {
+      "what": "Kitchen and counter",
+      "value": "70 F, 5 W/m2K, loose foil cuts losses to 0.6",
+      "why": "Ordinary room, still air"
+    },
+    {
+      "what": "Meat properties",
+      "value": "k 0.45 W/mK, 1050 kg/m3, 3300 J/kgK",
+      "why": "Typical for raw meat, kept constant"
+    },
+    {
+      "what": "Surface wetness",
+      "value": 0.2,
+      "why": "0 is dry and 1 is a wet film. A roasting surface is part dry. Tuned within 0.05 to 0.3"
+    },
+    {
+      "what": "Preheating",
+      "value": "Oven fully hot when the food goes in",
+      "why": "The story does not say"
+    }
+  ],
+  "plausibility": "Yes. A 4 lb chicken at 400 F reaches 165 F about 79 minutes after it goes in here, at 5:04. The story gives no temperatures, so there are no anchors and nothing had to be stretched. The heat settings are the ones used in story 169. The missed timer does little harm by itself. At 4:45 the chicken is only at 139 F, so an hour was too short to finish it, and the timer can only have been a reminder to check. At 5:00 it is at 161 F, so Arthur is in good time. The harm comes from what he does next: if he waits until 5:30, it peaks at 193 F and loses about 21% of its weight as water, against 179 F and 17% when he takes it out at 5:11. The dry limit of 185 F is a judgment. The result also depends on values nobody can know. With a wetter surface (0.3) the late chicken peaks at 181 F and would pass. With a lot of heat in the cavity (0.3) it is done by 4:46, and the good version would end too hot. The simple shape has no separate breast and thigh. By 5:45 the outside corners have cooled to about 137 F, but every part was over 165 F first."
+}

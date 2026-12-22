@@ -1,0 +1,86 @@
+[
+  {
+    "at": "15:45",
+    "who": "Arthur",
+    "what": "Puts the 4 lb chicken in the 400 F oven and sets the kitchen timer for an hour. His hearing aids are out for the afternoon.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "chicken"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:47",
+    "who": "Arthur",
+    "what": "Sits down in the next room with an audiobook on his headphones.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:45",
+    "who": "Kitchen timer",
+    "what": "Goes off. Arthur does not hear it.",
+    "hidden": true,
+    "source": "timeline"
+  },
+  {
+    "at": "17:00",
+    "who": "Arthur",
+    "what": "Smells the chicken and gets up to look. He cannot tell whether he is in good time or too late.",
+    "hidden": false,
+    "effect": {
+      "type": "door_open",
+      "seconds": 20
+    },
+    "source": "timeline"
+  },
+  {
+    "who": "Arthur",
+    "hidden": false,
+    "at": "17:01",
+    "what": "Cannot read the small numbers, so he does not use the thermometer. He has not heard the timer, so he thinks the hour is not up. Goes back to his audiobook to wait for the beep.",
+    "source": "action"
+  },
+  {
+    "who": "Arthur",
+    "hidden": false,
+    "at": "17:30",
+    "what": "His granddaughter arrives. He realises how late it is, takes the chicken out and covers it loosely with foil.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "take_out",
+        "food": "chicken",
+        "tent": true
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Arthur",
+    "hidden": false,
+    "at": "17:45",
+    "what": "Carves the chicken and serves it himself.",
+    "effect": [
+      {
+        "type": "mark",
+        "tag": "arthur_serves"
+      },
+      {
+        "type": "serve",
+        "food": "chicken"
+      }
+    ],
+    "source": "action"
+  }
+]

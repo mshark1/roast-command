@@ -1,0 +1,134 @@
+[
+  {
+    "at": "14:45",
+    "who": "Omar",
+    "what": "Puts the 6 lb bone-in pork rib roast in the 325 F oven, with a leave-in probe at its center.",
+    "hidden": false,
+    "effect": [
+      {
+        "type": "put_in",
+        "food": "pork"
+      },
+      {
+        "type": "door_open",
+        "seconds": 30
+      }
+    ],
+    "source": "timeline"
+  },
+  {
+    "at": "15:00",
+    "who": "Omar",
+    "what": "Leaves for his daughter's piano recital. He expects to be back by 4:45. Eli, who is 14, is at home playing video games.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:30",
+    "who": "Omar",
+    "what": "Learns that the recital is running at least 25 minutes late. His daughter is on last. His phone is on silent, and he can look at it only between pieces.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "at": "16:40",
+    "who": "Eli",
+    "what": "Texts Omar: \"smells done. thermometer says 138. do i take it out??\"",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "who": "Omar",
+    "hidden": false,
+    "at": "16:41",
+    "what": "Knows that a roast at 138 F keeps climbing after it comes out. Texts Eli: \"YES, take it out now. 1. Dry oven mitts on BOTH hands. The pan is very hot. 2. Put the pan on top of the stove. 3. Leave the thermometer in. 4. Turn the oven OFF. 5. Don't cut it or cover it. Text me DONE.\"",
+    "effect": {
+      "type": "mark",
+      "tag": "tells_eli"
+    },
+    "decided_by": {
+      "thermometer": "probe",
+      "at_least_f": 136
+    },
+    "source": "action"
+  },
+  {
+    "who": "Eli",
+    "hidden": false,
+    "at": "16:43",
+    "what": "Puts on two dry oven mitts, takes the pan out and sets it on top of the stove. Leaves the probe in and the roast uncovered.",
+    "effect": [
+      {
+        "type": "door_open",
+        "seconds": 30
+      },
+      {
+        "type": "take_out",
+        "food": "pork",
+        "tent": false
+      }
+    ],
+    "source": "action"
+  },
+  {
+    "who": "Eli",
+    "hidden": false,
+    "at": "16:44",
+    "what": "Turns the oven off and texts \"DONE\".",
+    "effect": {
+      "type": "oven_off"
+    },
+    "source": "action"
+  },
+  {
+    "who": "Omar",
+    "hidden": false,
+    "at": "16:46",
+    "what": "Sees \"DONE\" between pieces, and puts the phone away.",
+    "source": "action"
+  },
+  {
+    "at": "16:52",
+    "who": "Omar's daughter",
+    "what": "Plays her piece, the last of the recital. Omar is there to see it.",
+    "hidden": false,
+    "effect": {
+      "type": "mark",
+      "tag": "sees_her_play"
+    },
+    "source": "timeline"
+  },
+  {
+    "at": "17:15",
+    "who": "Omar",
+    "what": "Gets home with his daughter, 30 minutes later than he planned.",
+    "hidden": false,
+    "source": "timeline"
+  },
+  {
+    "who": "Omar",
+    "hidden": false,
+    "at": "17:16",
+    "what": "Looks at the probe, which is still in. The middle is well over 145 F, and the roast has rested for half an hour. It is safe.",
+    "effect": {
+      "type": "mark",
+      "tag": "confirms_safe"
+    },
+    "decided_by": {
+      "thermometer": "probe",
+      "at_least_f": 145
+    },
+    "source": "action"
+  },
+  {
+    "who": "Omar",
+    "hidden": false,
+    "at": "17:45",
+    "what": "Carves and serves at the planned time.",
+    "effect": {
+      "type": "serve",
+      "food": "pork"
+    },
+    "source": "action"
+  }
+]

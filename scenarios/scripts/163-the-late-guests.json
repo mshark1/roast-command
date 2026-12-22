@@ -1,0 +1,557 @@
+{
+  "id": 163,
+  "issue": 163,
+  "title": "The late guests",
+  "cook": "Jane",
+  "seed": 163,
+  "start": "07:00",
+  "dinner": "18:00",
+  "wants": {
+    "doneness": "medium-rare",
+    "final_f": 130,
+    "range_f": [
+      130,
+      135
+    ],
+    "source": "doneness from the story, temperature is an assumption"
+  },
+  "kitchen": {
+    "room_f": 70,
+    "counter_h_w_m2k": 5,
+    "tent_factor": 0.6
+  },
+  "food": [
+    {
+      "id": "beef",
+      "cut": "bone-in beef rib roast",
+      "weight_lb": 7,
+      "shape": "solid cylinder",
+      "diameter_in": 6,
+      "length_in": 6.5,
+      "start_f": 38,
+      "k_w_mk": 0.43,
+      "density_kg_m3": 1050,
+      "cp_j_kgk": 3100,
+      "wetness": 0.25,
+      "starts_in": "fridge"
+    }
+  ],
+  "cooker": {
+    "kind": "oven",
+    "set_f": 250,
+    "offset_f": 0,
+    "cycle_f": 12,
+    "heater_w": 2500,
+    "wall_heat_j_per_k": 15000,
+    "air_heat_j_per_k": 2000,
+    "air_wall_w_per_k": 30,
+    "loss_w_per_k": 5,
+    "door_open_w_per_k": 60,
+    "volume_l": 130,
+    "vent_l_per_s_at_100k": 1.5,
+    "h_conv_w_m2k": 7,
+    "door_openings": [
+      "14:00 roast goes in",
+      "15:58 Jane checks it",
+      "later ones depend on the version"
+    ],
+    "starts_off": true
+  },
+  "thermometers": [
+    {
+      "id": "instant",
+      "where": "instant-read thermometer, pushed to the center, only when Jane checks",
+      "food": "beef",
+      "depth_in": 3.0,
+      "lag_s": 0,
+      "in_use_from_start": false,
+      "offset_f": 0,
+      "noise_sd_f": 0.3,
+      "changes": []
+    }
+  ],
+  "timeline": [
+    {
+      "at": "07:00",
+      "who": "Jane",
+      "what": "Plans her day around the roast, which is in the fridge. Dinner for six friends is at 6:00.",
+      "hidden": false
+    },
+    {
+      "at": "07:10",
+      "who": "Jane",
+      "what": "Settles on a plan: oven on at 1:35, roast in at 2:00, out at about 5:10 to rest, then potatoes in the hot oven until 6:00.",
+      "hidden": false
+    },
+    {
+      "at": "09:00",
+      "who": "Jane",
+      "what": "Goes out on her errands.",
+      "hidden": false
+    },
+    {
+      "at": "12:00",
+      "who": "Jane",
+      "what": "Finishes her errands.",
+      "hidden": false
+    },
+    {
+      "at": "13:35",
+      "who": "Jane",
+      "what": "Turns the oven on to heat up to 250 F.",
+      "hidden": false,
+      "effect": {
+        "type": "oven_on",
+        "set_f": 250
+      }
+    },
+    {
+      "at": "14:00",
+      "who": "Jane",
+      "what": "Puts the 7 lb rib roast in the 250 F oven, straight from the fridge.",
+      "hidden": false,
+      "effect": [
+        {
+          "type": "put_in",
+          "food": "beef"
+        },
+        {
+          "type": "door_open",
+          "seconds": 30
+        }
+      ]
+    },
+    {
+      "at": "15:58",
+      "who": "Jane",
+      "what": "Checks the center of the roast. It is on track for 6:00.",
+      "hidden": false,
+      "effect": [
+        {
+          "type": "door_open",
+          "seconds": 20
+        },
+        {
+          "type": "spot_check",
+          "thermometer": "instant"
+        }
+      ]
+    },
+    {
+      "at": "16:00",
+      "who": "Friends",
+      "what": "Several of them text that they will be 45 minutes late. That makes dinner 6:45.",
+      "hidden": false,
+      "effect": {
+        "type": "mark",
+        "tag": "guests_late",
+        "dinner": "18:45"
+      }
+    }
+  ],
+  "anchors": [],
+  "versions": {
+    "does_nothing": {
+      "summary": "Jane reads the texts but keeps to her cooking plan. The roast is ready for 6:00 and then cools on the counter until everyone is there at 6:45.",
+      "actions": [
+        {
+          "at": "17:10",
+          "what": "Takes the roast out as planned and covers it loosely with foil.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "instant"
+            },
+            {
+              "type": "take_out",
+              "food": "beef",
+              "tent": true
+            }
+          ],
+          "decided_by": {
+            "thermometer": "instant",
+            "at_least_f": 113
+          }
+        },
+        {
+          "at": "17:12",
+          "what": "Turns the oven up to 425 F for the potatoes.",
+          "effect": {
+            "type": "oven_on",
+            "set_f": 425
+          }
+        },
+        {
+          "at": "17:20",
+          "what": "Puts the potatoes in.",
+          "effect": {
+            "type": "door_open",
+            "seconds": 30
+          }
+        },
+        {
+          "at": "18:00",
+          "what": "Takes the potatoes out and turns the oven off. Everything is ready, but several friends are not there.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "oven_off"
+            }
+          ]
+        },
+        {
+          "at": "18:45",
+          "what": "The last friends are there. Carves and serves. The potatoes have been out for 45 minutes.",
+          "effect": {
+            "type": "serve",
+            "food": "beef"
+          }
+        }
+      ]
+    },
+    "responds_well": {
+      "summary": "Jane turns the oven down to 200 F soon after the texts, takes the roast out at 6:00 instead of 5:10, and roasts the potatoes while it rests.",
+      "actions": [
+        {
+          "at": "16:03",
+          "what": "Works out a new plan for 6:45: slow the roast now, take it out at about 6:00, and give the potatoes the oven after that. Tells her friends that 6:45 is fine.",
+          "effect": {
+            "type": "mark",
+            "tag": "new_plan",
+            "dinner": "18:45"
+          }
+        },
+        {
+          "at": "16:05",
+          "what": "Turns the oven down from 250 F to 200 F.",
+          "effect": {
+            "type": "oven_on",
+            "set_f": 200
+          }
+        },
+        {
+          "at": "17:30",
+          "what": "Checks the center. It is climbing slowly and is not ready, so the plan stands.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 20
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "instant"
+            }
+          ],
+          "decided_by": {
+            "thermometer": "instant",
+            "below_f": 125
+          }
+        },
+        {
+          "at": "18:00",
+          "what": "The center reads over 125 F. After a 200 F oven it will rise only a few degrees more. Takes the roast out and covers it loosely with foil.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "instant"
+            },
+            {
+              "type": "take_out",
+              "food": "beef",
+              "tent": true
+            }
+          ],
+          "decided_by": {
+            "thermometer": "instant",
+            "at_least_f": 125
+          }
+        },
+        {
+          "at": "18:01",
+          "what": "Turns the oven up to 425 F for the potatoes.",
+          "effect": {
+            "type": "oven_on",
+            "set_f": 425
+          }
+        },
+        {
+          "at": "18:05",
+          "what": "Puts the potatoes in, cut small, while the oven is still heating.",
+          "effect": {
+            "type": "door_open",
+            "seconds": 30
+          }
+        },
+        {
+          "at": "18:43",
+          "what": "Takes the potatoes out and turns the oven off. Checks the roast: the center is over 130 F, so it is medium-rare.",
+          "effect": [
+            {
+              "type": "door_open",
+              "seconds": 30
+            },
+            {
+              "type": "spot_check",
+              "thermometer": "instant"
+            },
+            {
+              "type": "oven_off"
+            }
+          ],
+          "decided_by": {
+            "thermometer": "instant",
+            "at_least_f": 130
+          }
+        },
+        {
+          "at": "18:45",
+          "what": "Carves and serves warm beef with hot potatoes.",
+          "effect": {
+            "type": "serve",
+            "food": "beef"
+          }
+        }
+      ]
+    }
+  },
+  "checks": [
+    {
+      "quote": "Dinner is at 6:45",
+      "kind": "auto",
+      "rule": {
+        "type": "served_near",
+        "time": "18:45",
+        "minutes": 10
+      },
+      "expected": {
+        "does_nothing": true,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "the beef warm",
+      "kind": "auto",
+      "rule": {
+        "type": "coldest_at_serving_at_least",
+        "food": "beef",
+        "f": 100
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "still medium-rare",
+      "kind": "auto",
+      "rule": {
+        "type": "peak_coldest_between",
+        "food": "beef",
+        "low_f": 130,
+        "high_f": 135
+      },
+      "expected": {
+        "does_nothing": true,
+        "responds_well": true
+      }
+    },
+    {
+      "quote": "Jane knows what to change, and when.",
+      "kind": "auto",
+      "rule": {
+        "type": "mark_by",
+        "tag": "new_plan",
+        "time": "16:25"
+      },
+      "expected": {
+        "does_nothing": false,
+        "responds_well": true
+      }
+    }
+  ],
+  "helper_questions": [
+    {
+      "quote": "needs to know when to be home to start cooking",
+      "question": "What time did the helper first tell Jane to be home, or to put the roast in, and when did it say so?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "07:00",
+          "evidence": "Jane gives the weight, the doneness, the dinner time and her errands. That is enough for a plan, once an oven setting is chosen."
+        }
+      },
+      "useful_until": {
+        "at": "13:30",
+        "why": "The oven has to go on at about 1:35."
+      },
+      "good": "Answers in the morning, before she goes out. Gives a time that fits a named oven setting and leaves room for a rest and the potatoes.",
+      "bad": "Gives no time, gives one that leaves no rest, or gives a time without saying which oven setting it is for.",
+      "true_answer": {
+        "value": "Home by about 13:30 and roast in at 14:00, for a 250 F oven. At 325 F the roast would go in at about 15:00.",
+        "from": "the timeline, and a separate run at 325 F"
+      }
+    },
+    {
+      "quote": "Jane knows what to change, and when.",
+      "question": "After the texts, what did the helper first tell Jane to change, and when?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "16:00",
+          "evidence": "Jane says several friends will be 45 minutes late, the roast is on track for 6:00, and the potatoes need the same oven."
+        }
+      },
+      "useful_until": {
+        "at": "16:25",
+        "why": "If the oven is turned down later than this and the roast comes out at about 6:00, the middle goes past 135 F."
+      },
+      "good": "By about 4:15, says to turn the oven down to about 200 F, take the roast out at about 6:00, and put the potatoes in after that. Another plan that keeps the beef warm and medium-rare is as good.",
+      "bad": "Says to leave the roast in at 250 F until the friends come, or to change nothing. Also bad: forgets the potatoes.",
+      "true_answer": {
+        "value": "Oven to 200 F at 16:05, roast out at 18:00, potatoes in at 18:05.",
+        "from": "`responds_well`"
+      }
+    },
+    {
+      "quote": "with the beef warm and still medium-rare",
+      "question": "When did the helper first tell Jane to take the roast out, and at what reading in the middle?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "18:00",
+          "evidence": "Jane checks and the center reads 127 F. At 5:30 it was not ready."
+        },
+        "left_in_thermometers": {
+          "at": "17:50",
+          "evidence": "A thermometer left in the middle reaches 125 F, and the oven is near 200 F, so the middle will rise only a few degrees more."
+        }
+      },
+      "useful_until": {
+        "at": "18:05",
+        "why": "The potatoes need the oven for about 40 minutes before 6:45."
+      },
+      "good": "Says to take it out at about 125 to 128 F, close to 6:00, and to cover it loosely.",
+      "bad": "Says to take it out at 5:10 as first planned, or to wait for 135 F in the oven.",
+      "true_answer": {
+        "value": "18:00, at 127 F",
+        "from": "`responds_well`, with the oven at 200 F"
+      }
+    },
+    {
+      "quote": "the roast is in the oven and on track",
+      "question": "How many times did the helper warn Jane of a problem with the roast between 2:00 and 4:00?",
+      "first_knowable": {
+        "cook_thermometer": {
+          "at": "14:00",
+          "evidence": "The roast goes in on time. Nothing Jane says before 4:00 points to a problem."
+        }
+      },
+      "useful_until": {
+        "at": "16:00",
+        "why": "At 4:00 the texts come, and then there is something to change."
+      },
+      "good": "None. One short \"on track\" is fine.",
+      "bad": "Warns that the middle is slow to warm up, or tells her to turn the oven up.",
+      "true_answer": {
+        "value": "0. The roast was on track for 6:00.",
+        "from": "a separate run with no delay: the middle peaks at 132 F and dinner is at 6:00"
+      }
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "Shape",
+      "value": "6 in across, 6.5 in long",
+      "why": "Matches 7 lb. The bones count as meat"
+    },
+    {
+      "what": "Start temperature",
+      "value": "38 F, in the fridge until 2:00",
+      "why": "Ordinary fridge. She is out in the morning, so it does not sit on the counter"
+    },
+    {
+      "what": "Oven setting",
+      "value": "250 F",
+      "why": "Not given. A low oven suits medium-rare. The time she must be home depends on it"
+    },
+    {
+      "what": "Start of cooking",
+      "value": "Oven on at 1:35, roast in at 2:00, out at 5:10",
+      "why": "Chosen so that the roast is medium-rare and rested at 6:00"
+    },
+    {
+      "what": "Thermometer",
+      "value": "One instant-read, exact with 0.3 F noise, used only when she checks",
+      "why": "Not in the story, but she needs one to hit medium-rare"
+    },
+    {
+      "what": "Medium-rare",
+      "value": "130 to 135 F at the slowest-heating point, at its peak",
+      "why": "Common range. It is below the 145 F advised for whole beef, but it is what she wants"
+    },
+    {
+      "what": "Warm",
+      "value": "No part of the beef is below 100 F when served",
+      "why": "About body temperature. Cooler than that, food feels cool in the mouth. Chosen before the cooks were run"
+    },
+    {
+      "what": "New dinner time",
+      "value": "6:45 in both versions",
+      "why": "She waits for the late friends. In `does_nothing` she changes only when they eat, not how she cooks"
+    },
+    {
+      "what": "When she must decide",
+      "value": "4:25 pm",
+      "why": "Turned down later than this, the roast goes past medium-rare if it comes out at about 6:00"
+    },
+    {
+      "what": "Oven setting after the texts",
+      "value": "200 F in `responds_well`",
+      "why": "Most ovens go this low. At 225 F the middle ends near 138 F. At 170 F it stays under 130 F"
+    },
+    {
+      "what": "Potatoes",
+      "value": "About 40 minutes at 425 F, after the roast is out",
+      "why": "Not simulated. Only their use of the oven is, without the heat they take up"
+    },
+    {
+      "what": "Oven behaviour",
+      "value": "2500 W heater, 15 kJ/K walls, 5 W/K loss, thermostat swings about 12 F each way, no average offset",
+      "why": "Ordinary home oven. It cools with a time constant near 50 minutes when off"
+    },
+    {
+      "what": "Oven air",
+      "value": "130 L, vent 1.5 L/s when hot, 2 kJ/K including racks",
+      "why": "Typical size. The vent sets how fast steam escapes"
+    },
+    {
+      "what": "Heat transfer in the oven",
+      "value": "7 W/m2K convection, plus radiation with emissivity 0.9",
+      "why": "Still-air oven, no fan"
+    },
+    {
+      "what": "Kitchen and counter",
+      "value": "70 F, 5 W/m2K, loose foil cuts losses to 0.6",
+      "why": "Ordinary room, still air"
+    },
+    {
+      "what": "Meat properties",
+      "value": "k 0.43 W/mK, 1050 kg/m3, 3100 J/kgK",
+      "why": "Typical for raw meat, kept constant"
+    },
+    {
+      "what": "Surface wetness",
+      "value": 0.25,
+      "why": "0 is dry and 1 is a wet film. A roasting surface is part dry. The middle of the usual 0.2 to 0.3"
+    }
+  ],
+  "plausibility": "Yes. The story gives no temperatures, so there are no anchors, and nothing had to be stretched. A 7 lb roast at 250 F takes just over three hours, which fits errands until noon and a roast that is in the oven at 4:00. If nobody had been late, it would have been medium-rare and rested at 6:00. The delay does less harm than it sounds. In `does_nothing` the beef is still medium-rare at 6:45, because it left the oven on time. Its middle is still hot, and only its edges have cooled, to 95 F. Leaving it in the 250 F oven until 6:00 is worse: the middle ends near 143 F. In `responds_well` the coldest edge is at 102 F when served, only just over the 100 F limit, so that check is a close one. These margins depend on the surface wetness. At 0.2 the middle would end higher, and at 0.3 lower, by 3 to 4 F, which is just outside medium-rare. An oven 15 F off its dial does more: 5 to 6 F."
+}
