@@ -126,6 +126,9 @@ UNPLUGGED_C = 320.0
 KNOWN_SENTINELS_C: frozenset[float] = frozenset({-20.0, UNPLUGGED_C, 389.5})
 
 DEFAULT_DEDUPE_WINDOW_S = 4.0
+# No line at all from rtl_433 for this long means it is hung (#142): 10 TP-series intervals, well past the
+# 24 to 108 s drops seen on a healthy setup.
+DEFAULT_SILENCE_TIMEOUT_S = 120.0
 DEFAULT_PROBE_MAP_PATH = Path("data/probes.json")
 
 _TEMP_KEY = re.compile(r"^temperature(?:_(\d+))?_([CF])$")
@@ -934,6 +937,47 @@ class Rtl433NotFound(RuntimeError):
     pass
 
 
+class _SilenceWatch:
+    """Kills an rtl_433 process that has gone silent: it printed at least one line, then none for `timeout_s`.
+
+    A dongle that fails on USB can leave rtl_433 running and silent (#142). The watch starts at the first line
+    of a run, not at launch: rtl_433 runs with only the ThermoPro decoders (`-R`), so before a probe is switched
+    on it prints nothing at all and that is not a hang. (After the last probe goes off it does look like one,
+    and costs one restart; the new run is idle again and is left alone.) The time is since the last line was
+    read, so a consumer that is slow to ask for the next one counts as silence too. Killing the process ends
+    the read loop in `Rtl433Source._iter_subprocess`, which restarts it through the usual path.
+    """
+
+    def __init__(self, proc: subprocess.Popen[str], timeout_s: float | None,
+                 kill: Callable[[subprocess.Popen[str]], None]):
+        self.fired = False
+        self._last: float | None = None
+        self._done = threading.Event()
+        self._thread: threading.Thread | None = None
+        if timeout_s is not None and timeout_s > 0:
+            self._thread = threading.Thread(target=self._watch, args=(proc, timeout_s, kill),
+                                            daemon=True)
+            self._thread.start()
+
+    def heard(self) -> None:
+        self._last = time.monotonic()
+
+    def close(self) -> None:
+        self._done.set()
+        if self._thread is not None:
+            self._thread.join(timeout=10)
+
+    def _watch(self, proc: subprocess.Popen[str], timeout_s: float,
+               kill: Callable[[subprocess.Popen[str]], None]) -> None:
+        tick = min(1.0, timeout_s / 4)
+        while not self._done.wait(tick):
+            last = self._last
+            if last is not None and time.monotonic() - last > timeout_s:
+                self.fired = True
+                kill(proc)
+                return
+
+
 class Rtl433Source:
     """Yields Readings from a live rtl_433 subprocess or from a replay file / stdin.
 
@@ -964,6 +1008,7 @@ class Rtl433Source:
         dedupe_window_s: float = DEFAULT_DEDUPE_WINDOW_S,
         restart_delay_s: float = 5.0,
         max_restarts: int | None = None,
+        silence_timeout_s: float | None = DEFAULT_SILENCE_TIMEOUT_S,
         raw_log_path: str | Path | None = None,
         on_unmapped: Callable[[DeviceMessage], None] | None = None,
         min_valid_c: float = DEFAULT_MIN_VALID_C,
@@ -981,6 +1026,7 @@ class Rtl433Source:
         self.deduper = Deduper(dedupe_window_s)
         self.restart_delay_s = restart_delay_s
         self.max_restarts = max_restarts
+        self.silence_timeout_s = silence_timeout_s
         self.raw_log_path = None if raw_log_path is None else Path(raw_log_path)
         self.on_unmapped = on_unmapped
         self.min_valid_c = min_valid_c
@@ -1046,19 +1092,26 @@ class Rtl433Source:
                                      daemon=True)
             t_err.start()
             assert proc.stdout is not None
+            watch = _SilenceWatch(proc, self.silence_timeout_s, self._terminate)
             try:
                 for line in proc.stdout:
+                    watch.heard()
                     yield line, datetime.now().astimezone()
                     if self._stop.is_set():
                         break
             finally:
+                watch.close()
                 self._terminate(proc)
                 t_err.join(timeout=2)
                 self._proc = None
             if self._stop.is_set():
                 return
-            log.warning("rtl_433 exited with code %s; last stderr: %s", proc.returncode,
-                        " | ".join(stderr_tail[-5:]) or "(none)")
+            if watch.fired:
+                log.warning("rtl_433 printed nothing for %.0f s after its last line; killed it to restart; last stderr: %s",
+                            self.silence_timeout_s, " | ".join(stderr_tail[-5:]) or "(none)")
+            else:
+                log.warning("rtl_433 exited with code %s; last stderr: %s", proc.returncode,
+                            " | ".join(stderr_tail[-5:]) or "(none)")
             if self.max_restarts is not None and self.restarts >= self.max_restarts:
                 log.error("rtl_433 restart limit (%d) reached; giving up", self.max_restarts)
                 return

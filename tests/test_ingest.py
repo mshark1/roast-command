@@ -301,6 +301,42 @@ def test_subprocess_restarts_after_exit(pm):
     assert len(msgs) == 3 * per_run
 
 
+def test_a_silent_rtl433_is_killed_and_restarted(pm, caplog):
+    # #142: the dongle failed on USB and rtl_433 kept running without printing; nothing noticed for 24 minutes
+    src = Rtl433Source(pm, max_restarts=1, restart_delay_s=0, silence_timeout_s=1.0,
+                       **_fake(exit_code=0) | {"args": _fake()["args"] + ["hang"]})
+    with caplog.at_level("WARNING", logger="roastcmd.ingest.rtl433"):
+        msgs = list(src.iter_messages())
+    per_run = sum(1 for line in SESSION.read_text().splitlines() if '"model"' in line)
+    assert len(msgs) == 2 * per_run       # readings resumed after the restart
+    assert src.restarts == 1              # the watchdog counts towards max_restarts
+    assert any("printed nothing" in r.getMessage() for r in caplog.records)
+
+
+def test_rtl433_that_keeps_printing_is_never_restarted(pm):
+    # a line every 0.15 s for about 2 s, with a 1 s limit: while lines keep coming, no restart
+    src = Rtl433Source(pm, max_restarts=0, restart_delay_s=0, silence_timeout_s=1.0,
+                       **_fake() | {"args": _fake()["args"] + ["drip"]})
+    msgs = list(src.iter_messages())
+    per_run = sum(1 for line in SESSION.read_text().splitlines() if '"model"' in line)
+    assert len(msgs) == per_run
+    assert src.restarts == 0
+
+
+def test_a_radio_that_has_printed_nothing_yet_is_left_alone(pm, caplog):
+    # the server starts the radio before any probe is on; with only the ThermoPro decoders, silence is normal then
+    src = Rtl433Source(pm, max_restarts=0, restart_delay_s=0, silence_timeout_s=0.5,
+                       **_fake() | {"args": _fake()["args"] + ["quiet"]})
+    with caplog.at_level("WARNING", logger="roastcmd.ingest.rtl433"):
+        assert list(src.iter_messages()) == []
+    assert not any("printed nothing" in r.getMessage() for r in caplog.records)   # it ran its 2 s and exited by itself
+
+
+def test_the_silence_watchdog_can_be_turned_off(pm):
+    src = Rtl433Source(pm, silence_timeout_s=None, max_restarts=0, **_fake())
+    assert len(list(src.iter_messages())) > 0
+
+
 def test_subprocess_missing_exe(pm):
     src = Rtl433Source(pm, exe="definitely-not-rtl_433-xyz")
     with pytest.raises(Rtl433NotFound):
