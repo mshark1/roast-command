@@ -211,11 +211,15 @@ Notes for page builders:
 * The coolest meat probe decides "PULL NOW", but only among probes heard within 3 minutes of the newest
   meat reading, the same limit as `probes[].stale`, or within 10 minutes
   for a typed-in reading. A note (a warning, with "colder" in it) names a probe left out.
-* `peak_temp_f` is a prediction for the coolest meat probe, in every phase: label it "expected", not
-  "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
+* `peak_temp_f` is a prediction for one probe, the coolest meat probe (after the pull: the coolest at the
+  pull; the others don't change it), in every phase: label it "expected", not "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   never below what that probe has read in the rest; sear readings do not count. Once the probe has
   rested 5 min and risen 2 F since the pull, it follows the probe: the model's rest curve is scaled to
-  the rise read so far, and a note says "Expected peak ~X F around HH:MM". It is null for a bird
+  the rise read so far, and a note says "Expected peak ~X F around HH:MM". If that probe goes silent, the value holds at its last
+  forecast, with no age limit (`probes[]` shows that it is stale). If it reads less than 2 F above the pull again,
+  as when it is taken out of the meat, it is no longer followed: pork goes back to null, and other cuts to the
+  model's own peak. How well the followed peak matches a real one is not yet checked (provisional, #128).
+  It is null for a bird
   (chicken), and for a cut with a fixed carryover (pork) until then: before that the carryover is a
   rule of thumb, so show `profile.safe_temp_f`. A predicted peak never clears a "NOT SAFE" note: that
   goes by readings only. The server keeps predicting after `done` while an unseared rest may still be

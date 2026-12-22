@@ -913,6 +913,15 @@ def test_pork_expected_peak_waits_for_five_minutes_and_two_degrees():
     assert flat.predict(pull + timedelta(minutes=10)).fitted_params["peak_temp_f"] is None
 
 
+def test_expected_peak_holds_when_the_probe_goes_silent_and_stops_when_it_leaves_the_meat():
+    eng, pull, _ = _pork_pulled(scale=0.7, upto=12)
+    base = eng.predict(pull + timedelta(minutes=12)).fitted_params["peak_temp_f"]
+    assert eng.predict(pull + timedelta(minutes=25)).fitted_params["peak_temp_f"] == base    # 13 min of silence
+    eng.add_reading(Reading(pull + timedelta(minutes=26), "m", ProbeRole.MEAT, 80.0, "radio"))
+    p = eng.predict(pull + timedelta(minutes=26))
+    assert p.fitted_params["peak_temp_f"] is None and not any(n.startswith("Expected peak") for n in p.notes)
+
+
 def test_expected_peak_scale_is_clamped_and_ignores_the_sear_and_the_future():
     eng, pull, rise = _pork_pulled(scale=1.0, upto=8)
     base = eng.predict(pull + timedelta(minutes=8)).fitted_params["peak_temp_f"]

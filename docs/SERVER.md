@@ -217,7 +217,8 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
   planned pull temperature plus the predicted rise. After it, the engine refits the readings up to
   the logged pull and adds the rise to the temperature at that moment, so an early or late pull
   counts and a resumed cook gives the same number. Once the coolest probe has rested 5 min and risen 2 F,
-  the model's rest curve is scaled to the rise it has read, so the peak follows the probe. A cut with a fixed
+  the model's rest curve is scaled to the rise it has read, so the peak follows the probe (only that one; the
+  5 min, 2 F and scale limits are provisional, from two cooks: `engine.LIVE_PEAK_*`). A cut with a fixed
   carryover (`profiles.Cut.carryover_f`, pork) has no peak until then: before the rest its rise is a rule of
   thumb, not a prediction. Chicken never has one (hollow: the model's curve has the wrong shape). Readings
   after `done` count when no sear was logged, and the server keeps predicting for a done cook while such a

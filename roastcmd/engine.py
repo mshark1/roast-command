@@ -46,6 +46,8 @@ MANUAL_STALE_AFTER = timedelta(minutes=10)   # a hand check is made once, so the
 # is scaled to the rise read since the pull. On the 2026-12-20 pork rib roast (local log) the model's rise
 # 12 min in was 1.35 times the probe's; on the 2026-12-19 beef cook 0.84 times. The clamp keeps one
 # bad reading from sending it anywhere.
+# PROVISIONAL: these values come from those two cooks only, and neither was logged to its peak. Check them
+# against a cook logged through its whole rest (#128).
 LIVE_PEAK_MIN = 5.0
 LIVE_PEAK_RISE_F = 2.0
 LIVE_PEAK_SCALE = (0.3, 2.0)
@@ -570,6 +572,8 @@ class CookEngine:
         Before that the peak is the model's alone, which is None for a cut with a fixed carryover:
         the rule of thumb is there because the model's rise is not trusted. Never for a bird
         (two_spots): it is hollow, so the curve has the wrong shape and no scale fixes it.
+        A silent probe keeps its last scale, whatever its age: the rest goes on without it. One that reads
+        less than LIVE_PEAK_RISE_F above the pull again (out of the meat) is no longer followed.
         """
         if two_spots(self.roast.cut):
             return None
