@@ -48,6 +48,17 @@ def test_the_cook_types_in_only_what_they_look_at():
     assert [x["at"] for x in r["log"] if x["who"] == "entered"] == ["15:39", "16:50"]
 
 
+def test_a_check_of_the_outer_meat_is_not_entered_as_the_center():
+    script = SCRIPTS["176-lights-out"]
+    times = {t for t, _ in run_app.looks(script, sim.merged_events(script, "responds_well"))}
+    assert "16:50" in times and "16:53" not in times
+
+
+def test_a_probe_that_slipped_unnoticed_is_still_entered():
+    script = SCRIPTS["168-suspicious-reading"]
+    assert ("17:30", "probe") in run_app.looks(script, sim.merged_events(script, "does_nothing"))
+
+
 @pytest.mark.parametrize("name", SCRIPTS)
 def test_adding_probes_changes_neither_the_script_nor_the_food(name):
     script, version = SCRIPTS[name], next(iter(SCRIPTS[name]["versions"]))

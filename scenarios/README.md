@@ -27,6 +27,14 @@ report shows what the app said, not what would have happened if the cook had lis
 Each version runs with two kits: `own` (the story's thermometer, typed in when the cook looks at it) and `app` (a leave-in
 probe and an oven air probe). A report lists what the app said next to the true temperatures and the hidden events.
 
+**Story readings always win.** If physics cannot explain a reading in a story, the simulator adds a hidden heat loss or
+gain with an unknown cause, so the cook really is at that temperature and carries on from there. Only #176 needs it so
+far. `result.json` records its size.
+
+**Judging the app.** Each script has `helper_questions`, written from the story without knowing the app: what a good
+helper would have said, and by when. Each report ends with them. A person answers them from the log. The `checks` in a
+script judge the cook, not the app.
+
 Limits of the adapter:
 
 - Readings come once a minute; a real probe sends about every 12 seconds. So the app can discard one real dip in oven air
@@ -38,7 +46,8 @@ Limits of the adapter:
 
 - Steps 1 and 2 were done by an agent in a folder outside the repo. It had only the stories, `FORMAT.md` and
   `BRIEF.md`. Those two files were written by an agent that had read this repo's docs, but not its code.
-- The scripts were committed before `run_app.py` was written.
+- The scripts were committed before `run_app.py` was written, and later script changes before the app was run on them.
+- The second round (story readings, helper questions) was done the same way, without showing the agent any app result.
 - To add stories, do the same: copy `FORMAT.md`, `BRIEF.md`, `simulate.py`, `tests/` and the new stories to an empty
   folder, and start an agent there, not in the repo.
 - If a story does not fit the app, or the app handles it badly, that is a finding. Do not change the script to suit.

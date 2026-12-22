@@ -43,12 +43,13 @@ KITS = ("own", "app")
 DAY = datetime(2026, 1, 4, tzinfo=timezone(timedelta(hours=-8)))  # a fixed zone, so runs repeat anywhere
 CENTER, AIR = "app-center", "app-air"
 
-# How each cook would set the app up. The rest comes from the script. `pull_f` is when the
-# script's cook takes the food out. No story has a sear, so sear_min is 0.
+# How each cook would set the app up. The rest comes from the script. `pull_f` is one of the
+# app's own choices for what the cook wants, not the reading at which the script's cook takes the food out.
+# No story has a sear, so sear_min is 0.
 SETUP = {
     "168-suspicious-reading": {"profile": "pork-loin", "pull_f": 140.0},
     "169-ordinary-sunday": {"profile": "roast-chicken", "pull_f": 165.0},
-    "176-lights-out": {"profile": "prime-rib-preheated", "pull_f": 126.0},
+    "176-lights-out": {"profile": "prime-rib-cold-start", "pull_f": 118.0},  # its 250 F, but the oven is hot
 }
 
 
@@ -89,7 +90,8 @@ def with_app_probes(script: dict) -> dict:
 
 
 def looks(script: dict, events: list[dict]) -> set[tuple[str, str]]:
-    """(time, thermometer) each time the cook reads a display."""
+    """(time, thermometer) each time the cook reads the center. A check the cook knows is elsewhere, such as the
+    outer meat, is left out: the app has no place for it. A probe that slipped unnoticed still counts."""
     out = {(e["at"], x["thermometer"]) for e in events for x in sim.effects_of(e) if x["type"] == "spot_check"}
     out |= {(e["at"], e["decided_by"]["thermometer"]) for e in events if "decided_by" in e}
     near = {(sim.to_minutes(t), i) for t, i in out}
@@ -97,6 +99,11 @@ def looks(script: dict, events: list[dict]) -> set[tuple[str, str]]:
         m = sim.to_minutes(a["at"])
         if not any(i == a["thermometer"] and 0 <= m - n <= 2 for n, i in near):
             out.add((a["at"], a["thermometer"]))
+    center = {t["id"]: t["depth_in"] for t in script["thermometers"]}
+    for e in events:
+        for x in sim.effects_of(e):
+            if x["type"] == "move_thermometer" and not e["hidden"] and x["depth_in"] != center[x["thermometer"]]:
+                out.discard((e["at"], x["thermometer"]))
     return out
 
 
@@ -203,7 +210,7 @@ def run(name: str, version: str, kit: str, every: int = 1) -> dict:
                 if "true_f" not in x:
                     x.update(true_f=round(float(fields[row["minute"]][middle]), 1), oven_f=row["cooker_true_f"])
     return {"story": name, "title": script["title"], "version": version, "kit": kit, "readings": sent,
-            "log": log}
+            "questions": script["helper_questions"], "log": log}
 
 
 def markdown(r: dict) -> str:
@@ -213,6 +220,13 @@ def markdown(r: dict) -> str:
     for x in r["log"]:
         who = f"**app** {x['kind']}" if x["who"] == "app" else x["who"]
         out.append(f"| {x['at']} | {x['true_f']:.0f} | {x['oven_f']:.0f} | {who} | {x['text'].replace('|', '/')} |")
+    out += ["", "## Questions to judge the app by", "", "From the story, written without knowing the app. A person answers "
+            "them from the log above.", ""]
+    for q in r["questions"]:
+        known = q["first_knowable"]
+        first = known.get("left_in_thermometers" if r["kit"] == "app" else "cook_thermometer", known["cook_thermometer"])
+        out.append(f"- **{q['question']}** Knowable from {first['at']}, useful until {q['useful_until']['at']}. "
+                   f"Good: {q['good']} True answer: {q['true_answer']['value']}")
     return "\n".join(out) + "\n"
 
 
