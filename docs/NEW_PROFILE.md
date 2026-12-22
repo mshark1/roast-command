@@ -100,7 +100,7 @@ at the end: the first one is the default.
 | `safe_temp_f` | Engine, pages | F. Until the coolest meat probe reaches it after the pull, the cook shows NOT SAFE YET. See step 4. |
 | `safe_spot` | Engine, pages | What has to reach `safe_temp_f`, as in "Check ... before carving". Default "the thickest part"; chicken says breast and thigh. |
 | `carryover_f` | Engine | F to count on during the rest, instead of the model's estimate. See step 4. |
-| `serve_rise_share` | Engine | Share of the model's rise in the rest to count on when a cook is planned from a serving temperature, never less than `carryover_f`. Default None: no serving temperature for this cut. 1.0 for solid beef; 0.5 for pork (provisional, #128). Leave it out for a bird. |
+| `serve_rise_share` | Engine | Share of the model's rise in the rest to count on when a cook is planned from a serving temperature, or `carryover_f` if that is more, but never more than the model's rise. Default None: no serving temperature for this cut. 1.0 for solid beef; 0.5 for pork (provisional, #128). Leave it out for a bird. |
 | `serve_min_pull_f` | Engine | F. The lowest pull the engine may choose for a serving temperature. Set it for any cut with both `safe_temp_f` and `serve_rise_share`; 135 for pork (provisional, #128). |
 | `probe_hint` | Setup page, CLI | Where the tip goes. It completes "Probe it before it goes in, ...". |
 | `probe2_hint` | Setup page, CLI, engine | Only for a second muscle that heats differently, such as a thigh. It also turns off the "off-center" warning when two probes disagree. Leave it out for a uniform cut. |

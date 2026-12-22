@@ -33,7 +33,6 @@ MIN_CHANGE_F = 10.0
 HYSTERESIS_F = 10.0
 MIN_REMAINING_FOR_CHANGE_MIN = 40.0
 PRIOR_STEPS = 16 * 60       # minutes the uncalibrated model runs
-MIN_SERVE_REST_MIN = 15.0   # in a shorter rest than this no rule-of-thumb rise is counted, only the model's share
 
 
 def has_sear(plan: CookPlan) -> bool:
@@ -47,11 +46,14 @@ def shows_gray_band(plan: CookPlan, cut: str) -> bool:
     return plan.pull_temp_f < GRAY_BAND_THRESHOLD_F and safe_temp_f(cut) is None
 
 
+def rest_minutes(plan: CookPlan) -> float:
+    """How long the roast really rests. The oven preheats for the sear during the rest, so the longer one counts."""
+    return max(plan.rest_min, plan.sear_preheat_min) if has_sear(plan) else plan.rest_min
+
+
 def post_pull_minutes(plan: CookPlan) -> float:
-    """Pull to dinner. The oven preheats for the sear during the rest, so the longer one counts."""
-    if not has_sear(plan):
-        return plan.rest_min
-    return max(plan.rest_min, plan.sear_preheat_min) + plan.sear_min
+    """Pull to dinner."""
+    return rest_minutes(plan) + (plan.sear_min if has_sear(plan) else 0.0)
 
 
 def target_pull_time(plan: CookPlan) -> datetime | None:
@@ -183,13 +185,15 @@ def serve_target_f(plan: CookPlan, cut: str) -> float | None:
     return plan.serve_temp_f if serve_rise_share(cut) is not None else None
 
 
-def counted_rise_f(cut: str, model_rise_f, rest_min: float):
+def counted_rise_f(cut: str, model_rise_f):
     """The rise in the rest (F) a serving temperature counts on, from the model's rise at the end of it.
 
-    Never negative: a rest long enough to cool the roast must not make it cook past the serving temperature.
+    The cut's share of it, or its rule-of-thumb carryover if that is more, but never more than the model's own rise
+    (a short rest, or one that ends after the roast has cooled). Never negative: a rest long enough to cool the
+    roast must not make it cook past the serving temperature.
     """
-    least = (fixed_carryover_f(cut) or 0.0) if rest_min >= MIN_SERVE_REST_MIN else 0.0
-    return np.maximum(least, (serve_rise_share(cut) or 0.0) * np.asarray(model_rise_f, float))
+    rise = np.maximum(0.0, np.asarray(model_rise_f, float))
+    return np.minimum(rise, np.maximum(fixed_carryover_f(cut) or 0.0, (serve_rise_share(cut) or 0.0) * rise))
 
 
 def min_pull_f(cut: str) -> float:
@@ -201,10 +205,10 @@ def pull_temps_f(params, fld_c: np.ndarray, rho: float, plan: CookPlan, cut: str
     """For each row of a simulated field: the temperature at rho from which a roast pulled then is served at
     the serving temperature. The hotter the oven has been, the bigger the rise and the lower this is."""
     rest = _rest_params(params, plan.rest_uncovered)
-    M, c = end_map(rest, np.full(max(0, round(plan.rest_min)), f2c(REST_ROOM_F)))
+    M, c = end_map(rest, np.full(max(0, round(rest_minutes(plan))), f2c(REST_ROOM_F)))
     end = fld_c @ temp_at(M.T, rho) + temp_at(c[None, :], rho)[0]
     rise = (end - temp_at(fld_c, rho)) * 9 / 5
-    return np.maximum(min_pull_f(cut), serve_target_f(plan, cut) - counted_rise_f(cut, rise, plan.rest_min))
+    return np.maximum(min_pull_f(cut), serve_target_f(plan, cut) - counted_rise_f(cut, rise))
 
 
 def pull_step(params, fld_c: np.ndarray, rho: float, plan: CookPlan, cut: str, i0: int = 0

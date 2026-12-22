@@ -23,7 +23,7 @@ from .. import planner, profiles
 from ..archive import own_cooks
 from ..cli import PHASE_CMDS, parse_clock
 from ..engine import CookEngine
-from ..limits import check_cook, check_when
+from ..limits import check_cook, check_serve_temp, check_when
 from ..models import CookPlan, Phase, Reading, Roast
 from ..radio import ASSIGNMENTS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
@@ -908,6 +908,8 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
     plan = plan_from_body({f.name: q[f.name] if f.name in ("dinner_time", "profile") else
                            _flag(q[f.name]) if f.name in flags else float(q[f.name])
                            for f in fields(CookPlan) if f.name in q}, now)
+    if plan.serve_temp_f is not None:
+        check_serve_temp(roast.cut, plan.serve_temp_f)
     rk = tuple(sorted(asdict(roast).items()))
     pk = tuple(sorted((k, v) for k, v in asdict(plan).items() if k != "dinner_time"))
     tgt = planner.target_pull_time(plan)

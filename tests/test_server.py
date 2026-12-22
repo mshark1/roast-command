@@ -159,6 +159,9 @@ def test_cook_planned_from_a_serving_temperature(live):
             "plan": {"profile": "pork-rib-roast", "serve_temp_f": 140}}
     r = c.post("/api/cook", json=pork, headers=h)
     assert r.status_code == 400 and "not safe" in r.json()["message"]
+    q = {"profile": "pork-rib-roast", "weight_lb": 5, "length_in": 8, "girth_in": 15.5}
+    assert c.get("/api/plan_preview", params={**q, "serve_temp_f": 140}).status_code == 400
+    assert c.get("/api/plan_preview", params={**q, "serve_temp_f": 150}).status_code == 200
     pork["plan"]["serve_temp_f"] = 150
     assert c.post("/api/cook", json=pork, headers=h).json()["ok"]
     hub.session.predict()

@@ -76,11 +76,26 @@ def test_every_minutes_pull_temp_matches_a_rest_simulated_from_it(uncovered):
 
 
 def test_counted_rise_per_cut():
-    assert planner.counted_rise_f("prime_rib", 12.0, 30) == 12
-    assert planner.counted_rise_f("prime_rib", -4.0, 120) == 0           # a long rest must not raise the pull
-    assert planner.counted_rise_f("pork_rib_roast", 20.0, 30) == 10
-    assert planner.counted_rise_f("pork_rib_roast", 6.0, 30) == 5
-    assert planner.counted_rise_f("pork_rib_roast", 2.0, 5) == 1         # no 5 F rule of thumb without a real rest
+    assert planner.counted_rise_f("prime_rib", 12.0) == 12
+    assert planner.counted_rise_f("pork_rib_roast", 20.0) == 10
+    assert planner.counted_rise_f("pork_rib_roast", 6.0) == 5
+    assert planner.counted_rise_f("pork_rib_roast", 2.0) == 2            # never more than the model's own rise
+    for cut in ("prime_rib", "pork_rib_roast"):
+        assert planner.counted_rise_f(cut, -4.0) == 0                    # cooled in a long rest
+
+
+def test_pork_that_cools_in_a_long_rest_counts_no_rise():
+    loin = Roast(4.2, 10.0, 12.5, bone_in=False, start_temp_f=38, cut="pork_loin")
+    plan = plan_for("pork-loin", serve_temp_f=145.0, rest_min=120.0)
+    assert planner.prior_pull_temp_f(loin, plan, 250) == pytest.approx(145)
+
+
+def test_a_preheat_longer_than_the_rest_is_the_rest():
+    long_rest, long_preheat = beef_plan(rest_min=30.0), beef_plan(rest_min=10.0, sear_preheat_min=30.0)
+    pulls = [planner.prior_pull_temp_f(BEEF, p, 225) for p in (long_rest, long_preheat, beef_plan(rest_min=10.0))]
+    assert pulls[0] == pulls[1] < pulls[2]
+    no_sear = replace(long_preheat, sear_min=0.0)
+    assert planner.rest_minutes(no_sear) == 10 and planner.post_pull_minutes(no_sear) == 10
 
 
 def test_a_cut_with_a_safe_temperature_has_a_lowest_pull():

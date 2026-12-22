@@ -397,15 +397,18 @@ class CookEngine:
 
         # carryover from the MAP state at pull
         i_pull = int(min(len(map_fld) - 1, round(fc.now_step + map_min * 60 / DT)))
-        co, co_peak, co_t = planner.carryover_f(map_p, map_fld[i_pull], fc.rho_pull, plan.rest_min,
+        rest_min = plan.rest_min if serve is None else planner.rest_minutes(plan)
+        co, co_peak, co_t = planner.carryover_f(map_p, map_fld[i_pull], fc.rho_pull, rest_min,
                                                 uncovered=plan.rest_uncovered)
         fixed = fixed_carryover_f(self.roast.cut)
         if serve is not None:
-            held = plan.pull_temp_f <= planner.min_pull_f(self.roast.cut)
-            counted = (float(planner.counted_rise_f(self.roast.cut, co, plan.rest_min)) if held
-                       else serve - plan.pull_temp_f)
+            counted = float(planner.counted_rise_f(self.roast.cut, co))
+            held = (plan.pull_temp_f <= planner.min_pull_f(self.roast.cut)
+                    and plan.pull_temp_f + counted > serve + 0.5)
+            if not held:
+                counted = serve - plan.pull_temp_f
             text = (f"Pull at about {plan.pull_temp_f:.0f} F to serve at about {serve:.0f} F: counts on "
-                    f"+{counted:.0f} F in the {plan.rest_min:.0f} min rest.")
+                    f"+{counted:.0f} F in the {rest_min:.0f} min rest.")
             if held:
                 text += f" The pull is never set below {plan.pull_temp_f:.0f} F, so it may be served hotter."
             if fixed is not None:

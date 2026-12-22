@@ -28,7 +28,7 @@ class Cut:
     # so for a hollow bird it predicts several times the real rise: wrong in the unsafe direction.
     carryover_f: float | None = None
     # Planning from a serving temperature (CookPlan.serve_temp_f): the share of the model's rise in the rest to
-    # count on, never less than carryover_f. None = this cut can't have a serving temperature, so a new cut has to
+    # count on, or carryover_f if that is more, but never more than the model's rise. None = this cut can't have a serving temperature, so a new cut has to
     # opt in. PROVISIONAL for pork: on the one hot-oven rest logged (2026-12-20, 12 min) the probes rose 0.74 and
     # 0.52 times the model, and no pork rest has been logged to its peak (#128).
     serve_rise_share: float | None = None
@@ -97,6 +97,7 @@ CUTS = {c.id: c for c in (
     # other beef: medium-rare is below the USDA minimum by choice. Roundness is 0.42 for the example, below the 0.62
     # the model allows, so the engine sizes it from the girth alone (physics.py): for a 2 in thick piece that is about
     # the radius of a plate, which is why it is experimental (#158). The probe goes into the thickest part, from the side.
+    # The model's full rise for a serving temperature, like the other beef: that inherits the same doubt (#158).
     Cut("tri_tip", "tri-tip roast", serve_rise_share=1.0, probe_hint="from the side into the thickest part, with the tip halfway up",
         length_hint="tip to tip, along the longest side", girth_hint="around the thickest part, near the wide end",
         example=(2.5, 11.0, 13.5)),
