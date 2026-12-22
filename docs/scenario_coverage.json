@@ -1,0 +1,108 @@
+{
+ "assessed": "2026-12-22",
+ "how": "Assessed by reading the code and tests, not by running the scenarios. Fix a row if it is wrong.",
+ "scenarios": [
+  {
+   "number": 163,
+   "title": "The late guests",
+   "status": "partial",
+   "gaps": "The plan for the day is unit-tested; moving dinner is tested only as a command. Nothing tells the cook what is still possible after a late dinner (hold advice)."
+  },
+  {
+   "number": 165,
+   "title": "The roast that stopped cooking",
+   "status": "not covered",
+   "gaps": "No smoker or pork shoulder profile and no stall handling (CONTRACT.md defers smoker and stall)."
+  },
+  {
+   "number": 166,
+   "title": "Too fast",
+   "status": "partial",
+   "gaps": "The forecast follows a fast roast; there is no hold or lower-oven advice for a roast that will be done early, and the lowering branch of the planner is untested."
+  },
+  {
+   "number": 167,
+   "title": "Two roasts, one oven",
+   "status": "partial",
+   "gaps": "Two cooks run independently and share the oven probe; nothing plans two roasts into one oven or says which comes out first."
+  },
+  {
+   "number": 168,
+   "title": "The number that doesn't make sense",
+   "status": "partial",
+   "gaps": "Spikes and a disagreeing probe are caught; a bad reading that stays is accepted and can raise a pull alarm. The warning for a typed-in jump and how to check the reading are untested or not built."
+  },
+  {
+   "number": 169,
+   "title": "An ordinary Sunday",
+   "status": "partial",
+   "gaps": "The chicken lifecycle is unit-tested; chicken has no backtest and its timing is unchecked against real birds. Timing a side dish has no feature."
+  },
+  {
+   "number": 170,
+   "title": "Ice in the middle",
+   "status": "not covered",
+   "gaps": "A frozen core is not modelled or detected, so the estimate is optimistic. Only the generic 145 F check applies."
+  },
+  {
+   "number": 171,
+   "title": "The old hand",
+   "status": "partial",
+   "gaps": "The oven offset maths is unit-tested; the \"oven runs cool\" note shown to the cook has no test, and there is no lamb profile."
+  },
+  {
+   "number": 172,
+   "title": "Too late to fix",
+   "status": "partial",
+   "gaps": "The peak after the pull is tracked and tested; there is no \"overdone\" message and no hold-warm advice."
+  },
+  {
+   "number": 173,
+   "title": "The beep nobody heard",
+   "status": "partial",
+   "gaps": "The banner, silence key and silent-probe alarm are tested. Vibration is never asserted, and audibility on a real phone is manual. No spoken or pushed alert when the page is closed."
+  },
+  {
+   "number": 174,
+   "title": "The recital",
+   "status": "partial",
+   "gaps": "Pork safe-temperature rules are unit-tested; the helper experience (clear steps for a first-timer, a remote prompt) is not built."
+  },
+  {
+   "number": 175,
+   "title": "Two on the grill",
+   "status": "partial",
+   "gaps": "Grill cookers cannot be set yet, and there is no handling of two pieces with different doneness on one thermometer. The tri-tip timing is checked against published times only."
+  },
+  {
+   "number": 176,
+   "title": "Lights out",
+   "status": "partial",
+   "gaps": "Resume after a server restart is tested; an oven that stays off is not detected, and real power-cut behaviour of the radio and host is manual."
+  },
+  {
+   "number": 177,
+   "title": "The handoff",
+   "status": "partial",
+   "gaps": "The probe-silent alarm is tested; there is no \"estimated now\" readout after a probe dies and no handoff script for a second person."
+  },
+  {
+   "number": 178,
+   "title": "The dinner that kept moving",
+   "status": "partial",
+   "gaps": "Moving dinner again and again works as commands; the page does not answer \"what is still possible\" after each change, and there is no hold or portion advice."
+  },
+  {
+   "number": 179,
+   "title": "Brisket for forty",
+   "status": "not covered",
+   "gaps": "Smoker, brisket, fuel and overnight failure alerts are outside the app today."
+  },
+  {
+   "number": 180,
+   "title": "The first turkey",
+   "status": "not covered",
+   "gaps": "No turkey profile. Frozen cores, an open oven door and sharing the oven have no check."
+  }
+ ]
+}

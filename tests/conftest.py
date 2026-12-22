@@ -6,6 +6,10 @@ import logging
 import pytest
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "scenario(*numbers): the test checks something the cooking scenario issues (#162) need; see docs/SCENARIO_COVERAGE.md")
+
+
 @pytest.fixture(autouse=True)
 def _restore_roastcmd_logger():
     """Put the `roastcmd` logger back as it was after each test.

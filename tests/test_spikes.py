@@ -32,6 +32,7 @@ def test_the_spike_from_the_first_real_cook():
     [100.0, 608.0, 300.0, 100.2],     # two in a row that disagree
     [100.0, 608.0, 2.0, 100.2],       # one each way
 ])
+@pytest.mark.scenario(168)
 def test_spikes_are_dropped(temps):
     assert kept(temps) == [100.0, 100.2]
 
@@ -79,6 +80,7 @@ def session(tmp_path):
     return store, cid, s
 
 
+@pytest.mark.scenario(168)
 def test_spike_never_says_pull_now(tmp_path):
     store, cid, s = session(tmp_path)
     s.add_event(Phase.LOW_ROAST, T0 - timedelta(minutes=160), 200.0)
