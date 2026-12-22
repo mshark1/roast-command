@@ -5,6 +5,7 @@ import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm,
 import { lookFor } from './looks.js';
 import { initAlerts, soundApi } from './alerts.js';
 import { initSettings } from './settings.js';
+import { initBanners } from './banners.js';
 
 const C = cssVar;
 const V = store.view;
@@ -146,9 +147,8 @@ function renderAdvice(d) {
   } else { $('rec').hidden = true; $('rec').innerHTML = ''; }
   $('status').hidden = showRec;
   const warn = warnNotes(P.notes, 3);
-  // [title, html]: the cook's own notes, then recent warn notices (another cook's start with its name and a link)
-  const lines = warn.map(n => [n, esc(n)]).concat(recentNotices().filter(n => n.level === 'warn').slice(-2).map(n => [noticeText(n), noticeHtml(n)])).slice(0, Math.max(3, warn.length));
-  $('notes').innerHTML = lines.map(([t, h]) => `<div class="note warn" title="${esc(t)}">${ICON.warn}<span>${h}</span></div>`).join('');
+  const lines = warn;   // server warnings show as banners (banners.js), not here as well
+  $('notes').innerHTML = lines.map(n => `<div class="note warn" title="${esc(n)}">${ICON.warn}<span>${esc(n)}</span></div>`).join('');
 }
 
 // ------------------------------------------------------------------ roast: 3D viewer or 2D stand-in
@@ -187,13 +187,17 @@ function renderRoast(d, full) {
   let prof = (P.profile || []).slice().sort((a, b) => a[0] - b[0]), held = false;
   // after the pull the engine stops publishing a profile: keep showing the last one (per cook,
   // survives a reload) instead of letting the cut face drop to the 38 °F default
-  const pkey = 'roastProfile:' + (d.st.cook_id || '');
-  if (prof.length) { if (renderRoast.saved !== P.computed_at) { renderRoast.saved = P.computed_at; try { localStorage.setItem(pkey, JSON.stringify(prof)); } catch (e) { /* full */ } } }
-  else { try { prof = JSON.parse(localStorage.getItem(pkey) || '[]'); held = prof.length > 0; } catch (e) { prof = []; } }
+  // Depth fractions are fractions of the model's effective radius, not of girth / 2π: a tape taken
+  // over bones or around a flat cut makes girth / 2π too big and the "1 IN" figure too hot (#122).
+  // The radius is kept with the held profile, since a prediction after the pull has no fitted radius.
+  const pkey = 'roastProfile:' + (d.st.cook_id || ''), rkey = pkey + ':radius';
+  let radius = +(P.fitted_params || {}).effective_radius_in || 0;
+  if (prof.length) { if (renderRoast.saved !== P.computed_at) { renderRoast.saved = P.computed_at; try { localStorage.setItem(pkey, JSON.stringify(prof)); if (radius) localStorage.setItem(rkey, String(radius)); } catch (e) { /* full */ } } }
+  else { try { prof = JSON.parse(localStorage.getItem(pkey) || '[]'); held = prof.length > 0; radius = +localStorage.getItem(rkey) || 0; } catch (e) { prof = []; } }
+  if (!(radius > 0)) radius = (roast.girth_in || 20) / (2 * Math.PI);   // no fit yet: the tape is all there is
   const pt = plan.pull_temp_f;
   // compact depth figures (overlay, top-left of the 3D view): surface -> center strip + numbers
   if (prof.length) {
-    const radius = (roast.girth_in || 20) / (2 * Math.PI);
     const showGray = (pt == null || pt < 145) && !d.st.profile?.safe_temp_f;   // beef only: same rule as planner.shows_gray_band, from the cut
     const gray = prof.filter(([, t]) => t >= 140).pop();
     $('figs').innerHTML = `<i class="g" style="background:linear-gradient(90deg,${prof.map(([dd, t]) => heat(t, colorStops) + ' ' + (dd * 100).toFixed(0) + '%').join(',')})"></i>`
@@ -594,6 +598,7 @@ document.addEventListener('visibilitychange', wake); wake();
 renderLegend();
 initAlerts(store, { mount: document.querySelector('header.top'), keyClass: 'tbtn' });
 initSettings({ mount: document.querySelector('header.top'), keyClass: 'tbtn', sound: soundApi });
+initBanners(store, { overlay: true });   // over the page top: banners must not push the alarm or the NOT SAFE notes out of the countdown panel
 bindRelinkButtons($('alarm'));
 $('fsBtn').before(document.querySelector('header.top .snd'));
 watchCooks();

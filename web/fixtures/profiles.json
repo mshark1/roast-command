@@ -355,7 +355,7 @@
    "probe_hint": "in the center of the thickest part of the meat, between two ribs and not touching bone",
    "probe2_hint": null,
    "length_hint": "along the backbone",
-   "girth_hint": "around the meat and the ribs against it, not around bare bone tips",
+   "girth_hint": "around the meat and the ribs against it, with the tape under any untrimmed bone ends, not around their tips",
    "example": [
     5.0,
     8.0,
@@ -403,6 +403,61 @@
     4.2,
     10.0,
     12.5
+   ]
+  },
+  {
+   "id": "tri-tip",
+   "name": "Tri-tip, reverse sear",
+   "description": "Experimental: the timing has not been checked against a real tri-tip, so go by the probe. Tri-tip in a preheated 250-degree oven, a short uncovered rest, then a hot sear.",
+   "pull_options": [
+    [
+     105.0,
+     "Rare: about 125 at carving, after the rest and sear"
+    ],
+    [
+     110.0,
+     "Medium-rare: about 130 at carving, the thin ends warmer (recommended)"
+    ],
+    [
+     115.0,
+     "Medium-rare to medium: about 134 at carving"
+    ],
+    [
+     120.0,
+     "Medium: about 138 at carving"
+    ],
+    [
+     125.0,
+     "Medium: about 142 at carving"
+    ]
+   ],
+   "pull_temp_f": 110.0,
+   "low_oven_f": 250.0,
+   "oven_min_f": 220.0,
+   "oven_max_f": 300.0,
+   "rest_min": 15.0,
+   "rest_uncovered": true,
+   "sear_oven_f": 500.0,
+   "sear_preheat_min": 15.0,
+   "sear_min": 3.0,
+   "buffer_min": 10.0,
+   "convection": false,
+   "cold_start": false,
+   "cut": "tri_tip",
+   "bone_in": false,
+   "visual": "tri_tip",
+   "cut_name": "tri-tip roast",
+   "has_ribs": false,
+   "safe_temp_f": null,
+   "safe_spot": "the thickest part",
+   "probe_hint": "from the side into the thickest part, with the tip halfway up",
+   "probe2_hint": null,
+   "length_hint": "tip to tip, along the longest side",
+   "girth_hint": "around the thickest part, near the wide end",
+   "example": [
+    2.5,
+    11.0,
+    13.5
    ]
   }
  ]

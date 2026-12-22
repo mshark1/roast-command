@@ -1,5 +1,6 @@
 """#101: the two-cook demo, a replay that must predict the same next to another cook, and
 resuming several unfinished cooks from the command line. Every cook here is simulated."""
+import logging
 import socket
 import time
 from datetime import datetime, timedelta
@@ -8,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import roastcmd.server.__main__ as server_main
+from roastcmd.ingest.rtl433 import TimestampFormatter
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.profiles import plan_for
 from roastcmd.server.app import Hub, create_app
@@ -214,6 +216,15 @@ def test_cli_demo_one_cook_is_the_default(tmp_path, no_serve):
     assert server_main.main(["--demo", "--port", str(free_port()), "--data", str(tmp_path / "cooks")]) == 0
     hub = no_serve["hub"]
     assert not isinstance(hub.driver, MultiDemoDriver) and hub.radio is None and len(hub.cook_ids()) == 1
+
+
+def test_cli_server_timestamps_roastcmd_log_lines(tmp_path, no_serve):
+    # #143: radio warnings (rtl_433 restarts) printed by the server carry the time.
+    assert server_main.main(["--demo", "--port", str(free_port()), "--data", str(tmp_path / "cooks")]) == 0
+    lg = logging.getLogger("roastcmd")
+    marked = [h for h in lg.handlers if getattr(h, "_roastcmd_timestamped", False)]
+    assert len(marked) == 1 and isinstance(marked[0].formatter, TimestampFormatter)
+    assert lg.getEffectiveLevel() == logging.INFO
 
 
 @pytest.mark.parametrize("argv", [["--cooks", "2"], ["--demo", "--shared-oven"], ["--demo", "--cooks", "3"]])

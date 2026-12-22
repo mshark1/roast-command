@@ -49,6 +49,44 @@ from roastcmd.models import ProbeRole, Reading, Signal
 
 log = logging.getLogger(__name__)
 
+LOG_FORMAT = "%(asctime)s %(levelname)s %(message)s"
+
+
+class TimestampFormatter(logging.Formatter):
+    """Log lines that start with a timezone-aware local ISO time, like the readings (#143)."""
+
+    def formatTime(self, record: logging.LogRecord, datefmt: str | None = None) -> str:
+        return datetime.fromtimestamp(record.created).astimezone().isoformat(timespec="milliseconds")
+
+
+class _StderrHandler(logging.StreamHandler):
+    """Writes to whatever sys.stderr is at the time, as logging's own last-resort handler does, so a
+    handler added under a test's captured stderr does not write to that stream after it is closed."""
+
+    def __init__(self, level: int = logging.NOTSET) -> None:
+        logging.Handler.__init__(self, level)
+
+    @property
+    def stream(self) -> TextIO:  # type: ignore[override]
+        return sys.stderr
+
+
+def setup_logging(level: int = logging.INFO, logger: str = "", stream: TextIO | None = None) -> logging.Handler:
+    """Send `logger` (default: root) to stderr, or `stream`, with a timestamp on every line.
+
+    Calling it again for the same logger replaces the handler it added before, so a command run twice
+    in one process (tests) does not print each line twice.
+    """
+    lg = logging.getLogger(logger)
+    for h in [h for h in lg.handlers if getattr(h, "_roastcmd_timestamped", False)]:
+        lg.removeHandler(h)
+    handler = logging.StreamHandler(stream) if stream is not None else _StderrHandler()
+    handler.setFormatter(TimestampFormatter(LOG_FORMAT))
+    handler._roastcmd_timestamped = True  # type: ignore[attr-defined]
+    lg.addHandler(handler)
+    lg.setLevel(level)
+    return handler
+
 SOURCE_NAME = "rtl_433"
 
 # rtl_433 "model" strings for the decoders that handle the user's hardware.
@@ -1378,8 +1416,7 @@ def main(argv: list[str] | None = None) -> int:
             sp.set_defaults(_need_input=True)
 
     ns = p.parse_args(argv)
-    logging.basicConfig(level=logging.DEBUG if ns.verbose else logging.INFO,
-                        format="%(levelname)s %(message)s")
+    setup_logging(logging.DEBUG if ns.verbose else logging.INFO)
     if getattr(ns, "_need_input", False) and not ns.input:
         p.error("replay needs --input FILE (or '-' for stdin)")
     if ns.cmd == "discover":

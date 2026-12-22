@@ -7,8 +7,9 @@
 //
 //   import { initAlerts } from './alerts.js';
 //   initAlerts(store, { mount: element, keyClass: 'tbtn' });   // group: true puts the key in the shared .keys container
-import { esc, keyGroup } from './util.js';
+import { keyGroup } from './util.js';
 import { prefs } from './prefs.js';
+import { showBanner, removeBanner } from './banners.js';
 import { play, stopAll } from './soundsets.js';
 import { noticeText } from './state.js';
 
@@ -23,7 +24,7 @@ try { want = localStorage.getItem(PREF) !== 'off'; } catch (e) { /* storage bloc
 let alarmTimer = null, alarmUntil = 0;
 const heard = new Set();
 const nid = n => n.id + '|' + n.t;   // ids restart with each server session, so id alone can repeat
-let keyEl = null, bannerEl = null;
+let keyEl = null;
 
 function audio() {
   if (!ctx) {
@@ -69,13 +70,11 @@ function render() {
 function setWant(v) {
   want = v;
   try { localStorage.setItem(PREF, v ? 'on' : 'off'); } catch (e) { /* storage blocked */ }
-  if (!v) silence();
+  if (!v) stopAll(ctx);   // the key mutes sound only; the alarm banner stays until SILENCE or its 3 minutes (#131)
 }
 
 function startAlarm(text) {
-  bannerEl.innerHTML = `<b>ALARM</b><span>${esc(text)}</span><button type="button">SILENCE</button>`;
-  bannerEl.hidden = false;
-  bannerEl.querySelector('button').onclick = silence;
+  showBanner({ id: 'alarm', level: 'alarm', text, actions: [{ label: 'SILENCE', run: silence }] });
   alarmUntil = Date.now() + ALARM_FOR_MS;
   if (prefs.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
   if (want && ready()) alarmBurst();
@@ -98,7 +97,7 @@ export function silence() {
   stopAll(ctx);
   clearInterval(alarmTimer);
   alarmTimer = null;
-  if (bannerEl) bannerEl.hidden = true;
+  removeBanner('alarm');
 }
 
 function onNotice(view) {
@@ -119,11 +118,6 @@ export function initAlerts(store, { mount, keyClass = '', group = false } = {}) 
   keyEl.className = (keyClass + ' snd').trim();
   keyEl.onclick = () => soundApi.set(!(want && ready()));   // turning on plays a test chime once the context runs
   if (mount) (group ? keyGroup(mount) : mount).append(keyEl);
-  bannerEl = document.createElement('div');
-  bannerEl.className = 'snd-banner';
-  bannerEl.setAttribute('role', 'alert');
-  bannerEl.hidden = true;
-  document.body.append(bannerEl);
   // any first tap on the page unlocks audio if sound is wanted
   // The key handles its own press: if this ran first for a press on the key, the audio would already be
   // running by the time the key's click handler looked, and the click would turn sound off.

@@ -5,6 +5,7 @@ const PORK_STOPS = [{ f: 35, color: '#05054d' }, { f: 58, color: '#0040ff' }, { 
 const LOOKS = {
   rib_roast: { glbUrl: '/assets/roast_retro.glb', crossSectionUrl: '/assets/roast_retro_cross_section.json' },
   top_loin: { glbUrl: '/assets/top_loin.glb', crossSectionUrl: '/assets/top_loin_cross_section.json' },
+  tri_tip: { glbUrl: '/assets/tri_tip.glb', crossSectionUrl: '/assets/tri_tip_cross_section.json' },
   // stops: pork is pulled at 140 (yellow)
   pork_rack: {
     glbUrl: '/assets/pork_rack.glb', crossSectionUrl: '/assets/pork_rack_cross_section.json', stops: PORK_STOPS,

@@ -1,8 +1,10 @@
 """Engine-area tests: physics, fit, planner, engine, store, CLI parsing."""
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -514,6 +516,15 @@ def test_profiles_differ_the_way_they_say():
 
 
 @pytest.mark.parametrize("profile", PROFILES, ids=lambda p: p.id)
+def test_profile_look_exists(profile):
+    # an unknown visual silently shows the rib roast
+    root = Path(__file__).resolve().parents[1]
+    looks = (root / "web/js/looks.js").read_text(encoding="utf-8")
+    m = re.search(rf"^  {profile.visual}: {{\s*glbUrl: '/assets/([\w.]+)'", looks, re.M)
+    assert m and (root / "assets" / m.group(1)).is_file(), profile.visual
+
+
+@pytest.mark.parametrize("profile", PROFILES, ids=lambda p: p.id)
 def test_profile_is_valid(profile):
     assert [p.id for p in PROFILES].count(profile.id) == 1
     assert profile.cut in CUTS
@@ -952,7 +963,7 @@ def test_safe_cuts_rest_long_enough():
 
 @pytest.mark.parametrize("cut, pull_f, shown", [
     ("prime_rib", 118, True), ("prime_rib", 150, False), ("top_loin", 120, True),
-    ("pork_rib_roast", 140, False), ("chicken", 140, False)])
+    ("pork_rib_roast", 140, False), ("chicken", 140, False), ("tri_tip", 110, True)])
 def test_gray_band_goes_by_the_cut_not_the_profile_id(cut, pull_f, shown):
     # a cook saved without a profile id still has its cut, and the pages decide by the cut too
     for profile in (None, "prime-rib-cold-start"):
@@ -1065,6 +1076,61 @@ def test_new_pork_loin_cook(tmp_path, monkeypatch, capsys):
         ("Dinner", ""), ("Convection", ""), ("Rest uncovered", ""), ("Rest 25 min", ""), ("Label", ""))
     assert plan == plan_for("pork-loin") and roast == LOIN
     assert "halfway along its length" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- tri-tip (flat, tapered, short cook)
+
+TRI_TIP = Roast(2.5, 11.0, 13.5, bone_in=False, start_temp_f=38, cut="tri_tip")
+
+
+def _tri_tip(**changes):
+    eng = CookEngine(TRI_TIP, plan_for("tri-tip", **changes))
+    eng.add_event(PhaseEvent(T0, Phase.LOW_ROAST, oven_setpoint_f=250))
+    return eng
+
+
+def test_tri_tip_estimate_range_covers_published_times():
+    # at 250 F, pulled at 110-115 F: about 40-55 min for a typical tri-tip (BBQGuys, Running to the Kitchen). The p50
+    # (about 58 min) is slower than that, outside the guide's rule: the piece is flatter than the model's cylinder
+    # (roundness 0.42), so the engine sizes it from the girth alone. Only the 80% range covers the published times.
+    p10, _, p90 = planner.prior_cook_minutes(TRI_TIP, plan_for("tri-tip"), 250)
+    assert p10 <= 45 and p90 >= 55
+
+
+def test_tri_tip_is_experimental_and_not_changed_by_default():
+    p = get_profile("tri-tip")
+    assert p.description.startswith("Experimental") and p.bone_in is False
+    assert not profiles.is_changed(p, plan_for(p.id))
+    info = display_info(TRI_TIP, plan_for(p.id))
+    assert (info["name"], info["cut_name"], info["visual"], info["safe_temp_f"]) == (p.name, "tri-tip roast", "tri_tip", None)
+    assert [t for t, s in p.pull_options if "(recommended)" in s] == [p.pull_temp_f]
+
+
+def test_tri_tip_advice_has_no_rib_poultry_or_safety_text():
+    eng = _tri_tip()
+    for m, f in ((0, 38), (20, 60), (40, 88)):
+        eng.add_reading(Reading(T0 + timedelta(minutes=m), "m", ProbeRole.MEAT, f, "manual"))
+    notes = eng.predict(T0 + timedelta(minutes=40)).notes
+    pull = T0 + timedelta(minutes=55)
+    eng.add_event(PhaseEvent(pull, Phase.REST))
+    p = eng.predict(pull)
+    text = " ".join([*notes, *p.notes]).lower()
+    assert "sear ~3 min" in text
+    assert not any(w in text for w in ("rib", "bone", "breast", "thigh", "not safe"))
+    # 15 min rest while the oven heats for the sear, then the 3 min sear. The preheat counts from now, so this is
+    # checked at the pull.
+    assert p.dinner_ready_time == pull + timedelta(minutes=18)
+
+
+def test_new_tri_tip_cook(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("roastcmd.cli.PROFILES", (get_profile("tri-tip"),))
+    roast, plan = _new_cook(
+        tmp_path, monkeypatch, ("Weight", "2.5"), ("Length: tip to tip", "11"), ("Girth: around the thickest part", "13.5"),
+        ("Core temp", ""), ("Pull temp (F) [110.0]", ""), ("Cold oven", ""), ("Low-oven set point (F) [250.0]", ""),
+        ("Dinner", ""), ("Convection", ""), ("Rest uncovered", ""), ("Rest 15 min", ""), ("Label", ""))
+    assert plan == plan_for("tri-tip") and roast == TRI_TIP
+    out = capsys.readouterr().out
+    assert "halfway up" in out and " ribs" not in out
 
 
 # ---------------------------------------------------------------- oven offset with radio probes
