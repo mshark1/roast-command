@@ -17,6 +17,7 @@ import json
 import os
 import re
 import tempfile
+import threading
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -419,12 +420,44 @@ def _list_entry(store: CookStore, cid: str) -> dict[str, Any]:
     return {**_summary(cid, eng), "error_min": _accuracy(fs, eng.t_in, pull)["error_min"], "problem": None}
 
 
+# The list reads every cook's forecasts, which takes time that grows with the number and length of cooks (#138).
+# An entry is rebuilt only when one of the files it is built from has changed (modification time or size).
+_LIST_FILES = ("roast.json", "plan.json", "events.jsonl", "predictions.jsonl")
+_list_cache: dict[tuple[str, str], tuple[tuple[Any, ...], dict[str, Any]]] = {}
+_list_lock = threading.Lock()
+
+
+def _list_key(folder: Path) -> tuple[Any, ...]:
+    key: list[Any] = []
+    for name in _LIST_FILES:
+        try:
+            st = (folder / name).stat()
+            key.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            key.append(None)
+    return tuple(key)
+
+
 def list_cooks(store: CookStore) -> list[dict[str, Any]]:
     """One entry per cook, newest first. A cook that can't be read is listed with a `problem`."""
     out = []
-    for cid in store.list_cooks():
+    root = str(store.root.resolve())
+    ids = store.list_cooks()
+    with _list_lock:
+        for gone in [k for k in _list_cache if k[0] == root and k[1] not in ids]:
+            del _list_cache[gone]
+    for cid in ids:
         try:
-            out.append(_list_entry(store, cid))
+            key = _list_key(store.path(cid))
+            with _list_lock:
+                hit = _list_cache.get((root, cid))
+            if hit is not None and hit[0] == key:
+                out.append(dict(hit[1]))
+                continue
+            entry = _list_entry(store, cid)
+            with _list_lock:
+                _list_cache[(root, cid)] = (key, entry)
+            out.append(dict(entry))
         except Exception as e:  # whatever is wrong with one folder, the others must still show
             out.append({"id": cid, "label": cook_label(cid), "created": _created(cid), "start": None, "cut_name": None,
                         "weight_lb": None, "finished": False, "phase": None, "error_min": None,
