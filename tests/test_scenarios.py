@@ -187,7 +187,9 @@ def test_the_table_lists_no_missing_stories():
 def test_every_kit_plays_to_the_end(name, version):
     for kit in run_app.KITS:
         r = run_app.run(name, version, kit, every=60)
-        assert r["readings"] > 0
+        # Arthur in #173 never looks at his thermometer in does_nothing, so nothing is typed in
+        looked = run_app.looks(SCRIPTS[name], sim.merged_events(SCRIPTS[name], version))
+        assert (r["readings"] > 0) == bool(kit == "app" or looked)
         assert any(x["who"] == "app" and x["text"].startswith("Done") for x in r["log"])
 
 
@@ -209,6 +211,11 @@ def test_covering_or_keeping_warm_is_not_a_new_pull_or_start():
 def test_the_probes_go_in_with_the_food():
     r = run_app.run("163-the-late-guests", "does_nothing", "app", every=60)
     assert r["readings"] < 2 * (sim.to_minutes("18:45") - sim.to_minutes("14:00") + 1) + 1
+
+
+def test_a_probe_that_dies_is_reported_as_the_server_would():
+    r = run_app.run("177-the-handoff", "does_nothing", "app", every=60)
+    assert [x["at"] for x in r["log"] if x["text"].startswith("nothing from probe")] == ["17:05"]
 
 
 def test_a_story_can_say_its_roast_is_bone_in():

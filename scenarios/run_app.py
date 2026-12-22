@@ -160,6 +160,9 @@ def run(name: str, version: str, kit: str, every: int = 1) -> dict:
             log.append({"at": f"{clock.t:%H:%M}", "who": who, "text": text, **extra})
 
         s.add_listener(lambda ev: say("app", ev["text"], kind=ev["level"]) if ev["type"] == "notice" else None)
+        if kit == "app":  # so check_probes, which the server runs for radio probes, can say when one goes silent
+            s.expect_probes({**{i: ProbeRole.MEAT for i in leave_in}, AIR: ProbeRole.AMBIENT}, {},
+                            at(script["start"]) + timedelta(minutes=put_in))
         seen, last_action, last_pull = set(), None, None
         for row in rows:
             clock.t = at(row["time"])
@@ -171,6 +174,7 @@ def run(name: str, version: str, kit: str, every: int = 1) -> dict:
                         sent += 1
                 s.ingest_reading(Reading(clock.t, AIR, ProbeRole.AMBIENT, round(row["cooker_true_f"]), RADIO_SOURCE))
                 sent += 1
+                s.check_probes(clock.t)
             for e in (e for e in events if e["at"] == row["time"]):
                 say("hidden" if e["hidden"] else e["who"], e["what"])
             if kit == "own":
