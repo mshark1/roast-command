@@ -100,7 +100,7 @@
   <div class="row"><button class="danger" id="undoBtn">Undo last event / reading</button><a href="setup.html" id="setupLink2" style="color:var(--ink2)">New cook / resume…</a></div>
 </aside>
 
-<div class="modal" id="modal" hidden><div class="box"><p id="modalQ">Sure?</p><div class="btns"><button class="pri" id="modalOk">Yes</button><button id="modalNo">Cancel</button></div></div></div>
+<div class="modal" id="modal" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="modalQ"><p id="modalQ">Sure?</p><div class="btns"><button class="pri" id="modalOk">Yes</button><button id="modalNo">Cancel</button></div></div></div>
 <div class="toast" id="toast" hidden></div>
 
 <script type="module" src="js/plan.js"></script>

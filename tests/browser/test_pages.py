@@ -1430,3 +1430,25 @@ def test_depth_figures_keep_the_fitted_radius_after_the_pull(browser, site):
     held = page.inner_text("#figs")
     page.close()
     assert held.replace("LAST MODEL", "").split() == live.split(), (live, held)
+
+
+def test_confirm_box_is_a_dialog_that_holds_and_returns_focus(browser, site):
+    st = _state()
+    page = _dashboard_after_start(browser, site, st, st["cook_id"])
+    page.wait_for_selector("#modal:not([hidden])")
+    box = page.locator("#modal .box")
+    assert box.get_attribute("role") == "dialog" and box.get_attribute("aria-modal") == "true"
+    assert box.get_attribute("aria-labelledby") == "modalQ"
+    page.click("#modalNo")                                   # "Change": the drawer opens on the dinner field
+    page.click("#dinBtn")
+    page.wait_for_selector("#modal:not([hidden])")
+    focus = "document.activeElement.id"
+    assert page.evaluate(focus) == "modalOk"
+    page.keyboard.press("Tab"); assert page.evaluate(focus) == "modalNo"
+    page.keyboard.press("Tab"); assert page.evaluate(focus) == "modalOk"      # wraps, never leaves the box
+    page.keyboard.press("Shift+Tab"); assert page.evaluate(focus) == "modalNo"
+    page.keyboard.press("Shift+Tab"); assert page.evaluate(focus) == "modalOk"
+    page.keyboard.press("Escape")
+    assert page.is_hidden("#modal")
+    assert page.evaluate(focus) == "dinBtn"                  # back on the button that asked
+    page.close()
