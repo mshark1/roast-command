@@ -3,7 +3,7 @@
     python -m roastcmd.archive export COOK_ID [-o FILE] [--raw]
     python -m roastcmd.archive import FILE
 
-The raw radio log can hold a neighbour's thermometer ids (docs/RADIO_SETUP.md), so it is only
+The raw radio log holds every nearby thermometer heard during the cook, not only yours, with their ids (docs/RADIO_SETUP.md), so it is only
 exported on request. It is kept for every cook together in `data/radio/`, and the export takes the
 lines from the cook's time span; a cook from before that keeps its own `rtl433_raw.jsonl`. A zip to import can come from anyone: it is read and checked completely, in
 memory, before anything is written, and it never replaces a cook that is already there. Imported cooks are
@@ -178,7 +178,7 @@ def export_cook(store: CookStore, cid: str, raw: bool = False, now: datetime | N
         files = {n: _read_object(d / n) for n in REQUIRED}
         files |= {n: (d / n).read_bytes() for n in names}
     if raw and RAW not in names:
-        files[RAW] = _raw_from_radio_log(store, cid)
+        files[RAW] = _raw_from_radio_log(store, cid, limit=min(MAX_FILE[RAW], MAX_TOTAL - sum(map(len, files.values()))))
         if len(files[RAW]) > MAX_FILE[RAW] or sum(map(len, files.values())) > MAX_TOTAL:
             raise TooLarge("this cook is too big to export with the raw radio log")
         names.append(RAW)
@@ -197,14 +197,21 @@ def export_cook(store: CookStore, cid: str, raw: bool = False, now: datetime | N
     return out
 
 
-def _raw_from_radio_log(store: CookStore, cid: str, margin: timedelta = timedelta(minutes=5)) -> bytes:
+def _raw_from_radio_log(store: CookStore, cid: str, margin: timedelta = timedelta(minutes=5),
+                        limit: int = MAX_FILE[RAW]) -> bytes:
     """The lines of the shared raw radio log (data/radio/) from this cook's first to last record."""
     from .radio import radio_dir, raw_lines_between
     _, _, readings, events = store.load(cid)
     times = [r.t for r in readings] + [e.t for e in events]
     if not times:
         return b""
-    return "".join(raw_lines_between(radio_dir(store), min(times) - margin, max(times) + margin)).encode("utf-8")
+    out, size = [], 0
+    for line in raw_lines_between(radio_dir(store), min(times) - margin, max(times) + margin):
+        out.append(line)
+        size += len(line)
+        if size > limit:   # stop reading a huge shared log as soon as the answer is known
+            raise TooLarge("this cook is too big to export with the raw radio log")
+    return "".join(out).encode("utf-8")
 
 
 # ---------------------------------------------------------------------- import
@@ -402,7 +409,8 @@ def main(argv: list[str] | None = None) -> int:
     ex.add_argument("cook_id")
     ex.add_argument("-o", "--out", help="zip to write (default: cook-<COOK_ID>.zip here)")
     ex.add_argument("--raw", action="store_true",
-                    help="include the raw radio log, which can hold neighbours' thermometer ids")
+                    help="include the raw radio log: every nearby thermometer heard during the cook, "
+                         "not only yours, with their ids")
     im = sub.add_parser("import", help="add a cook from a zip")
     im.add_argument("file")
     for p in (ex, im):

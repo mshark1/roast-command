@@ -152,8 +152,8 @@ python -m roastcmd.archive import FILE
 The server does the same with `GET /api/cooks/{id}/export` and `POST /api/cooks/import`, both with the
 control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 
-* The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it can hold a neighbour's
-  thermometer ids. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
+* The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it holds every nearby
+  thermometer heard during the cook, not only yours, with their ids, so look before you share it. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
   reading or event to 5 min after its last), or from the cook's folder for a cook from before. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
 * The cook's notes from the past cooks page (`notes.txt`) go with it.
 * An import never replaces or merges with a cook. If the id is taken, the cook gets a new one (`...-2`).
