@@ -203,7 +203,7 @@ def test_pull_waits_ten_minutes_for_a_hand_check(age, pulls):
     assert _notes(eng, 201)[0].startswith("PULL NOW")
 
 
-@pytest.mark.scenario(173, 177)
+@pytest.mark.scenario(173)
 def test_alarm_stays_on_when_every_probe_goes_silent():
     eng = _engine()
     _readings(eng, "tp08s-1", [(0, 40), (199, 119)])

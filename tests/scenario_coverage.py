@@ -19,21 +19,39 @@ OUT = ROOT / "docs" / "SCENARIO_COVERAGE.md"
 STATUSES = ("covered", "partial", "not covered")
 
 
-def marked_tests() -> dict[int, list[str]]:
-    """scenario number -> ["tests/x.py::test_name", ...], from the decorators, in file order."""
+def _scan() -> tuple[dict[int, list[str]], list[str]]:
+    """(scenario number -> tests, marks this script cannot read). Only `@pytest.mark.scenario(163, ...)` with plain
+    numbers, on a function, is read. Any other use of `.scenario` (on a class, in `pytestmark`, through
+    `from pytest import mark`, a number in a variable) is reported so a test cannot go missing from the table."""
     found: dict[int, list[str]] = {}
+    unreadable: list[str] = []
     for path in sorted((ROOT / "tests").rglob("test_*.py")):
+        rel = path.relative_to(ROOT).as_posix()
         tree = ast.parse(path.read_text(encoding="utf-8"))
+        read: set[int] = set()
         for node in ast.walk(tree):
             if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 continue
             for d in node.decorator_list:
                 if (isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.func.attr == "scenario"
-                        and isinstance(d.func.value, ast.Attribute) and d.func.value.attr == "mark"):
+                        and isinstance(d.func.value, ast.Attribute) and d.func.value.attr == "mark"
+                        and d.args and all(isinstance(a, ast.Constant) and type(a.value) is int for a in d.args)
+                        and not d.keywords):
+                    read.add(id(d.func))
                     for a in d.args:
-                        if isinstance(a, ast.Constant) and isinstance(a.value, int):
-                            found.setdefault(a.value, []).append(f"{path.relative_to(ROOT).as_posix()}::{node.name}")
-    return found
+                        found.setdefault(a.value, []).append(f"{rel}::{node.name}")
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and node.attr == "scenario" and id(node) not in read:
+                unreadable.append(f"{rel}:{node.lineno}: a scenario mark this script cannot read "
+                                  "(use @pytest.mark.scenario(163, ...) with plain numbers, on a test function)")
+            if isinstance(node, ast.ImportFrom) and node.module == "pytest" and any(a.name == "mark" for a in node.names):
+                unreadable.append(f"{rel}:{node.lineno}: `from pytest import mark` hides scenario marks; use `pytest.mark`")
+    return found, unreadable
+
+
+def marked_tests() -> dict[int, list[str]]:
+    """scenario number -> ["tests/x.py::test_name", ...], from the decorators, in file order."""
+    return _scan()[0]
 
 
 def render() -> str:
@@ -68,7 +86,7 @@ def test_something():
 
 then run `python tests/scenario_coverage.py` and commit the file; a test fails if it is out of date. Things
 only a person at a real cook can check (phone audio and vibration, a real dongle and probes, real food) are
-in the gaps column and in the release checklist (#156).
+in the gaps column; a release checklist for them is planned with #156.
 
 | Scenario | Status | Tests | Which | Gaps |
 |---|---|---|---|---|
@@ -78,8 +96,8 @@ in the gaps column and in the release checklist (#156).
 def problems() -> list[str]:
     data = json.loads(DATA.read_text(encoding="utf-8"))
     known = {s["number"] for s in data["scenarios"]}
-    marks = marked_tests()
-    out = [f"scenario {n} is marked on {marks[n][0]} but is not in docs/scenario_coverage.json" for n in sorted(marks) if n not in known]
+    marks, out = _scan()
+    out = out + [f"scenario {n} is marked on {marks[n][0]} but is not in docs/scenario_coverage.json" for n in sorted(marks) if n not in known]
     for s in data["scenarios"]:
         if s["status"] not in STATUSES:
             out.append(f"scenario {s['number']}: status {s['status']!r} is not one of {STATUSES}")
