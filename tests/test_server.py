@@ -140,6 +140,7 @@ def test_rejected_cook_leaves_nothing_behind(live):
 @pytest.mark.parametrize("part, field, value", [
     ("plan", "low_oven_f", "hot"), ("plan", "low_oven_f", 2500), ("plan", "pull_temp_f", 12),
     ("plan", "pull_temp_f", float("nan")), ("plan", "rest_min", -1), ("plan", "sear_oven_f", float("inf")),
+    ("plan", "serve_temp_f", 1300), ("plan", "serve_temp_f", "warm"),
     ("plan", "cold_start", "false"), ("plan", "rest_uncovered", "no"), ("plan", "oven_min_f", 400), ("plan", "dinner_time", 5),
     ("roast", "weight_lb", 0), ("roast", "length_in", -5), ("roast", "girth_in", None),
     ("roast", "ribs", "four"), ("roast", "start_temp_f", 380)])
@@ -149,6 +150,27 @@ def test_new_cook_rejects_values_that_cannot_be_a_cook(live, part, field, value)
     r = c.post("/api/cook", content=json.dumps(body), headers={"X-Roast-Key": KEY})  # json= refuses NaN
     assert r.status_code == 400 and field in r.json()["message"]
     assert hub.session is None and list(hub.store.root.iterdir()) == []
+
+
+def test_cook_planned_from_a_serving_temperature(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    pork = {"roast": {"weight_lb": 5, "length_in": 8, "girth_in": 15.5, "start_temp_f": 38},
+            "plan": {"profile": "pork-rib-roast", "serve_temp_f": 140}}
+    r = c.post("/api/cook", json=pork, headers=h)
+    assert r.status_code == 400 and "not safe" in r.json()["message"]
+    q = {"profile": "pork-rib-roast", "weight_lb": 5, "length_in": 8, "girth_in": 15.5}
+    assert c.get("/api/plan_preview", params={**q, "serve_temp_f": 140}).status_code == 400
+    assert c.get("/api/plan_preview", params={**q, "serve_temp_f": 150}).status_code == 200
+    pork["plan"]["serve_temp_f"] = 150
+    assert c.post("/api/cook", json=pork, headers=h).json()["ok"]
+    hub.session.predict()
+    plan = c.get("/api/state").json()["plan"]
+    assert plan["serve_temp_f"] == 150 and 135 <= plan["pull_temp_f"] <= 145 and plan["pull_temp_f"] != 140
+    assert c.post("/api/command", json={"cmd": "pulltemp", "args": {"temp_f": 141}}, headers=h).json()["ok"]
+    hub.session.predict()
+    plan = c.get("/api/state").json()["plan"]
+    assert (plan["pull_temp_f"], plan["serve_temp_f"]) == (141, None)
 
 
 @pytest.mark.parametrize("cmd, args", [
