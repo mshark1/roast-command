@@ -26,6 +26,11 @@ def test_models_without_contract_is_an_error():
 def test_view_state_without_fixture_is_an_error():
     assert _errors(["docs/VIEW_STATE.md"])
     assert not _errors(["docs/VIEW_STATE.md", "web/fixtures/state.json"])
+    # the overview and debrief sections have their own fixtures
+    assert not _errors(["docs/VIEW_STATE.md", "web/fixtures/overview.json"])
+    assert not _errors(["docs/VIEW_STATE.md", "web/fixtures/debrief.json"])
+    assert not _errors(["docs/VIEW_STATE.md", "web/fixtures/awards.json"])
+    assert _errors(["docs/VIEW_STATE.md", "web/fixtures/cook_timeline.json"])   # some other fixture is not the one
 
 
 def test_vendor_and_local_data_are_errors_but_their_readme_and_gitkeep_are_not():

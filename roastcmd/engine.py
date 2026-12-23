@@ -31,6 +31,7 @@ from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading
 from .oven import OvenSchedule, air_series, oven_check
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, two_spots
 from .physics import (IN, c2f, default_params, depth_profile, f2c, gray_band_in, roast_geometry, simulate, temp_at)
+from .spikes import ProbeMove, moved_probes, safe_peaks
 
 DT = 60.0
 HORIZON_MIN = 14 * 60
@@ -61,6 +62,11 @@ PULL_READING_S = 120   # a probe reading this close to the pull is its temperatu
 
 def _note_kind(e: PhaseEvent) -> str:
     return (e.note or "").strip().lower().split(" ")[0] if e.note else ""
+
+
+def _check_as(m: ProbeMove) -> str:
+    """Where a hand check goes: not on the line of the typed-in probe that is in doubt."""
+    return "Meat 2" if m.probe_id == "manual-meat-1" else "Meat 1"
 
 
 @dataclass
@@ -107,6 +113,15 @@ class CookEngine:
         self.events.sort(key=lambda x: x.t)
 
     # ------------------------------------------------------------------ state
+    def probe_moves(self, now: datetime | None = None) -> tuple[list[Reading], dict[str, ProbeMove]]:
+        """`spikes.moved_probes` for this cook since the roast went in. Worked out from the readings each
+        time, so it is the same after a resume or an undo."""
+        t_in = self.t_in
+        if t_in is None:
+            return [], {}
+        return moved_probes(r for r in self.readings if r.t >= t_in and (now is None or r.t <= now)
+                            and not (r.probe_id in self.released and self.released[r.probe_id] <= r.t))
+
     def phase_at(self, t: datetime) -> Phase:
         ph = Phase.SETUP
         for e in self.events:
@@ -363,8 +378,13 @@ class CookEngine:
             if coolest.temp_f >= plan.pull_temp_f:
                 pull_now = True
                 p10 = p50 = p90 = 0.0
+                # the alarm still sounds for a probe that may have moved: a missed real one is bad too
+                move = self.probe_moves(now)[1].get(coolest.probe_id)
+                doubt = "" if move is None else (
+                    f", but it jumped {move.to_f - move.from_f:.0f} F at {move.t:%H:%M} and may have moved. "
+                    "Check the middle with another thermometer before you pull")
                 notes.append(f"PULL NOW: coolest meat probe reads {coolest.temp_f:.0f} F "
-                             f"(target {plan.pull_temp_f:.0f} F).")
+                             f"(target {plan.pull_temp_f:.0f} F){doubt}.")
         notes.extend(self._silent_notes(silent, now, pull_now))
         if not pull_now and latest and NOWCAST_W > 0:
             shift = self._nowcast_shift(meat_now, min(latest.values(), key=lambda r: r.temp_f), now, float(p50))
@@ -581,11 +601,13 @@ class CookEngine:
         done = self.phase_start(Phase.DONE) or sear + timedelta(minutes=plan.sear_min)
         return pre, sear, done
 
-    def _safe_note(self, meat: list[Reading], safe: float) -> str:
-        """Has the coolest meat probe reached the safe temperature since the pull?"""
-        peaks: dict[str, float] = {}
-        for r in meat:
-            peaks[r.probe_id] = max(r.temp_f, peaks.get(r.probe_id, r.temp_f))
+    def _safe_note(self, meat: list[Reading], safe: float, moves: dict[str, ProbeMove]) -> str:
+        """Has the coolest meat probe reached the safe temperature since the pull? `meat`: the trusted readings since then."""
+        peaks, doubt = safe_peaks(meat, moves, safe)
+        if doubt is not None:
+            return (f"NOT SAFE YET: {doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {doubt.t:%H:%M} and may "
+                    f"have moved, so it does not count. Check {safe_spot(self.roast.cut)} with another thermometer and "
+                    f"enter it as {_check_as(doubt)}: it needs {safe:.0f} F.")
         low = min(peaks.values(), default=None)
         if low is None or low < safe:
             seen = "no reading since the pull" if low is None else f"peak so far {low:.0f} F"
@@ -663,10 +685,11 @@ class CookEngine:
         pull = logged_pull or now
         notes: list[str] = []
         _, sear, ready = self.post_pull_times(pull, now)
-        meat = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t >= pull and r.t <= now]
+        trusted, moves = self.probe_moves(now)
+        meat = [r for r in trusted if r.t >= pull]
         safe = safe_temp_f(self.roast.cut)
         if safe is not None:
-            notes.append(self._safe_note(meat, safe))
+            notes.append(self._safe_note(meat, safe, moves))
         if phase == Phase.REST and not planner.has_sear(plan):
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
             notes.append(f"Resting: {max(0, rest_left):.0f} min left, probe left in. Then carve and serve.")
