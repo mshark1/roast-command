@@ -4,7 +4,7 @@ How the radio side works (see docs/RADIO_SETUP.md for details and sources):
 
 * rtl_433 decoder 97, "ThermoPro TP08/TP12/TP20 thermometer" (src/devices/thermopro_tp12.c)
   emits ``{"model": "Thermopro-TP12", "id": <0-255>, "temperature_1_C": .., "temperature_2_C": .., "mic": "CRC"}``.
-  This is the decoder for the 2-probe TP-08(S). Probe 1 is labelled "Food", probe 2 "Barbecue".
+  This is the decoder for the 2-probe TP-08(S). Probe 1 is labeled "Food", probe 2 "Barbecue".
 * rtl_433 decoder 84, "Thermopro TP11 Thermometer" (src/devices/thermopro_tp11.c)
   emits ``{"model": "Thermopro-TP11", "id": <0-4095>, "temperature_C": .., "mic": "CRC"}``.
   Users report the 1-probe TP-07 decodes with it; TP-07S is not confirmed.
@@ -591,7 +591,7 @@ class AutoRelinker:
         self.match_margin = match_margin
         # With several candidates, each must have gone quiet at most this long before the
         # newcomer appeared: a roast keeps rising while its transmitter is silent, so older
-        # readings would favour whichever roast was hotter.
+        # readings would favor whichever roast was hotter.
         self.swap_gap_s = swap_gap_s
         self.save_path = None if save_path is None else Path(save_path)
         self.on_relink = on_relink

@@ -66,7 +66,7 @@ def test_no_note_before_the_roast_goes_in_reads_as_a_warning_unless_it_needs_act
 
 @pytest.mark.parametrize("rate", [1.0, 2.0, 2.5, 3.0])
 def test_a_slow_climb_is_not_called_off_target(rate):
-    """A lagging probe, or a slow or low oven, climbing from 100 F towards 200 F."""
+    """A lagging probe, or a slow or low oven, climbing from 100 F toward 200 F."""
     rs = air(lambda m: min(200.0, 100 + rate * m), 120)
     states = [state(HOT, rs, m) for m in range(121)]
     assert "off_target" not in states

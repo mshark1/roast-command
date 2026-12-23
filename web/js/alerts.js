@@ -43,7 +43,7 @@ export function chime() { const a = audio(); if (a) play(a, 'warn'); }
 function alarmBurst() { const a = audio(); if (a) play(a, 'alarm'); }
 
 // Compact icon key: a speaker whose mark says the state (waves = on, cross = off, "!" = tap to enable), so the
-// state isn't carried by colour alone and the key stays small in a crowded header.
+// state isn't carried by color alone and the key stays small in a crowded header.
 const ICON = {
   on: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/>',
   off: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/>',

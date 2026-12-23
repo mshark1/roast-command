@@ -101,7 +101,7 @@ def _replace(tmp: Path, path: Path, tries: int = 10, wait_s: float = 0.02) -> No
 
 
 def _write_whole(path: Path, text: str) -> None:
-    """Replace `path` with `text` so a crash or power cut leaves the old file or the new one, never half of it.
+    """Replace `path` with `text` so a crash or power outage leaves the old file or the new one, never half of it.
     plan.json is rewritten as the pull moves, and a cook whose file is cut short cannot be resumed."""
     tmp = path.with_name(path.name + ".tmp")
     try:

@@ -11,7 +11,7 @@ Each cook runs with two kits:
         readings, so the app's filter for sudden jumps applies as it would to real probes
 
 The app is told only what a cook would enter: the roast, the plan, in, out, a new oven setting, served.
-Hidden events never reach it. Neither do power cuts and door openings the cook knows about: the log
+Hidden events never reach it. Neither do power outages and door openings the cook knows about: the log
 notes where that matters.
 """
 from __future__ import annotations

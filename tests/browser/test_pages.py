@@ -439,7 +439,7 @@ def test_banners_stack_dismiss_and_stay_on_screen(browser, site, page_name, w, h
     assert page.locator(".banner").count() == 2
     assert "ALARM" in page.locator(".banner").first.inner_text()
     assert "+1 more" in page.inner_text(".banner-more")
-    # each level carries a word, not only a colour
+    # each level carries a word, not only a color
     assert "WARNING" in page.locator(".banner").nth(1).inner_text()
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
     page.locator(".banner button").first.click()   # acknowledge the alarm
@@ -632,7 +632,7 @@ def test_settings_panel_is_a_dialog_that_traps_tab_and_labels_rows(browser, site
     for _ in range(40):
         page.keyboard.press("Tab")
         assert page.evaluate("!!document.activeElement.closest('.set-panel')")
-    # tapping the name ticks the box
+    # tapping the name checks the box
     before = page.locator("input[aria-label='Info makes a sound']").is_checked()
     page.locator(".set-row b", has_text="Info").click()
     assert page.locator("input[aria-label='Info makes a sound']").is_checked() != before
@@ -1083,7 +1083,7 @@ def test_setup_picks_this_cooks_probes(browser, live):
     bodies: list[dict] = []
     page.on("request", lambda r: bodies.append(json.loads(r.post_data)) if r.url.endswith("/api/cook") and r.method == "POST" else None)
     start_enabled = lambda: page.is_enabled("#startBtn")   # noqa: E731
-    # no cook running, but probes for two ovens in the map: nothing is ticked, so the first cook can't take the
+    # no cook running, but probes for two ovens in the map: nothing is checked, so the first cook can't take the
     # other oven's probes by default, and Start waits for a choice
     page.goto(f"{base}/setup.html?key={LIVE_KEY}")
     page.wait_for_selector("#picker input[data-pick]")
@@ -1104,7 +1104,7 @@ def test_setup_picks_this_cooks_probes(browser, live):
     assert bodies[-1]["probes"] == ["rib-1", "rib-2", "air-a"] and bodies[-1]["move"] == [] and bodies[-1]["share"] == []
     assert sorted(hub.assignments.probes_of(a)) == ["air-a", "rib-1", "rib-2"]
 
-    # with that cook running, the free probes are ticked and nothing it holds is, oven air included. Move one of
+    # with that cook running, the free probes are checked and nothing it holds is, oven air included. Move one of
     # its meat probes here, and share its oven air: moving is the default (a second oven), sharing is on purpose
     page.goto(f"{base}/setup.html")
     page.wait_for_selector("#picker input[data-pick]")
@@ -1136,7 +1136,7 @@ def test_setup_picks_this_cooks_probes(browser, live):
     page.click("#startBtn")
     page.wait_for_function("document.querySelector('#msg').textContent.startsWith('Not started')")
     assert page.inner_text("#msg") == ('Not started: Air-b is in cook "Prime rib, medium-rare": say to move it, or for an oven '
-                                       'air probe to share it. Tick it again and choose to move or share it, or untick it.')
+                                       'air probe to share it. Select it again and choose to move or share it, or deselect it.')
     assert not dialogs and not problems, problems
     page.close()
 
@@ -1190,7 +1190,7 @@ def test_setup_with_one_ovens_probes_gives_the_first_cook_every_probe(browser, l
     page.on("request", lambda r: bodies.append(json.loads(r.post_data)) if r.url.endswith("/api/cook") and r.method == "POST" else None)
     page.goto(f"{base}/setup.html?key={LIVE_KEY}")
     page.wait_for_selector("#picker input[data-pick]")
-    assert page.locator("#picker input[data-pick]:checked").count() == 3   # today's behaviour
+    assert page.locator("#picker input[data-pick]:checked").count() == 3   # today's behavior
     assert "gets every probe" in page.inner_text("#probeSub") and not page.is_visible("#probeNeed")
     page.wait_for_function("!document.querySelector('#startBtn').disabled")
     page.click("#startBtn")
@@ -1208,8 +1208,8 @@ def _cook_posts(page) -> list[dict]:
     return bodies
 
 
-def test_setup_unticks_a_probe_another_cook_took_meanwhile(browser, live_one_oven):
-    """Ticks the user has not touched follow the server: Start never moves another cook's probe unasked."""
+def test_setup_unchecks_a_probe_another_cook_took_meanwhile(browser, live_one_oven):
+    """Checkboxes the user has not touched follow the server: Start never moves another cook's probe unasked."""
     base, hub, post = live_one_oven
     page, problems = _live_page(browser, 1280, 1000)
     bodies = _cook_posts(page)
@@ -1231,7 +1231,7 @@ def test_setup_unticks_a_probe_another_cook_took_meanwhile(browser, live_one_ove
     page.close()
 
 
-def test_setup_unticks_a_probe_the_user_ticked_when_another_cook_takes_it(browser, live):
+def test_setup_unchecks_a_probe_the_user_checked_when_another_cook_takes_it(browser, live):
     base, hub, post = live
     page, problems = _live_page(browser, 1280, 1000)
     bodies = _cook_posts(page)
@@ -1246,15 +1246,15 @@ def test_setup_unticks_a_probe_the_user_ticked_when_another_cook_takes_it(browse
     assert page.evaluate("document.activeElement.dataset.pick") == "rib-2"
     a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
     page.click("#startBtn")
-    page.wait_for_function("document.querySelector('#msg').textContent.includes('no longer ticked')")
+    page.wait_for_function("document.querySelector('#msg').textContent.includes('no longer selected')")
     assert "rib center is now in Prime rib, medium-rare" in page.inner_text("#msg") and bodies == []
     assert not page.is_checked('#picker input[data-pick="rib-1"]') and page.is_checked('#picker input[data-pick="rib-2"]')
-    # ticked again on purpose: it moves
+    # checked again on purpose: it moves
     page.check('#picker input[data-pick="rib-1"]')
     page.click("#startBtn")
     page.wait_for_url("**/?cook=*", timeout=15000)
     b = page.url.split("cook=")[1]
-    # with a cook running, the free probes the user left alone became ticked (the rule for a second cook)
+    # with a cook running, the free probes the user left alone became checked (the rule for a second cook)
     assert bodies[-1]["probes"] == ["rib-1", "rib-2", "loin-1", "loin-2", "air-b"] and bodies[-1]["move"] == ["rib-1"]
     assert hub.assignments.holders("rib-1") == [b] and hub.assignments.holders("air-a") == [a]
     assert not problems, problems

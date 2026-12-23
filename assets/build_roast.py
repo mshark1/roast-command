@@ -66,7 +66,7 @@ def fat_thick(t):
     return max(0.0015, FAT_T * w * shape) * SCALE_YZ
 
 
-# arc-length parameterisation of base shape, starting at bottom (t=-90deg) going CCW
+# arc-length parameterization of base shape, starting at bottom (t=-90deg) going CCW
 def build_ts():
     M = 4000
     ts = [-math.pi / 2 + 2 * math.pi * i / M for i in range(M + 1)]
@@ -197,7 +197,7 @@ SCALE_YZ = TARGET_GIRTH / perimeter(o)
 o, _, _ = outer_profile(0.0)
 SCALE_YZ *= TARGET_GIRTH / perimeter(o)
 
-# centre offset: centre of meat+fat bbox at mid station (geometry is ~prismatic)
+# center offset: center of meat+fat bbox at mid station (geometry is ~prismatic)
 allp = []
 for x, _ in [(-L / 2, 0), (0, 0), (L / 2, 0)]:
     o, p, _ = outer_profile(x)

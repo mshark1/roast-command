@@ -36,7 +36,7 @@ export function initSettings({ mount, keyClass = '', group = false, sound } = {}
   wrap.append(box);
   document.body.append(wrap);
 
-  // the whole row is a label for its main control, so tapping the name ticks the box or picks the set
+  // the whole row is a label for its main control, so tapping the name checks the box or picks the set
   function row(label, hint, control, target) {
     const l = el('label', { className: 'set-row' }, el('span', { className: 'set-l' }, el('b', { textContent: label }), hint ? el('small', { textContent: hint }) : ''), control);
     if (target) { target.id = target.id || 'set-c' + (++uid); l.htmlFor = target.id; }

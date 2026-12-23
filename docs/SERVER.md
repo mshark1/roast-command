@@ -99,11 +99,11 @@ own oven air probe.
    control page. Keep its window open for the whole cook.
 3. **Check the overview** (`/cooks.html`, from the pages work in #109): all six probes should show a
    temperature, each marked unassigned for now. If one is missing, check that its transmitter is on.
-4. **Set up the first cook** on the setup page. Under probes, tick only its three: `rib-1`, `rib-2`
-   and `air-rib`. (With more than one air probe in the map, the setup page starts with nothing ticked,
+4. **Set up the first cook** on the setup page. Under probes, select only its three: `rib-1`, `rib-2`
+   and `air-rib`. (With more than one air probe in the map, the setup page starts with nothing selected,
    so you choose; #109.) Start it.
 5. **Set up the second cook** the same way with `loin-1`, `loin-2` and `air-loin`. A probe the first
-   cook holds is refused unless you say to move it. For two roasts in **one** oven, tick the
+   cook holds is refused unless you say to move it. For two roasts in **one** oven, select the
    same air probe for both and choose to share it.
 6. **Phones:** open the overview on each phone and tap its cook, or open `/phone.html?cook=<id>`.
    Alarms from either cook show on every page, with the cook's name.
@@ -209,7 +209,7 @@ with the view URL sees everything but cannot change the cook. The key is new eac
 
 Phones must be on the same Wi-Fi as the PC (not a guest network, which usually isolates
 clients). The first time Python binds `0.0.0.0`, Windows Firewall asks whether to allow it:
-tick **Private networks** and allow. If you dismissed the prompt, either allow
+check **Private networks** and allow. If you dismissed the prompt, either allow
 `python.exe` under *Windows Security > Firewall > Allow an app*, or run once as admin:
 
 ```

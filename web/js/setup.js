@@ -258,26 +258,26 @@ function chickenPic(L, H) {
 
 // ---------------------------------------------------------------- probes (#100)
 // With other cooks running, this cook must name its radio probes (docs/VIEW_STATE.md, POST /api/cook).
-// Each mapped probe is a row: tick it to use it. A probe another cook holds is moved here when ticked;
+// Each mapped probe is a row: check it to use it. A probe another cook holds is moved here when checked;
 // an oven air probe can instead be shared, for two roasts in one oven. Moving is the default (a second
 // oven); sharing an oven is a deliberate choice.
 // With no other cook running and one oven air probe in the map (one oven's worth of probes), every probe
-// is ticked and, left that way, the request names none: the cook gets every probe, as before. With more
-// than one oven air probe nothing starts ticked, so a first cook can't take the other oven's probes by
-// default. Start then waits until a probe is ticked or "no radio probes" is chosen.
+// is checked and, left that way, the request names none: the cook gets every probe, as before. With more
+// than one oven air probe nothing starts checked, so a first cook can't take the other oven's probes by
+// default. Start then waits until a probe is checked or "no radio probes" is chosen.
 let ov = null, noProbes = false, pickerSig = '';
 // probe_id -> {on, how: 'share' | 'move', touched: the user set it, heldAt: who held it then}
 const pick = {};
 const ovens = () => (ov?.probes || []).filter(p => p.role === 'ambient').length;
-// a probe is ticked, or the cook says it takes typed readings (or there is no picker at all)
+// a probe is checked, or the cook says it takes typed readings (or there is no picker at all)
 const probesChosen = () => !(ov?.probes || []).length || noProbes || (ov.probes || []).some(p => pick[p.probe_id]?.on);
 const running = () => (ov?.cooks || []).filter(c => c.phase !== 'done');
 const cookName = id => { const c = (ov?.cooks || []).find(x => x.cook_id === id); return c ? c.name || cookLabel(id) || id : cookLabel(id) || id; };
 const heldBy = p => (p.cook_ids || []).filter(id => running().some(c => c.cook_id === id));
 const defaultOn = p => (running().length ? !heldBy(p).length : ovens() <= 1);
-// Ticks follow the server until the user sets them: a probe that another cook took meanwhile is unticked,
-// so Start never moves it without asking. A probe the user ticked while it was free, and that another cook
-// took since, is unticked too, with a message.
+// Checkboxes follow the server until the user sets them: a probe that another cook took meanwhile is unchecked,
+// so Start never moves it without asking. A probe the user checked while it was free, and that another cook
+// took since, is unchecked too, with a message.
 async function loadOverview() {
   try { ov = await getOverview(); } catch (e) { return; }   // older server or offline: no picker
   const taken = [];
@@ -290,7 +290,7 @@ async function loadOverview() {
       taken.push(`${p.label || p.probe_id} is now in ${held.map(cookName).join(' and ')}`);
     }
   }
-  if (taken.length) msg(`${taken.join('; ')}, so it is no longer ticked here. Tick it again to move it to this cook.`, true);
+  if (taken.length) msg(`${taken.join('; ')}, so it is no longer selected here. Select it again to move it to this cook.`, true);
   renderPicker(); gate(); header();
 }
 function renderPicker() {
@@ -299,9 +299,9 @@ function renderPicker() {
   $('cooksLink').hidden = !(ov?.cooks || []).length;
   if (!ps.length) return;
   $('probeSub').textContent = others.length
-    ? `${others.map(c => c.name || c.cook_id).join(' and ')} ${others.length > 1 ? 'are' : 'is'} running. Tick the probes in this roast and its oven. A probe in another cook moves here when you tick it; an oven air probe can be shared when both roasts are in the same oven.`
-    : ovens() > 1 ? 'The probe map has probes for more than one oven. Tick this roast\'s meat probes and its oven\'s air probe; leave the others free for the next cook.'
-    : 'No other cook is running, so this cook gets every probe. Untick any you are not using.';
+    ? `${others.map(c => c.name || c.cook_id).join(' and ')} ${others.length > 1 ? 'are' : 'is'} running. Select the probes in this roast and its oven. A probe in another cook moves here when you select it; an oven air probe can be shared when both roasts are in the same oven.`
+    : ovens() > 1 ? 'The probe map has probes for more than one oven. Select this roast\'s meat probes and its oven\'s air probe; leave the others free for the next cook.'
+    : 'No other cook is running, so this cook gets every probe. Deselect any you are not using.';
   // Rebuild the rows only when the probes or who holds them changed; otherwise update them in place,
   // so keyboard focus and an open menu stay where they are.
   const sig = JSON.stringify(ps.map(p => [p.probe_id, p.role, p.label, heldBy(p).map(cookName)]));
@@ -328,7 +328,7 @@ function renderPicker() {
   }
   syncPicker();
 }
-// Ticks, menus and temperatures from `pick` and the overview, without replacing any element.
+// Checkboxes, menus and temperatures from `pick` and the overview, without replacing any element.
 function syncPicker() {
   for (const p of ov?.probes || []) {
     const k = pick[p.probe_id], q = a => $('picker').querySelector(`[${a}="${CSS.escape(p.probe_id)}"]`);
@@ -351,7 +351,7 @@ $('picker').addEventListener('change', e => {
   }
   syncPicker(); gate();
 });
-// {probes, move, share} for POST /api/cook, or {} for "every probe" (no other cook, all ticked)
+// {probes, move, share} for POST /api/cook, or {} for "every probe" (no other cook, all checked)
 function probeBody() {
   const ps = ov?.probes || [];
   if (!ps.length) return {};
@@ -369,7 +369,7 @@ function plainError(r) {
   let s = String(r.message || 'failed').replace(/^probes: /, '');
   for (const c of ov?.cooks || []) s = s.split(c.cook_id).join(`"${c.name || c.cook_id}"`);
   s = s[0].toUpperCase() + s.slice(1);
-  if (r.status === 409) return `Not started: ${s}. Tick it again and choose to move or share it, or untick it.`;
+  if (r.status === 409) return `Not started: ${s}. Select it again and choose to move or share it, or deselect it.`;
   if (r.status === 400) return `Not started: ${s}.`;
   if (r.status === 403) return 'Not started: this page has no control key. Open the control URL printed by the server.';
   return s;
@@ -395,7 +395,7 @@ $('startBtn').addEventListener('click', async () => {
   await loadOverview();
   if (JSON.stringify(probeBody()) !== before) {
     $('startBtn').textContent = 'Start cook'; gate();
-    if (!$('msg').textContent) msg('The probes changed since this page last looked (another cook started or moved one). Check the ticks, then press Start again.', true);
+    if (!$('msg').textContent) msg('The probes changed since this page last looked (another cook started or moved one). Check which probes are selected, then press Start again.', true);
     return;
   }
   if (!pullOk() || checking()) { $('startBtn').textContent = 'Start cook'; gate(); return; }   // edited while the probes were checked
