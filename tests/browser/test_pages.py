@@ -1924,3 +1924,46 @@ def test_no_earlier_note_for_one_bad_packet(browser, site):
         page.click("#bigBtn")
         page.wait_for_timeout(200)
     page.close()
+
+
+def _roast_view(browser, site, serve):
+    """The dashboard with `serve` answering for the 3D module; window.__saw2d says whether the 2D roast was ever on screen."""
+    page = browser.new_page(viewport={"width": 1280, "height": 720})
+    page.add_init_script("""(() => { const look = () => { const s = document.getElementById('roastSvg');
+      if (s && s.childElementCount && getComputedStyle(s).display !== 'none') window.__saw2d = true; requestAnimationFrame(look); }; look(); })()""")
+    page.route("**/roast3d/roast3d.js", serve)
+    page.goto(f"{site}/index.html?fixture=1")
+    return page
+
+
+# a module that is ready after `ms`, so the test does not depend on this machine's graphics
+def _fake_3d(ms):
+    return lambda route: route.fulfill(content_type="text/javascript", body=f"""export async function createRoastViewer() {{
+      await new Promise(r => setTimeout(r, {ms})); return {{ update() {{}}, resize() {{}}, setPadding() {{}}, dispose() {{}} }}; }}""")
+
+
+def test_the_2d_roast_does_not_flash_before_the_3d_model(browser, site):
+    page = _roast_view(browser, site, _fake_3d(1200))
+    page.wait_for_function("document.querySelector('#roastSvg').childElementCount > 0")   # drawn, in case it is needed
+    assert page.is_visible("#load3d") and page.inner_text("#load3d") == "Loading 3D view"
+    page.wait_for_function("document.querySelector('#tag3d').textContent.startsWith('3D THERMAL')")
+    assert not page.evaluate("window.__saw2d === true") and not page.is_visible("#load3d")
+    page.close()
+
+
+def test_the_2d_roast_fills_in_for_a_slow_3d_model_and_leaves_when_it_is_ready(browser, site):
+    page = _roast_view(browser, site, _fake_3d(12000))
+    page.wait_for_selector("#roastSvg", state="visible")
+    assert not page.is_visible("#load3d")
+    assert page.inner_text("#tag3d") == "2D STAND-IN · 3D LOADING"
+    page.wait_for_function("document.querySelector('#tag3d').textContent.startsWith('3D THERMAL')")
+    assert not page.is_visible("#roastSvg")
+    page.close()
+
+
+def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
+    page = _roast_view(browser, site, lambda route: route.abort())
+    page.wait_for_selector("#roastSvg", state="visible", timeout=3000)
+    page.wait_for_timeout(10500)   # the timer for a slow model must not relabel it
+    assert page.inner_text("#tag3d") == "2D STAND-IN · 3D MODULE OFFLINE" and not page.is_visible("#load3d")
+    page.close()
