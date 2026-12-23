@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e12">
+<title>Roast Command notifications</title>
+<link rel="stylesheet" href="css/cooks.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/notifications.css">
+<link rel="stylesheet" href="css/nav.css">
+<script src="js/rail-boot.js"></script>
+</head>
+<body>
+<header>
+  <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#338ced" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" fill="#c42a3a"/><circle cx="12" cy="12" r="2" fill="#eef2f6"/></svg>Roast Command</div>
+  <span class="hdr">Notifications</span>
+</header>
+<main>
+  <h1 class="pageh">Notifications</h1>
+  <p class="lede">Every alert a cook raised, newest first. They are kept with each cook, and also on its past-cook page. Only that an alert happened is kept, not whether it was silenced.</p>
+  <p class="msg" id="msg" role="status"></p>
+  <p class="scope" id="scope" hidden></p>
+  <label class="toggle" id="infoWrap" hidden><input type="checkbox" id="showInfo"> Show info messages</label>
+
+  <section aria-labelledby="cookH" id="cookSec" hidden>
+    <h2 id="cookH">Cooks</h2>
+    <div id="cookList"></div>
+  </section>
+
+  <section aria-labelledby="appH" id="appSec" hidden>
+    <h2 id="appH">App and radio <small>not about one cook</small></h2>
+    <div id="appList"></div>
+  </section>
+</main>
+<script type="module" src="js/notifications.js"></script>
+<script type="module">import { mountNav } from "./js/nav.js"; mountNav("notifications");</script>
+</body>
+</html>

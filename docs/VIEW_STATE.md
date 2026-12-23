@@ -15,6 +15,7 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 | `/setup.html` | New-cook setup and planner (mock-up `setup.html`). |
 | `/phone.html` | Phone status view (mock-up `mobile.html`). |
 | `/debrief.html` | Past cooks. With `?cook=<id>`, that cook's debrief. Its fixture is `web/fixtures/debrief.json`. |
+| `/notifications.html` | Kept alerts of every cook and of the app (`GET /api/notices`). With `?cook=<id>`, just that cook's. An alert of a running cook (from the overview) links to its live screen, any other to its debrief. Its fixture is `web/fixtures/notices.json`. |
 | `/cooks.html` | Overview of every cook (`GET /api/overview`): cards with links to each cook's pages, cooks that can be resumed, which cook holds each probe, close a cook, move or share a probe. It polls the overview and has no WebSocket, so it shows no notices and plays no alarm sound: alarms sound on each cook's dashboard and phone pages. It does show the radio's open battery-change questions (`radio.relink`) with **Accept** / **Not mine**. |
 | `/roast3d/demo.html` | Standalone 3D viewer demo (3D agent). |
 | `/assets/*` | The repository's `assets/` folder (glb and cross-section JSON). |
@@ -339,11 +340,30 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading |
 | `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled; `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear |
 | `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
+| `alerts` | The notices the server raised during the cook, oldest first: `[{id, level, text, t, cook_id, cook_name}]` (see "Alerts"). A cook from before alerts were kept has `[]` |
 | `notes`, `problems`, `can_control` | The free-text note; files that could not be read; whether this request had the control key |
 
   `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus
   target: + means it happened late. A null value has its reason in the `why` beside it.
   Only forecasts made during the low roast and before the logged pull count. The targets come from
-  the plan as it was last saved. Alarms are not recorded, so they are not reported.
+  the plan as it was last saved. Alerts are the one thing it does not work out: they are read as saved (`alerts`).
 * `POST /api/cooks/{cook_id}/notes` (control key) takes `{"text": str}`, at most 10,000 characters, and
   replaces the note in the cook's `notes.txt`. It returns `{ok, message, notes}` with the text as saved.
+
+## Alerts
+
+Every notice the server sends (`notice` messages, above) is also kept, so a page opened later can list it (#203).
+A cook's notices are appended to `notices.jsonl` in its folder; notices that belong to no cook (the radio
+stopped, a question about a probe id) go to `app-notices.jsonl` in the cooks folder. One JSON object per line:
+`{id, level: "info"|"warn"|"alarm", text, t, cook_id, cook_name}` (`text` cut to 500 characters). It is the
+notice as it was sent; nothing is added to `models.py`.
+
+Only that a notice **happened** is kept. Silencing or dismissing one happens in the browser and is not recorded.
+Nothing is deleted: the files stay with the cook. A file stops growing at 1 MB, and a write that fails is logged
+once and dropped, never raised into the cook. A damaged line is skipped when reading. Cooks from before this have
+no file and no alerts. Reading needs no key.
+
+* `GET /api/notices?limit=300` (1 to 1000) returns `{cooks: [...], app: [...], truncated}`, each newest first and
+  cut to `limit`. `cooks` are the notices that name a cook, `app` the rest.
+* `GET /api/cooks/{cook_id}/notices` returns `{cook_id, notices: [...]}`, oldest first. An unknown id is a 404.
+* The same notices are `alerts` in the cook's debrief (Past cooks, above).

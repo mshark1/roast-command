@@ -1,0 +1,79 @@
+{
+ "cooks": [
+  {
+   "id": "2026-12-24_1340_xmas/n1",
+   "level": "warn",
+   "text": "About 15 min to the pull (forecast 4:10 PM). Get ready to take the roast out.",
+   "t": "2026-12-24T15:55:00-08:00",
+   "cook_id": "2026-12-24_1340_xmas",
+   "cook_name": "Prime rib, medium-rare"
+  },
+  {
+   "id": "2026-12-24_1455_loin/n1",
+   "level": "warn",
+   "text": "Probe tp08s-1 has been quiet for 4 min.",
+   "t": "2026-12-24T15:20:00-08:00",
+   "cook_id": "2026-12-24_1455_loin",
+   "cook_name": "Top loin, low and slow"
+  },
+  {
+   "id": "20261126-1410-simulated-roast/h1",
+   "level": "info",
+   "text": "Simulated roast is done.",
+   "t": "2026-11-26T18:30:00-08:00",
+   "cook_id": "20261126-1410-simulated-roast",
+   "cook_name": "Simulated roast"
+  },
+  {
+   "id": "20261126-1410-simulated-roast/n3",
+   "level": "alarm",
+   "text": "PULL NOW: the coolest probe has reached 120 F.",
+   "t": "2026-11-26T17:20:00-08:00",
+   "cook_id": "20261126-1410-simulated-roast",
+   "cook_name": "Simulated roast"
+  },
+  {
+   "id": "20261126-1410-simulated-roast/n2",
+   "level": "warn",
+   "text": "Pull in about 5 min.",
+   "t": "2026-11-26T17:15:00-08:00",
+   "cook_id": "20261126-1410-simulated-roast",
+   "cook_name": "Simulated roast"
+  },
+  {
+   "id": "20261126-1410-simulated-roast/n1",
+   "level": "warn",
+   "text": "Pull in about 15 min. Check the oven door is clear.",
+   "t": "2026-11-26T17:05:00-08:00",
+   "cook_id": "20261126-1410-simulated-roast",
+   "cook_name": "Simulated roast"
+  },
+  {
+   "id": "20261114-1410-simulated-stop/n1",
+   "level": "warn",
+   "text": "Probe tp08s-1 has been quiet for 4 min.",
+   "t": "2026-11-14T16:40:00-08:00",
+   "cook_id": "20261114-1410-simulated-stop",
+   "cook_name": "Simulated stop"
+  }
+ ],
+ "app": [
+  {
+   "id": "h10",
+   "level": "info",
+   "text": "The radio hears probes again.",
+   "t": "2026-11-20T12:09:00-08:00",
+   "cook_id": null,
+   "cook_name": null
+  },
+  {
+   "id": "h9",
+   "level": "alarm",
+   "text": "radio stopped (rtl_433 missing or crashed?). Manual entry still works.",
+   "t": "2026-11-20T12:02:00-08:00",
+   "cook_id": null,
+   "cook_name": null
+  }
+ ],
+ "truncated": false
+}

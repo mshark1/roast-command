@@ -20,6 +20,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
+from .. import notices as notices_mod
 from .. import planner, profiles
 from ..archive import own_cooks
 from ..cli import PHASE_CMDS, parse_clock
@@ -30,6 +31,7 @@ from ..radio import ASSIGNMENTS, UNASSIGNED, ProbeAssignments, RadioError, Radio
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
 from .debrief_routes import add_debrief_routes
+from .notices_routes import add_notices_routes
 from .archive_routes import add_archive_routes
 from .launch import unfinished_cooks
 
@@ -736,6 +738,7 @@ class Hub:
         for n in notices:
             m = dumps(n)
             self.broadcast({False: m, True: m}, everyone=True)
+            notices_mod.record(self.store, n)   # kept for the debrief and the Notifications page; never raises
         if roster:
             self._settle_roster()
         if not slots and time.monotonic() - self._empty_state >= STATE_HEARTBEAT_S:
@@ -1163,6 +1166,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
                 tk.cancel()
 
     add_debrief_routes(app, hub, lambda request: has_key(key_of(request)), j)
+    add_notices_routes(app, hub, j)
     add_archive_routes(app, hub, lambda request: has_key(key_of(request)), j)
 
     assets_dir.mkdir(exist_ok=True)
