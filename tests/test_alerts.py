@@ -283,7 +283,7 @@ def test_a_marked_preheat_forecast_uses_the_same_check_as_the_alert():
     assert forecast(eng, 16) == ("Oven is at sear temp: roast in!", 19)
     assert "the oven is hot" in steps(eng, [16])[0][2]
     note, ready = forecast(eng, 25)           # silent since 16, and the planned preheat is over
-    assert "check that the oven is at 450 F, then roast in!" in note and ready == 28
+    assert note.startswith("Check that the oven is at 450 F, then roast in!") and ready == 28
     assert "check that the oven is at 450 F" in steps(eng, [25])[0][2]
 
 
@@ -292,3 +292,46 @@ def test_a_hot_oven_changes_nothing_without_a_sear():
     air(eng, 9, 495)
     p = eng.predict(at(10))
     assert p.dinner_ready_time == at(20) and not any("oven" in n.lower() or "sear" in n.lower() for n in p.notes)
+
+
+@pytest.mark.parametrize("source", ["rtl_433", "manual"])
+def test_marking_the_preheat_of_a_hot_oven_keeps_it_hot(source):
+    eng = cook()
+    for m in range(0, 17) if source == "rtl_433" else [12]:
+        air(eng, m, 495, source)
+    assert forecast(eng, 16)[1] == 19
+    mark(eng, Phase.SEAR_PREHEAT, 16)
+    assert forecast(eng, 16) == ("Oven is at sear temp: roast in!", 19)
+    assert [m for m, *_ in steps(eng, [16])] == [16]
+
+
+@pytest.mark.parametrize("source", ["rtl_433", "manual"])
+def test_marking_the_preheat_of_an_oven_that_is_not_hot_counts_from_the_mark(source):
+    eng = cook()
+    air(eng, 15, 300, source)
+    mark(eng, Phase.SEAR_PREHEAT, 16)
+    assert forecast(eng, 16) == ("Preheating for the sear.", 34) and steps(eng, [16]) == []
+    air(eng, 20, 490, source)
+    assert forecast(eng, 20) == ("Oven is at sear temp: roast in!", 23) and [m for m, *_ in steps(eng, [20])] == [20]
+
+
+@pytest.mark.parametrize("now_f, hot", [(425, True), (424, False), (300, False)])
+@pytest.mark.parametrize("marked", [False, True])
+def test_an_oven_far_below_sear_temperature_is_no_longer_hot(now_f, hot, marked):
+    eng = cook()
+    if marked:
+        mark(eng, Phase.SEAR_PREHEAT, 2)
+    air(eng, 14, 495)
+    air(eng, 16, now_f)
+    note, ready = forecast(eng, 16)
+    assert ("roast in" in note) is hot
+    assert ready == (19 if hot else 20 if marked else 34)    # marked at 2: planned to be hot at 17
+    assert any("the oven is hot" in t for *_, t in steps(eng, [16])) is hot
+
+
+@pytest.mark.parametrize("source, minutes", [("rtl_433", 3), ("manual", 10)])
+def test_how_long_an_oven_reading_counts_in_the_forecast(source, minutes):
+    eng = cook()
+    air(eng, 15, 495, source)
+    assert forecast(eng, 15 + minutes)[1] == 15 + minutes + 3
+    assert forecast(eng, 15 + minutes + 1)[1] == 15 + minutes + 1 + 15 + 3

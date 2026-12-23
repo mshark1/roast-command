@@ -583,13 +583,17 @@ class CookEngine:
     # --- phases after the low roast ---------------------------------------------
     def sear_oven(self, now: datetime) -> tuple[str, float | None, float]:
         """("hot" | "low" | "unknown", last oven probe reading, sear temperature) since the preheat was marked,
-        or since the pull if it was not. The one check behind the forecast, the notes and alerts.step_alerts.
+        or since the pull if it was not, or if the oven was already hot at the mark: marking it must not make a
+        hot oven look cold. The one check behind the forecast, the notes and alerts.step_alerts.
         The sear temperature is the set point logged with the preheat, else the plan's."""
         target = next((e.oven_setpoint_f for e in reversed(self.events) if e.phase == Phase.SEAR_PREHEAT and e.t <= now
                        and e.oven_setpoint_f is not None), self.plan.sear_oven_f)
-        since = self.phase_start(Phase.SEAR_PREHEAT) or self.phase_start(Phase.REST)
+        pre, pull = self.phase_start(Phase.SEAR_PREHEAT), self.phase_start(Phase.REST)
+        since = pre or pull
         if since is None:
             return "unknown", None, target
+        if pre and pull and pull < pre and sear_oven_state(self.readings, pull, target, pre)[0] == "hot":
+            since = pull
         return *sear_oven_state(self.readings, since, target, now), target
 
     def post_pull_times(self, pull: datetime, now: datetime) -> tuple[datetime | None, datetime | None, datetime]:
@@ -720,8 +724,8 @@ class CookEngine:
         elif phase == Phase.SEAR_PREHEAT:
             oven, _, target = self.sear_oven(now)
             if oven == "unknown" and sear <= now:   # as the alert: go by the clock, but look at the oven first
-                notes.append("The rest and the planned preheat are over, with no recent oven probe reading: "
-                             f"check that the oven is at {target:.0f} F, then roast in!")
+                notes.append(f"Check that the oven is at {target:.0f} F, then roast in! The rest and the planned "
+                             "preheat are over, and there is no recent oven probe reading.")
             elif oven != "hot":
                 notes.append("Preheating for the sear.")
             elif sear > now:

@@ -54,6 +54,9 @@ CHECK_STALE_MIN = {"manual": 10.0}   # a typed-in reading counts for longer than
 CHECK_STALE_DEFAULT_MIN = 3.0
 SEAR_OVEN_BAND_F = 15.0          # this close below the sear temperature counts as there
 SEAR_SEEN_MIN = 10.0             # reached within this long still counts: the thermostat cycles, and doors get opened
+# ...but not once the latest reading is this far below the sear temperature: the oven is off or was left open. A
+# judgement value, not fitted to any cook, meant to be wide enough for thermostat cycling and a door opening.
+SEAR_LOST_F = 75.0
 
 
 @dataclass
@@ -239,7 +242,8 @@ def oven_check(plan: CookPlan, readings: list[Reading], now: datetime) -> tuple[
 
 def sear_oven_state(readings: list[Reading], since: datetime, target_f: float, now: datetime) -> tuple[str, float | None]:
     """("hot" | "low" | "unknown", last reading) of the oven probe against the sear temperature, from readings
-    (sorted by time) since `since`. "unknown" is no reading, or none lately."""
+    (sorted by time) since `since`. "hot" is reached in the last SEAR_SEEN_MIN and not lost since (SEAR_LOST_F).
+    "unknown" is no reading, or none lately."""
     last, reached = None, False
     since = max(since, now - timedelta(minutes=SEAR_SEEN_MIN))
     for r in reversed(readings):
@@ -252,7 +256,7 @@ def sear_oven_state(readings: list[Reading], since: datetime, target_f: float, n
         reached = reached or r.temp_f >= target_f - SEAR_OVEN_BAND_F
     if last is None or now - last.t > timedelta(minutes=CHECK_STALE_MIN.get(last.source, CHECK_STALE_DEFAULT_MIN)):
         return "unknown", None
-    return ("hot" if reached else "low"), last.temp_f
+    return ("hot" if reached and last.temp_f >= target_f - SEAR_LOST_F else "low"), last.temp_f
 
 
 def oven_ready_notice(state: str, text: str, fired: set[str]) -> str | None:
