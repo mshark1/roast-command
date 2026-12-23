@@ -41,6 +41,7 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 - **Engine changes need numbers.** If a change touches the heat model, fitter or planner, run
   the backtest before and after and put both results in the PR.
 - **American English.** Use US spelling in docs, comments and anything a user sees ("color", "canceled").
+  Existing code names and frozen stories stay as they are.
 
 ## Adding a cook profile
 

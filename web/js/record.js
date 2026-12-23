@@ -1,5 +1,5 @@
 // Record (record.html): rank, latest, trophies and the monthly ribbons, from GET /api/awards (fixture: fixtures/awards.json).
-// Shape, text and bar counts carry the meaning, colour is only decoration. docs/VIEW_STATE.md "Awards".
+// Shape, text and bar counts carry the meaning, color is only decoration. docs/VIEW_STATE.md "Awards".
 import { KEY, FIXTURE } from './state.js';
 import { $, esc, withKey } from './util.js';
 
@@ -19,7 +19,7 @@ const SHAPE = {
 };
 
 export function badge(group, levels, got, recurring = false, text = '') {
-  // inside the shape: the level reached as a numeral (a tick for a one-level trophy), so the level is never only a bar count
+  // inside the shape: the level reached as a numeral (a check mark for a one-level trophy), so the level is never only a bar count
   const n = levels, x0 = 32 - (n * 9 - 3) / 2;
   const bars = Array.from({ length: n }, (_, i) => `<rect class="bar${i < got ? '' : ' off'}" x="${x0 + i * 9}" y="57" width="6" height="4" rx="1"/>`).join('');
   const mark = text ? `<text class="mark small" x="32" y="34" text-anchor="middle">${esc(text)}</text>`
@@ -76,7 +76,7 @@ export function render(a) {
   $('rank').innerHTML = `<div class="rankcard">${insignia(r.insignia.kind, r.insignia.count)}<div><h3>${esc(r.name)}</h3>` +
     `<p>${a.counted_cooks} counted cook${a.counted_cooks === 1 ? '' : 's'}. ${r.insignia.count} ${r.insignia.kind === 'bars' ? 'bar' : 'diamond'}${r.insignia.count === 1 ? '' : 's'}.</p>` +
     (nxt ? `<p>${nxt.left} more counted cook${nxt.left === 1 ? '' : 's'} to ${esc(nxt.name)}.</p><div class="meter" role="img" aria-label="${pct}% of the way to ${esc(nxt.name)}"><i style="width:${pct}%"></i></div>` : '<p>Highest rank.</p>') +
-    '</div></div>' + (a.counted_cooks ? '' : '<p class="empty-note">No counted cooks yet. A cook counts when it is finished, real (not a simulation or an import), at least 30 minutes from roast in to pull, and, for chicken and pork, every meat probe read the safe temperature. See "How a cook counts" below.</p>');
+    '</div></div>' + (a.counted_cooks ? '' : '<p class="empty-note">No counted cooks yet. A cook counts when it is finished, real (not a simulation or an import), at least 30 minutes from roast in to pull, and, for chicken and pork, every meat probe read the safe temperature in the rest. See "How a cook counts" below.</p>');
   $('latest').innerHTML = a.latest.length ? a.latest.map(e =>
     `<li><b>${esc(e.name)}</b><em>${e.levels > 1 ? 'Level ' + e.level + ' of ' + e.levels : 'Earned'}${e.period ? ' · ' + esc(e.period) : ''}</em><span>${esc(day(e.earned_on))}</span></li>`).join('')
     : '<li class="empty-note">Nothing earned yet.</li>';

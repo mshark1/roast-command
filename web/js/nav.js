@@ -39,7 +39,7 @@ const acked = () => { try { return JSON.parse(localStorage.getItem(ACKED)) || {}
 const ack = (cid, id) => { if (!cid || !id) return; try { const a = acked(); if (a[cid] !== id) { a[cid] = id; localStorage.setItem(ACKED, JSON.stringify(a)); } } catch (e) { /* storage blocked */ } };
 const WORD = { alarm: 'alarm', warn: 'warning' };
 const needs = (c, here) => c.attention && here !== 'cook:' + c.cook_id && acked()[c.cook_id] !== c.attention.id;
-const SAID = { behind: 'behind', on_track: 'on track', ahead: 'ahead' };   // the dot's meaning, for anyone who cannot see its colour
+const SAID = { behind: 'behind', on_track: 'on track', ahead: 'ahead' };   // the dot's meaning, for anyone who cannot see its color
 
 function folded() {
   try { const v = localStorage.getItem(FOLD); if (v) return v === 'icons'; } catch (e) { /* storage blocked */ }

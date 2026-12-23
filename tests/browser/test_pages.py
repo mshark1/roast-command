@@ -1758,7 +1758,7 @@ def test_an_unusual_cook_gets_a_plain_dot_a_name_and_an_encoded_link(browser, si
     page.close()
 
 
-def test_the_menu_says_what_its_dots_and_badge_mean_without_colour(browser, site):
+def test_the_menu_says_what_its_dots_and_badge_mean_without_color(browser, site):
     page, _ = _open(browser, site, "setup.html", 1280, 900)
     _rail(page)
     names = page.evaluate("[...document.querySelectorAll('nav.rail a')].map(a => a.textContent.replace(/\\s+/g, ' ').trim())")
@@ -1878,7 +1878,7 @@ def test_the_phone_page_asks_for_the_tap_that_unlocks_sound(browser, site):
 
 
 def test_home_sound_switch_matches_what_the_page_can_play(browser, site):
-    """#193 review: Home never unlocked audio, so Settings showed 'Sound on' unticked after the user had tapped."""
+    """#193 review: Home never unlocked audio, so Settings showed 'Sound on' switched off after the user had tapped."""
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.goto(f"{site}/cooks.html?fixture=1")
     page.wait_for_selector("nav.rail .cog")
@@ -2034,7 +2034,7 @@ def test_record_page_shows_rank_trophies_and_how_a_cook_counts(browser, site):
     assert "Seasons and limited editions" in page.inner_text("main") and "limited edition" in page.inner_text("main").lower()
     assert page.locator(".hiddenone").count() == sum(1 for t in fx["trophies"] if t["hidden"] and not t["earned"])
     assert page.evaluate("document.documentElement.scrollWidth") <= 1440 + 1
-    # meaning is never by colour alone: every locked trophy says so in words
+    # meaning is never by color alone: every locked trophy says so in words
     assert all("Not yet earned" in t for t in page.eval_on_selector_all(".trophies .trophy.locked", "els => els.map(e => e.innerText)"))
     page.close()
     assert not problems, "\n".join(problems)

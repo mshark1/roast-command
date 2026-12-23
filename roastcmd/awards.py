@@ -4,7 +4,8 @@ The rules, and why:
 
 * A cook **counts** only if it is finished, real (not simulated, not imported from another kitchen), at least
   30 minutes from roast in to pull, and, for a cut with a safe temperature, the safe check passed on every meat
-  probe used. A cook whose safe check is in doubt earns nothing, not even a count.
+  probe used. A hand check from before the pull, not repeated in the rest, is not one of those probes. A cook
+  whose safe check is in doubt earns nothing, not even a count.
 * A **full-method** cook is a counted cook that also pulled at the pull temperature (not before it, and not
   more than 15 minutes after it), held the whole rest, and used a pull temperature the profile offers (or one
   worked out from a serving temperature). The rest it must hold is the larger of the cook's own plan and the

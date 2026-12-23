@@ -1,4 +1,4 @@
-/* Record page (record.html): rank, latest, trophies and recurring ribbons. Shape and text carry the meaning, never colour alone. */
+/* Record page (record.html): rank, latest, trophies and recurring ribbons. Shape and text carry the meaning, never color alone. */
 .lede{color:var(--ink2);margin:0 0 6px;max-width:60ch}
 main h2 small{color:var(--ink3);font-weight:400;font-size:14px;margin-left:8px}
 .rankcard{display:flex;gap:18px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 20px;flex-wrap:wrap}

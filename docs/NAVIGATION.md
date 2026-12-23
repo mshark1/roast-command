@@ -31,7 +31,7 @@ One file draws it, so no page links to a different set of pages. A mock-up is in
   cook (the phone page at 600 px or less). Listing the cooks removes the guess about which cook a link means.
 - **Start a cook**, drawn only after the overview says `can_control`, so a view-only link is never offered a
   page that would refuse it. **Past cooks**.
-- **Record**: rank and trophies. **Probes** and **Notifications**, greyed with "SOON": #47 and #114;
+- **Record**: rank and trophies. **Probes** and **Notifications**, grayed with "SOON": #47 and #114;
   Notifications is #203. Under 640 px of height they are hidden to leave room.
 - **Settings** (the cog) at the foot, in every page. On the cook pages the sound key is not in the menu:
   sound is switched in the Settings popup, which also has a Full screen button (not on a phone).
