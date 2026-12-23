@@ -49,8 +49,9 @@ that is inferred, not confirmed.
 This matters for the idea of **stepping the temperature up** to avoid the overshoot. If every step starts a preheat,
 steps above about 300 F would each overshoot. The one small, hot step we have (343 to 375 F) points that way.
 
-**Cooling is not one constant.** Time constants run from 34 to 46 min above about 270 F and 44 to 68 min near 200 F with
-a roast in the oven. The two empty ovens measured 36 and 42 min. `oven.py` uses 60.
+**Cooling is not one constant.** Cooldowns that began above 340 F had time constants of 34 to 46 min; those near 200 F with
+the top loin in the oven had 44 to 68 min. The two empty ovens measured 36 and 42 min. Two late tri-tip stretches below
+180 F gave 37 and 82 min and are too short or disturbed to trust. `oven.py` uses 60.
 
 **The offset moves with the set point and the run:** -21 F at 205, +9 at 220, +5 at 300, +10 at 335, +20 and +2 at 350.
 The top oven's dial was at +20 until 2026-12-21, and a set point changed on the oven but not in the app would look the
