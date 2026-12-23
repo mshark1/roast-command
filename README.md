@@ -48,17 +48,25 @@ probe readings as they arrive. Each forecast gives a pull time with an 80% windo
 compares it with your dinner target, allowing for the rest and the sear.
 
 **Most accuracy figures are from simulation.** On 40 synthetic cooks, made by a separate 2D
-simulator, 91% of predictions from the halfway point on were within 10 minutes of the true pull
-time. Early predictions are much looser: in the first quarter the average miss was 34 minutes.
+simulator, 87% of predictions from the halfway point on were within 10 minutes of the true pull
+time. Early predictions are much looser: in the first quarter the average miss was 45 minutes.
 Reproduce it with `python -m roastcmd.backtest`.
 
-**One real cook so far, which is not proof.** It was a 4.8 lb boneless top loin, started in a cold
+**The starting assumption follows real roasts, not the simulator.** Five roasts from three cook days
+(a beef top loin, a pork rib roast, a pork loin and two tri-tips) all heated slower than the model
+first assumed, so its default surface heat was lowered from 14 to 10 W/m2K in December 2026. Replayed
+through the app, the average miss over the first fifth of those cooks fell from 21 minutes to 6. The
+value was chosen from the same five roasts, so expect less on the next one: choosing it without the
+cook day being scored gave an average miss of 9 minutes, against 20 before, given the measured oven
+air. The synthetic cooks heat faster than these roasts did, and score a little worse for it.
+
+**The first real cook, in detail, before that change.** It was a 4.8 lb boneless top loin, started in a cold
 oven at 190 F and logged with radio probes. The oven dial was changed three times: to 170 F at +24
 minutes, back to 190 F at +46 and to 205 F at +67. The roast was pulled at +166 minutes. The table
 compares the forecasts shown on the day with a replay of the same log through the code at commit
 `c28abf3`, in which each forecast sees only the readings and dial changes up to its own time:
 
-| Part of the cook | Average miss, shown on the day | Average miss, replayed at `c28abf3` | Average miss, 40 synthetic cooks |
+| Part of the cook | Average miss, shown on the day | Average miss, replayed at `c28abf3` | Average miss, 40 synthetic cooks, at `c28abf3` |
 |---|---|---|---|
 | First quarter | 28 min, nearly always too early | 27 min, always too early | 34 min |
 | Second quarter | 9 min | 3 min | 13 min |

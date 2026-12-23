@@ -238,6 +238,17 @@ def test_plan_preview(live):
     assert c.get("/api/plan_preview", params={"weight_lb": 9}).status_code == 400
 
 
+@pytest.mark.parametrize("profile, pull_f, safe", [
+    ("roast-chicken", 159, 165), ("roast-chicken", 160, None), ("pork-rib-roast", 139, 145),
+    ("pork-loin", 139, 145), ("pork-loin", 140, None), ("prime-rib-cold-start", 122, None)])
+def test_plan_preview_has_the_engines_unsafe_pull_note(live, profile, pull_f, safe):
+    c, _ = live
+    q = {"weight_lb": 4.5, "length_in": 8, "girth_in": 16, "profile": profile, "pull_temp_f": pull_f}
+    notes = c.get("/api/plan_preview", params=q).json()["notes"]
+    assert notes == ([] if safe is None else [f"NOT SAFE: pulling at {pull_f} F may never reach {safe} F. "
+                                              f"Raise the pull temp to at least {safe - 5} F."])
+
+
 def test_plan_preview_uses_every_choice(live):
     """The preview must be for the cook that Start cook would create."""
     c, hub = live

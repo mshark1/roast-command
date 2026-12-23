@@ -21,9 +21,10 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from .. import planner, profiles
+from ..alerts import Kitchen
 from ..archive import own_cooks
 from ..cli import PHASE_CMDS, parse_clock
-from ..engine import CookEngine
+from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_serve_temp, check_when
 from ..models import CookPlan, Phase, Reading, Roast
 from ..radio import ASSIGNMENTS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
@@ -131,6 +132,7 @@ class Slot:
         self.dirty = True
         self.predict_now = True
         self.predicting = False
+        self.steps_failed = False
         self.pushing = False
         self.last_pred_real = 0.0
         self.last_pred_virtual: datetime | None = None
@@ -249,8 +251,34 @@ class Hub:
                     self._drop(cid)
             sl = Slot(s)
             s.add_listener(lambda ev, sl=sl: self._on_event(sl, ev))  # before readings can be routed to it
+            s.kitchen = lambda sl=sl: self._kitchen(sl)
             self.slots[s.cid] = sl
             self._roster_changed = True
+
+    def _kitchen(self, sl: Slot) -> Kitchen:
+        """What this cook's step alerts say about the other active cooks. Called with the cook's lock held, so it
+        takes no lock: the list is copied in one step."""
+        slots = list(self.slots.values())
+
+        def which(x: Slot) -> str:
+            """Tells apart cooks with the same name: by weight, else by cook id. "" when the name is enough."""
+            same = [y for y in slots if y is not x and y.name == x.name]
+            if not same:
+                return ""
+            lb = f"{x.session.eng.roast.weight_lb:g} lb"
+            return f"{lb} roast" if all(f"{y.session.eng.roast.weight_lb:g} lb" != lb for y in same) else f"Cook {x.cid}"
+
+        def air(x: Slot) -> set[str]:
+            return {pid for pid, role in list(x.session.radio_expected.items()) if role == "ambient"}
+
+        roasting = []
+        for x in slots:
+            if x is sl or x.session.eng.phase_at(x.session.now()) != Phase.LOW_ROAST:
+                continue
+            if air(sl) and air(x) and not air(sl) & air(x):
+                continue   # each has its own oven probe: another oven
+            roasting.append(f"{x.name} ({which(x)})" if which(x) else x.name)
+        return Kitchen(which(sl), tuple(roasting))
 
     def _drop(self, cid: str) -> CookSession | None:
         """Take a cook out of the hub (call with `_mx` held). Since the radio moved to the hub, a
@@ -749,6 +777,7 @@ class Hub:
                     rs, sl.readings = sl.readings, []
                 m = dumps({"type": "readings", "readings": [reading_to_dict(r) for r in rs]})
                 self.broadcast({False: m, True: m}, cook=sl.cid)
+            self._check_steps(sl)
             if self._predict_due(sl):
                 sl.predicting, sl.predict_now = True, False
                 sl.last_pred_real, sl.last_pred_virtual = time.monotonic(), sl.session.now()
@@ -756,6 +785,16 @@ class Hub:
             if not sl.pushing and (sl.dirty or time.monotonic() - sl.last_state >= STATE_HEARTBEAT_S):
                 sl.pushing = True
                 asyncio.create_task(self._push_state(sl))
+
+    def _check_steps(self, sl: Slot) -> None:
+        """The alerts after the pull, on every tick: they must not wait for the next forecast or reading."""
+        try:
+            sl.session.check_steps(wait=False)
+        except Exception as e:  # one cook's trouble must not stop the others; say so once, not on every tick
+            if not sl.steps_failed:
+                sl.steps_failed = True
+                self.notice(f"the rest and sear alerts are not working: {type(e).__name__}: {e}. Watch the times "
+                            "on the screen.", "warn", sl.cid)
 
     async def run(self) -> None:
         while True:
@@ -952,8 +991,9 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
                 "put_in_by": put}
     main = row(plan.low_oven_f)
     table = [row(float(f)) for f in range(int(plan.oven_min_f), int(plan.oven_max_f) + 1, 10)]
+    unsafe = unsafe_pull_note(roast.cut, plan.pull_temp_f) if plan.serve_temp_f is None else None
     return jsonable({"prior_minutes": {k: main[k] for k in ("p10", "p50", "p90")},
-                     "put_in_by": main["put_in_by"], "table": table})
+                     "put_in_by": main["put_in_by"], "table": table, "notes": [unsafe] if unsafe else []})
 
 
 # ---------------------------------------------------------------------- app
