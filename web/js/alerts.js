@@ -22,6 +22,7 @@ let ctx = null;
 let want = true;
 try { want = localStorage.getItem(PREF) !== 'off'; } catch (e) { /* storage blocked */ }
 let alarmTimer = null, alarmUntil = 0;
+const alarmIds = new Set();   // alarm banners up: one per cook, so two roasts due together both show
 const heard = new Set();
 const nid = n => n.id + '|' + n.t;   // ids restart with each server session, so id alone can repeat
 let keyEl = null;
@@ -73,8 +74,10 @@ function setWant(v) {
   if (!v) stopAll(ctx);   // the key mutes sound only; the alarm banner stays until SILENCE or its 3 minutes (#131)
 }
 
-function startAlarm(text) {
-  showBanner({ id: 'alarm', level: 'alarm', text, actions: [{ label: 'SILENCE', run: silence }] });
+function startAlarm(n) {
+  const id = 'alarm' + (n.cook_id ? '-' + n.cook_id : '');
+  alarmIds.add(id);
+  showBanner({ id, level: 'alarm', text: noticeText(n), actions: [{ label: 'SILENCE', run: () => silence(id) }] });   // another cook's alarm starts with its name
   alarmUntil = Date.now() + ALARM_FOR_MS;
   if (prefs.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
   if (want && ready()) alarmBurst();
@@ -93,11 +96,13 @@ export const soundApi = {
   preview: (level, set) => { const a = audio(); if (a && ready()) play(a, level, set); else if (a) setTimeout(() => { if (ready()) play(a, level, set); }, 80); },
 };
 
-export function silence() {
+// With an id: that alarm only, and the sound goes on while another cook's alarm is still up. Without: all of them.
+export function silence(id) {
+  for (const x of id ? [id] : ['alarm', ...alarmIds]) { removeBanner(x); alarmIds.delete(x); }
+  if (alarmIds.size) return;
   stopAll(ctx);
   clearInterval(alarmTimer);
   alarmTimer = null;
-  removeBanner('alarm');
 }
 
 function onNotice(view) {
@@ -105,7 +110,7 @@ function onNotice(view) {
     if (heard.has(nid(n))) continue;
     heard.add(nid(n));
     if (String(n.id).startsWith('local-') || Date.now() - n.rx > FRESH_MS) continue;
-    if (n.level === 'alarm') startAlarm(noticeText(n));   // another cook's alarm starts with its name
+    if (n.level === 'alarm') startAlarm(n);
     else if (n.level === 'warn' && want && ready() && prefs.levels.warn) chime();
     else if (n.level === 'info' && want && ready() && prefs.levels.info) { const a = audio(); if (a) play(a, 'info'); }
   }
