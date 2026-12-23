@@ -211,6 +211,8 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
     end = eng.phase_start(Phase.SEAR) or eng.phase_start(Phase.DONE)
     trusted, moves = eng.probe_moves(end)   # without the readings of a probe that may have moved (#194)
     counted: set[int] = set()   # ids of the readings at the pull and in the rest
+    in_rest: set[int] = set()
+    early: set[int] = set()     # hand checks at the pull that were not repeated in the rest
     for pid in eng.meat_probe_ids():
         rs = [r for r in eng.readings if r.probe_id == pid]
         before = [r for r in rs if r.t <= pull]
@@ -231,9 +233,16 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
                                  and end - peak.t <= STALE_AFTER),
             "why": why})
         counted |= {id(r) for r in (at_pull, *rest)}
+        in_rest |= {id(r) for r in rest}
+        if at_pull and not rest and out["probes"][-1]["manual"]:
+            early.add(id(at_pull))
     if not out["probes"]:
         out["why"] = "No meat readings."
     if safe_f is not None:
+        # A hand check need not be repeated once another probe confirms the safe temperature in the rest (#224).
+        # safe_peaks still counts one that disagreed with a probe that may have moved.
+        if any(id(r) in in_rest and r.temp_f >= safe_f for r in trusted):
+            counted -= early
         highest, doubt = safe_peaks([r for r in trusted if id(r) in counted], moves, safe_f)
         if doubt is not None:
             out["safe_why"] = (f"{doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {doubt.t:%H:%M} and may have "

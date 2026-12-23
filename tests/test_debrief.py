@@ -214,6 +214,52 @@ def test_cook_without_a_sear(store):
     assert chicken(store, 164)["temps"]["reached_safe"] is False
 
 
+def typed(m, f):
+    return meat(m, f, "manual-meat-1", "manual")
+
+
+def radio(m0, m1, f, pid="tp08s-1"):
+    """A reading a minute from m0 to m1, rising 0.5 F a minute from f."""
+    return [meat(m, f + (m - m0) / 2, pid) for m in range(m0, m1 + 1)]
+
+
+def chicken_temps(store, readings):
+    """In at 0, pulled at 70, done at 85. Safe is 165 F."""
+    events = [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(85, Phase.DONE)]
+    rs = sorted(readings, key=lambda r: r.t)
+    return db.debrief(store, save(store, events=events, plan=plan_for("roast-chicken"), readings=rs,
+                                  roast=Roast(4.5, 8, 17, bone_in=False, cut="chicken")))["temps"]
+
+
+def test_hand_check_before_the_pull_need_not_be_repeated_in_the_rest(store):
+    # the radio probe reads 160 at the pull and 167 in the rest (#224)
+    t = chicken_temps(store, [*radio(60, 84, 155), typed(68, 161)])
+    assert t["reached_safe"] is True and t["safe_why"] is None
+    hand = next(p for p in t["probes"] if p["manual"])
+    assert (hand["at_pull_f"], hand["peak_f"], hand["why"]) == (161, None, "No readings in the rest.")
+
+
+@pytest.mark.parametrize("readings", [
+    pytest.param([*radio(60, 84, 155), typed(68, 161), typed(80, 162)], id="low hand check in the rest"),
+    pytest.param([*radio(60, 84, 155), *radio(60, 69, 150, "tp08s-2"), typed(68, 161)], id="radio probe dropped out"),
+    pytest.param([*radio(60, 84, 150), typed(68, 161)], id="other probe stays below in the rest"),
+    pytest.param([*radio(60, 69, 162), typed(68, 161)], id="safe only at the pull, nothing in the rest"),
+    pytest.param([typed(68, 161)], id="only the hand check"),
+])
+def test_hand_check_before_the_pull_does_not_hide_an_unsafe_cook(store, readings):
+    assert chicken_temps(store, readings)["reached_safe"] is False
+
+
+def test_probe_that_may_have_moved_still_needs_a_hand_check_that_agrees(store):
+    good = radio(60, 84, 155)
+    slipped = [*radio(60, 64, 140, "tp08s-2"), *radio(65, 84, 170, "tp08s-2")]
+    # the only hand check is from before the slip: nothing has checked the probe since
+    t = chicken_temps(store, [*good, *slipped, typed(62, 141)])
+    assert t["reached_safe"] is None and "tp08s-2 jumped" in t["safe_why"]
+    # one after the slip, still before the pull, disagreed with it: go by the check
+    assert chicken_temps(store, [*good, *slipped, typed(68, 145)])["reached_safe"] is False
+
+
 # ------------------------------------------------------------------ oven
 
 def test_oven_against_the_set_point(store):
