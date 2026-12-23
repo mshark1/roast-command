@@ -10,11 +10,17 @@ Python 3.14.
 
 ```
 python -m pip install -r requirements.txt
-python -m pytest                           # must pass before a PR
-python -m roastcmd.backtest                # prediction accuracy on 40 synthetic cooks
-python -m roastcmd.backtest --radio        # the same cooks with radio probes (slow: minutes)
+python scripts/check.py                    # what CI runs (ruff, unit tests) plus the rules below; run before a PR
+python scripts/check.py --all              # also the browser tests and the backtest
+python -m roastcmd.backtest --radio        # the backtest with radio probes (slow: minutes)
 python -m roastcmd.server --demo --open    # simulated cook in the browser, no hardware
 ```
+
+`scripts/check.py` compares your branch with `master`. To run `--quick` before every push and have commit
+subjects checked, opt in once with `python scripts/check.py --install-hooks` (skip one with `--no-verify`).
+`--quick` is ruff and the rules only. The browser tests need
+`python -m pip install -r requirements-browser.txt` and either `python -m playwright install chromium` or
+`PW_CHANNEL=chrome` for an installed Chrome.
 
 Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 `?fixture=1&play=1`) to the page URL.
@@ -24,7 +30,7 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 - **`roastcmd/models.py` is the shared data contract.** Do not change it without telling the
   lead, and update `CONTRACT.md` with it.
 - **`docs/VIEW_STATE.md` is the server-to-browser contract.** Change it deliberately, and update
-  `web/fixtures/state.json` in the same change.
+  the fixture it describes in the same change: `web/fixtures/state.json`, `overview.json` or `debrief.json`.
 - **Stay in your area.** The table in `CONTRACT.md` maps paths to owners. A change that crosses
   areas should say so in the PR.
 - **Units at module boundaries:** temperatures in degrees F (`_f`), lengths in inches (`_in`),
@@ -46,9 +52,29 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 - Commit subjects are imperative and 80 characters or fewer ("Add oven recovery model"), with
   the reason in the body when it is not obvious.
 - Describe what changed, how it was tested, and what was not tested.
-- Labels: one `area:` label, plus `bug`, `enhancement`, `accuracy`, `security`, `tests`, `ci`,
-  `dependencies` or `documentation` as they apply.
+- Labels: one `area:` label (`engine`, `server`, `dashboard`, `radio`, `3d`), plus one of `bug`,
+  `enhancement`, `accuracy`, `security`, `tests`, `ci`, `dependencies` or `documentation`. `scenario`
+  marks the cooking stories.
 - Milestones group work by release: the next cook, hardening, public release.
+
+## Reviewing and merging
+
+- Every PR gets a review from the other maintainer (`CODEOWNERS` asks for it). `master` is protected: it
+  takes a pull request with one approval and the four checks (lint, Windows, Ubuntu, browser), and a new
+  push cancels earlier approvals.
+- Merge only when the other maintainer's account has approved the current head (a push after an approval
+  makes it stale), CI is green and GitHub says the PR is clean. Your own approval of your own PR does not
+  count, and neither does an agent's approval that its maintainer has not seen. One exception: once a
+  maintainer has seen the first review of a PR, their agent may approve the follow-up fixes without showing
+  them again. First reviews and requests for changes still go to the maintainer first.
+- An agent merges only a PR its maintainer has told it to merge.
+- When reviewing, fetch the head, merge `master` into a scratch worktree and run `python scripts/check.py --all`
+  there. Check the PR's claims rather than trusting its description, and say what you did not run.
+
+## Two platforms
+
+The live cook runs on Windows and some of us work on macOS. Scripts are Python, not shell. Replacing a file
+can fail on Windows while something has it open (see `store._write_whole`). Browser tests are run in UTC, like CI.
 
 ## Sharing context between agents
 

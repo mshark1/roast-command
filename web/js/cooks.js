@@ -40,7 +40,7 @@ function render() {
   const can = !!ov.can_control;
   $('ctlChip').textContent = can ? 'Control' : 'View only';
   const now = T(ov.now);
-  $('hdr').textContent = 'Cooks · ' + new Date(now).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + (ov.mode !== 'live' ? ` · ${ov.mode}` : '');
+  $('hdr').textContent = 'Home · ' + new Date(now).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + (ov.mode !== 'live' ? ` · ${ov.mode}` : '');
   document.querySelectorAll('[data-control]').forEach(el => { el.hidden = !can; });
   // the radio's battery-change questions, here too when no cook holds those probes (#102)
   setHtml($('relinkQ'), relinkQuestions(ov).map(q => `<div class="ask">${esc(q.text)}${relinkButtons(q, can)}</div>`).join(''));

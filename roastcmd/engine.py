@@ -28,9 +28,10 @@ import numpy as np
 from . import planner
 from .fit import NFIX, PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C, Fitter, FitResult, Obs, bin_readings, structural_sd_min, t0_prior
 from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
-from .oven import OvenSchedule, air_series, oven_check
+from .oven import OvenSchedule, air_series, oven_check, sear_oven_state
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, two_spots
 from .physics import (IN, c2f, default_params, depth_profile, f2c, gray_band_in, roast_geometry, simulate, temp_at)
+from .spikes import ProbeMove, moved_probes, safe_peaks
 
 DT = 60.0
 HORIZON_MIN = 14 * 60
@@ -61,6 +62,20 @@ PULL_READING_S = 120   # a probe reading this close to the pull is its temperatu
 
 def _note_kind(e: PhaseEvent) -> str:
     return (e.note or "").strip().lower().split(" ")[0] if e.note else ""
+
+
+def _check_as(m: ProbeMove) -> str:
+    """Where a hand check goes: not on the line of the typed-in probe that is in doubt."""
+    return "Meat 2" if m.probe_id == "manual-meat-1" else "Meat 1"
+
+
+def unsafe_pull_note(cut: str, pull_f: float) -> str | None:
+    """The warning for a chosen pull temperature that may never reach the cut's safe minimum, or None."""
+    safe, fixed = safe_temp_f(cut), fixed_carryover_f(cut)
+    if safe is None or fixed is None or pull_f + fixed >= safe:
+        return None
+    return (f"NOT SAFE: pulling at {pull_f:.0f} F may never reach {safe:.0f} F. "
+            f"Raise the pull temp to at least {safe - fixed:.0f} F.")
 
 
 @dataclass
@@ -107,6 +122,15 @@ class CookEngine:
         self.events.sort(key=lambda x: x.t)
 
     # ------------------------------------------------------------------ state
+    def probe_moves(self, now: datetime | None = None) -> tuple[list[Reading], dict[str, ProbeMove]]:
+        """`spikes.moved_probes` for this cook since the roast went in. Worked out from the readings each
+        time, so it is the same after a resume or an undo."""
+        t_in = self.t_in
+        if t_in is None:
+            return [], {}
+        return moved_probes(r for r in self.readings if r.t >= t_in and (now is None or r.t <= now)
+                            and not (r.probe_id in self.released and self.released[r.probe_id] <= r.t))
+
     def phase_at(self, t: datetime) -> Phase:
         ph = Phase.SETUP
         for e in self.events:
@@ -363,8 +387,13 @@ class CookEngine:
             if coolest.temp_f >= plan.pull_temp_f:
                 pull_now = True
                 p10 = p50 = p90 = 0.0
+                # the alarm still sounds for a probe that may have moved: a missed real one is bad too
+                move = self.probe_moves(now)[1].get(coolest.probe_id)
+                doubt = "" if move is None else (
+                    f", but it jumped {move.to_f - move.from_f:.0f} F at {move.t:%H:%M} and may have moved. "
+                    "Check the middle with another thermometer before you pull")
                 notes.append(f"PULL NOW: coolest meat probe reads {coolest.temp_f:.0f} F "
-                             f"(target {plan.pull_temp_f:.0f} F).")
+                             f"(target {plan.pull_temp_f:.0f} F){doubt}.")
         notes.extend(self._silent_notes(silent, now, pull_now))
         if not pull_now and latest and NOWCAST_W > 0:
             shift = self._nowcast_shift(meat_now, min(latest.values(), key=lambda r: r.temp_f), now, float(p50))
@@ -445,9 +474,8 @@ class CookEngine:
         if serve is not None:  # its pull is below this check's limit by design: at least Cut.serve_min_pull_f
             if safe is not None and serve < safe:   # refused when entered (limits.check_serve_temp)
                 notes.append(f"NOT SAFE: serving at {serve:.0f} F. It must reach {safe:.0f} F.")
-        elif safe is not None and fixed is not None and plan.pull_temp_f + fixed < safe:
-            notes.append(f"NOT SAFE: pulling at {plan.pull_temp_f:.0f} F may never reach {safe:.0f} F. "
-                         f"Raise the pull temp to at least {safe - fixed:.0f} F.")
+        elif unsafe := unsafe_pull_note(self.roast.cut, plan.pull_temp_f):
+            notes.append(unsafe)
 
         # probe sanity
         notes.extend(self._probe_notes(latest, fit))
@@ -553,19 +581,27 @@ class CookEngine:
         return notes
 
     # --- phases after the low roast ---------------------------------------------
-    def _sear_oven_hot(self, now: datetime) -> bool:
-        """The ambient probe says the oven has reached the sear temperature since the preheat began."""
-        start = self.phase_start(Phase.SEAR_PREHEAT)
-        if start is None:
-            return False
-        amb = [r for r in self.readings if r.role == ProbeRole.AMBIENT and start <= r.t <= now]
-        return bool(amb) and amb[-1].temp_f >= self.plan.sear_oven_f - 15
+    def sear_oven(self, now: datetime) -> tuple[str, float | None, float]:
+        """("hot" | "low" | "unknown", last oven probe reading, sear temperature) since the preheat was marked,
+        or since the pull if it was not, or if the oven was already hot at the mark: marking it must not make a
+        hot oven look cold. The one check behind the forecast, the notes and alerts.step_alerts.
+        The sear temperature is the set point logged with the preheat, else the plan's."""
+        target = next((e.oven_setpoint_f for e in reversed(self.events) if e.phase == Phase.SEAR_PREHEAT and e.t <= now
+                       and e.oven_setpoint_f is not None), self.plan.sear_oven_f)
+        pre, pull = self.phase_start(Phase.SEAR_PREHEAT), self.phase_start(Phase.REST)
+        since = pre or pull
+        if since is None:
+            return "unknown", None, target
+        if pre and pull and pull < pre and sear_oven_state(self.readings, pull, target, pre)[0] == "hot":
+            since = pull
+        return *sear_oven_state(self.readings, since, target, now), target
 
     def post_pull_times(self, pull: datetime, now: datetime) -> tuple[datetime | None, datetime | None, datetime]:
         """(preheat start, sear start, done): actual where logged, else estimated.
 
         The single source for "dinner ready" (predictions and the server's schedule). The oven
-        preheats during the rest; a preheat that hasn't been logged can't start before `now`.
+        preheats during the rest; a preheat that hasn't been logged can't start before `now`, but
+        an oven probe that reads sear temperature means none is needed.
         Without a sear, preheat and sear are None and dinner is ready when the rest ends.
         """
         plan = self.plan
@@ -576,16 +612,18 @@ class CookEngine:
         if pre is None:
             pre = pull if sear else max(pull, now)
         if sear is None:
-            hot_at = now if self._sear_oven_hot(now) else max(now, pre + timedelta(minutes=plan.sear_preheat_min))
+            hot_at = now if self.sear_oven(now)[0] == "hot" else max(now, pre + timedelta(minutes=plan.sear_preheat_min))
             sear = max(pull + timedelta(minutes=plan.rest_min), hot_at)
         done = self.phase_start(Phase.DONE) or sear + timedelta(minutes=plan.sear_min)
         return pre, sear, done
 
-    def _safe_note(self, meat: list[Reading], safe: float) -> str:
-        """Has the coolest meat probe reached the safe temperature since the pull?"""
-        peaks: dict[str, float] = {}
-        for r in meat:
-            peaks[r.probe_id] = max(r.temp_f, peaks.get(r.probe_id, r.temp_f))
+    def _safe_note(self, meat: list[Reading], safe: float, moves: dict[str, ProbeMove]) -> str:
+        """Has the coolest meat probe reached the safe temperature since the pull? `meat`: the trusted readings since then."""
+        peaks, doubt = safe_peaks(meat, moves, safe)
+        if doubt is not None:
+            return (f"NOT SAFE YET: {doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {doubt.t:%H:%M} and may "
+                    f"have moved, so it does not count. Check {safe_spot(self.roast.cut)} with another thermometer and "
+                    f"enter it as {_check_as(doubt)}: it needs {safe:.0f} F.")
         low = min(peaks.values(), default=None)
         if low is None or low < safe:
             seen = "no reading since the pull" if low is None else f"peak so far {low:.0f} F"
@@ -663,10 +701,11 @@ class CookEngine:
         pull = logged_pull or now
         notes: list[str] = []
         _, sear, ready = self.post_pull_times(pull, now)
-        meat = [r for r in self.readings if r.role == ProbeRole.MEAT and r.t >= pull and r.t <= now]
+        trusted, moves = self.probe_moves(now)
+        meat = [r for r in trusted if r.t >= pull]
         safe = safe_temp_f(self.roast.cut)
         if safe is not None:
-            notes.append(self._safe_note(meat, safe))
+            notes.append(self._safe_note(meat, safe, moves))
         if phase == Phase.REST and not planner.has_sear(plan):
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
             notes.append(f"Resting: {max(0, rest_left):.0f} min left, probe left in. Then carve and serve.")
@@ -675,10 +714,19 @@ class CookEngine:
             if plan.rest_uncovered:
                 notes.append("Rest uncovered in a warm spot, probe left in: the peak it reaches is the final "
                              "internal temp. Remove the probe before the sear.")
-            notes.append(f"Resting: {max(0, rest_left):.0f} min left. Heat the oven to {plan.sear_oven_f:.0f} F "
-                         f"during the rest (~{plan.sear_preheat_min:.0f} min), then sear ~{plan.sear_min:.0f} min.")
+            oven, oven_f, target = self.sear_oven(now)
+            if oven == "hot":
+                when = f"when the rest ends at {sear:%H:%M}" if sear > now else "now"
+                todo = f"The oven has reached sear temp (probe now {oven_f:.0f} F): roast in {when}, and sear"
+            else:
+                todo = f"Heat the oven to {target:.0f} F during the rest (~{plan.sear_preheat_min:.0f} min), then sear"
+            notes.append(f"Resting: {max(0, rest_left):.0f} min left. {todo} ~{plan.sear_min:.0f} min.")
         elif phase == Phase.SEAR_PREHEAT:
-            if not self._sear_oven_hot(now):
+            oven, _, target = self.sear_oven(now)
+            if oven == "unknown" and sear <= now:   # as the alert: go by the clock, but look at the oven first
+                notes.append(f"Check that the oven is at {target:.0f} F, then roast in! The rest and the planned "
+                             "preheat are over, and there is no recent oven probe reading.")
+            elif oven != "hot":
                 notes.append("Preheating for the sear.")
             elif sear > now:
                 notes.append(f"Oven is at sear temp: roast in when the rest ends at {sear:%H:%M}.")

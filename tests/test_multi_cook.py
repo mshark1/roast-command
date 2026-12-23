@@ -152,8 +152,11 @@ def test_unknown_or_finished_cook_is_refused_and_changes_nothing(live, how):
               c.get(f"/api/cooks/{gone}/state"), c.post(f"/api/cooks/{gone}/close", headers=H)):
         assert r.status_code == 404 and r.json()["ok"] is False and b in r.json()["cook_ids"]
     assert {x: hub.store.load(x) for x in hub.store.list_cooks()} == disk
+    # the forecast is made again in the background now and then: that is not an effect of a refused command (#191)
+    background = {"now", "prediction", "prediction_history", "schedule"}
     for x, st in states.items():
-        assert {**hub.state(cook_id=x), "now": None} == {**st, "now": None}
+        assert {k: v for k, v in hub.state(cook_id=x).items() if k not in background} == \
+            {k: v for k, v in st.items() if k not in background}
     with c.websocket_connect(f"/ws?cook={gone}") as ws:
         assert ws.receive_json()["type"] == "cooks"
         with pytest.raises(WebSocketDisconnect) as e:
@@ -341,3 +344,89 @@ def test_a_stuck_socket_is_closed_when_sent_away(tmp_path):
         await asyncio.sleep(0.01)
         return ws not in hub.clients
     assert asyncio.run(go()) and closed == [4404]
+
+
+def test_overview_flags_a_cook_with_an_alarm_or_warning_until_it_expires(live):
+    c, hub = live
+    a, b = start(c, RIB), start(c, LOIN)
+    assert [x["attention"] for x in c.get("/api/overview").json()["cooks"]] == [None, None]
+    sl = hub.slots[a]
+    with hub._mx:
+        hub._flag(sl, "info", f"{a}/n1", hub.now())          # information does not flag a cook
+        hub._flag(sl, "warn", f"{a}/n2", hub.now())
+    ov = {x["cook_id"]: x for x in c.get("/api/overview").json()["cooks"]}
+    assert ov[a]["attention"]["level"] == "warn" and ov[a]["attention"]["id"] == f"{a}/n2"
+    assert ov[b]["attention"] is None
+    with hub._mx:
+        hub._flag(sl, "alarm", f"{a}/n3", hub.now())
+    assert c.get("/api/overview").json()["cooks"][0]["attention"]["level"] == "alarm"
+    sl.attention["t"] = hub.now() - hub.ATTENTION_FOR - timedelta(seconds=1)
+    assert c.get("/api/overview").json()["cooks"][0]["attention"] is None
+
+
+def test_a_cook_notice_and_its_attention_flag_share_one_id_and_time(live):
+    c, hub = live
+    a = start(c, RIB)
+    sl = hub.slots[a]
+    hub._cook_notice(sl, "Probe dropped out", "warn")
+    note = hub._notices[-1]
+    assert sl.attention["id"] == note["id"] and sl.attention["t"] == note["t"]
+
+
+def _sear_soon(c, cid, left_s, sear_min):
+    """Mark a cook's phases so that its sear time is up `left_s` seconds from now."""
+    now = datetime.now().astimezone()
+    end = now + timedelta(seconds=left_s)
+    for name, m in (("in", 200), ("pull", 60), ("preheat", 59), ("sear", sear_min)):
+        r = cmd(c, cid, name, t=(end - timedelta(minutes=m)).isoformat()).json()
+        assert r["ok"], r
+
+
+def test_sear_alarm_comes_on_time_for_each_of_two_same_named_roasts(live, monkeypatch):
+    """No readings, and forecasts that never come: the server's tick alone raises them, one per cook."""
+    c, hub = live
+    a, b = start(c, RIB), start(c, {**RIB, "roast": {**RIB["roast"], "weight_lb": 7}, "label": "rib2"})
+    for cid in (a, b):
+        monkeypatch.setattr(hub.find(cid), "predict", lambda now=None: None)
+    with c.websocket_connect("/ws?cook=" + a) as ws:
+        ws.receive_json()
+        for cid in (a, b):
+            _sear_soon(c, cid, 3, hub.find(cid).eng.plan.sear_min)
+        seen = {}
+        while len(seen) < 2:
+            n = wait_for(ws, lambda m: m["type"] == "notice" and "Sear time is up" in m["text"])
+            assert n["level"] == "alarm" and n["cook_id"] not in seen
+            seen[n["cook_id"]] = n["text"]
+            eng = hub.find(n["cook_id"]).eng
+            late = datetime.fromisoformat(n["t"]) - (eng.phase_start(Phase.SEAR) + timedelta(minutes=eng.plan.sear_min))
+            assert timedelta(0) <= late < timedelta(seconds=5)
+    assert seen[a].startswith("9 lb roast: ") and seen[b].startswith("7 lb roast: ")
+
+
+def test_preheat_alert_names_another_roast_that_may_be_in_the_oven(live):
+    c, hub = live
+    a, b = start(c, RIB), start(c, LOIN)
+    assert hub.find(a).kitchen().roasting == ()
+    assert cmd(c, b, "in").json()["ok"]
+    k = hub.find(a).kitchen()
+    assert k.roast == "" and k.roasting == (hub.slots[b].name,)
+    hub.find(a).radio_expected = {"tp07s-1": "ambient"}
+    hub.find(b).radio_expected = {"tp07s-2": "ambient"}
+    assert hub.find(a).kitchen().roasting == ()          # each has its own oven probe
+    hub.find(b).radio_expected = {"tp07s-1": "ambient"}
+    assert len(hub.find(a).kitchen().roasting) == 1
+
+
+def test_a_failing_step_check_is_said_once_and_leaves_the_other_cook(live, monkeypatch):
+    c, hub = live
+    a, b = start(c, RIB), start(c, LOIN)
+
+    def broken(*_a, **_k):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(hub.find(a), "check_steps", broken)
+    got = []
+    hub.find(a).add_listener(lambda ev: got.append(ev["text"]) if ev["type"] == "notice" else None)
+    poll(lambda: got)
+    time.sleep(0.6)      # several ticks
+    assert len([t for t in got if "rest and sear alerts are not working" in t]) == 1
+    assert cmd(c, b, "in").json()["ok"] and poll(lambda: c.get(f"/api/cooks/{b}/state").json()["prediction"])

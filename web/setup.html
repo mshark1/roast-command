@@ -6,14 +6,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roast Command setup</title>
 <link rel="stylesheet" href="css/setup.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/nav.css">
+<script src="js/rail-boot.js"></script>
 </head>
 <body>
 <header>
   <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#338ced" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" fill="#c42a3a"/><circle cx="12" cy="12" r="2" fill="#eef2f6"/></svg>Roast Command</div>
   <span style="color:var(--ink2)" id="hdr">Pre-cook setup</span>
   <span class="sp"></span>
-  <a class="back" id="cooksLink" href="cooks.html" hidden>All cooks →</a>
-  <a class="back" id="backLink" href="./">Command center →</a>
   <span class="chip" id="ctlChip">View only</span>
 </header>
 <main>
@@ -45,7 +46,7 @@
       </div>
       <label>Starting core temp<div class="in"><input id="start" type="number" inputmode="decimal" step="1" min="30" max="80" value="38"><span>°F</span></div><span class="hint" id="probeHint">Probe the center before it goes in</span></label>
       <label data-ribs hidden>Bone<div class="seg" id="bone" role="group" aria-label="Bone in or boneless"><button type="button" data-v="1">Bone-in</button><button type="button" data-v="0">Boneless</button></div></label>
-      <label class="wide">Pull temperature (center)<div class="seg" id="pull" role="group" aria-label="Pull temperature"></div><span class="hint" id="pullHint"></span></label>
+      <div class="wide fld"><span>Pull temperature (center)</span><div class="seg" id="pull" role="group" aria-label="Pull temperature" aria-describedby="pullHint pullWarn"></div><div class="in" id="pullCustom" hidden><input id="pullIn" type="number" inputmode="numeric" step="1" min="90" max="210" aria-label="Custom pull temperature, °F" aria-describedby="pullHint pullWarn"><span>°F</span></div><span class="hint" id="pullHint"></span><span class="girthWarn" id="pullWarn" role="status"></span></div>
       <label>Oven start<div class="seg" id="cold" role="group" aria-label="Oven start"><button type="button" data-v="1">Cold start</button><button type="button" data-v="0">Preheated</button></div><span class="hint">Cold start: roast in a cold oven, then turn it on</span></label>
       <label><span id="ovenLabel">Low oven set point</span><div class="in"><input id="oven" type="number" inputmode="numeric" step="10"><span>°F</span></div><span class="hint" id="ovenHint"></span></label>
       <label>Dinner on the table<div class="in"><input id="dinner" type="time" step="300"></div><span class="hint">Leave blank for no target</span></label>
@@ -99,5 +100,6 @@
   </section>
 </main>
 <script type="module" src="js/setup.js"></script>
+<script type="module">import { mountNav } from "./js/nav.js"; mountNav("start");</script>
 </body>
 </html>

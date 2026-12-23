@@ -7,6 +7,8 @@
 <title>Roast Command</title>
 <link rel="stylesheet" href="css/command.css">
 <link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/nav.css">
+<script src="js/rail-boot.js"></script>
 <link rel="stylesheet" href="css/banners.css">
 <link rel="stylesheet" href="css/plan.css">
 </head>
@@ -20,7 +22,6 @@
     <span class="chip phase"><i></i><span id="phaseChip">--</span><span id="ovenChip"></span></span>
     <div class="clk"><b class="num" id="met">T+ -:--:--</b><span>since in the oven</span></div>
     <div class="clk"><b class="num" id="wall">--</b><span id="date">--</span></div>
-    <a class="tbtn" id="cooksLink" href="cooks.html" title="Every cook running now" hidden>COOKS</a>
     <button class="tbtn" id="fsBtn" title="Full screen">FULL</button>
     <button class="tbtn" id="ctlBtn" data-control hidden>CONTROL</button>
   </header>
@@ -45,16 +46,16 @@
 
   <section class="p roast" aria-label="Roast cutaway">
     <div class="stage">
-      <div class="view" id="view"><svg id="roastSvg" viewBox="70 -24 580 414" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cutaway of the roast colored by simulated internal temperature"></svg></div>
+      <div class="view" id="view"><svg id="roastSvg" style="display:none" viewBox="70 -24 580 414" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cutaway of the roast colored by simulated internal temperature"></svg><div class="load3d" id="load3d" role="status"><i></i>Loading 3D view</div></div>
       <div class="figs num" id="figs" title="Simulated temperature from the surface (left) to the thermal center (right)"></div>
-      <div class="tag3d" id="tag3d">2D STAND-IN · 3D LOADING</div>
+      <div class="tag3d" id="tag3d" hidden></div>
       <div class="legend3d" id="legend3d"></div>
     </div>
   </section>
 
   <div class="lower">
   <section class="p chart" aria-label="Temperature chart">
-    <h2>Temperatures <span class="legend" id="tlegend"></span></h2>
+    <div class="charthead"><h2>Temperatures <span class="legend" id="tlegend"></span></h2><button type="button" class="tbtn" id="bigBtn" aria-label="Larger temperature chart" title="Larger chart of the whole cook (Escape to close)">LARGER</button></div>
     <div class="plot" id="tplot"><svg id="tsvg"></svg><div class="tip" id="tip"></div></div>
   </section>
   <section class="p side2" aria-label="Pull time forecast history">
@@ -97,7 +98,7 @@
   <div class="row" style="margin-top:8px"><input id="ptIn" type="number" step="1" min="100" max="185" placeholder="°F"><button id="ptBtn">Pull temp</button></div>
   <h3>Fix a mistake</h3>
   <small style="display:block;margin-bottom:8px">Undo removes the most recent phase, oven, door or manual-reading entry. Dinner time and pull temp are not undone: set them again.</small>
-  <div class="row"><button class="danger" id="undoBtn">Undo last event / reading</button><a href="setup.html" id="setupLink2" style="color:var(--ink2)">New cook / resume…</a></div>
+  <div class="row"><button class="danger" id="undoBtn">Undo last event / reading</button><a href="setup.html" id="setupLink2" style="color:var(--ink2)">New cook / resume…</a><a href="debrief.html" id="pastLink" style="color:var(--ink2)">Past cooks</a></div>
 </aside>
 
 <div class="modal" id="modal" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="modalQ"><p id="modalQ">Sure?</p><div class="btns"><button class="pri" id="modalOk">Yes</button><button id="modalNo">Cancel</button></div></div></div>

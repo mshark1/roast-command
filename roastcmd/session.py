@@ -19,7 +19,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from .alerts import pull_alerts
+from .alerts import Kitchen, moved_alerts, pull_alerts, step_alerts
 from .engine import STALE_AFTER, CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
@@ -36,6 +36,8 @@ PROBES = {
     "o": ("manual-ambient-1", ProbeRole.AMBIENT), "a": ("manual-ambient-1", ProbeRole.AMBIENT),
 }
 PULL_SAVE_F = 0.5   # a pull temp worked out from a serving temperature is saved again when it has moved this far
+RESUME_STEPS_WITHIN = timedelta(minutes=30)  # a cook step that came due while the app was down is still told this long after
+RESUME_STEPS_WAIT = timedelta(seconds=20)    # and only once the pages have had time to connect again (they retry within 15 s)
 HISTORY_EVERY = timedelta(minutes=5)
 HISTORY_KEYS = ("computed_at", "pull_time", "pull_time_lo", "pull_time_hi", "dinner_ready_time")
 
@@ -93,11 +95,16 @@ class CookSession:
         self.prediction: Prediction | None = None
         self.prediction_history: list[dict[str, Any]] = []
         self.alerts_fired: set[str] = set()  # pull alerts already raised (alerts.pull_alerts)
+        self.steps_fired: dict[str, datetime] = {}  # alerts after the pull, and when raised (alerts.step_alerts)
+        self.kitchen: Callable[[], Kitchen] = Kitchen  # what the other active cooks are doing; the server sets it
+        self._last_alive: datetime | None = None    # when the app last ran this cook, from its logs
+        self._steps_from: datetime | None = None    # no step alerts before this (just after a resume)
         self._restore_history()
         for r in eng.readings:
             self.probe_last[r.probe_id] = r
         self.spikes = SpikeFilter(eng.readings)
         self._saved_pull_f = eng.plan.pull_temp_f
+        self._skip_old_steps()
 
     # ------------------------------------------------------------------ events
     def now(self) -> datetime:
@@ -288,6 +295,8 @@ class CookSession:
                     pass
             self._add_history(vars(p))
             due = pull_alerts(p, self.eng.phase_at(now), self.alerts_fired)
+            if self.eng.phase_at(now) in (Phase.LOW_ROAST, Phase.REST):
+                due += moved_alerts(self.eng.probe_moves(now)[1], self.alerts_fired)
             if self.eng.phase_at(now) == Phase.SETUP:
                 ready = oven_ready_notice(*oven_check(self.eng.plan, self.eng.readings, now), self.alerts_fired)
                 if ready:
@@ -295,7 +304,41 @@ class CookSession:
         self.changed("prediction")
         for level, text in due:
             self.notice(text, level)
+        self.check_steps(now)
         return p
+
+    # ------------------------------------------------------------------ alerts after the pull
+    def check_steps(self, now: datetime | None = None, wait: bool = True) -> None:
+        """Raise the alerts for the steps after the pull that are due (preheat, sear in, sear out, rest over).
+
+        Cheap, and apart from predict(), so that the server can call it on every tick: a sear is a few minutes
+        and a forecast comes every 30 s. Needs no new readings. wait=False skips the check while something
+        else (a slow forecast) holds the cook's lock."""
+        if not self.lock.acquire(blocking=wait):
+            return
+        try:
+            now = now or self.now()
+            if self._steps_from is not None and now < self._steps_from:
+                return
+            due = step_alerts(self.eng, now, self.steps_fired, self.kitchen())
+        finally:
+            self.lock.release()
+        for level, text in due:
+            self.notice(text, level)
+
+    def _skip_old_steps(self) -> None:
+        """For a resumed cook: count the alerts that were due when the app last ran as raised already, so that
+        they are not replayed. One that came due while the app was down was never heard: it is still raised,
+        unless that was so long ago that it is no news."""
+        now = self.now()
+        seen = [t for t in (self._last_alive, *(r.t for r in self.eng.readings), *(e.t for e in self.eng.events))
+                if t is not None and t <= now]
+        if not seen:
+            return
+        step_alerts(self.eng, max(seen), self.steps_fired)
+        if now - max(seen) > RESUME_STEPS_WITHIN:
+            step_alerts(self.eng, now, self.steps_fired)
+        self._steps_from = now + RESUME_STEPS_WAIT
 
     def _save_derived_pull(self, now: datetime) -> None:
         """Keep plan.json's pull temp near the one the engine works out from a serving temperature, and exact
@@ -332,6 +375,7 @@ class CookSession:
                     continue
                 if times["computed_at"] > now:  # e.g. a demo's clock; would block new points until then
                     continue
+                self._last_alive = max(self._last_alive or times["computed_at"], times["computed_at"])
                 self._add_history({**times, "fitted_params": d.get("fitted_params") or {}})
             except (AttributeError, KeyError, TypeError, ValueError):
                 continue

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Commit subjects are 80 characters or fewer (AGENTS.md). Opt in with
+#   python scripts/check.py --install-hooks
+subject=$(head -n 1 "$1")
+case "$subject" in "Merge "*|"Revert "*) exit 0 ;; esac
+if [ "${#subject}" -gt 80 ]; then
+  echo "commit-msg: the subject is ${#subject} characters, the limit is 80:" >&2
+  echo "  $subject" >&2
+  exit 1
+fi

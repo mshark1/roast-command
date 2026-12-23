@@ -26,6 +26,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `site/` | dashboard agent | The public landing page, built into `_site/` by `site/build.py` with the viewer, models and screenshots from elsewhere in the repo |
 | `web/roast3d/`, `web/vendor/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `scenarios/` | scenario agent | Cooking stories, and simulated cooks made from them. Only `run_app.py` may import `roastcmd`. To write a story, follow [WRITING.md](scenarios/WRITING.md); to test the app with one, [PROCESS.md](scenarios/PROCESS.md) |
+| `scripts/` | lead | `check.py`: what CI runs, plus the rules in `AGENTS.md`. Plain Python, so it runs on Windows and macOS |
 | `tests/` | each agent, `tests/test_<area>.py` | pytest |
 
 ## Key interfaces
@@ -62,6 +63,8 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   on the air, or withdrawn once it is quiet (`AutoRelinker(ask_s=)`).
 - Radio readings pass `spikes.SpikeFilter` in `CookSession.ingest_reading`: a jump waits for the probe's next
   reading, so one bad packet never reaches the engine, the log or the pages. `CookStore.load` applies it to old logs.
+  A jump that stays is kept, but `spikes.moved_probes` marks a meat probe that rose faster than meat heats: it does
+  not count as having reached the safe temperature until a hand check (`CookEngine.probe_moves`, also in the debrief).
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`, and `notes.txt` once someone writes a note. Every cook gets logged so it can be replayed in the backtester.
   The raw rtl_433 log is shared by all cooks in `data/radio/rtl433_raw-YYYY-MM-DD.jsonl`; `archive.export_cook(raw=True)`

@@ -3,9 +3,10 @@ import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from '
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
 import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
-import { initAlerts, soundApi } from './alerts.js';
-import { initSettings } from './settings.js';
+import { initAlerts, soundKey, placeKey } from './alerts.js';
+import { mountNav, setHere } from './nav.js';
 import { initBanners } from './banners.js';
+import { steady, axisTemps, meatAxis, gridStep } from './axis.js';
 
 const C = cssVar;
 const V = store.view;
@@ -231,26 +232,35 @@ async function setLook(next) {
   loading = true;
   try { for (let cur = null; cur !== look;) { cur = look; await load3D(cur); } } finally { loading = false; }
 }
+// What the roast view shows: 'load' (a spinner), '2d' or '3d'. The 2D stand-in is only for a 3D view that fails or
+// takes very long: showing it on every load made it flash before the model.
+const SHOW_2D_AFTER_MS = 10000;
+function showView(what, tag = '') {
+  $('load3d').hidden = what !== 'load';
+  $('roastSvg').style.display = what === '2d' ? '' : 'none';
+  $('tag3d').hidden = !tag;
+  $('tag3d').textContent = tag;
+}
 async function load3D(files) {
-  if (viewer) {   // another cook's look: back to the 2D stand-in until the new one is ready
+  if (viewer) {   // another cook's look: the spinner until the new one is ready
     viewer.dispose(); viewer = null; $('view').querySelector('.host3d').remove(); lastProfileKey = '';
-    $('roastSvg').style.display = '';
-    $('tag3d').textContent = '2D STAND-IN · 3D LOADING';
   }
+  showView('load');
+  const slow = setTimeout(() => showView('2d', '2D STAND-IN · 3D LOADING'), SHOW_2D_AFTER_MS);
   const host = document.createElement('div'); host.className = 'host3d';
   try {
     const m = await import('/roast3d/roast3d.js');
     $('view').appendChild(host);
     viewer = await m.createRoastViewer(host, { ...files, twine: 'none', autoInspect: 3, padding: viewPad() });
-    $('roastSvg').style.display = 'none';
-    $('tag3d').textContent = '3D THERMAL CUTAWAY · TAP TO INSPECT';
+    clearTimeout(slow);
+    showView('3d', '3D THERMAL CUTAWAY · TAP TO INSPECT');
     const cs = viewer.colorScale;
     if (cs && cs.stops && cs.stops.length > 1) colorStops = cs.stops.map(s => [s.f, s.color]);
   } catch (e) {
     console.warn('3D viewer unavailable, using the 2D stand-in:', e && e.message);
+    clearTimeout(slow);
     viewer = null; host.remove();
-    $('roastSvg').style.display = '';
-    $('tag3d').textContent = '2D STAND-IN · 3D MODULE OFFLINE';
+    showView('2d', '2D STAND-IN · 3D MODULE OFFLINE');
   }
   renderLegend();
   if (V.state && V.state.cook_id) { lastProfileKey = ''; renderRoast(derive(), true); }
@@ -258,6 +268,8 @@ async function load3D(files) {
 }
 
 // ------------------------------------------------------------------ temperature chart
+// The normal chart fits the meat axis to the last hour and the pull temperature; LARGER shows the whole cook (#127).
+let bigChart = false, axisWas = null;   // axisWas: the axis on screen { key, range }, so that it only moves in steps
 function drawT() {
   if (!V.state || !V.state.cook_id) return;
   const d = derive(), { P, plan, pull, lo, hi, dinner, pt, inAt, now, meat, amb, col } = d;
@@ -266,7 +278,7 @@ function drawT() {
   const fs = Math.max(14, Math.min(W / 55, H / 16));
   // oven air gets a short strip on top (2 ticks); the meat plot gets the rest. Labels sit in the
   // plot (direct labeling), so the right margin only needs room for the end dots.
-  const L = fs * 3.2, Rt = fs * 1.2, top = 4, ovenH = Math.max(fs * 3.4, H * 0.17), gap = fs * .9, bot = fs * 1.8;
+  const L = fs * 3.2, Rt = fs * 1.2, top = 4, ovenH = Math.max(fs * 2.4, H * 0.17), gap = fs * 2.6, bot = fs * 1.8;   // gap: two rows of marker labels
   const tw = (str, k = 1) => str.length * fs * k * .56;   // approx text width
   const allT = Object.values(V.series).flatMap(s => s.length ? [s[0][0]] : []);
   const start = inAt ?? (allT.length ? Math.min(...allT) : now);
@@ -274,8 +286,11 @@ function drawT() {
   const t1 = Math.max(now + 30 * MIN, dinner ?? 0, hi ?? 0, pt.t.done ?? 0, readyTime(d.st) ?? 0) + 25 * MIN;
   const x = v => L + (v - t0) / (t1 - t0) * (W - L - Rt);
   const meatS = meat.map(p => V.series[p.probe_id] || []), ovenS = amb.map(p => V.series[p.probe_id] || []);
-  const mMax = Math.max(130, (plan.pull_temp_f ?? 0) + 5, ...meatS.flatMap(s => s.map(p => p[1] + 5)));
-  const yTop = Math.ceil((mMax + 18) / 10) * 10, yBot = 30;   // headroom above the pull line for two label rows
+  // an hour back from the newest meat reading, so the axis holds still when every probe goes quiet
+  const newest = Math.max(...meatS.map(s => s.length ? s[s.length - 1][0] : -Infinity));
+  const from = Math.max(t0, bigChart ? t0 : newest - 60 * MIN), axisKey = d.st.cook_id + '|' + bigChart;
+  axisWas = { key: axisKey, range: meatAxis(meatS.flatMap(s => axisTemps(s, from)), plan.pull_temp_f, axisWas?.key === axisKey ? axisWas.range : null) };
+  const [yBot, yTop] = axisWas.range;
   const oVals = ovenS.flatMap(s => s.map(p => p[1])).concat([d.st.oven_setpoint_f ?? 250]);
   // strip floor near the cooking range (the cold-oven ramp is clipped at the bottom edge)
   const oLo = Math.min(150, Math.floor(((d.st.oven_setpoint_f ?? 250) - 100) / 50) * 50), oHi = Math.max(300, Math.ceil((Math.max(...oVals) + 10) / 50) * 50);
@@ -283,8 +298,12 @@ function drawT() {
   const mTop = top + ovenH + gap, mH = H - mTop - bot;
   const y = v => mTop + (yTop - v) / (yTop - yBot) * mH;
   const cut = (s) => s.filter(p => p[0] >= t0 && p[0] <= t1);
-  let s = '';
-  for (let v = 40; v < yTop; v += 20) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(v)}" y2="${y(v)}" stroke="${C('--grid')}"/><text x="${L - 6}" y="${y(v) + fs * .35}" text-anchor="end" fill="${C('--ink3')}" font-size="${fs}">${v}°</text>`;
+  const onAxis = v => v >= yBot && v <= yTop;
+  const edgeY = v => y(Math.max(yBot, Math.min(yTop, v)));   // a newest reading that jumped off the axis: its dot waits at the edge
+  // lines that leave the axis stop at its edge
+  let s = `<defs><clipPath id="meatClip"><rect x="${L}" y="${mTop}" width="${W - L}" height="${mH}"/></clipPath></defs>`;
+  const vStep = gridStep(mH / (yTop - yBot), fs * 1.5);
+  for (let v = Math.ceil(yBot / vStep) * vStep; v <= yTop; v += vStep) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(v)}" y2="${y(v)}" stroke="${C('--grid')}"/><text x="${L - 6}" y="${y(v) + fs * .35}" text-anchor="end" fill="${C('--ink3')}" font-size="${fs}">${v}°</text>`;
   for (const v of [oLo, oHi]) s += `<line x1="${L}" x2="${W - Rt}" y1="${yo(v)}" y2="${yo(v)}" stroke="${C('--grid')}"/><text x="${L - 6}" y="${yo(v) + fs * .35}" text-anchor="end" fill="${C('--ink3')}" font-size="${fs * .85}">${Math.round(v)}°</text>`;
   const hh = new Date(t0); hh.setMinutes(0, 0, 0);
   const step = x(7200000) - x(0) < fs * 7 ? 7200000 : 3600000;
@@ -295,23 +314,29 @@ function drawT() {
   ph.forEach(([, a, b], i) => { s += `<rect x="${x(a)}" y="${mTop}" width="${Math.max(0, x(b) - x(a) - 1)}" height="${mH}" fill="#ffffff" opacity="${.025 + i * .02}"/>`; });
   const pT = plan.pull_temp_f;
   // pull-temp label under the line at the left edge (early times: the curves are still low there)
-  if (pT != null) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(pT)}" y2="${y(pT)}" stroke="#c42a3a" stroke-width="2"/><text x="${L + 6}" y="${y(pT) + fs * 1.25}" fill="${C('--ink')}" font-size="${fs}" font-weight="600" class="lb">Pull ${f0(pT)}°F</text>`;
+  // (over the line when the axis ends close below it, late in a rest)
+  const pullY = y(pT) + (mTop + mH - y(pT) < fs * 2.8 ? -fs * .45 : fs * 1.25);
+  if (pT != null) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(pT)}" y2="${y(pT)}" stroke="#c42a3a" stroke-width="2"/><text x="${L + 6}" y="${pullY}" fill="${C('--ink')}" font-size="${fs}" font-weight="600" class="lb">Pull ${f0(pT)}°F</text>`;
   // forecast + pull-time range cone (median curve time-scaled to pull_time_lo / hi)
   const fc = (P.core_forecast || []).map(([t, v]) => [T(t), v]);
   if (d.phase === 'low_roast' && fc.length > 1 && pull != null && lo != null && hi != null && pull > fc[0][0]) {
     const n0 = fc[0][0], sc = k => fc.map(([t, v]) => [n0 + (t - n0) * k, v]);
     const cone = sc((lo - n0) / (pull - n0)).concat(sc((hi - n0) / (pull - n0)).reverse());
-    s += `<path d="${line(cone, x, y)}Z" fill="${C('--ink')}" opacity=".14"/>`;
-    s += `<path d="${line(fc, x, y)}" fill="none" stroke="${C('--ink')}" stroke-width="2" stroke-dasharray="6 5"/>`;
+    s += `<path clip-path="url(#meatClip)" d="${line(cone, x, y)}Z" fill="${C('--ink')}" opacity=".14"/>`;
+    s += `<path clip-path="url(#meatClip)" d="${line(fc, x, y)}" fill="none" stroke="${C('--ink')}" stroke-width="2" stroke-dasharray="6 5"/>`;
     s += `<rect x="${x(lo)}" y="${y(pT) - 5}" width="${Math.max(2, x(hi) - x(lo))}" height="10" rx="3" fill="#c42a3a" opacity=".45"/>`;
   }
   // oven: set-point steps + air trace
   const sps = (d.st.events || []).filter(e => e.oven_setpoint_f != null || ['rest', 'done'].includes(e.phase)).map(e => [T(e.t), e.oven_setpoint_f]);
   sps.forEach(([t, sp], i) => { if (sp == null) return; const e = i + 1 < sps.length ? sps[i + 1][0] : (d.phase === 'low_roast' ? Math.max(now, pull ?? now) : now); s += `<line x1="${x(t)}" x2="${x(Math.min(e, t1))}" y1="${yo(Math.min(oHi, sp))}" y2="${yo(Math.min(oHi, sp))}" stroke="${C('--ink3')}" stroke-dasharray="2 4"/>`; });
   ovenS.forEach(sr => { s += `<path d="${line(cut(sr), x, yo)}" fill="none" stroke="${C('--oven')}" stroke-width="2" stroke-linejoin="round"/>`; });
-  meatS.map((sr, i) => [sr, i]).reverse().forEach(([sr, i]) => { s += `<path d="${line(cut(sr), x, y)}" fill="none" stroke="${col[meat[i].probe_id]}" stroke-width="${i ? 2 : 2.5}" stroke-linejoin="round"/>`; });
+  meatS.map((sr, i) => [sr, i]).reverse().forEach(([sr, i]) => { s += `<path class="meatline" clip-path="url(#meatClip)" d="${line(cut(sr), x, y)}" fill="none" stroke="${col[meat[i].probe_id]}" stroke-width="${i ? 2 : 2.5}" stroke-linejoin="round"/>`; });
+  // the lines start below the axis: say where the rest of them is, if there is room left of where they come in
+  const early = meatS.flatMap(sr => steady(cut(sr))), seen = early.filter(p => onAxis(p[1])).map(p => p[0]), more = 'Earlier: LARGER';
+  const crowded = pT != null && mTop + mH - y(pT) < fs * 1.5;   // the pull line and its label are down there
+  if (!bigChart && !crowded && early.some(p => p[1] < yBot) && x(Math.min(...seen, now)) > L + 12 + tw(more, .85)) s += `<text class="lb" id="earlier" x="${L + 6}" y="${mTop + mH - fs * .5}" fill="${C('--ink3')}" font-size="${fs * .85}">${more}</text>`;
   // now + dinner markers
-  // markers; their labels go in two rows above the pull line, each placed left of its marker
+  // markers; their labels go in two rows above the meat plot, each placed left of its marker
   // (right if there is no room), taking the first row where it doesn't overlap another label
   s += `<line x1="${x(now)}" x2="${x(now)}" y1="${top}" y2="${H - bot}" stroke="${C('--ink')}" stroke-width="1.5"/>`;
   if (dinner != null) s += `<line x1="${x(dinner)}" x2="${x(dinner)}" y1="${top}" y2="${H - bot}" stroke="${C('--warn')}" stroke-width="2"/>`;
@@ -326,13 +351,13 @@ function drawT() {
     for (let r = 0; r < 2 && !placed; r++) for (const [x0, anc, tx] of opts) {
       if (rows[r].some(([a, b]) => x0 < b + 10 && x0 + w > a - 10)) continue;
       rows[r].push([x0, x0 + w]); placed = true;
-      s += `<text class="lb" x="${tx}" y="${mTop + fs * (r ? 2.15 : 1)}" text-anchor="${anc}" fill="${c}" font-size="${fs}" font-weight="600">${esc(txt)}</text>`;
+      s += `<text class="lb" x="${tx}" y="${mTop - gap + fs * (r ? 2.25 : 1.1)}" text-anchor="${anc}" fill="${c}" font-size="${fs}" font-weight="600">${esc(txt)}</text>`;
       break;
     }
   }
-  ph.forEach(([n, a, b]) => { if (x(b) - x(a) > fs * 3) s += `<text x="${(x(a) + x(b)) / 2}" y="${y(45)}" text-anchor="middle" fill="${C('--ink3')}" font-size="${fs * .85}">${n}</text>`; });
+  ph.forEach(([n, a, b]) => { if (x(b) - x(a) > fs * 3) s += `<text x="${(x(a) + x(b)) / 2}" y="${mTop + mH - fs * .5}" text-anchor="middle" fill="${C('--ink3')}" font-size="${fs * .85}">${n}</text>`; });
   // end dots + direct labels
-  meatS.forEach((sr, i) => { const e = sr[sr.length - 1]; if (e) s += `<circle cx="${x(e[0])}" cy="${y(e[1])}" r="5" fill="${col[meat[i].probe_id]}" stroke="${C('--panel')}" stroke-width="2"/>`; });
+  meatS.forEach((sr, i) => { const e = sr[sr.length - 1]; if (e && (onAxis(e[1]) || e[0] >= from)) s += `<circle cx="${x(e[0])}" cy="${edgeY(e[1])}" r="5" fill="${col[meat[i].probe_id]}" stroke="${C('--panel')}" stroke-width="2"/>`; });
   // forecast pull: dot on the pull line (its label is in the band above)
   if (d.phase === 'low_roast' && pull != null && pT != null) {
     s += `<circle cx="${x(pull)}" cy="${y(pT)}" r="6" fill="${C('--ink')}" stroke="${C('--panel')}" stroke-width="2"/>`;
@@ -340,7 +365,7 @@ function drawT() {
   const ov = ovenS[0] && ovenS[0][ovenS[0].length - 1];
   if (ov && x(ov[0]) + 8 + tw('000°', .85) < W) s += `<text x="${x(ov[0]) + 8}" y="${yo(ov[1]) + fs * .35}" fill="${C('--oven')}" font-size="${fs * .85}" font-weight="600">${f0(ov[1])}°</text>`;
   // after the pull: the core's current value at the end of its line
-  if (meatS[0] && meatS[0].length && !(d.phase === 'low_roast' && pull != null)) { const e = meatS[0][meatS[0].length - 1]; s += `<text x="${x(e[0]) + 10}" y="${y(e[1]) - 8}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Core ${f0(e[1])}°</text>`; }
+  if (meatS[0] && meatS[0].length && !(d.phase === 'low_roast' && pull != null)) { const e = meatS[0][meatS[0].length - 1]; s += `<text class="lb" x="${x(e[0]) + 10}" y="${Math.max(mTop + fs * .9, edgeY(e[1]) - 8)}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Core ${f0(e[1])}°</text>`; }
   s += `<g id="xh" visibility="hidden"><line id="xhl" y1="${top}" y2="${H - bot}" stroke="${C('--ink2')}"/></g>`;
   svg.innerHTML = s;
   const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
@@ -361,6 +386,22 @@ function drawT() {
   };
   svg.onpointerleave = () => { $('xh').setAttribute('visibility', 'hidden'); tip.style.display = 'none'; };
 }
+// The larger chart takes the place of the roast and the forecast history. The countdown card, with its alarms, stays as
+// it is, and nothing opens on top of the page, so focus never leaves the button.
+function setBigChart(on) {
+  bigChart = on;
+  document.querySelector('.app').classList.toggle('bigchart', on);
+  $('bigBtn').textContent = on ? 'SMALLER' : 'LARGER';
+  $('bigBtn').setAttribute('aria-label', (on ? 'Smaller' : 'Larger') + ' temperature chart');
+  $('tip').style.display = 'none';
+  drawT(); drawE();
+}
+$('bigBtn').onclick = () => setBigChart(!bigChart);
+// Escape closes what is on top first. On window, to look before the other Escape handlers close theirs.
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !bigChart || document.querySelector('.drawer.open, .modal:not([hidden]), dialog[open], .set-wrap:not([hidden]), .banners:focus-within .banner-more[aria-expanded=true]')) return;
+  setBigChart(false); $('bigBtn').focus();
+}, true);
 
 // ------------------------------------------------------------------ pull ETA convergence
 function drawE() {
@@ -472,11 +513,7 @@ function schedule(full) {
   requestAnimationFrame(() => { pending = false; const f = pendingFull; pendingFull = false; render(f); });
 }
 // "COOKS" link to the overview, when this page follows one of several cooks
-function renderCooksLink() {
-  const n = (V.overview?.cooks || []).length;
-  $('cooksLink').hidden = !(COOK || n > 1);
-  $('cooksLink').textContent = n > 1 ? `COOKS ×${n}` : 'COOKS';
-}
+function renderCooksLink() { /* the menu lists the running cooks; the header link is gone */ }
 function render(full) {
   renderAnn();
   renderCooksLink();
@@ -613,17 +650,23 @@ $('rec').addEventListener('click', e => {
   else if (b.dataset.act === 'in') run('in', { setpoint_f: parseFloat(b.dataset.sp) }, 'Roast in', PH_Q.in);
 });
 $('fsBtn').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); };
-$('setupLink').href = withKey('setup.html'); $('setupLink2').href = withKey('setup.html'); $('cooksLink').href = withKey('cooks.html');
+$('setupLink').href = withKey('setup.html'); $('setupLink2').href = withKey('setup.html'); $('pastLink').href = withKey('debrief.html');
 bindControlVisibility();
 // keep the TV awake
 async function wake() { try { if (navigator.wakeLock && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); } catch (e) { /* not allowed */ } }
 document.addEventListener('visibilitychange', wake); wake();
 
 renderLegend();
-initAlerts(store, { mount: document.querySelector('header.top'), keyClass: 'tbtn' });
-initSettings({ mount: document.querySelector('header.top'), keyClass: 'tbtn', sound: soundApi });
+mountNav('cook:' + COOK);
+initAlerts(store, { keyClass: 'tbtn', askMount: document.querySelector('header.top') });   // sound is switched in the Settings popup; the key shows in full screen, and until the first tap while sound is locked
+// the menu and its Settings are out of reach in full screen (the TV), so the sound key shows in the header there
+document.addEventListener('fullscreenchange', () => {
+  const k = soundKey();
+  if (!k) return;
+  if (document.fullscreenElement) document.querySelector('header.top').append(k); else { k.remove(); placeKey(); }
+});
+store.subscribe(v => { if (v.state?.cook_id) setHere('cook:' + v.state.cook_id); });   // the menu marks this cook
 initBanners(store, { overlay: true });   // over the page top: banners must not push the alarm or the NOT SAFE notes out of the countdown panel
 bindRelinkButtons($('alarm'));
-$('fsBtn').before(document.querySelector('header.top .snd'));
 watchCooks();
 store.start();
