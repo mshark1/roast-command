@@ -103,7 +103,8 @@ def run(roast: Roast, plan, seed: int, rest_min: int = 90) -> Run:
     h_oven = rng.uniform(9, 20) * (2.0 if plan.convection else 1.0)
     oven = plan.low_oven_f + rng.uniform(-10, 10)
     evap0, tau = rng.uniform(50, 300), rng.uniform(1, 4) * 3600
-    h_rest = rng.uniform(8, 13) if plan.rest_uncovered else rng.uniform(4, 8)
+    # uncovered was 8-13; the tri-tips of 2026-12-22 cooled about twice as fast (physics.H_REST_UNCOVERED)
+    h_rest = rng.uniform(15, 25) if plan.rest_uncovered else rng.uniform(4, 8)
     room = rng.uniform(66, 76)
     h_sear = rng.uniform(20, 35)
     per_min = round(60 / DT)
