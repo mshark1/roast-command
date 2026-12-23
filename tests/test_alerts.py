@@ -18,10 +18,10 @@ def pred(left_min, notes=(), at=T0):
 
 
 def run(lefts, phase=Phase.LOW_ROAST):
-    fired, out = set(), []
+    fired, alarms, out = set(), {}, []
     for x in lefts:
         p = pred(*x) if isinstance(x, tuple) else pred(x)
-        out.append(pull_alerts(p, phase, fired))
+        out.append([(level, text) for level, text, _ in pull_alerts(p, phase, fired, alarms, 118.0)])
     return out
 
 
@@ -70,6 +70,87 @@ def test_only_during_the_low_roast(phase):
 
 def test_no_forecast_no_warning():
     assert run([None]) == [[]]
+
+
+def due(m, read=None, est=None, read_min=0.0, pull=160.0, doubt=False):
+    """A prediction at minute m: "PULL NOW" from a reading, or with only an estimate "CHECK NOW"."""
+    reading = read is not None and read >= pull
+    guess = not reading or read_min > 3
+    notes = [f"PULL NOW: coolest meat probe reads {read:.0f} F (target {pull:.0f} F)"
+             + (", but it jumped 40 F at 15:00 and may have moved. Check it." if doubt else ".")] if reading else ["CHECK NOW: x."]
+    p = pred(0, notes, at(m))
+    est = read if est is None else est
+    p.fitted_params["pull_due"] = {"reading": reading, "estimated": guess, "past_f": (est if guess else read) - pull,
+                                   "estimate_f": est, "read_f": read, "read_min": None if read is None else read_min, "since": None}
+    return p
+
+
+class Pull:
+    def __init__(self):
+        self.fired, self.alarms = set(), {}
+
+    def __call__(self, p, pull=160.0, phase=Phase.LOW_ROAST):
+        return [(text, i) for level, text, i in pull_alerts(p, phase, self.fired, self.alarms, pull) if level == "alarm"]
+
+
+@pytest.mark.scenario(173)
+def test_a_missed_pull_alarm_repeats_with_the_reading_now():   # #196
+    go = Pull()
+    got = {m: a[0] for m in range(0, 16) if (a := go(due(m, 161 + m)))}
+    assert list(got) == [0, 5, 10, 15]
+    assert got[15][0].startswith("Pull the roast now. Now 176 F, 16 F past your pull.")
+    assert len({i for _, i in got.values()}) == 1   # one id, so that silencing one silences the rest
+    assert go(due(20, 181), phase=Phase.REST) == []
+
+
+def test_a_silenced_pull_alarm_stays_silent_through_a_wobble_but_not_for_a_new_target():
+    go = Pull()
+    first = go(due(0, 160))[0][1]
+    go.alarms["pull-now"].silenced = True
+    assert not any(go(due(m, 160 + m)) for m in range(1, 30))
+    assert go(pred(1, at=at(30))) == [] and go(due(32, 160)) == []   # the reading fell below the pull and came back
+    go(pred(20, at=at(33)))
+    again = go(due(34, 170, pull=170), pull=170)      # the cook chose a hotter pull, and the roast is there
+    assert len(again) == 1 and again[0][1] != first
+    go.alarms["pull-now"].silenced = True
+    go(pred(20, at=at(35)))                           # well below the pull for a while, then really there
+    assert len(go(due(50, 170, pull=170), pull=170)) == 1
+
+
+def test_a_repeated_alarm_keeps_the_doubt_about_a_probe_that_may_have_moved():
+    go = Pull()
+    go(due(0, 161, doubt=True))
+    text = go(due(5, 165, doubt=True))[0][0]
+    assert text.startswith("Time to pull?") and "may have moved" in text and "before you pull" in text
+
+
+def test_an_old_reading_is_never_called_the_reading_now():
+    """A typed reading at the pull, or a probe that died just after it: repeated less often, and as the last reading."""
+    go = Pull()
+    got = {m: a[0][0] for m in range(0, 21) if (a := go(due(m, 161, est=161 + m, read_min=m)))}
+    assert list(got) == [0, 10, 20]
+    assert "last reading was 161 F, 20 min ago" in got[20] and "estimate it is probably at about 181 F" in got[20]
+    assert "Now " not in got[20]
+
+
+@pytest.mark.scenario(174, 177)
+def test_a_check_is_asked_for_as_an_estimate_and_silencing_it_does_not_silence_the_pull():   # #195
+    go = Pull()
+    got = {m: a[0][0] for m in range(0, 21) if (a := go(due(m, 120, est=125 + m / 2, read_min=5 + m, pull=125)))}
+    assert list(got) == [0, 10, 20]
+    assert got[0].startswith("The roast is probably at about 125 F. Check it now") and "no meat reading for 5 min" in got[0]
+    assert "This is an estimate" in got[0] and "safe" not in got[0].lower()
+    go.alarms["check"].silenced = True
+    assert go(due(40, 120, est=140, read_min=45, pull=125)) == []
+    assert go(due(41, 126, pull=125))[0][0].startswith("Pull the roast now. The coolest meat probe reads 126 F")
+
+
+def test_a_probe_that_comes_and_goes_does_not_ask_for_a_check_each_time():
+    go, asked = Pull(), []
+    for m in range(0, 30):
+        # heard for one minute in every five
+        asked += [m] * len(go(pred(2, at=at(m)) if m % 5 == 0 else due(m, 124, est=125.2, read_min=4, pull=125)))
+    assert asked == [1, 11, 21]
 
 
 # ---------------------------------------------------------------- after the pull (step_alerts)

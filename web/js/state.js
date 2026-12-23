@@ -71,7 +71,8 @@ function handle(msg) {
     case 'readings': addReadings(msg.readings || []); emit('readings'); break;
     case 'cooks': sentAway = true; break;   // the socket closes next; see ws.onclose
     case 'notice':
-      view.notices = view.notices.filter(n => n.id !== msg.id);
+      // a pull alarm that repeats replaces the one before it: its reading is out of date
+      view.notices = view.notices.filter(n => n.id !== msg.id && !(msg.pull_alarm && n.pull_alarm && n.cook_id === msg.cook_id));
       view.notices.push({ ...msg, rx: Date.now(), other: isOther(msg) });
       if (view.notices.length > 40) view.notices.shift();
       emit('notice'); break;

@@ -25,6 +25,10 @@ if TYPE_CHECKING:
     from .engine import CookEngine
 
 PULL_WARN_MIN = (15, 5)  # minutes before the forecast pull
+PULL_REPEAT_MIN = 5      # a missed pull alarm sounds again this often while the readings go on (#196)
+CHECK_REPEAT_MIN = 10    # and an alarm that goes by the model, with no fresh reading, this often (#195)
+SILENCED_REARM_MIN = 5   # a silenced pull alarm stays silenced through a shorter gap: readings wobble around the pull temp
+NEW_PULL_F = 2.0         # unless the pull temp moved this far: the cook chose another one
 REARM_MIN = 10           # a warning fires again if the forecast moves this far past its threshold
 PREHEAT_GRACE_MIN = 2    # after the pull, before saying the preheat is not marked: time to put the roast down
 SEAR_OVEN_BAND_F = 15    # as the engine: this close below the sear temperature counts as there
@@ -36,29 +40,99 @@ def _hm(t: datetime) -> str:
     return t.strftime("%I:%M %p").lstrip("0")
 
 
-def pull_alerts(p: Prediction, phase: Phase, fired: set[str]) -> list[tuple[str, str]]:
-    """(level, text) for each pull alert that is due now. Updates ``fired`` in place.
+@dataclass
+class PullAlarm:
+    """A pull alarm that has sounded, and repeats until the roast is logged as out or the cook silences it."""
+    id: str
+    last: datetime                  # when it last sounded
+    pull_f: float
+    silenced: bool = False
+    gone: datetime | None = None    # its reason went away then
 
-    Only during the low roast. Each alert fires once; the alarm is re-armed whenever PULL NOW goes
-    away, and a warning is re-armed if the forecast later slips well past its threshold, so a stalled
-    roast warns again when it gets close.
+
+def _sound(alarms: dict[str, PullAlarm], kind: str, now: datetime, pull_f: float, every_min: float) -> str | None:
+    """"first" or "again" if this alarm is to sound now, else None. Updates ``alarms`` in place."""
+    a, check = alarms.get(kind), kind == "check"
+    if a is not None and a.gone is not None:
+        # The reason is back. A real pull alarm sounds at once, unless it was silenced a moment ago. A request to check
+        # is the same request if it was only answered by a probe that comes and goes.
+        gap = timedelta(minutes=CHECK_REPEAT_MIN if check else SILENCED_REARM_MIN)
+        same = (a.silenced or check) and now - a.gone < gap and abs(pull_f - a.pull_f) < NEW_PULL_F
+        a.gone = None
+        if not same:
+            a = None
+    if a is None:
+        alarms[kind] = PullAlarm(f"{kind}-{now.isoformat()}", now, pull_f)
+        return "first"
+    if a.silenced or now - a.last < timedelta(minutes=every_min):
+        return None
+    a.last = now
+    return "again"
+
+
+def _still_in(due: dict, pull_f: float, doubt: bool) -> str:
+    """The pull alarm again: with the reading now, or with what is known when the readings have stopped."""
+    if due["estimated"]:
+        guess = (f" By the model's estimate it is probably at about {due['estimate_f']:.0f} F by now."
+                 if due["estimate_f"] > due["read_f"] else "")
+        moved = " That probe may have moved, so use another thermometer." if doubt else ""
+        return (f"Is the roast still in? The last reading was {due['read_f']:.0f} F, {due['read_min']:.0f} min ago, and your pull "
+                f"is {pull_f:.0f} F.{guess}{moved} Check it now, or mark it pulled.")
+    past = round(due["past_f"])
+    now_f = f"Now {due['read_f']:.0f} F, " + (f"{past} F past your pull" if past >= 1 else "at your pull temperature")
+    if doubt:
+        return (f"Time to pull? {now_f}, but the probe may have moved. Check the middle with another thermometer before "
+                "you pull.")
+    return f"Pull the roast now. {now_f}. If it is already out, mark it pulled."
+
+
+def _check_text(due: dict, pull_f: float) -> str:
+    """Asks for a reading. It must never read as one, nor say that the food is safe."""
+    seen = ("there is no meat reading yet" if due["read_min"] is None else
+            f"there has been no meat reading for {due['read_min']:.0f} min")
+    return (f"The roast is probably at about {due['estimate_f']:.0f} F. Check it now with a thermometer and enter the reading. "
+            f"This is an estimate: {seen}. Your pull is {pull_f:.0f} F.")
+
+
+def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, PullAlarm],
+                pull_f: float) -> list[tuple[str, str, str | None]]:
+    """(level, text, alarm id) for each pull alert that is due now. Updates ``fired`` and ``alarms`` in place.
+
+    Only during the low roast. A warning fires once, and again if the forecast later slips well past its
+    threshold, so a stalled roast warns again when it gets close. The two alarms (`_sound`) repeat, each time
+    with the same id, until the roast is out or that id is silenced:
+    "pull-now", from a reading, and "check", when only the model says that the pull is due.
     """
     if phase != Phase.LOW_ROAST:
+        alarms.clear()
         return []
-    out: list[tuple[str, str]] = []
+    out: list[tuple[str, str, str | None]] = []
     pull_now = next((n for n in p.notes if n.startswith("PULL NOW")), None)
-    if pull_now is not None:
-        if "pull-now" not in fired:
-            fired.add("pull-now")
-            fired.update(f"pull-{m}" for m in PULL_WARN_MIN)  # nothing left to warn about
+    due = p.fitted_params.get("pull_due")
+    kind = "pull-now" if pull_now is not None else "check" if due else None
+    for k, a in alarms.items():
+        # PULL NOW went away (a probe that touched the pull temp and fell back, or a cooler probe that
+        # was silent and is heard again): the alarm is armed again, so if it returns it sounds again.
+        if k != kind and a.gone is None:
+            a.gone = p.computed_at
+    if kind is not None:
+        fired.update(f"pull-{m}" for m in PULL_WARN_MIN)  # nothing left to warn about
+        # readings that have stopped, or are typed in, have nothing new to say every few minutes
+        every = CHECK_REPEAT_MIN if due and due["estimated"] else PULL_REPEAT_MIN
+        turn = _sound(alarms, kind, p.computed_at, pull_f, every)
+        if turn is None:
+            return out
+        if kind == "check":
+            text = _check_text(due, pull_f)
+        else:
             why = pull_now.removeprefix("PULL NOW: ").rstrip(".")
-            # a probe that may have moved: its note already says what to check, and to do it before pulling
-            out.append(("alarm", f"Time to pull? The {why}." if "may have moved" in why else
-                        f"Pull the roast now. The {why}. Check it with a thermometer you trust."))
-        return out
-    # PULL NOW went away (a probe that touched the pull temp and fell back, or a cooler probe that
-    # was silent and is heard again): the alarm is armed again, so if it returns it sounds again.
-    fired.discard("pull-now")
+            doubt = "may have moved" in why
+            if turn == "again":
+                text = _still_in(due, pull_f, doubt)
+            else:   # a probe that may have moved: its note already says what to check, and to do it before pulling
+                text = (f"Time to pull? The {why}." if doubt else
+                        f"Pull the roast now. The {why}. Check it with a thermometer you trust.")
+        return [("alarm", text, alarms[kind].id)]
     if p.pull_time is None:
         return out
     left = (p.pull_time - p.computed_at).total_seconds() / 60
@@ -69,7 +143,7 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str]) -> list[tuple[str,
         elif left <= m and key not in fired:
             fired.update(f"pull-{x}" for x in PULL_WARN_MIN if x >= m)  # don't play the 15 after the 5
             out = [("warn", f"About {max(1, round(left))} min to the pull (forecast {_hm(p.pull_time)}). "
-                            "Get ready to take the roast out.")]
+                            "Get ready to take the roast out.", None)]
     return out
 
 

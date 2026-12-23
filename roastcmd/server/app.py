@@ -492,8 +492,9 @@ class Hub:
             if ev["type"] == "readings":
                 sl.readings.extend(ev["readings"])
             elif ev["type"] == "notice":
+                extra = {"pull_alarm": ev["pull_alarm"]} if "pull_alarm" in ev else {}
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
-                                      "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name})
+                                      "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name, **extra})
             else:
                 sl.dirty = True
                 if ev.get("reason") in ("event", "plan", "undo"):
@@ -822,6 +823,8 @@ class Hub:
             return s.set_pull_temp(float(args["temp_f"]))
         if cmd == "undo":
             return s.undo()
+        if cmd == "silence":
+            return s.silence_alarm(str(args["pull_alarm"]))
         raise ValueError(f"unknown command {cmd!r}")
 
     def new_cook(self, body: dict) -> str:

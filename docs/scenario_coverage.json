@@ -60,7 +60,7 @@
    "number": 173,
    "title": "The beep nobody heard",
    "status": "partial",
-   "gaps": "Run through the app ([result](https://github.com/mshark1/roast-command/blob/master/scenarios/results/173-the-beep-nobody-heard.md)): the pull alarm came on time with probes, but once only, and the status stayed \"On track\" while the bird overcooked. With typed readings it never asked for a check. The banner, silence key and an alarm that stays on when every probe goes silent are tested. Vibration is never asserted, audibility on a real phone is manual, and there is no spoken or pushed alert when the page is closed."
+   "gaps": "Run through the app ([result](https://github.com/mshark1/roast-command/blob/master/scenarios/results/173-the-beep-nobody-heard.md)): the pull alarm came on time with probes, and now repeats with the reading until the bird is out or the alarm is silenced (#196). With no reading at all it asks for a check once its own estimate is due (#195), about 25 minutes late in this story. The banner, silence key and an alarm that stays on when every probe goes silent are tested. Vibration is never asserted, audibility on a real phone is manual, and there is no spoken or pushed alert when the page is closed."
   },
   {
    "number": 174,
@@ -84,7 +84,7 @@
    "number": 177,
    "title": "The handoff",
    "status": "partial",
-   "gaps": "Run through the app ([result](https://github.com/mshark1/roast-command/blob/master/scenarios/results/177-the-handoff.md)): it warned that the probe was silent, but once the readings stopped it never raised the pull alarm, and later said \"don't pull early\" with the roast past its target. The silent-probe warning is tested (`test_a_probe_that_goes_quiet_is_warned_about_once`). No handoff steps for a second person."
+   "gaps": "Run through the app ([result](https://github.com/mshark1/roast-command/blob/master/scenarios/results/177-the-handoff.md)): it warned that the probe was silent, and once its estimate reaches the pull it now asks for a check, with an alarm (#195). The silent-probe warning is tested (`test_a_probe_that_goes_quiet_is_warned_about_once`). No handoff steps for a second person."
   },
   {
    "number": 178,

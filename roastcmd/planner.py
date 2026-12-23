@@ -107,12 +107,15 @@ class SetpointOutcome:
 
 def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: datetime | None,
               remaining_min: float, outcome_for: Callable[[float], SetpointOutcome],
-              last_rec_sp: float | None, enough_data: bool, cut: str = "prime_rib") -> Recommendation | None:
+              last_rec_sp: float | None, enough_data: bool, cut: str = "prime_rib",
+              pull_due: bool = False) -> Recommendation | None:
     """Recommend an oven set point (or holding) to hit dinner_time - buffer.
 
     Hysteresis: changes < MIN_CHANGE_F are not recommended, set points are rounded to 5 F,
     and a previously recommended (not yet applied) set point is kept unless the new optimum
     differs from it by >= HYSTERESIS_F.
+
+    ``pull_due``: the model says the roast is already at its pull temp, so nothing may tell the cook to wait (#195).
     """
     target = target_pull_time(plan)
     if target is None or pull_median is None or not enough_data:
@@ -123,6 +126,7 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
                           reason=_diff_text(diff) + ".")
     sear = has_sear(plan)
     catch_up = ("start the sear preheat as soon as you pull and shorten the rest" if sear
+                else "dinner will be a little late; the pull is about due, so go by the thermometer" if pull_due
                 else "dinner will be a little late; don't pull early")
     ahead_tol = tol + 10.0  # finishing early is cheap: the roast can rest/hold longer
     if -tol <= diff <= ahead_tol:

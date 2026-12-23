@@ -212,6 +212,98 @@ def test_alarm_stays_on_when_every_probe_goes_silent():
     assert _notes(eng, 230)[0].startswith("PULL NOW: coolest meat probe reads 119 F")
 
 
+# ---- the pull is due by the model, with no fresh reading (#195), or the roast is well past it (#196)
+
+def _heating(source="rtl_433", every=5, last=180, dinner=None, **plan):
+    """A roast read up to minute `last`, heading for its 118 F pull soon after. Returns (engine, first minute due)."""
+    eng = _engine()
+    eng.plan.dinner_time = dinner
+    for k, v in plan.items():
+        setattr(eng.plan, k, v)
+    _readings(eng, "m1", [(m, 40 + 74 * (m / 180) ** 1.3) for m in range(0, last + 1, every)], source)
+    return eng
+
+
+def _due(eng, minute):
+    p = eng.predict(T0 + timedelta(minutes=minute))
+    return p, p.fitted_params["pull_due"]
+
+
+def _first_due(eng, minutes):
+    return next((m for m in minutes if _due(eng, m)[1]), None)
+
+
+@pytest.mark.scenario(177)
+def test_a_dead_probe_asks_for_a_check_when_the_model_is_due():
+    eng = _heating()
+    m = _first_due(eng, range(181, 240))
+    p, due = _due(eng, m)
+    assert m > 183 and due["reading"] is False and due["estimated"] and due["read_min"] == m - 180
+    assert any(n.startswith("CHECK NOW: no meat reading for") and "estimate" in n for n in p.notes)
+    assert not any("PULL NOW" in n for n in p.notes)
+    assert p.pull_time == p.computed_at and p.recommendation is None
+    later, due2 = _due(eng, m + 30)
+    assert abs(datetime.fromisoformat(due2["since"]) - datetime.fromisoformat(due["since"])) < timedelta(minutes=2)   # stays put
+    assert due2["past_f"] >= 5 and later.status == Status.BEHIND and later.minutes_vs_target is None
+    _readings(eng, "m1", [(m + 31, 112)])          # heard again, and not there yet: no more asking
+    assert _due(eng, m + 31)[1] is None
+
+
+def test_an_ordinary_gap_between_typed_readings_asks_for_nothing():
+    eng = _heating("manual", every=20)
+    assert all(_due(eng, m)[1] is None for m in range(181, 191))   # under 10 min: the cook has just looked
+    eng = _heating("manual", every=20, last=120)                   # an hour without a reading, far from the pull
+    assert all(_due(eng, m)[1] is None for m in range(121, 165, 4))
+
+
+def test_one_fresh_probe_is_enough_and_a_released_one_is_not():
+    eng = _heating()
+    m = _first_due(eng, range(181, 240))
+    _readings(eng, "m2", [(m - 9, 117.8)], "manual")
+    assert _due(eng, m)[1] is None                 # a hand check 9 min ago
+    eng.released["m2"] = T0 + timedelta(minutes=m - 1)
+    assert _due(eng, m)[1]["read_f"] < 117
+
+
+def test_a_check_is_asked_for_with_no_reading_at_all():
+    eng = _engine()
+    p, due = _due(eng, 600)
+    assert due["read_f"] is None and any(n.startswith("CHECK NOW: no meat reading yet") for n in p.notes)
+
+
+def test_a_serving_temperature_plan_asks_for_a_check_too():
+    eng = _heating(serve_temp_f=130.0)
+    m = _first_due(eng, range(181, 260))
+    assert m is not None and _due(eng, m)[1]["estimate_f"] >= eng.plan.pull_temp_f - 0.1
+
+
+@pytest.mark.scenario(173)
+@pytest.mark.parametrize("dinner_h", [None, 4, 9])
+def test_a_roast_well_past_its_pull_is_never_on_track_or_ahead(dinner_h):
+    eng = _heating(dinner=dinner_h and T0 + timedelta(hours=dinner_h))
+    _readings(eng, "m1", [(181, 120)])
+    p, due = _due(eng, 181)
+    assert due["reading"] and not due["estimated"] and due["past_f"] == 2
+    _readings(eng, "m1", [(182, 124)])
+    p, due = _due(eng, 182)
+    assert due["past_f"] == 6 and p.status == Status.BEHIND and p.minutes_vs_target is None
+
+
+def test_the_status_follows_the_estimate_when_the_probe_dies_at_the_pull():
+    eng = _heating()
+    _readings(eng, "m1", [(181, 119)])
+    p, due = _due(eng, 220)
+    assert due["reading"] and due["estimated"] and due["read_f"] == 119 and due["past_f"] > 5
+    assert p.status == Status.BEHIND and p.notes[0].startswith("PULL NOW")
+
+
+@pytest.mark.parametrize("due", [False, True])
+def test_dont_pull_early_is_not_said_once_the_pull_is_due(due):
+    plan = CookPlan(sear_min=0, sear_preheat_min=0, dinner_time=T0)
+    rec = planner.recommend(plan, T0, 275, T0, 0.0, lambda sp: None, None, True, pull_due=due)
+    assert ("don't pull early" in rec.reason) != due
+
+
 def test_phases_after_pull():
     eng = _engine()
     pull = T0 + timedelta(hours=4)

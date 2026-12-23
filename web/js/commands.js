@@ -65,6 +65,9 @@ export function bindRelinkButtons(el) {
     localNotice(j.ok ? 'info' : 'warn', j.message || (j.ok ? 'answered' : 'not answered'));
   });
 }
+// SILENCE on a pull alarm: the server stops repeating it, on every screen. It may be another cook's than this page's.
+export const silenceAlarm = (cookId, pullAlarm) =>
+  post(`/api/cooks/${encodeURIComponent(cookId)}/command`, { cmd: 'silence', args: { pull_alarm: pullAlarm }, t: null });
 export const resumeCook = cookId => post('/api/cook/resume', cookId ? { cook_id: cookId } : {});
 export const closeCook = cookId => post(`/api/cooks/${encodeURIComponent(cookId)}/close`, {});
 // action: 'move' | 'share' | 'remove' (cook_id null with remove: from every cook)

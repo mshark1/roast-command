@@ -614,6 +614,52 @@ def test_two_cooks_due_together_both_keep_their_alarm(browser, site, page_name, 
     page.close()
 
 
+PUSH_PULL_ALARM = """async ([id, alarm, text]) => {
+  const s = await import('/js/state.js'), v = s.store.view, cook = v.state.cook_id;
+  v.notices = v.notices.filter(n => !(n.pull_alarm && n.cook_id === cook));   // as state.js does for a repeat
+  v.notices.push({ id, level: 'alarm', text, pull_alarm: alarm, t: new Date().toISOString(), cook_id: cook, cook_name: 'Rib', rx: Date.now() });
+  s.localNotice('info', 'poke');
+}"""
+
+
+@pytest.mark.scenario(173)
+def test_a_repeated_pull_alarm_comes_back_until_it_is_silenced(browser, site):   # #196
+    page, problems = _open(browser, site, "phone.html", 390, 844)
+    alarm = page.locator(".banner-alarm")
+    page.evaluate(PUSH_PULL_ALARM, ["n1", "pull-now-1", "Now 161 F"])
+    page.wait_for_selector(".banner-alarm")
+    page.evaluate(PUSH_PULL_ALARM, ["n2", "pull-now-1", "Now 167 F"])   # missed: again, with the newer reading
+    assert alarm.locator(".banner-text").all_inner_texts() == ["Now 167 F"]
+    alarm.locator("button", has_text="SILENCE").click()
+    page.evaluate(PUSH_PULL_ALARM, ["n3", "pull-now-1", "Now 173 F"])
+    assert alarm.count() == 0
+    page.reload()                                                      # silenced for a reload and the other pages too
+    page.wait_for_timeout(1000)
+    page.evaluate(PUSH_PULL_ALARM, ["n4", "pull-now-1", "Now 178 F"])
+    assert alarm.count() == 0
+    page.evaluate(PUSH_PULL_ALARM, ["n5", "pull-now-2", "Now 126 F"])   # another alarm is not
+    assert alarm.count() == 1
+    assert not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,status,sub", [("index.html", "#status", "#pullat"), ("phone.html", "#st", "#pa")])
+def test_an_overdue_pull_says_so_and_never_on_track(browser, site, page_name, status, sub):   # #195, #196
+    page, problems = _open(browser, site, page_name, 1280 if page_name == "index.html" else 390, 844)
+    page.evaluate("""async () => {
+      const s = await import('/js/state.js'), P = s.store.view.state.prediction;
+      Object.assign(P, { status: 'behind', minutes_vs_target: null, recommendation: null, notes: ['CHECK NOW: no meat reading for 20 min.'] });
+      P.fitted_params.pull_due = { reading: false, estimated: true, past_f: 7.6, estimate_f: 125.6, read_f: 112, read_min: 20, since: P.computed_at };
+      s.localNotice('info', 'poke');
+    }""")
+    page.wait_for_function("s => document.querySelector(s).textContent.includes('Past the pull by about 8°F')", arg=status)
+    assert "Due since about" in page.inner_text(sub)
+    assert "Pull is due" in page.locator("#countL").text_content()
+    assert "CHECK NOW" in page.inner_text("#alarm")
+    assert not problems, problems
+    page.close()
+
+
 def test_sound_toggle_keeps_keyboard_focus(browser, site):
     page, _ = _open(browser, site, "index.html", 1512, 860)
     page.click(".cog")

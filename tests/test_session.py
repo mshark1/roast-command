@@ -171,6 +171,14 @@ def test_pull_alerts_reach_listeners_once(cook):
     s.predict(at(16))
     alarms = [e for e in got if e["level"] == "alarm"]
     assert len(alarms) == 1 and alarms[0]["text"].startswith("Pull the roast now.")
+    s.ingest_reading(Reading(at(20), "tp08s-1", ProbeRole.MEAT, 124.0, "rtl_433"))
+    s.predict(at(20))
+    alarms = [e for e in got if e["level"] == "alarm"]
+    assert len(alarms) == 2 and alarms[0]["pull_alarm"] == alarms[1]["pull_alarm"]   # missed: again (#196)
+    assert s.silence_alarm("another") == "that alarm is already over"
+    assert s.silence_alarm(alarms[0]["pull_alarm"]) == "alarm silenced"
+    s.predict(at(40))
+    assert len([e for e in got if e["level"] == "alarm"]) == 2
 
 
 @pytest.mark.scenario(177)

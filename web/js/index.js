@@ -1,7 +1,7 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
-import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
 import { initAlerts, soundApi } from './alerts.js';
 import { initSettings } from './settings.js';
@@ -90,7 +90,8 @@ function countTarget(d) {
   const { phase, pt, pull, P, plan } = d;
   switch (phase) {
     case 'setup': return ['Not in the oven yet · est. ' + roastName(plan).toLowerCase(), null, `Pull ~${ampm(pull)} <span>if in now</span>`];
-    case 'low_roast': return ['Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${f0(plan.pull_temp_f)}°F`];
+    case 'low_roast': if (pullDue(P)?.since) return ['Pull is due · check the meat', pull, `Due since about <span class="v">${ampm(T(pullDue(P).since))}</span> <span>at</span> ${f0(plan.pull_temp_f)}°F`];
+      return ['Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${f0(plan.pull_temp_f)}°F`];
     case 'rest': return ['Rest ends in', restEnd(d.st, pt), `Resting ${restStyle(plan)} · ` + (hasSear(plan) ? `heat the oven to ${f0(plan.sear_oven_f)}°F` : d.st.profile?.safe_temp_f ? `check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'then carve and serve') + expectedPeak(d.st, !hasSear(plan))];
     case 'sear_preheat': return ['Roast back in for the sear in', pt.t.sear, `Oven heating to ${f0(plan.sear_oven_f)}°F` + expectedPeak(d.st)];
     case 'sear': return ['Out of the oven in', pt.t.done ?? T(P.dinner_ready_time), `Searing at ${f0(plan.sear_oven_f)}°F · ${f0(plan.sear_min)} min`];
@@ -114,7 +115,7 @@ function renderHero(d) {
   } else { $('bandW').textContent = phase === 'low_roast' || phase === 'setup' ? '--' : 'pulled ' + ampm(d.pt.actual.rest); $('bandbar').innerHTML = ''; $('bandlab').innerHTML = ''; }
   const s = ST[P.status] || ST.insufficient_data;
   const m = P.minutes_vs_target == null ? null : Math.round(Math.abs(P.minutes_vs_target));
-  const word = s[0] + (m != null && P.status !== 'on_track' && P.status !== 'insufficient_data' ? ' ' + m + ' min' : '');
+  const word = pastPull(P) || s[0] + (m != null && P.status !== 'on_track' && P.status !== 'insufficient_data' ? ' ' + m + ' min' : '');
   const el = $('status'); el.style.background = s[2]; el.style.borderColor = s[3];
   el.classList.toggle('dim', !d.st.prediction);
   el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${s[4]}</svg><div><b style="color:${s[1]}">${word}</b><span>Dinner ready ${ampm(readyTime(d.st))} · target ${dinner != null ? ampm(dinner) : 'not set'}</span></div>`;

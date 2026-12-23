@@ -118,6 +118,11 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     it goes once to each active cook holding one of those probes, so a shared air probe's question
     comes twice, once per cook; with no cook holding them it has a null `cook_id`. The text does not name the cook; with several cooks, pages should show
     `cook_name` with it. `id` is unique across cooks.
+    A pull alarm also has `"pull_alarm": str`. A missed one is raised again, as a new notice with a new `id`
+    but the same `pull_alarm`: every 5 min with the reading now, or every 10 min when there is no recent
+    reading (radio over 3 min old, typed in over 10 min for the first request). That goes on until the
+    roast is marked pulled, the reason goes away, or the alarm is silenced (the `silence` command). The newest one
+    replaces the older ones of its cook, whose readings are out of date.
     After a battery change the radio never switches a probe to a new transmitter on its own: it
     asks with an `alarm` notice that also has `"relink": {"model": str, "old_id": str, "new_id": str}`.
     Pages with the control key show **Accept** / **Not mine** on it, which call
@@ -215,12 +220,19 @@ Notes for page builders:
 * `prediction.core_forecast` is `[[iso, temp_f], ...]`. There is no per-point
   uncertainty yet, so draw the cone from `pull_time_lo` and `pull_time_hi` only, and
   label it as the pull-time range.
-* `prediction.notes` are plain strings. A note starting with "PULL NOW" is an alarm. Notes
+* `prediction.notes` are plain strings. A note starting with "PULL NOW" (a meat reading is at the pull
+  temperature) or "CHECK NOW" (only the model says so, and there is no fresh meat reading) is an alarm. Notes
   starting with "NOT SAFE" (poultry or pork below its safe temperature) and ones that mention "off-center",
   "hot" or "cold" are warnings. Pages must always show a "NOT SAFE" note, whatever else they cap.
 * The coolest meat probe decides "PULL NOW", but only among probes heard within 3 minutes of the newest
   meat reading, the same limit as `probes[].stale`, or within 10 minutes
   for a typed-in reading. A note (a warning, with "colder" in it) names a probe left out.
+* `prediction.fitted_params.pull_due` is null until the pull is due in the low roast, then
+  `{"reading": bool, "estimated": bool, "past_f": n, "estimate_f": n, "read_f": n|null, "read_min": n|null, "since": iso|null}`.
+  `reading`: a meat reading says so ("PULL NOW"); false: only the model does ("CHECK NOW"), and `since` is
+  when the model passed the pull temperature. `past_f` is how far past it the meat is, by the model's
+  estimate when `estimated` is true (the last reading, `read_f`, is `read_min` minutes old). Never show an estimate as a
+  reading. `pull_time` is then `computed_at`, so it moves with the clock: show that the pull is due, not a countdown.
 * A meat probe that rises faster than meat heats may have moved (`spikes.moved_probes`, #194). A `warn` notice
   says so once. "PULL NOW" still appears, with what to check. After the pull the note stays "NOT SAFE YET"
   until a typed-in reading from another thermometer: if it agrees with the probe (within 2 F), the probe counts
@@ -244,7 +256,8 @@ Notes for page builders:
   a note says at what temperature advice starts. The exception is a cook that is clearly late: from 20 min in, if
   even `pull_time_lo` misses the target pull by more than the on-track band (10-20 min), it is `behind` and can have a
   `recommendation` (never to lower the oven). It goes back to `insufficient_data` once `pull_time_lo` no longer
-  misses the target, for example after the oven is raised.
+  misses the target, for example after the oven is raised. Once the roast is 5 F or more past its pull temperature
+  (`pull_due.past_f`) and still in, it is `behind` with `minutes_vs_target` null, whatever the dinner time (#196).
 * In the `setup` phase the last note compares the oven probe with the start the plan assumes (`oven.oven_check`). It
   is a warning when a cold-start oven is already hot, or a preheated one is holding away from its set point (and has
   stopped climbing or cooling). A preheated oven whose air has held near the set point for 5 min gets a note that the
@@ -269,6 +282,7 @@ pushed `state` update.
 | `dinner` | `{"time": "2030-01-01T18:30:00-08:00"}` | `dinner 18:30` (pages send ISO with the browser's offset; a bare `"18:30"` is read in the server's timezone) |
 | `pulltemp` | `{"temp_f": n}` | `pulltemp 120` |
 | `undo` | `{}` | `undo` |
+| `silence` | `{"pull_alarm": str}` | none. Stops that alarm from repeating, on every screen. `ok` too when it is already over |
 
 Other endpoints:
 * `POST /api/cook` starts a new cook from `{roast: {...}, plan: {...}, label?, probes?, move?, share?}`,

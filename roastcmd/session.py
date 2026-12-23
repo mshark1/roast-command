@@ -19,7 +19,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from .alerts import Kitchen, moved_alerts, pull_alerts, step_alerts
+from .alerts import Kitchen, PullAlarm, moved_alerts, pull_alerts, step_alerts
 from .engine import STALE_AFTER, CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
@@ -95,6 +95,7 @@ class CookSession:
         self.prediction: Prediction | None = None
         self.prediction_history: list[dict[str, Any]] = []
         self.alerts_fired: set[str] = set()  # pull alerts already raised (alerts.pull_alerts)
+        self.pull_alarms: dict[str, PullAlarm] = {}  # the pull alarms that repeat until silenced
         self.steps_fired: dict[str, datetime] = {}  # alerts after the pull, and when raised (alerts.step_alerts)
         self.kitchen: Callable[[], Kitchen] = Kitchen  # what the other active cooks are doing; the server sets it
         self._last_alive: datetime | None = None    # when the app last ran this cook, from its logs
@@ -251,6 +252,15 @@ class CookSession:
             self._save_plan()
         return f"pull temp {float(f):.0f} F" + (" (no longer planned from a serving temperature)" if cleared else "")
 
+    def silence_alarm(self, alarm: str) -> str:
+        """The cook has heard this pull alarm (its notice's `pull_alarm`): don't repeat it, on any screen."""
+        with self.lock:
+            for a in self.pull_alarms.values():
+                if a.id == alarm:
+                    a.silenced = True
+                    return "alarm silenced"
+        return "that alarm is already over"
+
     def set_rest_min(self, m: float) -> None:
         check_number("rest", m, MINUTES)
         with self.lock:
@@ -294,7 +304,8 @@ class CookSession:
                 except OSError:
                     pass
             self._add_history(vars(p))
-            due = pull_alerts(p, self.eng.phase_at(now), self.alerts_fired)
+            pull_due = pull_alerts(p, self.eng.phase_at(now), self.alerts_fired, self.pull_alarms, self.eng.plan.pull_temp_f)
+            due = []
             if self.eng.phase_at(now) in (Phase.LOW_ROAST, Phase.REST):
                 due += moved_alerts(self.eng.probe_moves(now)[1], self.alerts_fired)
             if self.eng.phase_at(now) == Phase.SETUP:
@@ -302,6 +313,8 @@ class CookSession:
                 if ready:
                     due.append(("warn", ready))
         self.changed("prediction")
+        for level, text, alarm in pull_due:
+            self.notice(text, level, **({"pull_alarm": alarm} if alarm else {}))
         for level, text in due:
             self.notice(text, level)
         self.check_steps(now)
