@@ -1,7 +1,10 @@
 """Ranks and trophies: the rules in roastcmd/awards.py and GET /api/awards."""
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta, timezone
+
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -19,7 +22,7 @@ def cook(i: int, day: str = "2026-12-01", **kw) -> dict:
          "done_on": day, "counted": True, "full_method": True, "why_not": None, "safe_cut": False, "reached_safe": None,
          "error_min": 4.0, "in_window": True, "window_min": 40.0, "pull_after_reached_min": 2.0, "cp25_err": 9.0, "cp75_err": 3.0,
          "dinner_late_min": 3.0, "cold_start": True, "start_hour": 11, "start_on": day, "weight_lb": 8.0, "roast_min": 300.0,
-         "n_probes": 2, "all_probes_safe": False, "notes_len": 0, "complete_record": True}
+         "n_probes": 2, "all_probes_safe": False, "rest_safe_all": None, "notes_len": 0, "complete_record": True}
     f.update(kw)
     return f
 
@@ -71,7 +74,8 @@ def test_accuracy_thresholds():
 
 
 def test_safe_trophy_needs_a_safe_cut_with_the_temperature_confirmed():
-    assert levels(awards.evaluate([cook(1, safe_cut=True, reached_safe=True)], TODAY), "safe-confirmed") == 1
+    assert levels(awards.evaluate([cook(1, safe_cut=True, reached_safe=True, rest_safe_all=True)], TODAY), "safe-confirmed") == 1
+    assert levels(awards.evaluate([cook(1, safe_cut=True, reached_safe=True, rest_safe_all=False)], TODAY), "safe-confirmed") == 0   # a probe that stayed cold
     assert levels(awards.evaluate([cook(1, safe_cut=False)], TODAY), "safe-confirmed") == 0
 
 
@@ -196,17 +200,19 @@ def test_the_edition_that_is_open_today_says_so():
 def test_the_limited_edition_closes_and_is_never_shown_as_a_loss():
     early = season(awards.evaluate([cook(1, "2026-12-01")], TODAY), "founding-table")
     assert early["kind"] == "limited" and early["current"]["state"] == "earned" and len(early["editions"]) == 1
-    late = season(awards.evaluate([cook(1, "2027-07-01")], date(2027, 7, 2)), "founding-table")
-    assert late["current"]["state"] == "closed" and late["editions"] == []
+    kept = season(awards.evaluate([cook(1, "2027-06-30")], date(2027, 7, 2)), "founding-table")
+    assert kept["current"]["state"] == "earned"                          # earned, so it stays on the page
+    gone = awards.evaluate([cook(1, "2027-08-01")], date(2027, 8, 2))
+    assert "founding-table" not in {x["id"] for x in gone["seasonal"]}    # closed and not earned: not listed at all
     assert season(awards.evaluate([], TODAY), "founding-table")["current"]["state"] == "open"
 
 
 def test_a_hidden_trophy_is_veiled_until_it_is_earned():
     r = awards.evaluate([cook(1)], TODAY)
-    veiled = trophy(r, "dawn-watch")
-    assert veiled["name"] == "Hidden trophy" and veiled["progress"] is None and "dawn" not in veiled["rule_text"].lower()
-    r = awards.evaluate([cook(1, start_hour=3)], TODAY)
-    assert trophy(r, "dawn-watch")["name"] == "Dawn Watch" and levels(r, "dawn-watch") == 1
+    veiled = trophy(r, "on-the-minute")
+    assert veiled["name"] == "Hidden trophy" and veiled["progress"] is None and "minute" not in veiled["rule_text"].lower()
+    r = awards.evaluate([cook(1, error_min=1.0)], TODAY)
+    assert trophy(r, "on-the-minute")["name"] == "On the Minute" and levels(r, "on-the-minute") == 1
 
 
 def test_a_hidden_trophy_never_appears_in_closest_to_earning():
@@ -229,8 +235,8 @@ def test_steady_hand_is_the_best_run_and_a_miss_does_not_take_it_back():
     assert len(t["earned"]) == 1 and t["progress"]["have"] == 4
 
 
-def test_back_at_the_grill_counts_a_break_of_30_days():
-    facts = [cook(1, "2026-01-01"), cook(2, "2026-01-31"), cook(3, "2026-02-10"), cook(4, "2026-04-01")]
+def test_back_at_the_grill_counts_a_break_of_60_days():
+    facts = [cook(1, "2026-01-01"), cook(2, "2026-03-02"), cook(3, "2026-03-12"), cook(4, "2026-05-12")]
     assert trophy(awards.evaluate(facts, TODAY), "back-at-the-grill")["progress"]["have"] == 2
 
 
@@ -280,3 +286,187 @@ def test_record_keepers_month_and_four_quarters():
 
 def test_the_limited_editions_dates_read_in_plain_words_on_every_platform():
     assert season(awards.evaluate([], TODAY), "founding-table")["when"] == "January 1, 2026 to June 30, 2027"
+
+
+# ---- review round (#211): the rules that read a cook folder, and the wording of the rules
+
+def test_dual_operations_does_not_count_a_roast_that_went_in_after_the_first_came_out():
+    a = cook(1, "2026-12-01", pull=datetime(2026, 12, 1, 15, 0, tzinfo=timezone.utc))   # out of the oven at 3 pm, done at 5 pm
+    b = cook(2, "2026-12-01", start=datetime(2026, 12, 1, 15, 30, tzinfo=timezone.utc),
+             done=datetime(2026, 12, 1, 20, 0, tzinfo=timezone.utc))
+    assert levels(awards.evaluate([a, b], TODAY), "dual-operations") == 0
+
+
+def test_steady_month_and_record_keepers_month_stay_earned_when_a_later_cook_misses():
+    steady = [cook(i, f"2026-11-0{i}", error_min=3.0) for i in (1, 2, 3)] + [cook(4, "2026-11-09", error_min=40.0),
+                                                                          cook(5, "2026-11-10", error_min=40.0), cook(6, "2026-11-11", error_min=40.0)]
+    r = awards.evaluate(steady, date(2026, 11, 20))
+    s = next(x for x in r["recurring"] if x["id"] == "steady-month")
+    assert s["this_period"]["earned"] is True and s["periods_earned"] == 1
+    keep = [cook(1, "2026-11-01", notes_len=12), cook(2, "2026-11-02", notes_len=12), cook(3, "2026-11-03", notes_len=0)]
+    k = next(x for x in awards.evaluate(keep, date(2026, 11, 20))["recurring"] if x["id"] == "record-keepers-month")
+    assert k["this_period"]["earned"] is True
+
+
+def test_a_holiday_dinner_done_before_3_am_belongs_to_the_evening_before():
+    late = cook(1, "2026-12-26", done=datetime(2026, 12, 26, 1, 30, tzinfo=timezone.utc))
+    assert [e["label"] for e in season(awards.evaluate([late], TODAY), "christmas-table")["editions"]] == ["2026"]
+    after = cook(2, "2026-12-26", done=datetime(2026, 12, 26, 3, 30, tzinfo=timezone.utc))
+    assert season(awards.evaluate([after], TODAY), "christmas-table")["editions"] == []
+
+
+def test_dawn_watch_is_gone():
+    assert "dawn-watch" not in {t.id for t in awards.TROPHIES}     # it rewarded cooking through the night
+
+
+# A real cook folder, built the way the debrief tests build one, so the rules that read it are run for real.
+
+from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast   # noqa: E402
+from roastcmd.profiles import plan_for   # noqa: E402
+
+T0 = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
+
+
+def _at(m):
+    return T0 + timedelta(minutes=m)
+
+
+def save_cook(store, profile="prime-rib-cold-start", cut="prime_rib", pull_m=200, rest_m=40, probes=(("tp08s-1", 118.0, 126.0),), source="rtl_433",
+              plan_changes=None, extra_readings=(), pull_temp=None, dropped=()):
+    """probes: (id, temperature at the pull, highest in the rest). The pull is at minute `pull_m`, done `rest_m` after it."""
+    plan = plan_for(profile, **(plan_changes or {}))
+    cid = store.create(Roast(9, 9, 19, ribs=4, cut=cut), plan, T0, "t")
+    for m, ph, sp in ((0, Phase.LOW_ROAST, 250), (pull_m, Phase.REST, None), (pull_m + rest_m, Phase.DONE, None)):
+        store.append_event(cid, PhaseEvent(_at(m), ph, sp, ""))
+    target = plan.pull_temp_f if pull_temp is None else pull_temp
+    for pid, at_pull, peak in probes:
+        for m in range(0, pull_m - 4, 5):                                   # a steady rise to the pull
+            store.append_reading(cid, Reading(_at(m), pid, ProbeRole.MEAT, 60.0 + (at_pull - 60.0) * m / pull_m, source))
+        if pid in dropped:                                                   # this probe's signal was lost before the pull
+            continue
+        store.append_reading(cid, Reading(_at(pull_m - 1), pid, ProbeRole.MEAT, max(at_pull, target), source))
+        for k, m in enumerate(range(pull_m + 5, pull_m + rest_m, 5)):        # then up to its peak in the rest
+            store.append_reading(cid, Reading(_at(m), pid, ProbeRole.MEAT, min(peak, at_pull + (k + 1) * 3.0), source))
+        if peak > at_pull:
+            store.append_reading(cid, Reading(_at(pull_m + rest_m - 2), pid, ProbeRole.MEAT, peak, source))
+    for r in extra_readings:
+        store.append_reading(cid, r)
+    return cid
+
+
+@pytest.fixture
+def store(tmp_path):
+    return CookStore(tmp_path / "cooks")
+
+
+def _f(store, cid, **kw):
+    awards._cache.clear()
+    return awards.facts_for(store, cid, **kw)
+
+
+def test_a_plain_prime_rib_cook_is_counted_and_full_method(store):
+    f = _f(store, save_cook(store))
+    assert f["counted"] and f["full_method"], f["why_not"]
+
+
+def test_a_cook_with_no_rest_planned_or_held_is_not_full_method(store):
+    f = _f(store, save_cook(store, plan_changes={"rest_min": 0.0}, rest_m=0))
+    assert f["counted"] and not f["full_method"]            # the rest the profile asks for was not held, whatever the plan said
+
+
+def test_a_rest_shorter_than_the_profiles_is_not_full_method_even_if_planned_short(store):
+    f = _f(store, save_cook(store, plan_changes={"rest_min": 10.0}, rest_m=10))
+    assert f["counted"] and not f["full_method"]
+
+
+def test_pork_pulled_at_146_with_no_rest_earns_no_safe_trophy(store):
+    cid = save_cook(store, profile="pork-loin", cut="pork_loin", probes=(("tp08s-1", 146.0, 148.0),), rest_m=1, plan_changes={"rest_min": 0.0},
+                    pull_temp=140.0)
+    f = _f(store, cid)
+    assert not f["full_method"]
+    r = awards.evaluate([f], TODAY)
+    assert levels(r, "safe-confirmed") == 0 and levels(r, "full-rest") == 0
+
+
+def test_two_probes_where_the_colder_one_never_got_safe_is_not_counted(store):
+    cid = save_cook(store, profile="roast-chicken", cut="chicken", pull_m=120, rest_m=30,
+                    probes=(("tp08s-1", 160.0, 168.0), ("tp08s-2", 120.0, 127.0)))
+    f = _f(store, cid)
+    assert not f["counted"] and "every probe" in f["why_not"]
+
+
+def test_a_probe_that_dropped_out_cold_is_not_ignored_because_the_other_was_fine(store, monkeypatch):
+    """The debrief's own check can come out True when the cold probe's readings were set aside as untrusted (#211 review),
+    so the rule looks at every probe itself."""
+    real = awards.debrief.debrief
+
+    def lenient(st, cid):
+        d = real(st, cid)
+        d["temps"]["reached_safe"] = True
+        return d
+    monkeypatch.setattr(awards.debrief, "debrief", lenient)
+    cid = save_cook(store, profile="roast-chicken", cut="chicken", pull_m=120, rest_m=30, dropped=("tp08s-2",),
+                    probes=(("tp08s-1", 160.0, 168.0), ("tp08s-2", 120.0, 127.0)))
+    f = _f(store, cid)
+    assert f["rest_safe_all"] is False and not f["counted"]
+
+
+def test_every_probe_safe_in_the_rest_is_counted(store):
+    cid = save_cook(store, profile="roast-chicken", cut="chicken", pull_m=120, rest_m=30,
+                    probes=(("tp08s-1", 160.0, 168.0), ("tp08s-2", 160.0, 166.0)))
+    f = _f(store, cid)
+    assert f["counted"] and f["rest_safe_all"] is True, f["why_not"]
+
+
+def test_a_roast_left_in_long_after_the_pull_temperature_is_not_full_method(store):
+    held = Reading(_at(150), "tp08s-1", ProbeRole.MEAT, 119.0, "rtl_433")      # at the pull temperature from minute 150; pulled at 200
+    f = _f(store, save_cook(store, extra_readings=[held]))
+    assert f["counted"] and f["pull_after_reached_min"] > awards.LATE_PULL_MIN and not f["full_method"]
+
+
+def test_a_pull_temperature_the_profile_does_not_offer_is_not_full_method(store):
+    f = _f(store, save_cook(store, plan_changes={"pull_temp_f": 109.0}, pull_temp=109.0, probes=(("tp08s-1", 109.0, 120.0),)))
+    assert f["counted"] and not f["full_method"]
+
+
+def test_a_cook_under_30_minutes_from_roast_in_to_pull_is_not_counted(store):
+    assert "30 minutes" in (_f(store, save_cook(store, pull_m=20, rest_m=5))["why_not"] or "")
+
+
+def test_a_pull_worked_out_from_a_serving_temperature_is_accepted():
+    prof = next(p for p in awards.profiles.PROFILES if p.id == "pork-loin")
+    assert awards._pull_temp_allowed({"serve_temp_f": 150.0, "pull_temp_f": 136.0}, prof) is True
+    assert awards._pull_temp_allowed({"serve_temp_f": None, "pull_temp_f": 136.0}, prof) is False
+    assert awards._pull_temp_allowed({"serve_temp_f": None, "pull_temp_f": 140.0}, prof) is True
+
+
+def test_every_profile_defaults_to_a_pull_temperature_it_offers():
+    for p in awards.profiles.PROFILES:
+        assert any(abs(p.pull_temp_f - o) < 0.5 for o, _ in p.pull_options), p.id
+
+
+def test_a_cook_that_is_only_simulated_is_not_counted_even_with_a_torn_or_typed_line(store):
+    cid = save_cook(store, source="sim")
+    with open(store.path(cid) / "readings.jsonl", "a", encoding="utf-8") as fh:
+        fh.write('{"t": "2026-03-01T15:00:00+00:00", "probe_id": "tp08s-1", "role": "meat", "te')     # torn
+        fh.write("\n" + json.dumps({"t": _at(150).isoformat(), "probe_id": "tp08s-1", "role": "meat", "temp_f": 100.0, "source": "manual"}) + "\n")
+    assert "Simulated" in (_f(store, cid)["why_not"] or "")
+    assert _f(store, cid, allow_sim=True)["counted"]
+
+
+def test_an_imported_cook_is_not_counted(store):
+    cid = save_cook(store)
+    (store.path(cid) / "imported.json").write_text("{}", encoding="utf-8")
+    assert "Imported" in (_f(store, cid)["why_not"] or "")
+
+
+def test_a_new_note_or_a_corrected_reading_shows_without_a_restart(store):
+    cid = save_cook(store)
+    awards._cache.clear()
+    assert awards.facts_for(store, cid)["notes_len"] == 0
+    (store.path(cid) / "notes.txt").write_text("a careful note about this roast", encoding="utf-8")
+    assert awards.facts_for(store, cid)["notes_len"] > 10                         # the cache is not cleared: the stamp changed
+    before = awards.facts_for(store, cid)
+    assert awards.facts_for(store, cid) is before                                  # unchanged files: the same facts
+    store.append_reading(cid, Reading(_at(205), "tp08s-1", ProbeRole.MEAT, 140.0, "manual"))
+    assert awards.facts_for(store, cid) is not before                              # the readings file changed

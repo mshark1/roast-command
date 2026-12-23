@@ -3,10 +3,12 @@
 The rules, and why:
 
 * A cook **counts** only if it is finished, real (not simulated, not imported from another kitchen), at least
-  30 minutes from roast in to pull, and, for a cut with a safe temperature, the safe check passed. A cook whose
-  safe check is in doubt earns nothing, not even a count.
-* A **full-method** cook is a counted cook that also pulled at the pull temperature (not before it), held the
-  planned rest, and used a pull temperature the profile offers. Accuracy and discipline trophies need one, so
+  30 minutes from roast in to pull, and, for a cut with a safe temperature, the safe check passed on every meat
+  probe used. A cook whose safe check is in doubt earns nothing, not even a count.
+* A **full-method** cook is a counted cook that also pulled at the pull temperature (not before it, and not
+  more than 15 minutes after it), held the whole rest, and used a pull temperature the profile offers (or one
+  worked out from a serving temperature). The rest it must hold is the larger of the cook's own plan and the
+  profile's, at least 3 minutes for pork, and at most 2 hours. Accuracy and discipline trophies need one, so
   pulling early, cutting the rest short or lowering the pull temperature can never earn anything.
 * Rewards are about accuracy and completion, never speed, a longer or lower-oven cook, or a streak of days.
   Early and late count the same for a forecast. A trophy compares you with your own past, never another kitchen.
@@ -18,6 +20,7 @@ The rules, and why:
 """
 from __future__ import annotations
 
+import json
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -27,7 +30,7 @@ from typing import Any
 from . import archive, debrief, profiles
 from .store import CookStore
 
-RULES_VERSION = 2
+RULES_VERSION = 3
 MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
 FORECAST_WITHIN_MIN = 10.0
 PROMPT_PULL_MIN = 5.0
@@ -35,7 +38,11 @@ MAX_WINDOW_MIN = 60.0      # an 80% window wider than this earns nothing: a vagu
 REST_SLACK_MIN = 2.0       # button timing
 NOTE_MIN_CHARS = 10
 HEAVY_LB = 10.0
-RETURN_GAP_DAYS = 30
+RETURN_GAP_DAYS = 60
+LATE_PULL_MIN = 15.0       # left in longer than this after the pull temperature was reached is not the method
+REST_CAP_MIN = 120.0       # the rest asked for is never more than this
+PORK_MIN_REST_MIN = 3.0    # the USDA rest for pork
+HOLIDAY_DAY_STARTS = 3     # hour: a dinner done before it counts as the day before for a holiday
 BEST_AFTER = 5             # a personal best needs this many earlier scored cooks to beat
 
 # (id, name, cooks needed, kind of mark, how many marks). Bars for the first four, diamonds for the last three.
@@ -158,13 +165,20 @@ def _best_run(cooks: list[Facts]) -> list[str]:
     return best
 
 
+def _out_of_oven(f: Facts):
+    """When the roast came out: the pull, else the end of the cook."""
+    return f.get("pull") or f["done"]
+
+
 def _overlaps(cooks: list[Facts]) -> list[str]:
-    out, latest_done = [], None
+    """A cook whose roast went in while an earlier counted cook's was still in the oven (before its pull)."""
+    out, latest_out = [], None
     for f in cooks:
-        if latest_done is not None and f["start"] is not None and f["start"] < latest_done:
+        if latest_out is not None and f["start"] is not None and f["start"] < latest_out:
             out.append(f["id"])
-        if f["done"] is not None and (latest_done is None or f["done"] > latest_done):
-            latest_done = f["done"]
+        t = _out_of_oven(f)
+        if t is not None and (latest_out is None or t > latest_out):
+            latest_out = t
     return out
 
 
@@ -192,7 +206,7 @@ TROPHIES: tuple[Trophy, ...] = (
     Trophy("months-aboard", "Months Aboard", "service", "Counted cooks in 3, 6 and 12 different calendar months. They need not be in a row.",
            (3, 6, 12), _months, unit="months"),
     Trophy("back-at-the-grill", "Back at the Grill", "service",
-           "A counted cook after 30 days or more away. Welcome back; nothing is lost by a break.", (1, 3), _returns, unit="returns"),
+           "A counted cook after 60 days or more away. Welcome back; nothing is lost by a break.", (1, 3), _returns, unit="returns"),
     # accuracy: the forecast and the pull agree (full method)
     Trophy("forecast-commendation", "Forecast Accuracy Commendation", "accuracy",
            "The forecast at the halfway point was within 10 minutes of the real pull.", (1, 5, 15),
@@ -237,17 +251,16 @@ TROPHIES: tuple[Trophy, ...] = (
            per_cook(lambda f: _full(f) and (f["weight_lb"] or 0) >= HEAVY_LB)),
     Trophy("dual-operations", "Dual Operations", "craft", "A counted cook that overlapped another counted cook in the oven.",
            (1, 5), _overlaps, unit="overlaps"),
-    Trophy("dawn-watch", "Dawn Watch", "craft", "A full-method cook whose roast went in between midnight and 5 am.", (1,),
-           per_cook(lambda f: _full(f) and f["start_hour"] is not None and f["start_hour"] < 5), hidden=True),
     Trophy("full-muster", "Full Muster", "craft", "A full-method cook of every cut the app plans.", (1,), _full_muster, unit="sets", hidden=True),
     # discipline: the safe way
     Trophy("safe-confirmed", "Safe Temperature Confirmed", "discipline",
-           "A chicken or pork cook where the safe temperature was read at the pull and in the rest.", (1, 5, 15),
-           per_cook(lambda f: _full(f) and f["safe_cut"] and f["reached_safe"] is True)),
+           "A chicken or pork cook where every meat probe read the safe temperature or more during the rest.", (1, 5, 15),
+           per_cook(lambda f: _full(f) and f["safe_cut"] and f["reached_safe"] is True and f["rest_safe_all"] is True)),
     Trophy("every-probe-confirmed", "Every Probe Confirmed", "discipline",
            "A chicken or pork cook with two or more probes, every one at or above the safe temperature.", (1, 5),
            per_cook(lambda f: _full(f) and f["n_probes"] >= 2 and f["all_probes_safe"])),
-    Trophy("full-rest", "Full Rest", "discipline", "Held the whole planned rest.", (1, 5, 15), per_cook(_full)),
+    Trophy("full-rest", "Full Rest", "discipline",
+           "Held the whole rest the cut calls for: your plan or the profile's, whichever is longer, up to 2 hours.", (1, 5, 15), per_cook(_full)),
 )
 
 _TROPHY_IDS = {t.id: t for t in TROPHIES}
@@ -268,10 +281,10 @@ def _quarters(cooks: list[Facts]) -> int:
 
 RECURRING: tuple[Recurring, ...] = (
     Recurring("steady-month", "Steady Month", "month",
-              "In one calendar month: at least 3 full-method cooks, and more than half of them forecast within 10 minutes.",
+              "In one calendar month: at least 3 full-method cooks, and more than half of them forecast within 10 minutes. Kept once earned, even if a later cook that month misses.",
               _steady, need_text=lambda cooks: f"{sum(_full(c) for c in cooks)} of 3 full-method cooks so far this month", group="accuracy"),
     Recurring("record-keepers-month", "Record Keeper's Month", "month",
-              "In one calendar month: at least 2 counted cooks, each with a note of 10 or more characters.",
+              "In one calendar month: at least 2 counted cooks, each with a note of 10 or more characters. Kept once earned.",
               lambda cooks: int(len(cooks) >= 2 and all(c["notes_len"] >= NOTE_MIN_CHARS for c in cooks)),
               need_text=lambda cooks: f"{sum(c['notes_len'] >= NOTE_MIN_CHARS for c in cooks)} of {max(2, len(cooks))} cooks with a note",
               group="completion"),
@@ -347,11 +360,27 @@ _lock = threading.Lock()
 
 
 def _only_sim(folder) -> bool:
+    """True when the cook's readings are the simulator's. A torn line is ignored, and a number typed by hand into a
+    simulated cook does not make it real; a cook with nothing but typed readings is a real one."""
+    sim = real = manual = False
     try:
-        with open(folder / "readings.jsonl", encoding="utf-8") as fh:
-            return not any('"source": "sim"' not in line and line.strip() for line in fh)
+        with open(folder / "readings.jsonl", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    src = json.loads(line).get("source")
+                except (ValueError, AttributeError):
+                    continue
+                if src == "sim":
+                    sim = True
+                elif src == "manual":
+                    manual = True
+                else:
+                    real = True
     except OSError:
         return True
+    if real:
+        return False
+    return sim or not manual      # nothing readable at all counts as simulated: there is nothing to count
 
 
 def _mins(a: datetime | None, b: datetime | None) -> float | None:
@@ -362,7 +391,7 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
     d = debrief.debrief(store, cid)
     folder = store.path(cid)
     start, pull, done = d.get("start"), d["pull"].get("t"), d["dinner"].get("t")
-    f: dict[str, Any] = {"id": cid, "label": d.get("label"), "cut": d["roast"].get("cut"), "start": start, "done": done,
+    f: dict[str, Any] = {"id": cid, "label": d.get("label"), "cut": d["roast"].get("cut"), "start": start, "done": done, "pull": pull,
                          "done_on": done.date().isoformat() if done else None,
                          "counted": False, "full_method": False, "why_not": None}
     temps, safe_f = d["temps"], d["temps"].get("safe_temp_f")
@@ -386,6 +415,9 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
     f["n_probes"] = len(probes)
     f["all_probes_safe"] = bool(safe_f is not None and probes and all(
         p.get("at_pull_f") is not None and p.get("peak_f") is not None and p["peak_f"] >= safe_f for p in probes))
+    # every meat probe that was used must have read the safe temperature in the rest: one that dropped out colder does not
+    # get to be ignored because the other one was fine
+    f["rest_safe_all"] = bool(safe_f is not None and probes and all(p.get("peak_f") is not None and p["peak_f"] >= safe_f for p in probes))
     f["complete_record"] = bool(f["error_min"] is not None and probes and all(
         p.get("at_pull_f") is not None and p.get("peak_f") is not None for p in probes) and (d["oven"].get("periods") or []))
     why = None
@@ -397,25 +429,58 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
         why = "Simulated readings only."
     elif (_mins(start, pull) or 0) < MIN_PULL_MIN:
         why = "Under 30 minutes from roast in to pull."
-    elif safe_f is not None and temps.get("reached_safe") is not True:
-        why = "The safe temperature was not confirmed. This cook earns nothing."
+    elif safe_f is not None and (temps.get("reached_safe") is not True or not f["rest_safe_all"]):
+        why = "The safe temperature was not confirmed on every probe. This cook earns nothing."
     f["why_not"] = why
     f["counted"] = why is None
     if f["counted"]:
-        reached, rest, planned = d["pull"].get("reached"), d["rest"].get("minutes"), d["rest"].get("planned_min")
+        reached, rest = d["pull"].get("reached"), d["rest"].get("minutes")
         prof = next((p for p in profiles.PROFILES if p.id == d["plan"].get("profile")), None)
-        low = min((t for t, _ in prof.pull_options), default=None) if prof else None
         f["full_method"] = bool(
             reached is not None and pull is not None and reached <= pull
-            and rest is not None and planned is not None and rest >= planned - REST_SLACK_MIN
-            and (low is None or d["plan"].get("pull_temp_f") is None or d["plan"]["pull_temp_f"] >= low))
+            and (pull - reached).total_seconds() / 60.0 <= LATE_PULL_MIN
+            and rest is not None and rest >= _rest_needed(d, prof) - REST_SLACK_MIN
+            and _pull_temp_allowed(d["plan"], prof))
     return f
+
+
+def _rest_needed(d: dict, prof) -> float:
+    """The rest a cook must hold: the longer of its own plan and its profile's (so planning no rest earns nothing),
+    at least 3 minutes for pork, and never more than 2 hours."""
+    asked = [x for x in (d["rest"].get("planned_min"), prof.rest_min if prof else None) if x is not None]
+    need = max(asked, default=REST_CAP_MIN)           # no plan and no profile: nothing to compare with, so nothing is enough
+    if str(d["roast"].get("cut") or "").startswith("pork"):
+        need = max(need, PORK_MIN_REST_MIN)
+    return min(need, REST_CAP_MIN)
+
+
+def _pull_temp_allowed(plan: dict, prof) -> bool:
+    """A pull temperature the profile offers. With a serving temperature the engine works the pull out, and it can be
+    lower than any listed option, so that is accepted (the safe check still has to pass)."""
+    if prof is None:
+        return False
+    if plan.get("serve_temp_f") is not None:
+        return True
+    t = plan.get("pull_temp_f")
+    return t is not None and any(abs(t - o) < 0.5 for o, _ in prof.pull_options)
+
+
+def _stamp(folder) -> tuple[Any, ...]:
+    """What the facts are built from: every file that can change them, by modification time and size."""
+    key: list[Any] = []
+    for name in ("roast.json", "plan.json", "events.jsonl", "predictions.jsonl", "readings.jsonl", "notes.txt", archive.IMPORTED):
+        try:
+            st = (folder / name).stat()
+            key.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            key.append(None)
+    return tuple(key)
 
 
 def facts_for(store: CookStore, cid: str, allow_sim: bool = False) -> dict:
     """One small dict per cook, cached until its files change."""
     key = (str(store.root.resolve()), cid, allow_sim)
-    stamp = debrief._list_key(store.path(cid))
+    stamp = _stamp(store.path(cid))
     with _lock:
         hit = _cache.get(key)
     if hit is not None and hit[0] == stamp:
@@ -438,6 +503,13 @@ def all_facts(store: CookStore, allow_sim: bool = False) -> list[dict]:
 
 
 # ------------------------------------------------------------------ evaluation (pure)
+
+def _holiday_day(f: Facts) -> date:
+    """The day a dinner belongs to for a holiday: one finished before 3 am belongs to the evening before."""
+    d = date.fromisoformat(f["done_on"])
+    done = f.get("done")
+    return d - timedelta(days=1) if done is not None and done.hour < HOLIDAY_DAY_STARTS else d
+
 
 def _long_date(d: date) -> str:
     """"June 30, 2027". Built by hand: strftime's "%-d" is not available on Windows."""
@@ -502,7 +574,7 @@ def evaluate(facts: list[Facts], today: date) -> dict:
                                     "earned_on": f["done_on"], "cook_id": f["id"]})
         key = now_key[r.period]
         cur = groups.get(key, [])
-        have = r.reached(cur)
+        have = max((r.reached(cur[:i]) for i in range(1, len(cur) + 1)), default=0)   # once reached, kept
         recurring.append({"id": r.id, "name": r.name, "group": r.group,
                           "period": {"kind": r.period, "key": key, "label": _period_label(r.period, key)},
                           "rule_text": r.rule, "top": r.top,
@@ -514,7 +586,7 @@ def evaluate(facts: list[Facts], today: date) -> dict:
     for s in SEASONAL:
         won: dict[int, Facts] = {}
         for f in counted:
-            d = date.fromisoformat(f["done_on"])
+            d = _holiday_day(f)
             for y in (d.year, d.year + 1):
                 lo, hi = s.window(y)
                 if lo <= d <= hi:
@@ -533,6 +605,8 @@ def evaluate(facts: list[Facts], today: date) -> dict:
     for lim in LIMITED:
         hit = next((f for f in counted if lim.opens <= date.fromisoformat(f["done_on"]) <= lim.closes), None)
         state = ("earned" if hit else "closed" if today > lim.closes else "open" if today >= lim.opens else "upcoming")
+        if state == "closed":
+            continue          # missed for good: it is not listed, so it is never shown as a loss
         label = f"{lim.opens.year} to {lim.closes.year}" if lim.opens.year != lim.closes.year else str(lim.opens.year)
         eds = [{"label": label, "year": lim.opens.year, "earned_on": hit["done_on"], "cook_id": hit["id"]}] if hit else []
         seasonal.append({"id": lim.id, "name": lim.name, "kind": "limited", "rule_text": lim.rule,

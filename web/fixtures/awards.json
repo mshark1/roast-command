@@ -1,11 +1,11 @@
 {
- "rules_version": 2,
+ "rules_version": 3,
  "counted_cooks": 13,
  "skipped": [
   {
    "cook_id": "20261221-1100-chicken-14",
    "label": "chicken 14",
-   "why": "The safe temperature was not confirmed. This cook earns nothing."
+   "why": "The safe temperature was not confirmed on every probe. This cook earns nothing."
   },
   {
    "cook_id": "20261222-1100-prime_rib-15",
@@ -194,7 +194,7 @@
    "name": "Back at the Grill",
    "group": "service",
    "kind": "permanent",
-   "rule_text": "A counted cook after 30 days or more away. Welcome back; nothing is lost by a break.",
+   "rule_text": "A counted cook after 60 days or more away. Welcome back; nothing is lost by a break.",
    "levels": [
     {
      "level": 1,
@@ -208,16 +208,17 @@
    "earned": [
     {
      "level": 1,
-     "earned_on": "2026-03-20",
-     "cook_id": "20260320-1100-prime_rib-2"
-    },
-    {
-     "level": 2,
-     "earned_on": "2026-07-04",
-     "cook_id": "20260704-1100-chicken-5"
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
     }
    ],
-   "progress": null,
+   "progress": {
+    "level": 2,
+    "have": 1,
+    "need": 3,
+    "unit": "returns",
+    "detail": "1 of 3 returns"
+   },
    "provisional": false,
    "hidden": false
   },
@@ -1043,29 +1044,6 @@
    "hidden": false
   },
   {
-   "id": "dawn-watch",
-   "name": "Dawn Watch",
-   "group": "craft",
-   "kind": "permanent",
-   "rule_text": "A full-method cook whose roast went in between midnight and 5 am.",
-   "levels": [
-    {
-     "level": 1,
-     "need": 1
-    }
-   ],
-   "earned": [
-    {
-     "level": 1,
-     "earned_on": "2026-09-05",
-     "cook_id": "20260905-0400-prime_rib-6"
-    }
-   ],
-   "progress": null,
-   "provisional": false,
-   "hidden": true
-  },
-  {
    "id": "full-muster",
    "name": "Hidden trophy",
    "group": "craft",
@@ -1087,7 +1065,7 @@
    "name": "Safe Temperature Confirmed",
    "group": "discipline",
    "kind": "permanent",
-   "rule_text": "A chicken or pork cook where the safe temperature was read at the pull and in the rest.",
+   "rule_text": "A chicken or pork cook where every meat probe read the safe temperature or more during the rest.",
    "levels": [
     {
      "level": 1,
@@ -1157,7 +1135,7 @@
    "name": "Full Rest",
    "group": "discipline",
    "kind": "permanent",
-   "rule_text": "Held the whole planned rest.",
+   "rule_text": "Held the whole rest the cut calls for: your plan or the profile's, whichever is longer, up to 2 hours.",
    "levels": [
     {
      "level": 1,
@@ -1205,7 +1183,7 @@
     "key": "2026-12",
     "label": "December 2026"
    },
-   "rule_text": "In one calendar month: at least 3 full-method cooks, and more than half of them forecast within 10 minutes.",
+   "rule_text": "In one calendar month: at least 3 full-method cooks, and more than half of them forecast within 10 minutes. Kept once earned, even if a later cook that month misses.",
    "top": 1,
    "this_period": {
     "level": 1,
@@ -1232,7 +1210,7 @@
     "key": "2026-12",
     "label": "December 2026"
    },
-   "rule_text": "In one calendar month: at least 2 counted cooks, each with a note of 10 or more characters.",
+   "rule_text": "In one calendar month: at least 2 counted cooks, each with a note of 10 or more characters. Kept once earned.",
    "top": 1,
    "this_period": {
     "level": 0,
@@ -1559,6 +1537,39 @@
  ],
  "in_progress": [
   {
+   "id": "back-at-the-grill",
+   "name": "Back at the Grill",
+   "group": "service",
+   "kind": "permanent",
+   "rule_text": "A counted cook after 60 days or more away. Welcome back; nothing is lost by a break.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 1,
+    "need": 3,
+    "unit": "returns",
+    "detail": "1 of 3 returns"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
    "id": "personal-best",
    "name": "Personal Best",
    "group": "accuracy",
@@ -1627,43 +1638,6 @@
    },
    "provisional": false,
    "hidden": true
-  },
-  {
-   "id": "campaign-chicken",
-   "name": "Whole Chicken Campaign Medal",
-   "group": "craft",
-   "kind": "permanent",
-   "rule_text": "Full-method whole chicken cooks.",
-   "levels": [
-    {
-     "level": 1,
-     "need": 1
-    },
-    {
-     "level": 2,
-     "need": 3
-    },
-    {
-     "level": 3,
-     "need": 6
-    }
-   ],
-   "earned": [
-    {
-     "level": 1,
-     "earned_on": "2026-07-04",
-     "cook_id": "20260704-1100-chicken-5"
-    }
-   ],
-   "progress": {
-    "level": 2,
-    "have": 1,
-    "need": 3,
-    "unit": "cooks",
-    "detail": "1 of 3 cooks"
-   },
-   "provisional": true,
-   "hidden": false
   }
  ]
 }

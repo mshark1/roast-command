@@ -76,7 +76,7 @@ export function render(a) {
   $('rank').innerHTML = `<div class="rankcard">${insignia(r.insignia.kind, r.insignia.count)}<div><h3>${esc(r.name)}</h3>` +
     `<p>${a.counted_cooks} counted cook${a.counted_cooks === 1 ? '' : 's'}. ${r.insignia.count} ${r.insignia.kind === 'bars' ? 'bar' : 'diamond'}${r.insignia.count === 1 ? '' : 's'}.</p>` +
     (nxt ? `<p>${nxt.left} more counted cook${nxt.left === 1 ? '' : 's'} to ${esc(nxt.name)}.</p><div class="meter" role="img" aria-label="${pct}% of the way to ${esc(nxt.name)}"><i style="width:${pct}%"></i></div>` : '<p>Highest rank.</p>') +
-    '</div></div>' + (a.counted_cooks ? '' : '<p class="empty-note">No counted cooks yet. A cook counts once it is finished and the pull and rest were done properly; see "How a cook counts" below.</p>');
+    '</div></div>' + (a.counted_cooks ? '' : '<p class="empty-note">No counted cooks yet. A cook counts when it is finished, real (not a simulation or an import), at least 30 minutes from roast in to pull, and, for chicken and pork, every meat probe read the safe temperature. See "How a cook counts" below.</p>');
   $('latest').innerHTML = a.latest.length ? a.latest.map(e =>
     `<li><b>${esc(e.name)}</b><em>${e.levels > 1 ? 'Level ' + e.level + ' of ' + e.levels : 'Earned'}${e.period ? ' · ' + esc(e.period) : ''}</em><span>${esc(day(e.earned_on))}</span></li>`).join('')
     : '<li class="empty-note">Nothing earned yet.</li>';

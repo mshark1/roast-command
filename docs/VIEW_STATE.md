@@ -367,10 +367,16 @@ Awards reward an accurate forecast and a cook done properly. Never speed, a lowe
 shorter rest. A cook whose safe-temperature check is in doubt earns nothing.
 
 A cook **counts** when it is finished, real (not simulated, not imported), at least 30 minutes from roast in
-to pull, and, for a cut with a safe temperature, that temperature was confirmed. A counted cook is
-**full method** when it was pulled at or after the pull temperature, the whole planned rest was held (2
-minutes of slack) and the pull temperature is one the profile offers. Accuracy and discipline trophies need a
-full-method cook.
+to pull, and, for a cut with a safe temperature, every meat probe that was used read it in the rest (the
+debrief's `reached_safe` and each probe's own highest reading both have to agree). A counted cook is
+**full method** when it was pulled at or after the pull temperature and at most 15 minutes after it was
+reached, the whole rest was held (2 minutes of slack) and the pull temperature is one the profile offers (or
+worked out from a serving temperature). The rest it must hold is the longer of the cook's own plan and its
+profile's, at least 3 minutes for pork, and at most 2 hours, so planning no rest earns nothing. Accuracy and
+discipline trophies need a full-method cook. A recurring award, once reached in a period, stays reached. A holiday
+dinner finished before 3 am belongs to the day before. A limited edition that closed unearned is no longer listed.
+The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, `predictions.jsonl`,
+`readings.jsonl`, `notes.txt` or `imported.json` changes.
 
 ```
 {rules_version, counted_cooks,
