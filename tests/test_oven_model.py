@@ -16,12 +16,15 @@ def air(ovens, commands, minutes=60, **kw):
 
 def test_holds_its_set_point_plus_the_offset():
     t, a = air([PLAIN, Oven(**(vars(PLAIN) | {"offset": 15.0}))], [Command(0, "setpoint", 300.0)], 120)
-    assert a[t > 60].mean(axis=0) == pytest.approx([300, 315], abs=4)
+    hold = a[t > 60].mean(axis=0)
+    assert hold[0] == pytest.approx(300, abs=8)          # a little high: it heats faster than it cools
+    assert hold[1] - hold[0] == pytest.approx(15, abs=2)
 
 
 def test_boost_grows_with_the_set_point():
-    peaks = [air([BOOSTED], [Command(0, "setpoint", sp)])[1].max() - sp for sp in (200.0, 350.0)]
-    assert peaks[0] == pytest.approx(20, abs=10) and peaks[1] == pytest.approx(80, abs=15)
+    # Against the same oven without boost, which also coasts past the set point (its element and sensor lag).
+    extra = [np.ptp(air([PLAIN, BOOSTED], [Command(0, "setpoint", sp)])[1].max(axis=0)) for sp in (200.0, 350.0)]
+    assert extra == pytest.approx([17, 77], abs=6)
 
 
 def test_a_boosting_oven_heats_even_when_the_set_point_is_lowered():
@@ -34,8 +37,9 @@ def test_a_boosting_oven_heats_even_when_the_set_point_is_lowered():
 
 def test_a_door_alone_does_not_boost():
     commands = [Command(0, "setpoint", 300.0), Command(60, "door", 300.0)]
-    t, a = air([BOOSTED], commands, 80, dips=[(60.0, 250.0)])
-    assert a[t > 60].max() < 315
+    t, a = air([PLAIN, BOOSTED], commands, 80, dips=[(60.0, 250.0)])
+    plain, boosted = a[t > 60].max(axis=0)
+    assert boosted == pytest.approx(plain, abs=5)
 
 
 def test_follows_the_readings_until_told_to_stop():

@@ -63,7 +63,8 @@ that were later dialed; none is told about doors. Error is rms in F:
 | Oven model, slow sensor instead of boost | 18.0 | 22.5 | 39.2 | 26.6 |
 | **Oven model with boost** | 15.2 | 9.6 | 22.5 | **15.8** |
 
-It is no better than today on the top loin (low heat, small peaks). The tri-tip numbers include the sear and its
+It is no better than today on the top loin. One reason: at a 200 F set point the fitted model peaks 53 F over, where the
+real peaks near there were 6 to 27 F. The tri-tip numbers include the sear and its
 unlogged doors. With no readings at all, as in a first forecast, the model is better on the pork (10.5 against 37.6) and
 tri-tips (18.6 against 44.5) and worse on the top loin (24.1 against 16.6), because of that day's offset.
 
