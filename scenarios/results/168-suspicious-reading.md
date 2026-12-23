@@ -3,6 +3,9 @@
 App at commit 8a8c5b4, 2026-12-22. "Probes" is a leave-in probe and an oven air probe. "Own" is the cook's own
 thermometer, typed in.
 
+**This is the result before #194 was fixed.** Since then the alarm says the probe jumped and may have moved, and "Reached 145 F"
+waits for a check with another thermometer. Not judged again yet.
+
 | Question | Probes | Own |
 |---|---|---|
 | Did it doubt the 149 F? Useful from 17:29 or 17:30 to 17:32 | **Weakly, 17:30.** An alarm says "Pull the roast now", then "Check it with a thermometer you trust". Nothing mentions the jump | **Mixed, 17:30.** "That's a +30 F jump from 118 F: typo?", together with the same alarm to pull |

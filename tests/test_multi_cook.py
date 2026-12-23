@@ -152,8 +152,11 @@ def test_unknown_or_finished_cook_is_refused_and_changes_nothing(live, how):
               c.get(f"/api/cooks/{gone}/state"), c.post(f"/api/cooks/{gone}/close", headers=H)):
         assert r.status_code == 404 and r.json()["ok"] is False and b in r.json()["cook_ids"]
     assert {x: hub.store.load(x) for x in hub.store.list_cooks()} == disk
+    # the forecast is made again in the background now and then: that is not an effect of a refused command (#191)
+    background = {"now", "prediction", "prediction_history", "schedule"}
     for x, st in states.items():
-        assert {**hub.state(cook_id=x), "now": None} == {**st, "now": None}
+        assert {k: v for k, v in hub.state(cook_id=x).items() if k not in background} == \
+            {k: v for k, v in st.items() if k not in background}
     with c.websocket_connect(f"/ws?cook={gone}") as ws:
         assert ws.receive_json()["type"] == "cooks"
         with pytest.raises(WebSocketDisconnect) as e:

@@ -50,9 +50,10 @@ def rules(files: set[str], untracked: set[str] = frozenset()) -> list[Finding]:
     if "roastcmd/models.py" in files and "CONTRACT.md" not in files:
         out.append(Finding("error", "roastcmd/models.py changed but CONTRACT.md did not. "
                                     "models.py is the shared contract; update both."))
-    if "docs/VIEW_STATE.md" in files and "web/fixtures/state.json" not in files:
-        out.append(Finding("error", "docs/VIEW_STATE.md changed but web/fixtures/state.json did not. "
-                                    "Update the fixture in the same change."))
+    fixtures = ("web/fixtures/state.json", "web/fixtures/overview.json", "web/fixtures/debrief.json")
+    if "docs/VIEW_STATE.md" in files and not any(f in files for f in fixtures):
+        out.append(Finding("error", "docs/VIEW_STATE.md changed but no fixture did (state.json, overview.json or "
+                                    "debrief.json, whichever the change describes). Update it in the same change."))
     vendored = sorted(f for f in files if f.startswith("web/vendor/") and f != "web/vendor/README.md")
     if vendored:
         out.append(Finding("error", "web/vendor/ is vendored three.js and is not edited: " + ", ".join(vendored)))
