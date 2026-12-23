@@ -591,6 +591,29 @@ def test_turning_sound_off_keeps_the_alarm_banner_until_silence(browser, site):
     page.close()
 
 
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1280, 720), ("phone.html", 390, 844)])
+def test_two_cooks_due_together_both_keep_their_alarm(browser, site, page_name, w, h):
+    # two roasts in one oven come out of the sear together (#51): the second alarm must not replace the first
+    page, problems = _open(browser, site, page_name, w, h)
+    page.evaluate("""async () => {
+      const s = await import('/js/state.js'), mine = s.store.view.state.cook_id;
+      for (const [id, other, text] of [[mine, false, '2.4 lb roast: Sear time is up'], ['cook-b', true, '2.1 lb roast: Sear time is up']]) {
+        s.store.view.notices.push({ id, level: 'alarm', text, t: new Date().toISOString(), cook_id: id, cook_name: 'Tri-tip', rx: Date.now(), other });
+        s.localNotice('info', 'poke');
+      }
+    }""")
+    page.wait_for_selector(".banner-alarm")
+    alarms = page.locator(".banner-alarm .banner-text")
+    assert sorted(alarms.all_inner_texts()) == ["2.4 lb roast: Sear time is up", "Tri-tip: 2.1 lb roast: Sear time is up"]
+    page.locator(".banner-alarm", has_text="2.1 lb").locator("button").click()
+    assert alarms.all_inner_texts() == ["2.4 lb roast: Sear time is up"]   # silencing one leaves the other
+    page.evaluate("import('/js/alerts.js').then(a => a.silence())")
+    assert alarms.count() == 0
+    assert page.evaluate("document.documentElement.scrollWidth") <= w
+    assert not problems, problems
+    page.close()
+
+
 def test_sound_toggle_keeps_keyboard_focus(browser, site):
     page, _ = _open(browser, site, "index.html", 1512, 860)
     page.click(".cog")
