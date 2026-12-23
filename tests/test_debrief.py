@@ -252,6 +252,25 @@ def test_hand_check_at_the_pull_itself_counts_as_on_the_live_page(store, m, safe
     assert chicken_temps(store, [*radio(60, 84, 155), typed(m, 161)])["reached_safe"] is safe
 
 
+@pytest.mark.parametrize("first,safe", [(140, False), (157, True)])
+def test_a_low_hand_check_is_not_undone_by_a_later_one_in_line(store, first, safe):
+    # the probe reads 157 at 64 and 159 at 68
+    t = chicken_temps(store, [*radio(60, 84, 155), typed(64, first), typed(68, 158)])
+    assert (t["reached_safe"], t["safe_skipped_f"]) == (safe, [158] if safe else [])
+
+
+@pytest.mark.parametrize("f,safe", [(153, False), (163, True)])
+def test_hand_check_while_the_probe_was_silent_is_compared_with_its_next_reading_too(store, f, safe):
+    # 155 at 52, then nothing until 164.5 at 71: it was warmer than 155 at the check
+    assert chicken_temps(store, [meat(52, 155), *radio(71, 84, 164.5), typed(61, f)])["reached_safe"] is safe
+
+
+def test_hand_check_in_line_with_one_of_two_probes_is_enough(store):
+    # 159 and 169 at the check, and both reach 165 in the rest
+    t = chicken_temps(store, [*radio(60, 84, 155), *radio(60, 84, 165, "tp08s-2"), typed(68, 161)])
+    assert (t["reached_safe"], t["safe_skipped_f"]) == (True, [161])
+
+
 def test_nothing_is_said_about_a_check_that_was_safe_repeated_or_absent(store):
     assert chicken_temps(store, [*radio(60, 84, 155), typed(68, 166)])["safe_skipped_f"] == []
     assert chicken_temps(store, radio(60, 84, 155))["safe_skipped_f"] == []
@@ -262,7 +281,7 @@ def test_nothing_is_said_about_a_check_that_was_safe_repeated_or_absent(store):
 
 @pytest.mark.parametrize("readings", [
     pytest.param([*radio(60, 84, 155), typed(68, 161), typed(80, 162)], id="low hand check in the rest"),
-    pytest.param([*radio(60, 84, 155), *radio(60, 69, 150, "tp08s-2"), typed(68, 161)], id="radio probe dropped out"),
+    pytest.param([*radio(60, 84, 155), *radio(60, 69, 154, "tp08s-2"), typed(68, 161)], id="radio probe dropped out"),
     pytest.param([*radio(60, 84, 150), typed(68, 161)], id="other probe stays below in the rest"),
     pytest.param([*radio(60, 69, 162), typed(68, 161)], id="safe only at the pull, nothing in the rest"),
     pytest.param([typed(68, 161)], id="only the hand check"),

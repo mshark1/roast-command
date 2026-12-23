@@ -4,8 +4,9 @@ The rules, and why:
 
 * A cook **counts** only if it is finished, real (not simulated, not imported from another kitchen), at least
   30 minutes from roast in to pull, and, for a cut with a safe temperature, the safe check passed on every meat
-  probe used. A hand check from before the pull, not repeated in the rest, is not one of those probes. A cook
-  whose safe check is in doubt earns nothing, not even a count.
+  probe used. A hand check more than 10 minutes before the pull, not repeated in the rest, is not one of those
+  probes; a later one can still count against the cook. A cook whose safe check is in doubt earns nothing, not
+  even a count.
 * A **full-method** cook is a counted cook that also pulled at the pull temperature (not before it, and not
   more than 15 minutes after it), held the whole rest, and used a pull temperature the profile offers (or one
   worked out from a serving temperature). The rest it must hold is the larger of the cook's own plan and the
@@ -419,7 +420,7 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
     # every meat probe that was used must have read the safe temperature in the rest: one that dropped out colder does not
     # get to be ignored because the other one was fine
     # A hand check typed in before the pull is its own probe with nothing in the rest: it has nothing to confirm, so it is
-    # left out. A radio probe with no rest reading (it dropped out) still counts against the cook.
+    # left out here; reached_safe above decides whether it counts against the cook. A radio probe with no rest reading (it dropped out) still counts against the cook.
     judged = [p for p in probes if not (p.get("manual") and p.get("peak_f") is None)]
     f["rest_safe_all"] = bool(safe_f is not None and judged and all(p.get("peak_f") is not None and p["peak_f"] >= safe_f for p in judged))
     f["complete_record"] = bool(f["error_min"] is not None and probes and all(

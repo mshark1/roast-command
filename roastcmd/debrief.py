@@ -212,7 +212,7 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
     trusted, moves = eng.probe_moves(end)   # without the readings of a probe that may have moved (#194)
     counted: set[int] = set()   # ids of the readings at the pull and in the rest
     in_rest: set[int] = set()
-    early: list[Reading] = []   # hand checks before the pull that were not repeated in the rest
+    early: list[list[Reading]] = []   # per line of hand checks not repeated in the rest: those shortly before the pull
     for pid in eng.meat_probe_ids():
         rs = [r for r in eng.readings if r.probe_id == pid]
         before = [r for r in rs if r.t <= pull]
@@ -236,15 +236,17 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
         in_rest |= {id(r) for r in rest}
         # one at the pull itself counts, as it does on the live page
         if at_pull and at_pull.t < pull and not rest and out["probes"][-1]["manual"]:
-            early.append(at_pull)
+            early.append([r for r in before if pull - r.t <= RECENT])
     if not out["probes"]:
         out["why"] = "No meat readings."
     if safe_f is not None:
         # A hand check need not be repeated in the rest if it was in line with a probe that did reach the safe
-        # temperature there (#224). One that read lower may have found a colder spot, so it counts.
+        # temperature there (#224). One that read lower may have found a colder spot, and a later check that was
+        # in line does not undo that, so then the last one counts.
         # safe_peaks still counts one that disagreed with a probe that may have moved.
         confirmed = {r.probe_id for r in trusted if id(r) in in_rest and r.temp_f >= safe_f}
-        skipped = [c for c in early if c.temp_f < safe_f and _in_line(c, [r for r in trusted if r.probe_id in confirmed])]
+        sure = [r for r in trusted if r.probe_id in confirmed]
+        skipped = [cs[-1] for cs in early if cs[-1].temp_f < safe_f and all(_in_line(c, sure) for c in cs)]
         counted -= {id(c) for c in skipped}
         highest, doubt = safe_peaks([r for r in trusted if id(r) in counted], moves, safe_f)
         if doubt is not None:
@@ -258,13 +260,17 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
 
 
 def _in_line(check: Reading, readings: list[Reading]) -> bool:
-    """Did a hand check read no lower than one of these probes at that time? No probe reading near then: not known, so no."""
-    near: dict[str, Reading] = {}
-    for r in readings:
-        gap = abs(r.t - check.t)
-        if gap <= CHECK_FOR and (r.probe_id not in near or gap < abs(near[r.probe_id].t - check.t)):
-            near[r.probe_id] = r
-    return any(check.temp_f >= r.temp_f - AGREE_F for r in near.values())
+    """Did a hand check read no lower than one of these probes at that time?
+
+    The probe's readings on both sides of the check are compared: one that was silent around it may have risen
+    since its last reading. No reading near then: not known, so no.
+    """
+    for pid in {r.probe_id for r in readings}:
+        rs = [r for r in readings if r.probe_id == pid]
+        sides = [*[r for r in rs if r.t <= check.t][-1:], *[r for r in rs if r.t >= check.t][:1]]
+        if min(abs(r.t - check.t) for r in sides) <= CHECK_FOR and check.temp_f >= max(r.temp_f for r in sides) - AGREE_F:
+            return True
+    return False
 
 
 # ------------------------------------------------------------------ oven
