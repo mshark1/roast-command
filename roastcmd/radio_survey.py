@@ -249,7 +249,7 @@ def compare(base: dict[tuple, DeviceStats], trial: dict[tuple, DeviceStats]) -> 
     gone = sorted(set(base) - set(trial), key=lambda k: base[k].name)
     if gone:
         lines.append("Only in the baseline (not heard in the trial): " + ", ".join(base[k].name for k in gone))
-        # Only a transmitter the baseline heard often enough is missed; a neighbour's is not.
+        # Only a transmitter the baseline heard often enough is missed; a neighbor's is not.
         missing = [base[k].name for k in gone if base[k].packets >= MIN_PACKETS]
         if missing:
             lines.append("Missing from the trial, heard %d or more times in the baseline: " % MIN_PACKETS + ", ".join(missing))

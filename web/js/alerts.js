@@ -33,7 +33,10 @@ function audio() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     ctx = new AC();
-    ctx.onstatechange = () => render();   // e.g. iOS interrupting the audio context
+    ctx.onstatechange = () => {   // it starts a moment after the tap, and iOS can interrupt it
+      render();
+      window.dispatchEvent(new Event('rc-audio'));   // the Settings switch follows
+    };
   }
   if (ctx.state === 'suspended') ctx.resume();
   return ctx;
@@ -44,7 +47,7 @@ export function chime() { const a = audio(); if (a) play(a, 'warn'); }
 function alarmBurst() { const a = audio(); if (a) play(a, 'alarm'); }
 
 // Compact icon key: a speaker whose mark says the state (waves = on, cross = off, "!" = tap to enable), so the
-// state isn't carried by colour alone and the key stays small in a crowded header.
+// state isn't carried by color alone and the key stays small in a crowded header.
 const ICON = {
   on: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/>',
   off: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/>',
@@ -134,17 +137,21 @@ export const soundKey = () => keyEl;
 // this too, so Settings there shows the real state of the sound instead of "off" until something is tapped.
 // The key handles its own press: if this ran first for a press on the key, the audio would already be
 // running by the time the key's click handler looked, and the click would turn sound off.
+// `click`, not `pointerdown`: unlocking takes the key off the page, and a header that moves between press and
+// release loses the click. A touch only counts as a tap for the browser once it ends, too.
+// It keeps listening until sound really runs: some keys (Escape) do not count as a tap.
 let armed = false;
 export function armUnlock() {
   if (armed) return;
   armed = true;
   const unlock = (e) => {
     if (keyEl && keyEl.contains(e.target)) return;
-    document.removeEventListener('pointerdown', unlock, true);
-    document.removeEventListener('keydown', unlock, true);
-    if (want) { audio(); setTimeout(render, 60); }
+    if (ready()) {
+      document.removeEventListener('click', unlock, true);
+      document.removeEventListener('keydown', unlock, true);
+    } else if (want) { audio(); setTimeout(render, 60); }
   };
-  document.addEventListener('pointerdown', unlock, true);
+  document.addEventListener('click', unlock, true);
   document.addEventListener('keydown', unlock, true);
 }
 

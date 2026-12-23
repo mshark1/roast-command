@@ -40,6 +40,7 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 - **`data/` is local.** Cook logs and the probe map are gitignored; do not commit them.
 - **Engine changes need numbers.** If a change touches the heat model, fitter or planner, run
   the backtest before and after and put both results in the PR.
+- **American English.** Use US spelling in docs, comments and anything a user sees ("color", "canceled").
 
 ## Adding a cook profile
 

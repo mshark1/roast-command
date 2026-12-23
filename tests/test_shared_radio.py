@@ -209,7 +209,7 @@ def test_readings_from_a_replayed_radio_session_are_routed(tmp_path):
         assert [r.temp_f for r in ra if r.probe_id == "tp07s-1"] == [r.temp_f for r in rb]
         assert all(r.source == "rtl_433" for r in ra + rb)
         un = (hub.radio_dir / "unassigned.jsonl").read_text(encoding="utf-8")
-        assert '"tp08s-2"' in un and '"201"' not in un            # a neighbour's TP12 is not a probe of ours
+        assert '"tp08s-2"' in un and '"201"' not in un            # a neighbor's TP12 is not a probe of ours
         raw = list(hub.radio_dir.glob("rtl433_raw-*.jsonl"))
         assert len(raw) == 1 and len(raw[0].read_text(encoding="utf-8").splitlines()) == 12
         assert not (hub.store.path(a) / archive.RAW).exists()   # the raw log is no longer in the cook folder
@@ -612,7 +612,7 @@ def test_an_unanswered_question_is_raised_again_while_the_new_id_is_on_the_air(t
 
 
 def test_an_unanswered_question_is_withdrawn_once_the_new_id_is_quiet(tmp_path):
-    """A neighbour's transmitter is asked about and nobody answers; it leaves. The question is
+    """A neighbor's transmitter is asked about and nobody answers; it leaves. The question is
     withdrawn, so the real new transmitter can be asked about."""
     rs, pm, told, feed = _relinker_radio(SIX, ask_s=300)
     base = datetime(2030, 1, 1, 12, 0, tzinfo=datetime.now().astimezone().tzinfo)

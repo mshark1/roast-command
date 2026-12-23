@@ -211,7 +211,8 @@ Notes for page builders:
 * `plan.cookers` maps a phase to a cooker id. It is left out when the cook names no cookers, which is
   every cook until #22.
 * The oven preheats for the sear during the rest, so dinner is ready `max(rest_min, sear_preheat_min) +
-  sear_min` after the pull. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
+  sear_min` after the pull. An oven probe that reads sear temperature after the pull removes the preheat: the sear can
+  start when the rest ends, or now if it has. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
 * `prediction.profile` is `[[depth_fraction, temp_f], ...]` with 0 = surface and
   1 = thermal center. The 3D cutaway colors from it. The fraction is of the model's effective radius,

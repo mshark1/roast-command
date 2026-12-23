@@ -191,7 +191,7 @@ def print_fitted(store, ids: list[str]) -> int:
     if not cooks:
         return 1
     print(fitted_table(cooks))
-    print("In brackets: the model's value before the cook, or the change from it.")
+    print("In parentheses: the model's value before the cook, or the change from it.")
     if len(cooks) < 3:
         print("Fewer than 3 cooks: too few to move a default (#54).")
     return 0

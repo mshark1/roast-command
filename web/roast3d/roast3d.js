@@ -460,7 +460,7 @@ export async function createRoastViewer(container, opts = {}) {
   // ---- camera fit
   // Zoom-to-fit: the solid half (the cut face is the hero) and the probe label anchors must fit the
   // container at every turntable angle; the ghost and the brackets may crop at the edges.
-  // Solved per axis in camera space (exact for perspective): bisect the distance, centre the window.
+  // Solved per axis in camera space (exact for perspective): bisect the distance, center the window.
   let W = 1, H = 1;
   const ELEV = THREE.MathUtils.degToRad(27);
   const camBack = new THREE.Vector3(0, Math.sin(ELEV), Math.cos(ELEV));
@@ -499,7 +499,7 @@ export async function createRoastViewer(container, opts = {}) {
         P3.push([wx, y * camUp.y + wz * camUp.z, y * camBack.y + wz * camBack.z]);
       }
     }
-    const solve = D => {   // feasible centre (cr, cu) at distance D, or null
+    const solve = D => {   // feasible center (cr, cu) at distance D, or null
       let rLo = -Infinity, rHi = Infinity, uLo = -Infinity, uHi = Infinity;
       for (const [r, u, b] of P3) {
         const dep = D - b;
@@ -565,7 +565,7 @@ export async function createRoastViewer(container, opts = {}) {
       camera.position.copy(base.target).addScaledVector(base.dir, base.dist);
       camera.lookAt(base.target);
     } else {
-      // cut-face pose in world space: centre of the face, viewed ~22° off its normal and from a
+      // cut-face pose in world space: center of the face, viewed ~22° off its normal and from a
       // little above, at the distance where the face fills ~85% of the view
       const face = keptRoot.localToWorld(tmpV.set(cutX, 0.004, 0));
       insTarget.copy(face);
@@ -648,8 +648,8 @@ export async function createRoastViewer(container, opts = {}) {
       const d = meat[i];
       p.g.visible = !!d;
       if (!d) return;
-      // temperature only; the swatch identifies the probe (d.color, e.g. the page's chart colour,
-      // else the temperature on the colour scale). A stale probe is dimmed and marked.
+      // temperature only; the swatch identifies the probe (d.color, e.g. the page's chart color,
+      // else the temperature on the color scale). A stale probe is dimmed and marked.
       const t = d.temp_f;
       const has = t != null && isFinite(t);
       const stale = !!d.stale || !has;

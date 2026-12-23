@@ -12,7 +12,7 @@ The roast is treated as a long cylinder (1D radial conduction) with:
   surface dries.
 
 Numerics: finite-volume radial grid, then an *exact modal exponential integrator* for the
-resulting linear ODE system ``C dT/dt = K T + b(t)`` (generalised symmetric eigen-
+resulting linear ODE system ``C dT/dt = K T + b(t)`` (generalized symmetric eigen-
 decomposition). For a piecewise-constant oven temperature per step this is exact, hence
 unconditionally stable at any timestep (minute steps are fine) and faster than stepping a
 Crank-Nicolson solver. A Crank-Nicolson stepper is kept (``simulate_cn``) as an
@@ -41,7 +41,7 @@ ALPHA_BEEF = K_BEEF / (RHO_BEEF * CP_BEEF)  # ~1.22e-7 m2/s
 LB_PER_IN3 = 0.0375    # bulk density of a bone-in rib roast (meat ~0.038, fat/bone mix)
 IN = 0.0254
 
-# Default surface coefficients (W/m2 K), conv + linearised radiation.
+# Default surface coefficients (W/m2 K), conv + linearized radiation.
 # H_CONVENTIONAL is an effective value, evaporation included. It was 14, a textbook figure, which forecast all five
 # logged roasts (3 cook days, 2026-12-19 to 22) 14-31 min early given their measured oven air. 10 is within 1 min on
 # three and 9-11 early on two tri-tips (#158). Fitted roast by roast: about 6 to 10.5 (#83).
@@ -106,7 +106,7 @@ class ThermalParams:
     k: float = K_BEEF
     rho_cp: float = RHO_BEEF * CP_BEEF
     end_factor: float = 1.0
-    # Evaporative cooling of the (partly) wet surface, linearised: q_evap = beta*(Ts - T_wb)
+    # Evaporative cooling of the (partly) wet surface, linearized: q_evap = beta*(Ts - T_wb)
     # with beta = evap_frac * h. Equivalent to a larger coefficient (h + beta) toward a
     # lower effective air temperature, so it stays linear and the fit absorbs errors in it.
     evap_frac: float = 0.0   # 0.6 tested: biased late vs the 2D drying-surface generator
@@ -230,7 +230,7 @@ def end_map(p: ThermalParams, air_c: np.ndarray, dt: float = 60.0) -> tuple[np.n
 
 def simulate_cn(p: ThermalParams, T0_c, air_c: np.ndarray, dt: float = 60.0,
                 t_offset_s: float = 0.0, evap: bool = True) -> np.ndarray:
-    """Reference Crank-Nicolson stepper (same discretisation). Used for tests."""
+    """Reference Crank-Nicolson stepper (same discretization). Used for tests."""
     C, diag, off, A_s, r = _fv_system(p)
     n1 = len(r)
     T = np.full(n1, float(T0_c)) if np.ndim(T0_c) == 0 else np.asarray(T0_c, float).copy()

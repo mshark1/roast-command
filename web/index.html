@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-US">
 <head>
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
@@ -46,16 +46,16 @@
 
   <section class="p roast" aria-label="Roast cutaway">
     <div class="stage">
-      <div class="view" id="view"><svg id="roastSvg" viewBox="70 -24 580 414" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cutaway of the roast colored by simulated internal temperature"></svg></div>
+      <div class="view" id="view"><svg id="roastSvg" style="display:none" viewBox="70 -24 580 414" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cutaway of the roast colored by simulated internal temperature"></svg><div class="load3d" id="load3d" role="status"><i></i>Loading 3D view</div></div>
       <div class="figs num" id="figs" title="Simulated temperature from the surface (left) to the thermal center (right)"></div>
-      <div class="tag3d" id="tag3d">2D STAND-IN · 3D LOADING</div>
+      <div class="tag3d" id="tag3d" hidden></div>
       <div class="legend3d" id="legend3d"></div>
     </div>
   </section>
 
   <div class="lower">
   <section class="p chart" aria-label="Temperature chart">
-    <h2>Temperatures <span class="legend" id="tlegend"></span></h2>
+    <div class="charthead"><h2>Temperatures <span class="legend" id="tlegend"></span></h2><button type="button" class="tbtn" id="bigBtn" aria-label="Larger temperature chart" title="Larger chart of the whole cook (Escape to close)">LARGER</button></div>
     <div class="plot" id="tplot"><svg id="tsvg"></svg><div class="tip" id="tip"></div></div>
   </section>
   <section class="p side2" aria-label="Pull time forecast history">

@@ -116,7 +116,7 @@ def test_too_few_packets_is_said_not_judged():
     assert not flagged
 
 
-def test_a_quiet_neighbour_is_not_flagged_but_a_real_probe_is():
+def test_a_quiet_neighbor_is_not_flagged_but_a_real_probe_is():
     mine = ("Thermopro-TP12", 12, 22.0)
     base = stats_of(capture({56: mine, 7: ("Thermopro-TP11", 600, 18.0)}))[0]   # 7 heard only twice
     trial = stats_of(capture({56: mine}, seed=2))[0]

@@ -1,4 +1,4 @@
-// Alert sound sets, synthesised in Web Audio (no audio files) (#60).
+// Alert sound sets, synthesized in Web Audio (no audio files) (#60).
 //   sonar   - the default: a ping, its echo, and a ship's bell alarm
 //   command - a harder hybrid: computer chirps and a whoosh over a low thump and firm pulses
 //   plain   - the original triangle tones from #58
