@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from .models import Phase, Prediction
+from .spikes import ProbeMove
 
 PULL_WARN_MIN = (15, 5)  # minutes before the forecast pull
 REARM_MIN = 10           # a warning fires again if the forecast moves this far past its threshold
@@ -37,7 +38,9 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str]) -> list[tuple[str,
             fired.add("pull-now")
             fired.update(f"pull-{m}" for m in PULL_WARN_MIN)  # nothing left to warn about
             why = pull_now.removeprefix("PULL NOW: ").rstrip(".")
-            out.append(("alarm", f"Pull the roast now. The {why}. Check it with a thermometer you trust."))
+            # a probe that may have moved: its note already says what to check, and to do it before pulling
+            out.append(("alarm", f"Time to pull? The {why}." if "may have moved" in why else
+                        f"Pull the roast now. The {why}. Check it with a thermometer you trust."))
         return out
     # PULL NOW went away (a probe that touched the pull temp and fell back, or a cooler probe that
     # was silent and is heard again): the alarm is armed again, so if it returns it sounds again.
@@ -53,4 +56,17 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str]) -> list[tuple[str,
             fired.update(f"pull-{x}" for x in PULL_WARN_MIN if x >= m)  # don't play the 15 after the 5
             out = [("warn", f"About {max(1, round(left))} min to the pull (forecast {_hm(p.pull_time)}). "
                             "Get ready to take the roast out.")]
+    return out
+
+
+def moved_alerts(moves: dict[str, ProbeMove], fired: set[str]) -> list[tuple[str, str]]:
+    """A warning, once per jump, for each meat probe that may have moved. Updates ``fired`` in place."""
+    out = []
+    for m in moves.values():
+        key = f"moved-{m.probe_id}-{m.t.isoformat()}"
+        if key not in fired:
+            fired.add(key)
+            out.append(("warn", f"{m.probe_id} jumped from {m.from_f:.0f} to {m.to_f:.0f} F in {max(1, round(m.minutes))} min, "
+                                "faster than meat heats. It may have moved: check that its tip is still in the middle, "
+                                "check the middle with another thermometer, and enter that reading."))
     return out
