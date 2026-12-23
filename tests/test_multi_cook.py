@@ -371,3 +371,62 @@ def test_a_cook_notice_and_its_attention_flag_share_one_id_and_time(live):
     hub._cook_notice(sl, "Probe dropped out", "warn")
     note = hub._notices[-1]
     assert sl.attention["id"] == note["id"] and sl.attention["t"] == note["t"]
+
+
+def _sear_soon(c, cid, left_s, sear_min):
+    """Mark a cook's phases so that its sear time is up `left_s` seconds from now."""
+    now = datetime.now().astimezone()
+    end = now + timedelta(seconds=left_s)
+    for name, m in (("in", 200), ("pull", 60), ("preheat", 59), ("sear", sear_min)):
+        r = cmd(c, cid, name, t=(end - timedelta(minutes=m)).isoformat()).json()
+        assert r["ok"], r
+
+
+def test_sear_alarm_comes_on_time_for_each_of_two_same_named_roasts(live, monkeypatch):
+    """No readings, and forecasts that never come: the server's tick alone raises them, one per cook."""
+    c, hub = live
+    a, b = start(c, RIB), start(c, {**RIB, "roast": {**RIB["roast"], "weight_lb": 7}, "label": "rib2"})
+    for cid in (a, b):
+        monkeypatch.setattr(hub.find(cid), "predict", lambda now=None: None)
+    with c.websocket_connect("/ws?cook=" + a) as ws:
+        ws.receive_json()
+        for cid in (a, b):
+            _sear_soon(c, cid, 3, hub.find(cid).eng.plan.sear_min)
+        seen = {}
+        while len(seen) < 2:
+            n = wait_for(ws, lambda m: m["type"] == "notice" and "Sear time is up" in m["text"])
+            assert n["level"] == "alarm" and n["cook_id"] not in seen
+            seen[n["cook_id"]] = n["text"]
+            eng = hub.find(n["cook_id"]).eng
+            late = datetime.fromisoformat(n["t"]) - (eng.phase_start(Phase.SEAR) + timedelta(minutes=eng.plan.sear_min))
+            assert timedelta(0) <= late < timedelta(seconds=5)
+    assert seen[a].startswith("9 lb roast: ") and seen[b].startswith("7 lb roast: ")
+
+
+def test_preheat_alert_names_another_roast_that_may_be_in_the_oven(live):
+    c, hub = live
+    a, b = start(c, RIB), start(c, LOIN)
+    assert hub.find(a).kitchen().roasting == ()
+    assert cmd(c, b, "in").json()["ok"]
+    k = hub.find(a).kitchen()
+    assert k.roast == "" and k.roasting == (hub.slots[b].name,)
+    hub.find(a).radio_expected = {"tp07s-1": "ambient"}
+    hub.find(b).radio_expected = {"tp07s-2": "ambient"}
+    assert hub.find(a).kitchen().roasting == ()          # each has its own oven probe
+    hub.find(b).radio_expected = {"tp07s-1": "ambient"}
+    assert len(hub.find(a).kitchen().roasting) == 1
+
+
+def test_a_failing_step_check_is_said_once_and_leaves_the_other_cook(live, monkeypatch):
+    c, hub = live
+    a, b = start(c, RIB), start(c, LOIN)
+
+    def broken(*_a, **_k):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(hub.find(a), "check_steps", broken)
+    got = []
+    hub.find(a).add_listener(lambda ev: got.append(ev["text"]) if ev["type"] == "notice" else None)
+    poll(lambda: got)
+    time.sleep(0.6)      # several ticks
+    assert len([t for t in got if "rest and sear alerts are not working" in t]) == 1
+    assert cmd(c, b, "in").json()["ok"] and poll(lambda: c.get(f"/api/cooks/{b}/state").json()["prediction"])

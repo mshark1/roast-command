@@ -320,7 +320,10 @@ Other endpoints:
   the cooks holding those probes, and the question leaves `radio.relink` in the next `state`.
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:
-  `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}]}`.
+  `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}],
+  notes: [str]}`. `notes` has the engine's "NOT SAFE" warning when the pull temperature may never reach the cut's
+  safe minimum, in the same words as `prediction.notes` once the cook runs; otherwise, and with a
+  `serve_temp_f` (refused if it is unsafe), it is empty.
 
 ## Past cooks
 
