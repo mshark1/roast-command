@@ -102,3 +102,12 @@ def test_an_empty_profile_predicts_what_the_app_does_today():
 def test_overshoot_is_read_between_the_set_points_seen():
     p = Profile(overshoot=[(200, 10), (200, 20), (300, 95)])
     assert [p.overshoot_at(sp) for sp in (170, 200, 250, 400)] == [15, 15, 55, 95]
+
+
+def test_measures_the_rise_after_a_lowered_set_point():
+    run = synthetic(minutes=60, door=999, off=999)
+    k = np.flatnonzero(run.m >= 40)
+    run.f[k] = np.interp(run.m[k], [40, 43, 60], [360, 430, 345])
+    run.commands.append(Command(40.0, "setpoint", 340.0))
+    climb = measure(run).climbs[-1]
+    assert climb.setpoint_f == 340 and climb.overshoot_f == pytest.approx(90, abs=3)

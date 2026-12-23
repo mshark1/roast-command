@@ -1,108 +1,106 @@
-# Cooker profile: spike findings
+# Oven model and oven detection: spike findings
 
-Research for [#135](https://github.com/mshark1/roast-command/issues/135), 2026-12-23. The app does not use any of
-this yet. Code: `roastcmd/cooker_profile.py` (measures a run, learns a profile, predicts the air) and
-`scripts/cooker_profile_check.py` (the comparison below).
+Research for [#135](https://github.com/mshark1/roast-command/issues/135), 2026-12-23. The app does not use any of this.
+Focus: predict how an oven's air will behave, and tell which oven is in use.
 
 ## Answer
 
-A learned profile is worth building, and **overshoot is the part that matters most**. Predicting each of three real
-cooks from the other runs, the pull-time error that comes from the oven fell from 7.3 to 3.8 min on average.
-The **offset should not be carried from one run to another yet**: adding it put the error back to 6.9 min.
-There is not enough labelled data to say whether **auto-detect** can work.
+- **Prediction works for the bottom oven.** On cooks the model had not seen, its error over the next hour of oven air was
+  15.8 F, against 30.3 F for today's model (rms of 5-min means, average of three cooks).
+- **The bottom oven heats hard after every new set point, even a lower one.** This is the largest effect in the data.
+- **Detection looks possible but is not proven.** All three bottom cooks were recognised. The one top-oven radio run was
+  not, because nobody changed its set point during the run.
 
 ## Data
 
-All local logs from one ThermoPro TP07S/TP11 air probe, one reading every 12 s, not checked against a reference (#47).
-
-| Run | Oven | What it adds |
+| Run | Oven | Air readings |
 |---|---|---|
-| Calibration 2026-12-21 08:14 | top, empty | short hold, cooldown |
-| Calibration 2026-12-21 09:01 | bottom, empty | cold preheat, cooldown; hold lost to a radio gap |
-| Top loin, 2026-12-19 | not recorded | cold start, four set points from 170 to 205 F |
-| Pork rib roast, 2026-12-20 | not recorded | 335, 375 and 350 F |
-| Tri-tips, 2026-12-22 | not recorded | 220, 300 and 500 F, many door openings |
+| Calibration 2026-12-21 09:01 | bottom, empty | radio; hold lost to a gap |
+| Top loin 2026-12-19, pork rib roast 2026-12-20, tri-tips 2026-12-22 | bottom (from the cook's memory) | radio |
+| Calibration 2026-12-21 08:14 | top, empty | radio: door recovery, 11 min of hold, cooldown |
+| Pork loin 2026-12-20 | top | 34 typed readings |
 
-Left out: the pork loin of 2026-12-20 (typed readings, too sparse), and air readings taken after the probe came out
-with the roast.
+The typed readings are from a different thermometer or place: 36 F under the 350 F set point, when the radio probe the
+next morning, with the dial still at +20, read about 20 F over. Only their shape is used. No probe was checked against a
+reference (#47).
 
-## What the ovens did
+## What the bottom oven does
 
-**Overshoot follows the set point, not the size of the step.**
+| Command | Air at the time | Peak over the new set point |
+|---|---|---|
+| cold to 190 | 65 | +6 |
+| 190 **lowered** to 170 | 165 | +27 |
+| 170 to 190 | 159 | +19 |
+| 190 to 205 | 182 | +21 |
+| roast in at 220 | 198 | +14 |
+| 220 to 300 | 236 | +28 or more (door opened) |
+| roast in at 335 | not known | +106 |
+| cold to 350 | 152 | +105 |
+| 335 to 375 | 343 | +107 |
+| 375 **lowered** to 350 | 385 | +93 |
+| to 500 for the sear | 366 | +90 |
 
-| Set point | Step | Peak over the set point | Command to peak |
-|---|---|---|---|
-| 190 F | 65 to 190 (cold) | +6 | 11.3 min |
-| 190 F | 159 to 190 | +19 | 4.7 min |
-| 205 F | 182 to 205 | +21 | 3.8 min |
-| 220 F | roast in | +14 | 8.1 min |
-| 300 F | 236 to 300 | +28 or more (door opened) | |
-| 335 F | roast in | +106 | 5.2 min |
-| 350 F | 152 to 350 | +105 | 9.2 min |
-| 375 F | 343 to 375 | +107 | 6.8 min |
-| 500 F | sear preheat | +90 | 8.0 min |
+The peak depends on the set point and hardly at all on where the air started. A door opening alone does not set it off.
+So **stepping the temperature up in several steps is likely to make it worse in this oven**: each step above about 300 F
+would add its own peak. A slow thermostat was tested as the other explanation and fits worse (table below).
 
-Once settled, the pork cook's oven held within about 4 F on a 3 min cycle, yet a 32 F step sent it 107 F over. A slow
-thermostat would not do both. The likely explanation is a separate preheat mode that runs after each new set point;
-that is inferred, not confirmed.
+The offset moved between runs, not only with the set point: about -22 F on 2026-12-19 and -2 to +7 F on the others. A
+changed calibration dial would look like this, but nobody has confirmed one. The model therefore fits the offset from
+each cook's own readings.
 
-This matters for the idea of **stepping the temperature up** to avoid the overshoot. If every step starts a preheat,
-steps above about 300 F would each overshoot. The one small, hot step we have (343 to 375 F) points that way.
+## The model
 
-**Cooling is not one constant.** Cooldowns that began above 340 F had time constants of 34 to 46 min; those near 200 F with
-the top loin in the oven had 44 to 68 min. The two empty ovens measured 36 and 42 min. Two late tri-tip stretches below
-180 F gave 37 and 82 min and are too short or disturbed to trust. `oven.py` uses 60.
+`roastcmd/oven_model.py`: element, air, walls and thermostat sensor, plus a boost after each command. Fitted with
+`scripts/oven_model_fit.py`, always leaving out the cook it is scored on.
 
-**The offset moves with the set point and the run:** -21 F at 205, +9 at 220, +5 at 300, +10 at 335, +20 and +2 at 350.
-The top oven's dial was at +20 until 2026-12-21, and a set point changed on the oven but not in the app would look the
-same, so some of this may not be the oven at all.
+Every 10 min of an unseen cook, use the readings so far, then predict the next 60 min. Every model is told the set points
+that were later dialed; none is told about doors. Error is rms in F:
 
-**Heating** ran at 13 to 34 F/min, slower at low set points. `oven.py` uses 12.
-
-**Doors** took 11 to 31% of (air minus room). `oven.py` uses 30%. Most openings were not logged.
-
-## Does a profile predict better?
-
-Leave one cook out: learn from every other run, then predict the cook's air from its commands alone, as the first
-forecast must. Pull error is the same roast model run on predicted and on measured air, so only the oven's part is
-left. Negative is too early.
-
-| | Top loin | Pork rib roast | Tri-tip | Average size |
+| | Top loin | Pork rib roast | Tri-tips | Average |
 |---|---|---|---|---|
-| Today | -9.1 min | +8.9 | +4.0 | 7.3 |
-| Overshoot only | -9.4 | -0.5 | +2.3 | 4.0 |
-| Overshoot, heating, cooling, door | -10.9 | +0.5 | 0.0 | **3.8** |
-| All of that and offset | -18.3 | +0.1 | +2.3 | 6.9 |
+| Today (`oven.py`, live offset) | 14.4 | 28.0 | 48.4 | 30.3 |
+| Simple learned profile | 16.4 | 19.1 | 47.5 | 27.7 |
+| Oven model, slow sensor instead of boost | 18.0 | 22.5 | 39.2 | 26.6 |
+| **Oven model with boost** | 15.2 | 9.6 | 22.5 | **15.8** |
 
-Average air error (rms) was 28 F today and 22 F with overshoot, heating, cooling and door. The order is the same with the
-roast model's surface heat at 8, 10 or 14.
+It is no better than today on the top loin (low heat, small peaks). The tri-tip numbers include the sear and its
+unlogged doors. With no readings at all, as in a first forecast, the model is better on the pork (10.5 against 37.6) and
+tri-tips (18.6 against 44.5) and worse on the top loin (24.1 against 16.6), because of that day's offset.
 
-The top loin got slightly worse: its error is the -21 F offset, which no other run predicted. In the app the live offset
-fit would correct that once readings arrive.
+## Which oven is it?
 
-**Limits:** three cooks, one house. The runs mix two ovens because the cooks do not record which one they used, so this
-tests "ovens like these", not a true per-cooker profile. The variants were compared on the same three cooks.
-macOS was not tested; these numbers are from Windows 11, Python 3.14.
+Two clues separate the ovens in these logs:
 
-## Suggested changes to #135
+1. **The boost.** The top oven's typed log has two raised set points and one lowered, to 310, 250 and 350 F, and none is
+   followed by a peak. The bottom oven peaked 90 F or more after every command from 335 F up.
+2. **The cycle while holding near 350 F.** Top: 2.2 to 2.4 min, about 5.5 F from low to high. Bottom: 2.6 to 3.4 min,
+   about 8 F. It must be compared at the same temperature, as cycles are longer at low heat (bottom: 6 to 7 min at
+   205 F). The top oven was empty and the bottom one held a roast, which may explain part of the difference.
 
-1. Make overshoot a first-class parameter, stored per set point (or band), with the time spent over.
-2. Store cooling and heating by temperature band rather than as one number.
-3. Keep the offset live and per cook for now. Record the dial setting with a profile, and start a new one if it changes.
-4. Drop cycle period as a detection clue: it shortens as the oven gets hotter (6.6 min at 205 F, 2.3 to 3 min at 300 F
-   and up), so it says more about the set point than the oven.
-5. Move auto-detect to a later issue. Ask which cooker is in use; those labels are what detection needs to be tested.
-6. The measuring code must handle what these logs contain: unlogged doors, gaps, the probe leaving with the roast,
-   and a probe warming up in a hot oven, which looks like an oven climbing at 78 F/min.
+Offset and cooling rate do not help: the offset moves from run to run, and one oven's cooling varies more than the two
+ovens differ.
 
-## Next run that would settle the most
+`scripts/oven_detect_check.py` asks which oven's model better explains the start of a run (miss in F, bottom / top):
 
-One empty oven, about 2.5 h, every set point logged as it is pressed, and the oven named:
+| Run | 15 min | 30 min | 60 min |
+|---|---|---|---|
+| Top loin (bottom) | 22.7 / 36.8, right | 18.6 / 38.4, right | 16.6 / 39.2, right |
+| Pork rib roast (bottom) | 4.1 / 27.2, right | 4.4 / 21.3, right | 3.3 / 15.1, right |
+| Tri-tips (bottom) | 15.2 / 21.4, right | 20.6 / 31.3, right | 20.2 / 33.1, right |
+| Calibration (top) | 3.2 / 4.6, **wrong** | 4.8 / 23.6, **wrong** | 13.9 / 29.2, **wrong** |
 
-1. Cold to 225 F, hold 25 min.
-2. To 325 F in one step, hold 25 min.
-3. To 350 F, then 375 F, 20 min each. If both small steps overshoot by about 100 F, stepping up does not help.
-4. Door open 30 s, hold 10 min.
-5. Off, keep logging 40 min.
+The three right answers are weaker than they look. The top model rests mostly on one typed log, so part of what is being
+recognised may be the thermometer. The wrong one had no set point change, and its top model came from the typed log alone.
+There is no "unknown oven" answer yet.
 
-The same run on the second oven would show whether the two can be told apart.
+## Limits
+
+One house, four bottom runs, almost no top-oven data. The boost rule was found by looking at these same cooks, so leaving
+one out does not fully protect the scores; a new cook is the fair test. Windows 11, Python 3.14; macOS not tested.
+
+## Next
+
+1. **A top-oven radio run, about 75 min, empty:** cold to 350 F, hold 30 min; lower to 325 F, 15 min; raise to 375 F,
+   15 min; off, 15 min. Log each set point and the dial. This gives the first real top model and a fair detection test.
+2. Record the oven with each cook. This is the label everything here depends on.
+3. Then: an "unknown" answer, and the bottom model behind `oven.air_series`, with the backtest before and after.

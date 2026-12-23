@@ -285,21 +285,29 @@ def _measure_stretch(out: Measures, sp: float, m: np.ndarray, f: np.ndarray) -> 
 
 
 def _climb(c: Command, m: np.ndarray, f: np.ndarray, ended: bool) -> Climb | None:
+    """The rise that follows a command, up to the first peak. Some ovens heat after every command, even one that
+    lowers the set point, so the air may start above it."""
     sp = c.setpoint_f
     over = np.flatnonzero(f >= sp)
-    if not len(over) or sp - f[:over[0] + 1].min() < MIN_CLIMB_F:
+    if not len(over):
         return None
     cross = int(over[0])
-    base = int(np.argmin(f[:cross + 1]))
-    fast = np.arange(base, cross + 1)
-    fast = fast[f[fast] >= f[base] + 0.2 * (sp - f[base])]
-    rate = None
-    if (c.kind == "setpoint" or c.from_cold) and len(fast) >= 3 and np.diff(m[base:cross + 1]).max() <= GAP_MIN:
-        rate = float(np.polyfit(m[fast], f[fast], 1)[0])
+    if m[cross] - c.m < 2.5:            # already hot: look for the rise that starts right after the command
+        near = np.flatnonzero(m <= c.m + 2.5)
+        base = int(np.argmin(f[near]))
+        cross = max(cross, base)
+    else:
+        base = int(np.argmin(f[:cross + 1]))
     turns = [i for i, way in turning_points(m[cross:], f[cross:]) if way > 0]
     peak = cross + (turns[0] if turns else int(np.argmax(f[cross:])))
-    if not turns and not ended:
-        return None                     # the log stops while it is still climbing
+    if f[peak] - f[base] < MIN_CLIMB_F or (not turns and not ended):
+        return None                     # no rise, or the log stops while it is still climbing
+    top = cross if cross > base else peak
+    fast = np.arange(base, top + 1)
+    fast = fast[f[fast] >= f[base] + 0.2 * (f[top] - f[base])]
+    rate = None
+    if (c.kind == "setpoint" or c.from_cold) and len(fast) >= 3 and np.diff(m[base:top + 1]).max() <= GAP_MIN:
+        rate = float(np.polyfit(m[fast], f[fast], 1)[0])
     after = np.flatnonzero(f[peak:] <= sp + SETTLE_BAND_F)
     hot = np.flatnonzero(f[:peak + 1] > sp + SETTLE_BAND_F)
     over_min = 0.0 if not len(hot) else None
@@ -400,7 +408,7 @@ def predict_air(p: Profile, commands: list[Command], start: float, steps: int, s
             sp = c.setpoint_f
             if c.kind == "door" or (c.kind == "load" and not c.from_cold):
                 t -= p.door_frac * (t - ROOM_F)
-            if c.kind != "door" and sp is not None and t < sp:
+            if c.kind != "door" and sp is not None and t < sp + p.overshoot_at(sp):
                 peak = sp + p.overshoot_at(sp)
         cooled = ROOM_F + (t - ROOM_F) * keep
         if sp is None:
