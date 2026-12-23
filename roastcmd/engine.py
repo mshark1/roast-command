@@ -69,6 +69,15 @@ def _check_as(m: ProbeMove) -> str:
     return "Meat 2" if m.probe_id == "manual-meat-1" else "Meat 1"
 
 
+def unsafe_pull_note(cut: str, pull_f: float) -> str | None:
+    """The warning for a chosen pull temperature that may never reach the cut's safe minimum, or None."""
+    safe, fixed = safe_temp_f(cut), fixed_carryover_f(cut)
+    if safe is None or fixed is None or pull_f + fixed >= safe:
+        return None
+    return (f"NOT SAFE: pulling at {pull_f:.0f} F may never reach {safe:.0f} F. "
+            f"Raise the pull temp to at least {safe - fixed:.0f} F.")
+
+
 @dataclass
 class _Forecast:
     """Everything derived from one fit, reused by the planner."""
@@ -465,9 +474,8 @@ class CookEngine:
         if serve is not None:  # its pull is below this check's limit by design: at least Cut.serve_min_pull_f
             if safe is not None and serve < safe:   # refused when entered (limits.check_serve_temp)
                 notes.append(f"NOT SAFE: serving at {serve:.0f} F. It must reach {safe:.0f} F.")
-        elif safe is not None and fixed is not None and plan.pull_temp_f + fixed < safe:
-            notes.append(f"NOT SAFE: pulling at {plan.pull_temp_f:.0f} F may never reach {safe:.0f} F. "
-                         f"Raise the pull temp to at least {safe - fixed:.0f} F.")
+        elif unsafe := unsafe_pull_note(self.roast.cut, plan.pull_temp_f):
+            notes.append(unsafe)
 
         # probe sanity
         notes.extend(self._probe_notes(latest, fit))

@@ -1609,3 +1609,156 @@ def test_in_sight_still_fails_for_an_alarm_that_stays_covered(browser):
     assert not _in_sight(page, "#a", wait_ms=400)
     assert _in_sight(page, "#b", wait_ms=400)
     page.close()
+
+
+# ---------------------------------------------------------------- custom pull temperature on the setup page (#125)
+def _pressed(page) -> list[str]:
+    return page.locator('#pull button[aria-pressed="true"]').all_inner_texts()
+
+
+def test_setup_takes_a_custom_pull_temperature_from_the_keyboard(browser, site):
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    assert _pressed(page) == ["118°"] and page.is_hidden("#pullIn")
+    page.focus('#pull button[data-v="130"]')
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")                       # Custom: the empty field opens with the focus in it
+    assert _pressed(page) == ["Custom"] and page.evaluate("document.activeElement.id") == "pullIn"
+    assert page.get_by_label("Custom pull temperature").input_value() == ""
+    assert page.inner_text("#ans") == "--" and "118" not in page.inner_text("#ansP")
+    page.keyboard.type("122")
+    page.wait_for_function("document.querySelector('#ansP').textContent.includes('to 122°F')")
+    assert "Medium-rare" not in page.inner_text("#pullHint")          # no words borrowed from 120 or 125
+    assert page.inner_text("#pullWarn") == "" and page.get_attribute("#pullIn", "aria-invalid") == "false"
+    page.fill("#dinner", "18:00")
+    page.wait_for_function("document.querySelector('#sched').textContent.includes('Core reaches 122°F')")
+    assert "122°F ·" not in page.inner_text("#sched")
+    page.fill("#pullIn", "120")                        # exactly a preset: its own words are right
+    assert page.inner_text("#pullHint") == "Medium-rare" and _pressed(page) == ["Custom"]
+    page.click('#pull button[data-v="125"]')
+    assert _pressed(page) == ["125°"] and page.is_hidden("#pullIn")
+    page.close()
+    assert not problems, problems
+
+
+def test_setup_custom_pull_does_not_follow_to_another_profile(browser, site):
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    for typed in ("122", ""):
+        page.select_option("#profile", "prime-rib-cold-start")
+        page.click('#pull button[data-v="custom"]')
+        page.fill("#pullIn", typed)
+        page.select_option("#profile", "roast-chicken")
+        page.wait_for_function("document.querySelector('#ansP').textContent.includes('to 160°F')")
+        assert _pressed(page) == ["160°"] and page.is_hidden("#pullIn") and page.input_value("#pullIn") == ""
+    page.click('#pull button[data-v="custom"]')
+    page.fill("#pullIn", "158")                        # no server here: say that the pull was not checked
+    page.wait_for_function("document.querySelector('#pullHint').textContent.includes('has not been checked')")
+    hint = page.inner_text("#pullHint")
+    assert "must reach 165°F" in hint and "Rises to 165" not in hint
+    page.close()
+    assert not problems, problems
+
+
+def test_setup_custom_pull_field_has_the_servers_limits(browser, site):
+    from roastcmd.limits import PULL_TEMP_F
+    page, _ = _open(browser, site, "setup.html", 1280, 900)
+    assert (int(page.get_attribute("#pullIn", "min")), int(page.get_attribute("#pullIn", "max"))) == PULL_TEMP_F
+    page.click('#pull button[data-v="custom"]')
+    page.fill("#pullIn", "205")
+    page.fill("#oven", "200")
+    assert "can't reach 205°F" in page.inner_text("#pullWarn")
+    page.close()
+
+
+def test_setup_does_not_start_with_an_invalid_pull(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    bodies = _cook_posts(page)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    page.click('#pull button[data-v="custom"]')
+    assert page.is_disabled("#startBtn") and "pull temperature first" in page.inner_text("#msg")
+    for bad in ("12", "89", "211", "1220", "122.5", "-122", "1e", ""):
+        page.fill("#pullIn", "122")
+        assert page.is_enabled("#startBtn") and page.inner_text("#msg") == ""
+        page.press("#pullIn", "Control+a")
+        page.keyboard.press("Backspace")
+        page.keyboard.type(bad)
+        assert page.is_disabled("#startBtn"), bad
+        assert "whole number from 90 to 210" in page.inner_text("#pullWarn" if bad else "#pullHint"), bad
+        assert page.get_attribute("#pullIn", "aria-invalid") == ("true" if bad else "false")
+        page.wait_for_timeout(450)                     # past the preview delay: no plan for an older value comes back
+        assert page.inner_text("#ans") == "--" and page.inner_text("#tbl") == ""
+    page.fill("#pullIn", "122")
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*", timeout=15000)
+    assert [b["plan"]["pull_temp_f"] for b in bodies] == [122]
+    page.click("#modalOk") if page.is_visible("#modalOk") else None
+    page.wait_for_function("!document.querySelector('.planline').hidden")
+    page.evaluate("document.querySelector('.planline').click()")
+    page.wait_for_function("document.querySelector('#planPanel').textContent.includes('Pull at122°F')")
+    page.wait_for_timeout(300)                         # the profiles, for the doneness words, load after it opens
+    assert "Doneness" not in page.inner_text("#planPanel")
+    assert not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("profile, unsafe, ok, safe", [
+    ("roast-chicken", 155, 162, 165), ("pork-rib-roast", 135, 142, 145), ("pork-loin", 139, 142, 145)])
+def test_setup_custom_pull_shows_the_engines_not_safe_warning(browser, live_one_oven, profile, unsafe, ok, safe):
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    page.select_option("#profile", profile)
+    page.click('#pull button[data-v="custom"]')
+    note = f"NOT SAFE: pulling at {unsafe} F may never reach {safe} F. Raise the pull temp to at least {safe - 5} F."
+    page.fill("#pullIn", str(unsafe))
+    page.wait_for_function("t => document.querySelector('#pullWarn').textContent === t", arg=note)
+    assert f"must reach {safe}°F" in page.inner_text("#pullHint") and "Simulated" not in page.inner_text("#pullHint")
+    page.fill("#weight", "5")                          # another field: the warning stays while the plan is redone
+    assert page.inner_text("#pullWarn") == note
+    page.fill("#pullIn", str(ok))
+    assert page.inner_text("#pullWarn") == ""          # at once, not a warning about the old number
+    page.wait_for_function("t => document.querySelector('#ansP').textContent.includes(t)", arg=f"to {ok}°F")
+    assert page.inner_text("#pullWarn") == ""
+    page.fill("#pullIn", str(unsafe))
+    page.wait_for_function("t => document.querySelector('#pullWarn').textContent === t", arg=note)
+    page.click("#startBtn")
+    page.wait_for_url("**/?cook=*", timeout=15000)
+    cid = page.url.split("cook=")[1].split("&")[0]
+    post(f"/api/cooks/{cid}/command", {"cmd": "in", "args": {}})
+    page.wait_for_function("t => document.body.innerText.includes(t)", arg=note, timeout=20000)
+    assert not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("answer", ["late", "error", "never"])
+def test_setup_start_waits_for_the_check_of_a_custom_pull(browser, live_one_oven, answer):
+    """The NOT SAFE warning must be on the page before Start can be pressed; without an answer Start is let go."""
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    held: list = []
+    page.route("**/api/plan_preview*", lambda r: held.append(r) if "pull_temp_f=120" in r.request.url else r.continue_())
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    page.select_option("#profile", "roast-chicken")
+    page.click('#pull button[data-v="custom"]')
+    page.fill("#pullIn", "120")
+    assert page.is_disabled("#startBtn") and "Checking this pull" in page.inner_text("#pullHint")
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert held and page.is_disabled("#startBtn")
+    if answer == "late":
+        held[0].continue_()
+    elif answer == "error":
+        held[0].abort()
+    page.wait_for_function("!document.querySelector('#startBtn').disabled", timeout=15000)
+    if answer == "late":
+        assert page.inner_text("#pullWarn").startswith("NOT SAFE: pulling at 120 F")
+        assert "Checking" not in page.inner_text("#pullHint")
+    else:
+        assert "has not been checked" in page.inner_text("#pullHint")
+    assert not problems, problems
+    page.close()

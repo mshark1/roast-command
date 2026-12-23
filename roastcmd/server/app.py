@@ -24,7 +24,7 @@ from .. import planner, profiles
 from ..alerts import Kitchen
 from ..archive import own_cooks
 from ..cli import PHASE_CMDS, parse_clock
-from ..engine import CookEngine
+from ..engine import CookEngine, unsafe_pull_note
 from ..limits import check_cook, check_serve_temp, check_when
 from ..models import CookPlan, Phase, Reading, Roast
 from ..radio import ASSIGNMENTS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
@@ -971,8 +971,9 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
                 "put_in_by": put}
     main = row(plan.low_oven_f)
     table = [row(float(f)) for f in range(int(plan.oven_min_f), int(plan.oven_max_f) + 1, 10)]
+    unsafe = unsafe_pull_note(roast.cut, plan.pull_temp_f) if plan.serve_temp_f is None else None
     return jsonable({"prior_minutes": {k: main[k] for k in ("p10", "p50", "p90")},
-                     "put_in_by": main["put_in_by"], "table": table})
+                     "put_in_by": main["put_in_by"], "table": table, "notes": [unsafe] if unsafe else []})
 
 
 # ---------------------------------------------------------------------- app
