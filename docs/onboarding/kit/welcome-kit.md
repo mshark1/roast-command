@@ -6,7 +6,7 @@ Everything here is a draft idea. Nothing has been ordered, priced with a vendor,
 
 1. Letter, one page, printed on heavier paper (the draft letter is a separate piece of work).
 2. Quick-start card, one page, front and back. Front: the four install commands, the demo command `python -m roastcmd.server --demo --open`, and "no hardware needed". Back: the safety box from the README in full sentences, plus the two numbers to understand (pull-time window; early forecasts are loose).
-3. Patch, 3 in to 3.5 in, original design (see patch-brief.md). One only; a rank bar would be a later add-on (ranks-idea.md).
+3. Later, once a few people have finished a cook: a patch, 3 in to 3.5 in, original design (see patch-brief.md). One only; a rank bar would be a later add-on (ranks-idea.md).
 4. Probe-tip card: a stiff card, credit-card size, printed with a reminder: probe into the thickest part, away from bone and fat pockets, tip centered. Uses plain words, no brand names. This is cheaper and safer than shipping hardware.
 5. Optional: two reusable probe-wire clips or silicone ties. Only if the kit is for someone who already has probes; do not imply they fit a particular brand.
 6. Mission log card: a single-sided card or small pad with lines for time, probe reading, oven setting, and a note. Fahrenheit labels. A box for dinner time and pull time.
@@ -32,8 +32,8 @@ Patch prices vary heavily with quantity, size and stitch count; small runs cost 
 
 ## Must NOT be in the kit
 
-- Any wording that implies food-safety certification, approval, inspection, or "safe" doneness. The app is a planning aid (README). Do not print "certified", "USDA", "HACCP", "approved", "safe temperature" or a table of safe temperatures. Point to official guidance instead.
-- Any claim that the forecast is accurate. Say what the README says: simulated accuracy, one real cook, early forecasts loose.
+- Any wording that implies food-safety certification, approval, inspection, or "safe" doneness. The app is a planning aid (README). Do not print "certified", "HACCP" or "approved", or our own table of safe temperatures. The README safety text, printed whole, is fine, and so is pointing to official guidance such as the USDA's.
+- Any claim that the forecast is accurate. Link to the README for the current figures instead of copying them, and say that early forecasts are loose.
 - Any brand logos or trademarks we do not own: no ThermoPro, Nooelec, RTL-SDR, rtl_433, Python, GitHub, Raspberry Pi marks, and no clip-art that looks like a known brand. Plain text names in the letter are fine for compatibility ("tested with"); do not use their logos or imply endorsement. The README itself says the project is not affiliated with ThermoPro; repeat that on the card.
 - Any real military insignia, unit patch, rank chevron copied from a real service, or real-looking medals. The parody is in the language, not in lookalike symbols.
 - Any promise that the radio setup will work for them.

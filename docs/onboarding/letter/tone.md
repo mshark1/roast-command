@@ -1,11 +1,11 @@
 # Voice for the invitation pieces
 
-Set by Mike on #201: over the top, delivered straight-faced, as if the program takes itself far too seriously. The model is a draft notification: terse, matter of fact, clear commands.
+Set by mshark1 on #201: over the top, delivered straight-faced, as if the program takes itself far too seriously. The model is a draft notification: terse, matter of fact, clear commands.
 
 ## Rules
 
 - Short sentences. Commands first ("Run the demo."). No exclamation marks, no emoji, no winking.
-- The joke is the seriousness. Never explain it, never apologise for it.
+- The joke is the seriousness. Never explain it, never apologize for it.
 - Headings are plain nouns in capitals: MISSION, EQUIPMENT, ORDERS, REPORTING.
 - Every real fact stays real: what the program does, what hardware was tested, what is not built. The voice never makes a claim the README does not.
 - **Safety is always plain.** The safety order says what to do in the same words a cautious cook would want, in the same voice but with no joke inside it. No line may hint that anything is certified, approved or "safe".

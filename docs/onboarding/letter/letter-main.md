@@ -16,7 +16,7 @@ This order is voluntary. It will be treated as binding.
 
 **MISSION**
 
-Roast Command is a free, open-source program (MIT licence). It reads the temperature probes in your roast. It forecasts when the roast reaches its pull temperature. It plans backward from the time you want to eat. When you run early or late, it recommends oven changes.
+Roast Command is a free, open-source program (MIT license). It reads the temperature probes in your roast. It forecasts when the roast reaches its pull temperature. It plans backward from the time you want to eat. When you run early or late, it recommends oven changes.
 
 It runs on your own computer. It shows a live dashboard on a TV or laptop, and a view for your phone. Your cook data stays on your machine.
 
@@ -24,23 +24,24 @@ It runs on your own computer. It shows a live dashboard on a TV or laptop, and a
 
 - One roast.
 - One oven or cooker you can adjust.
-- One computer with Python installed. Tested on Windows 11 only.
-- Optional, for live readings: ThermoPro wireless probes (tested: TP-08S, two meat probes; TP-07S, oven air) and an RTL-SDR USB radio dongle (tested: Nooelec NESDR Smart v5; budget about $40). Setup assistance will be provided.
+- One thermometer you trust. Typed readings and the final check both need it.
+- One computer with Python installed. Cooked on Windows 11. The demo also runs on macOS and should run on Linux. Live probes are tested on Windows only.
+- Optional, for live readings: ThermoPro wireless probes (tested: TP-08S, two meat probes; TP-07S, oven air) and an RTL-SDR USB radio dongle (tested: Nooelec NESDR Smart v5). Setup assistance will be provided.
 - No hardware? Acceptable. A demo plays a simulated cook. Readings can be typed in by hand.
 
 **ORDERS**
 
-1. Run the demo. Watch one simulated cook from start to finish.
+1. Get the program: https://github.com/mshark1/roast-command. The first section there has the commands. Run the demo. Watch one simulated cook from start to finish.
 2. Start a real cook. Type in readings, or use probes if you have them.
-3. Debrief. Review the finished cook.
+3. Debrief. Open Past cooks in the menu, or `/debrief.html` on the same address. Review the finished cook.
 4. Report what broke, confused you, or felt wrong. Small things count. Do not omit them.
-5. Optional: send us the saved cook. It stays private unless you choose to send it.
+5. Optional: send the saved cook to [Contact]. `python -m roastcmd.archive export COOK_ID` writes it to one zip file; COOK_ID is at the end of its debrief page's address. It stays private unless you choose to send it.
 
 **STANDING ORDER: SAFETY**
 
-The probe is the authority. The forecast is a guess. Early in a cook it can be well off.
+The forecast is a guess. Early in a cook it can be well off. A probe can sit in the wrong spot, touch bone, or read wrong.
 
-Roast Command never decides that food is safe. Verify the final temperature yourself. Use a thermometer you trust. Measure the thickest part. Follow official food-safety guidance.
+Roast Command never decides that food is safe. Check the final temperature yourself, with a thermometer you trust, in the thickest part and in more than one place, before carving or serving. Follow official food-safety guidance.
 
 This order is not to be overridden by the program, the forecast, or this letter.
 
