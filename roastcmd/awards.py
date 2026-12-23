@@ -439,6 +439,11 @@ def all_facts(store: CookStore, allow_sim: bool = False) -> list[dict]:
 
 # ------------------------------------------------------------------ evaluation (pure)
 
+def _long_date(d: date) -> str:
+    """"June 30, 2027". Built by hand: strftime's "%-d" is not available on Windows."""
+    return f"{d.strftime('%B')} {d.day}, {d.year}"
+
+
 def _rank(n: int) -> dict:
     idx = max(i for i, r in enumerate(RANKS) if n >= r[2])
     rid, name, need, kind, count = RANKS[idx]
@@ -531,7 +536,7 @@ def evaluate(facts: list[Facts], today: date) -> dict:
         label = f"{lim.opens.year} to {lim.closes.year}" if lim.opens.year != lim.closes.year else str(lim.opens.year)
         eds = [{"label": label, "year": lim.opens.year, "earned_on": hit["done_on"], "cook_id": hit["id"]}] if hit else []
         seasonal.append({"id": lim.id, "name": lim.name, "kind": "limited", "rule_text": lim.rule,
-                         "when": f"{lim.opens.strftime('%B %-d, %Y')} to {lim.closes.strftime('%B %-d, %Y')}",
+                         "when": f"{_long_date(lim.opens)} to {_long_date(lim.closes)}",
                          "current": {"label": label, "from": lim.opens.isoformat(), "to": lim.closes.isoformat(), "state": state},
                          "editions": eds})
         earned_rows += [{"id": lim.id, "name": lim.name, "group": "season", "level": 1, "levels": 1, "earned_on": e["earned_on"],

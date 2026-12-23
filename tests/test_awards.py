@@ -276,3 +276,7 @@ def test_record_keepers_month_and_four_quarters():
     assert four["this_period"]["earned"] is True
     three = next(x for x in awards.evaluate(q[:3], TODAY)["recurring"] if x["id"] == "four-quarters")
     assert three["this_period"]["earned"] is False and "3 of 4" in three["this_period"]["detail"]
+
+
+def test_the_limited_editions_dates_read_in_plain_words_on_every_platform():
+    assert season(awards.evaluate([], TODAY), "founding-table")["when"] == "January 1, 2026 to June 30, 2027"
