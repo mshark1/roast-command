@@ -168,7 +168,7 @@ Answers from the lead on #37:
 
 ## Order of work
 
-1. `Hub` holds several sessions and owns the radio; one-cook behaviour is unchanged (#21).
+1. `Hub` holds several sessions and owns the radio; one-cook behavior is unchanged (#21).
 2. Cooker record and storage; cooks point at a cooker (#22).
 3. Pages take a cook id; overview page.
 4. Profile-defined phases and more cuts build on this (#23, #24).

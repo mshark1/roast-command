@@ -138,7 +138,7 @@ It simulates the roast, rest and sear in 3D. Run it for a small, a typical and a
   [USDA chart](https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/food-safety-basics/safe-temperature-chart)
   and name it in the PR. It gives 165 F for all poultry, and 145 F plus a 3 minute rest for whole cuts of
   beef, pork, veal and lamb. Recheck it: do not rely on this line.
-- **The rest after the safe temperature is not modelled.** The app checks only that the probe reached
+- **The rest after the safe temperature is not modeled.** The app checks only that the probe reached
   `safe_temp_f`; it does not time a rest such as USDA's 3 minutes for pork. The profile's `rest_min` covers it (the
   pork rib roast rests 30 min), so never give a cut with a `safe_temp_f` a rest shorter than the one USDA asks for.
   `test_safe_cuts_rest_long_enough` checks 3 min.

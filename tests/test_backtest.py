@@ -34,7 +34,7 @@ def test_fitted_prints_one_column_per_cook(tmp_path, capsys):
     for label, _ in backtest.FITTED_ROWS:
         assert label in out
     assert "too few to move a default" in out
-    assert "sim-meat-1 " in out  # probe depths are labelled with the probe id
+    assert "sim-meat-1 " in out  # probe depths are labeled with the probe id
 
 
 def test_fitted_and_cook_together_is_an_error(tmp_path):

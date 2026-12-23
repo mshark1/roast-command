@@ -2,7 +2,7 @@
 //   - holds a screen wake lock while a cook is running (after setup) until it is DONE
 //   - asks again when the page comes back into view (browsers drop the lock when the tab is hidden)
 //   - a key turns it off and on; the choice is remembered per browser
-//   - where the browser has no wake lock (plain http on a LAN address has none) the key is greyed out and says why;
+//   - where the browser has no wake lock (plain http on a LAN address has none) the key is grayed out and says why;
 //     where it refuses the request, the key says so and a tap tries again
 //
 //   import { initWake } from './wake.js';
