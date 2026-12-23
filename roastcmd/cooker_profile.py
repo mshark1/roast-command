@@ -212,7 +212,12 @@ def _calibration_commands(events: list[dict], mins, setpoint_f: float | None) ->
     out = []
     for e in events:
         at, text = mins(e["t"]), e["text"].lower()
-        if hit := re.search(r"preheating to (\d+)", text):
+        if e.get("kind") in ("setpoint", "door", "off"):      # scripts/oven_run.py says what each step was
+            sp = e.get("setpoint_f") or (out[-1].setpoint_f if out else setpoint_f)
+            out.append(Command(at, e["kind"], None if e["kind"] == "off" else sp, from_cold=not out))
+        elif e.get("kind"):
+            continue                                          # the door closing: the readings show it
+        elif hit := re.search(r"preheating to (\d+)", text):
             out.append(Command(at, "setpoint", float(hit[1])))
         elif "turned off" in text:
             out.append(Command(at, "off"))
