@@ -27,7 +27,8 @@ nav.rail .gap{flex:1}
 nav.rail .tools{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:2px;flex:none;padding-left:2px}
 nav.rail .tools .cog{flex:none;width:var(--row);padding:0;justify-content:center}
 html.rail-icons nav.rail .tools{flex-direction:column;align-items:stretch;padding-left:0}
-html.rail-icons nav.rail hr{border:0;border-top:1px solid var(--line);margin:6px 8px;width:calc(100% - 16px)}
+nav.rail hr{flex:none;height:0;border:0;border-top:1px solid var(--line);margin:6px 8px;width:calc(100% - 16px)}   /* folded or not: left alone, a flex child shrinks to a dot */
+html:not(.rail-icons) nav.rail a[data-section^="cook:"]{padding-right:32px}   /* a long cook name ends before its status dot */
 nav.rail .item.off{opacity:.4;cursor:default}
 nav.rail .soon{margin-left:auto;font-size:11px;letter-spacing:.06em}
 nav.rail .grp{font-size:11px;letter-spacing:.08em;color:var(--ink3);padding:10px 14px 2px;height:26px;white-space:nowrap;overflow:hidden}
