@@ -1,0 +1,44 @@
+/* Record page (record.html): rank, latest, trophies and recurring ribbons. Shape and text carry the meaning, never colour alone. */
+.lede{color:var(--ink2);margin:0 0 6px;max-width:60ch}
+main h2 small{color:var(--ink3);font-weight:400;font-size:14px;margin-left:8px}
+.rankcard{display:flex;gap:18px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 20px;flex-wrap:wrap}
+.rankcard svg{width:84px;height:84px;flex:none}
+.rankcard h3{margin:0;font-size:26px}
+.rankcard p{margin:2px 0;color:var(--ink2)}
+.meter{height:10px;background:var(--panel2);border:1px solid var(--line);border-radius:99px;overflow:hidden;margin-top:8px;max-width:420px}
+.meter i{display:block;height:100%;background:var(--p1)}
+.latestlist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.latestlist li{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 9em;gap:4px 14px;align-items:baseline;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 14px}
+.latestlist em{color:var(--ink2);font-style:normal}
+.latestlist li>span{text-align:right}
+.group h3{font-size:16px;color:var(--ink2);font-weight:600;margin:20px 0 8px;text-transform:capitalize}
+.trophies{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px}
+.trophy{display:grid;grid-template-columns:64px minmax(0,1fr);gap:4px 14px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.trophy svg{width:64px;height:64px;grid-row:span 3}
+.trophy b{font-size:16px}
+.trophy .lvl{color:var(--ink2);font-size:14px}
+.trophy .rule{color:var(--ink3);font-size:13px;line-height:1.35}
+.trophy .when{color:var(--ink2);font-size:13px}
+.trophy.locked{background:transparent;border-style:dashed}
+.trophy.locked b{color:var(--ink2)}
+.badge-shape{fill:var(--panel2);stroke:var(--ink);stroke-width:2.5}
+.locked .badge-shape{fill:none;stroke:var(--ink3);stroke-dasharray:5 4}
+.bar{fill:var(--ink);stroke:var(--ink);stroke-width:1}
+.bar.off{fill:none;stroke:var(--ink3)}
+.ring{fill:none;stroke:var(--ink);stroke-width:2.5}
+.locked .ring{stroke:var(--ink3)}
+.rank-mark{fill:var(--ink)}
+.rec .period{color:var(--ink2);font-size:14px}
+.rec .hist{color:var(--ink3);font-size:13px}
+#skipped{margin-top:10px;color:var(--ink2)}
+#skipped ul{margin:8px 0 0;padding-left:20px}
+#skipped li{margin:3px 0}
+.empty-note{color:var(--ink2);background:var(--panel);border:1px dashed var(--line);border-radius:6px;padding:16px 18px}
+.mark{fill:var(--ink);font:800 20px var(--font)}
+.trophy:not(.locked) .badge-shape{fill:#1b2a3d}
+.mark.small{font-size:15px}
+.tag{font-style:normal;font-weight:600;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;margin-left:4px;white-space:nowrap}
+.hiddenone .badge-shape{stroke-dasharray:2 4}
+.keylist{margin:8px 0 0;padding-left:20px;color:var(--ink2)}
+.keylist li{margin:3px 0}
+#key{margin-top:10px;color:var(--ink2)}

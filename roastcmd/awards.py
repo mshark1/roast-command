@@ -1,0 +1,548 @@
+"""Ranks and trophies for finished cooks (#35). Nothing here is stored: it is worked out from the cook folders.
+
+The rules, and why:
+
+* A cook **counts** only if it is finished, real (not simulated, not imported from another kitchen), at least
+  30 minutes from roast in to pull, and, for a cut with a safe temperature, the safe check passed. A cook whose
+  safe check is in doubt earns nothing, not even a count.
+* A **full-method** cook is a counted cook that also pulled at the pull temperature (not before it), held the
+  planned rest, and used a pull temperature the profile offers. Accuracy and discipline trophies need one, so
+  pulling early, cutting the rest short or lowering the pull temperature can never earn anything.
+* Rewards are about accuracy and completion, never speed, a longer or lower-oven cook, or a streak of days.
+  Early and late count the same for a forecast. A trophy compares you with your own past, never another kitchen.
+* Four kinds: **permanent** trophies (levels, kept once earned; a few are hidden until earned), **recurring**
+  awards (each calendar month, quarter or year, nothing lost by missing one), **seasonal** editions (a holiday,
+  earned once a year) and **limited** editions (open between two dates, then closed for good).
+
+`evaluate` is a pure function of the per-cook facts; `facts_for` is the only place that reads a cook folder.
+"""
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from . import archive, debrief, profiles
+from .store import CookStore
+
+RULES_VERSION = 2
+MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
+FORECAST_WITHIN_MIN = 10.0
+PROMPT_PULL_MIN = 5.0
+MAX_WINDOW_MIN = 60.0      # an 80% window wider than this earns nothing: a vague forecast is not an accurate one
+REST_SLACK_MIN = 2.0       # button timing
+NOTE_MIN_CHARS = 10
+HEAVY_LB = 10.0
+RETURN_GAP_DAYS = 30
+BEST_AFTER = 5             # a personal best needs this many earlier scored cooks to beat
+
+# (id, name, cooks needed, kind of mark, how many marks). Bars for the first four, diamonds for the last three.
+RANKS = (
+    ("cadet", "Cadet", 0, "bars", 1),
+    ("cook", "Cook", 3, "bars", 2),
+    ("senior-cook", "Senior Cook", 8, "bars", 3),
+    ("roast-officer", "Roast Officer", 15, "bars", 4),
+    ("lieutenant", "Lieutenant", 25, "diamonds", 1),
+    ("commander", "Commander", 40, "diamonds", 2),
+    ("fleet-commander", "Fleet Commander", 60, "diamonds", 3),
+)
+
+Facts = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Trophy:
+    id: str
+    name: str
+    group: str                       # service | accuracy | completion | craft | discipline
+    rule: str                        # plain words, shown on the page
+    levels: tuple[int, ...]          # units needed for level 1, 2, ...
+    # counted cooks, oldest first -> one cook id per unit reached (so level n is dated by the cook that made unit levels[n-1])
+    units: Callable[[list[Facts]], list[str]]
+    unit: str = "cooks"
+    provisional: bool = False        # its cut's profile is still experimental
+    hidden: bool = False             # name and rule are held back until earned
+
+
+@dataclass(frozen=True)
+class Recurring:
+    id: str
+    name: str
+    period: str                      # month | quarter | year
+    rule: str
+    reached: Callable[[list[Facts]], int]   # the period's cooks so far, oldest first -> level reached (0 = not yet)
+    top: int = 1
+    need_text: Callable[[list[Facts]], str] = field(default=lambda cooks: "")
+    group: str = "service"
+
+
+@dataclass(frozen=True)
+class Seasonal:
+    """A holiday edition: earned by a counted cook finished inside that year's dates. One per year, kept."""
+    id: str
+    name: str
+    rule: str
+    when: str                        # plain words for the date
+    window: Callable[[int], tuple[date, date]]
+
+
+@dataclass(frozen=True)
+class Limited:
+    """Open between two dates, then closed for good. Missing it is never shown as a loss."""
+    id: str
+    name: str
+    rule: str
+    opens: date
+    closes: date
+
+
+def per_cook(test: Callable[[Facts], bool]) -> Callable[[list[Facts]], list[str]]:
+    return lambda cooks: [f["id"] for f in cooks if test(f)]
+
+
+def _full(f: Facts) -> bool:
+    return f["full_method"]
+
+
+def _abs_le(key: str, limit: float) -> Callable[[Facts], bool]:
+    return lambda f: _full(f) and f[key] is not None and abs(f[key]) <= limit
+
+
+def _months(cooks: list[Facts]) -> list[str]:
+    seen: set[str] = set()
+    out = []
+    for f in cooks:
+        if f["done_on"][:7] not in seen:
+            seen.add(f["done_on"][:7])
+            out.append(f["id"])
+    return out
+
+
+def _returns(cooks: list[Facts]) -> list[str]:
+    out = []
+    for prev, f in zip(cooks, cooks[1:]):
+        if (date.fromisoformat(f["done_on"]) - date.fromisoformat(prev["done_on"])).days >= RETURN_GAP_DAYS:
+            out.append(f["id"])
+    return out
+
+
+def _personal_bests(cooks: list[Facts]) -> list[str]:
+    """A full-method cook whose forecast error beat every earlier one, once there are enough earlier ones to beat."""
+    out, errs = [], []
+    for f in cooks:
+        if not _full(f) or f["error_min"] is None:
+            continue
+        e = abs(f["error_min"])
+        if len(errs) >= BEST_AFTER and e < min(errs):
+            out.append(f["id"])
+        errs.append(e)
+    return out
+
+
+def _best_run(cooks: list[Facts]) -> list[str]:
+    """The longest run of full-method cooks in a row, each forecast within 10 minutes. A full-method cook outside
+    10 minutes ends a run; a cook that was not full method does not count either way. The best run is kept."""
+    best: list[str] = []
+    run: list[str] = []
+    for f in cooks:
+        if not _full(f) or f["error_min"] is None:
+            continue
+        if abs(f["error_min"]) <= FORECAST_WITHIN_MIN:
+            run.append(f["id"])
+            if len(run) > len(best):
+                best = list(run)
+        else:
+            run = []
+    return best
+
+
+def _overlaps(cooks: list[Facts]) -> list[str]:
+    out, latest_done = [], None
+    for f in cooks:
+        if latest_done is not None and f["start"] is not None and f["start"] < latest_done:
+            out.append(f["id"])
+        if f["done"] is not None and (latest_done is None or f["done"] > latest_done):
+            latest_done = f["done"]
+    return out
+
+
+CUTS = (("prime_rib", "Prime Rib", False), ("chicken", "Whole Chicken", True), ("top_loin", "Top Loin", True),
+        ("pork_rib_roast", "Pork Rib Roast", True), ("pork_loin", "Pork Loin", True), ("tri_tip", "Tri-Tip", True))
+
+
+def _full_muster(cooks: list[Facts]) -> list[str]:
+    first: dict[str, int] = {}
+    for i, f in enumerate(cooks):
+        if _full(f) and f["cut"] in {c for c, _, _ in CUTS}:
+            first.setdefault(f["cut"], i)
+    return [cooks[max(first.values())]["id"]] if len(first) == len(CUTS) else []
+
+
+def _campaign(cut: str, name: str, provisional: bool) -> Trophy:
+    return Trophy(f"campaign-{cut.replace('_', '-')}", f"{name} Campaign Medal", "craft", f"Full-method {name.lower()} cooks.",
+                  (1, 3, 6), per_cook(lambda f: _full(f) and f["cut"] == cut), provisional=provisional)
+
+
+TROPHIES: tuple[Trophy, ...] = (
+    # service: showing up (counts only; nothing about how the cook went)
+    Trophy("first-service", "First Service", "service", "Finish your first counted cook.", (1,), per_cook(lambda f: True)),
+    Trophy("service-medal", "Service Medal", "service", "Counted cooks: 5, 10, 25, 50.", (5, 10, 25, 50), per_cook(lambda f: True)),
+    Trophy("months-aboard", "Months Aboard", "service", "Counted cooks in 3, 6 and 12 different calendar months. They need not be in a row.",
+           (3, 6, 12), _months, unit="months"),
+    Trophy("back-at-the-grill", "Back at the Grill", "service",
+           "A counted cook after 30 days or more away. Welcome back; nothing is lost by a break.", (1, 3), _returns, unit="returns"),
+    # accuracy: the forecast and the pull agree (full method)
+    Trophy("forecast-commendation", "Forecast Accuracy Commendation", "accuracy",
+           "The forecast at the halfway point was within 10 minutes of the real pull.", (1, 5, 15),
+           per_cook(_abs_le("error_min", FORECAST_WITHIN_MIN))),
+    Trophy("inside-the-window", "Inside the Window", "accuracy",
+           "The real pull fell inside the forecast's 80% window, and that window was 60 minutes or narrower.", (1, 5, 15),
+           per_cook(lambda f: _full(f) and f["in_window"] is True and f["window_min"] is not None and f["window_min"] <= MAX_WINDOW_MIN)),
+    Trophy("prompt-pull", "Prompt Pull", "accuracy",
+           "Pulled within 5 minutes after the coolest probe reached the pull temperature, never before it.", (1, 5, 15),
+           per_cook(lambda f: _full(f) and f["pull_after_reached_min"] is not None and 0 <= f["pull_after_reached_min"] <= PROMPT_PULL_MIN)),
+    Trophy("early-call", "Early Call", "accuracy", "The forecast a quarter of the way through was within 15 minutes of the real pull.",
+           (1, 5), per_cook(_abs_le("cp25_err", 15.0))),
+    Trophy("final-call", "Final Call", "accuracy", "The forecast three quarters of the way through was within 5 minutes of the real pull.",
+           (1, 5), per_cook(_abs_le("cp75_err", 5.0))),
+    Trophy("clean-sweep", "Clean Sweep", "accuracy",
+           "The forecast was within 10 minutes at the quarter, halfway and three-quarter marks of one cook.", (1, 5),
+           per_cook(lambda f: all(_abs_le(k, 10.0)(f) for k in ("cp25_err", "error_min", "cp75_err")))),
+    Trophy("punctuality", "Punctuality Commendation", "accuracy", "Dinner was done within 10 minutes either side of the time you set.",
+           (1, 5, 15), per_cook(_abs_le("dinner_late_min", 10.0))),
+    Trophy("personal-best", "Personal Best", "accuracy",
+           "A forecast closer to the pull than any of your earlier cooks (after your first five scored cooks).", (1, 3, 5),
+           _personal_bests, unit="personal bests"),
+    Trophy("steady-hand", "Steady Hand", "accuracy", "Cooks in a row with the forecast within 10 minutes. Your best run is kept.",
+           (3, 5, 10), _best_run, unit="in a row"),
+    Trophy("on-the-minute", "On the Minute", "accuracy", "The forecast at halfway was within 2 minutes of the real pull.", (1, 3),
+           per_cook(_abs_le("error_min", 2.0)), hidden=True),
+    # completion: keeping the record
+    Trophy("full-record", "Complete Record", "completion",
+           "A counted cook with a forecast score, every probe's pull and rest temperature, and an oven section.", (1, 10),
+           per_cook(lambda f: f["complete_record"])),
+    Trophy("field-notes", "Field Notes", "completion", "Wrote a note of at least 10 characters on a counted cook.", (1, 5, 15),
+           per_cook(lambda f: f["notes_len"] >= NOTE_MIN_CHARS)),
+    Trophy("second-opinion", "Second Opinion", "completion", "A complete record with two or more meat probes.", (1, 10),
+           per_cook(lambda f: f["complete_record"] and f["n_probes"] >= 2)),
+    # craft: cuts and methods
+    *(_campaign(c, n, p) for c, n, p in CUTS),
+    Trophy("cold-start", "Cold Start Method", "craft", "A full-method cook with the oven started with the roast in.", (1, 5),
+           per_cook(lambda f: _full(f) and f["cold_start"])),
+    Trophy("preheated", "Preheated Oven Method", "craft", "A full-method cook into a preheated oven.", (1, 5),
+           per_cook(lambda f: _full(f) and not f["cold_start"])),
+    Trophy("heavy-lift", "Heavy Lift", "craft", "A full-method roast of 10 lb or more.", (1, 5),
+           per_cook(lambda f: _full(f) and (f["weight_lb"] or 0) >= HEAVY_LB)),
+    Trophy("dual-operations", "Dual Operations", "craft", "A counted cook that overlapped another counted cook in the oven.",
+           (1, 5), _overlaps, unit="overlaps"),
+    Trophy("dawn-watch", "Dawn Watch", "craft", "A full-method cook whose roast went in between midnight and 5 am.", (1,),
+           per_cook(lambda f: _full(f) and f["start_hour"] is not None and f["start_hour"] < 5), hidden=True),
+    Trophy("full-muster", "Full Muster", "craft", "A full-method cook of every cut the app plans.", (1,), _full_muster, unit="sets", hidden=True),
+    # discipline: the safe way
+    Trophy("safe-confirmed", "Safe Temperature Confirmed", "discipline",
+           "A chicken or pork cook where the safe temperature was read at the pull and in the rest.", (1, 5, 15),
+           per_cook(lambda f: _full(f) and f["safe_cut"] and f["reached_safe"] is True)),
+    Trophy("every-probe-confirmed", "Every Probe Confirmed", "discipline",
+           "A chicken or pork cook with two or more probes, every one at or above the safe temperature.", (1, 5),
+           per_cook(lambda f: _full(f) and f["n_probes"] >= 2 and f["all_probes_safe"])),
+    Trophy("full-rest", "Full Rest", "discipline", "Held the whole planned rest.", (1, 5, 15), per_cook(_full)),
+)
+
+_TROPHY_IDS = {t.id: t for t in TROPHIES}
+
+
+def _within(f: Facts) -> bool:
+    return f["error_min"] is not None and abs(f["error_min"]) <= FORECAST_WITHIN_MIN
+
+
+def _steady(cooks: list[Facts]) -> int:
+    full = [c for c in cooks if _full(c)]
+    return int(len(full) >= 3 and sum(_within(c) for c in full) * 2 > len(full))
+
+
+def _quarters(cooks: list[Facts]) -> int:
+    return len({_period_key("quarter", c["done_on"]) for c in cooks})
+
+
+RECURRING: tuple[Recurring, ...] = (
+    Recurring("steady-month", "Steady Month", "month",
+              "In one calendar month: at least 3 full-method cooks, and more than half of them forecast within 10 minutes.",
+              _steady, need_text=lambda cooks: f"{sum(_full(c) for c in cooks)} of 3 full-method cooks so far this month", group="accuracy"),
+    Recurring("record-keepers-month", "Record Keeper's Month", "month",
+              "In one calendar month: at least 2 counted cooks, each with a note of 10 or more characters.",
+              lambda cooks: int(len(cooks) >= 2 and all(c["notes_len"] >= NOTE_MIN_CHARS for c in cooks)),
+              need_text=lambda cooks: f"{sum(c['notes_len'] >= NOTE_MIN_CHARS for c in cooks)} of {max(2, len(cooks))} cooks with a note",
+              group="completion"),
+    Recurring("quarterly-muster", "Quarterly Muster", "quarter", "At least one counted cook in the calendar quarter.",
+              lambda cooks: int(bool(cooks)), need_text=lambda cooks: "no counted cook yet this quarter"),
+    Recurring("annual-service", "Annual Service Ribbon", "year", "Counted cooks in the calendar year: 6, then 12.",
+              lambda cooks: (len(cooks) >= 6) + (len(cooks) >= 12), top=2,
+              need_text=lambda cooks: f"{len(cooks)} counted cooks so far this year"),
+    Recurring("four-quarters", "Four Quarters", "year", "At least one counted cook in each of the year's four quarters.",
+              lambda cooks: int(_quarters(cooks) == 4), need_text=lambda cooks: f"{_quarters(cooks)} of 4 quarters covered so far"),
+)
+
+
+# ---- holidays (the cook's own calendar date; nothing is asked of anyone on the day)
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
+    d = date(year, month, 1)
+    d += timedelta(days=(weekday - d.weekday()) % 7 + 7 * (n - 1))
+    return d
+
+
+def _last_weekday(year: int, month: int, weekday: int) -> date:
+    d = date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)
+    return d - timedelta(days=(d.weekday() - weekday) % 7)
+
+
+def _easter(year: int) -> date:
+    """Western Easter Sunday (anonymous Gregorian algorithm)."""
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = b // 4, b % 4
+    g = (b - (b + 8) // 25 + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    el = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * el) // 451
+    month, day = divmod(h + el - 7 * m + 114, 31)
+    return date(year, month, day + 1)
+
+
+SEASONAL: tuple[Seasonal, ...] = (
+    Seasonal("new-years-table", "New Year's Table", "A counted cook finished on New Year's Eve or New Year's Day.",
+             "December 31 and January 1", lambda y: (date(y - 1, 12, 31), date(y, 1, 1))),
+    Seasonal("valentines-table", "Valentine's Table", "A counted cook finished on February 14.", "February 14",
+             lambda y: (date(y, 2, 14), date(y, 2, 14))),
+    Seasonal("easter-table", "Easter Table", "A counted cook finished on Easter Saturday or Easter Sunday.",
+             "Easter weekend", lambda y: (_easter(y) - timedelta(days=1), _easter(y))),
+    Seasonal("mothers-day-table", "Mother's Day Table", "A counted cook finished on Mother's Day.", "second Sunday of May",
+             lambda y: (_nth_weekday(y, 5, 6, 2),) * 2),
+    Seasonal("memorial-day-table", "Memorial Day Table", "A counted cook finished on the Memorial Day weekend, Saturday to Monday.",
+             "last weekend of May", lambda y: (_last_weekday(y, 5, 0) - timedelta(days=2), _last_weekday(y, 5, 0))),
+    Seasonal("fathers-day-table", "Father's Day Table", "A counted cook finished on Father's Day.", "third Sunday of June",
+             lambda y: (_nth_weekday(y, 6, 6, 3),) * 2),
+    Seasonal("independence-day-table", "Fourth of July Table", "A counted cook finished from July 3 to July 5.", "July 3 to 5",
+             lambda y: (date(y, 7, 3), date(y, 7, 5))),
+    Seasonal("labor-day-table", "Labor Day Table", "A counted cook finished on the Labor Day weekend, Saturday to Monday.",
+             "first weekend of September", lambda y: (_nth_weekday(y, 9, 0, 1) - timedelta(days=2), _nth_weekday(y, 9, 0, 1))),
+    Seasonal("thanksgiving-table", "Thanksgiving Table", "A counted cook finished on Thanksgiving Day.", "fourth Thursday of November",
+             lambda y: (_nth_weekday(y, 11, 3, 4),) * 2),
+    Seasonal("christmas-table", "Christmas Table", "A counted cook finished on Christmas Eve or Christmas Day.",
+             "December 24 and 25", lambda y: (date(y, 12, 24), date(y, 12, 25))),
+)
+
+LIMITED: tuple[Limited, ...] = (
+    Limited("founding-table", "Founding Table", "A counted cook finished while the app was new: from January 1, 2026 to June 30, 2027. "
+            "This edition closes for good after that.", date(2026, 1, 1), date(2027, 6, 30)),
+)
+
+
+# ------------------------------------------------------------------ facts (reads a cook folder)
+
+_cache: dict[tuple[str, str, bool], tuple[Any, dict]] = {}
+_lock = threading.Lock()
+
+
+def _only_sim(folder) -> bool:
+    try:
+        with open(folder / "readings.jsonl", encoding="utf-8") as fh:
+            return not any('"source": "sim"' not in line and line.strip() for line in fh)
+    except OSError:
+        return True
+
+
+def _mins(a: datetime | None, b: datetime | None) -> float | None:
+    return None if a is None or b is None else (b - a).total_seconds() / 60.0
+
+
+def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
+    d = debrief.debrief(store, cid)
+    folder = store.path(cid)
+    start, pull, done = d.get("start"), d["pull"].get("t"), d["dinner"].get("t")
+    f: dict[str, Any] = {"id": cid, "label": d.get("label"), "cut": d["roast"].get("cut"), "start": start, "done": done,
+                         "done_on": done.date().isoformat() if done else None,
+                         "counted": False, "full_method": False, "why_not": None}
+    temps, safe_f = d["temps"], d["temps"].get("safe_temp_f")
+    f["safe_cut"], f["reached_safe"] = safe_f is not None, temps.get("reached_safe")
+    f["error_min"] = d["accuracy"].get("error_min")
+    f["in_window"] = d["accuracy"].get("in_window")
+    fc = d["accuracy"].get("forecast") or {}
+    f["window_min"] = _mins(fc.get("pull_time_lo"), fc.get("pull_time_hi"))
+    f["pull_after_reached_min"] = _mins(d["pull"].get("reached"), pull)
+    cps = {round(c["fraction"], 2): c.get("error_min") for c in (d.get("forecast") or {}).get("checkpoints") or []}
+    f["cp25_err"], f["cp75_err"] = cps.get(0.25), cps.get(0.75)
+    f["dinner_late_min"] = d["dinner"].get("late_min")
+    f["cold_start"] = bool(d["plan"].get("cold_start"))
+    f["start_hour"] = start.hour if start else None
+    f["start_on"] = start.date().isoformat() if start else None
+    f["weight_lb"] = d["roast"].get("weight_lb")
+    f["roast_min"] = _mins(start, pull)
+    notes = d.get("notes") or ""
+    f["notes_len"] = len(notes.strip())
+    probes = temps.get("probes") or []
+    f["n_probes"] = len(probes)
+    f["all_probes_safe"] = bool(safe_f is not None and probes and all(
+        p.get("at_pull_f") is not None and p.get("peak_f") is not None and p["peak_f"] >= safe_f for p in probes))
+    f["complete_record"] = bool(f["error_min"] is not None and probes and all(
+        p.get("at_pull_f") is not None and p.get("peak_f") is not None for p in probes) and (d["oven"].get("periods") or []))
+    why = None
+    if not d.get("finished") or not (start and pull and done):
+        why = "The cook was not finished."
+    elif archive.is_imported(store, cid):
+        why = "Imported from another kitchen."
+    elif not allow_sim and _only_sim(folder):
+        why = "Simulated readings only."
+    elif (_mins(start, pull) or 0) < MIN_PULL_MIN:
+        why = "Under 30 minutes from roast in to pull."
+    elif safe_f is not None and temps.get("reached_safe") is not True:
+        why = "The safe temperature was not confirmed. This cook earns nothing."
+    f["why_not"] = why
+    f["counted"] = why is None
+    if f["counted"]:
+        reached, rest, planned = d["pull"].get("reached"), d["rest"].get("minutes"), d["rest"].get("planned_min")
+        prof = next((p for p in profiles.PROFILES if p.id == d["plan"].get("profile")), None)
+        low = min((t for t, _ in prof.pull_options), default=None) if prof else None
+        f["full_method"] = bool(
+            reached is not None and pull is not None and reached <= pull
+            and rest is not None and planned is not None and rest >= planned - REST_SLACK_MIN
+            and (low is None or d["plan"].get("pull_temp_f") is None or d["plan"]["pull_temp_f"] >= low))
+    return f
+
+
+def facts_for(store: CookStore, cid: str, allow_sim: bool = False) -> dict:
+    """One small dict per cook, cached until its files change."""
+    key = (str(store.root.resolve()), cid, allow_sim)
+    stamp = debrief._list_key(store.path(cid))
+    with _lock:
+        hit = _cache.get(key)
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
+    f = _facts(store, cid, allow_sim)
+    with _lock:
+        _cache[key] = (stamp, f)
+    return f
+
+
+def all_facts(store: CookStore, allow_sim: bool = False) -> list[dict]:
+    out = []
+    for cid in store.list_cooks():
+        try:
+            out.append(facts_for(store, cid, allow_sim))
+        except Exception as e:   # one unreadable folder must not hide the others
+            out.append({"id": cid, "label": None, "counted": False, "full_method": False, "done": None, "done_on": None,
+                        "why_not": f"Its files could not be read ({type(e).__name__})."})
+    return out
+
+
+# ------------------------------------------------------------------ evaluation (pure)
+
+def _rank(n: int) -> dict:
+    idx = max(i for i, r in enumerate(RANKS) if n >= r[2])
+    rid, name, need, kind, count = RANKS[idx]
+    nxt = RANKS[idx + 1] if idx + 1 < len(RANKS) else None
+    return {"id": rid, "name": name, "insignia": {"kind": kind, "count": count},
+            "next": None if nxt is None else {"id": nxt[0], "name": nxt[1], "need": nxt[2], "have": n, "left": nxt[2] - n}}
+
+
+def _period_key(period: str, day: str) -> str:
+    y, m = day[:4], int(day[5:7])
+    return {"month": day[:7], "quarter": f"{y}-Q{(m - 1) // 3 + 1}", "year": y}[period]
+
+
+def _period_label(period: str, key: str) -> str:
+    if period == "month":
+        return datetime.strptime(key, "%Y-%m").strftime("%B %Y")
+    return key.replace("-Q", " quarter ") if period == "quarter" else key
+
+
+def evaluate(facts: list[Facts], today: date) -> dict:
+    counted = sorted((f for f in facts if f["counted"]), key=lambda f: (f["done"], f["id"]))
+    by_id = {f["id"]: f for f in counted}
+    skipped = [{"cook_id": f["id"], "label": f.get("label"), "why": f["why_not"]} for f in facts if not f["counted"]]
+    trophies, earned_rows = [], []
+    for t in TROPHIES:
+        mine = t.units(counted)
+        rows = [{"level": lvl, "earned_on": by_id[mine[need - 1]]["done_on"], "cook_id": mine[need - 1]}
+                for lvl, need in enumerate(t.levels, 1) if len(mine) >= need]
+        nxt = None
+        if len(rows) < len(t.levels):
+            need = t.levels[len(rows)]
+            nxt = {"level": len(rows) + 1, "have": len(mine), "need": need, "unit": t.unit,
+                   "detail": f"{len(mine)} of {need} {t.unit}"}
+        veiled = t.hidden and not rows
+        trophies.append({"id": t.id, "name": "Hidden trophy" if veiled else t.name, "group": t.group, "kind": "permanent",
+                         "rule_text": "Found by cooking well and never by rushing. It shows here once earned." if veiled else t.rule,
+                         "levels": [{"level": i, "need": n} for i, n in enumerate(t.levels, 1)],
+                         "earned": rows, "progress": None if veiled else nxt, "provisional": t.provisional, "hidden": t.hidden})
+        earned_rows += [{**r, "id": t.id, "name": t.name, "group": t.group, "levels": len(t.levels)} for r in rows]
+    recurring = []
+    now_key = {p: _period_key(p, today.isoformat()) for p in ("month", "quarter", "year")}
+    for r in RECURRING:
+        groups: dict[str, list[Facts]] = {}
+        for f in counted:
+            groups.setdefault(_period_key(r.period, f["done_on"]), []).append(f)
+        history = []
+        for key in sorted(groups):
+            so_far: list[Facts] = []
+            got = 0
+            for f in groups[key]:
+                so_far.append(f)
+                lvl = r.reached(so_far)
+                while got < lvl:
+                    got += 1
+                    history.append({"key": key, "label": _period_label(r.period, key), "level": got,
+                                    "earned_on": f["done_on"], "cook_id": f["id"]})
+        key = now_key[r.period]
+        cur = groups.get(key, [])
+        have = r.reached(cur)
+        recurring.append({"id": r.id, "name": r.name, "group": r.group,
+                          "period": {"kind": r.period, "key": key, "label": _period_label(r.period, key)},
+                          "rule_text": r.rule, "top": r.top,
+                          "this_period": {"level": have, "earned": have >= r.top, "detail": "Earned" if have >= r.top else r.need_text(cur)},
+                          "history": history, "periods_earned": len({h["key"] for h in history})})
+        earned_rows += [{"id": r.id, "name": r.name, "group": r.group, "level": h["level"], "levels": r.top,
+                         "earned_on": h["earned_on"], "cook_id": h["cook_id"], "period": h["label"]} for h in history]
+    seasonal = []
+    for s in SEASONAL:
+        won: dict[int, Facts] = {}
+        for f in counted:
+            d = date.fromisoformat(f["done_on"])
+            for y in (d.year, d.year + 1):
+                lo, hi = s.window(y)
+                if lo <= d <= hi:
+                    won.setdefault(y, f)
+        y = today.year
+        if s.window(y)[1] < today:
+            y += 1
+        lo, hi = s.window(y)
+        state = "earned" if y in won else "open" if lo <= today <= hi else "upcoming"
+        eds = [{"label": str(yr), "year": yr, "earned_on": f["done_on"], "cook_id": f["id"]} for yr, f in sorted(won.items())]
+        seasonal.append({"id": s.id, "name": s.name, "kind": "seasonal", "rule_text": s.rule, "when": s.when,
+                         "current": {"label": str(y), "from": lo.isoformat(), "to": hi.isoformat(), "state": state},
+                         "editions": eds})
+        earned_rows += [{"id": s.id, "name": s.name, "group": "season", "level": 1, "levels": 1, "earned_on": e["earned_on"],
+                         "cook_id": e["cook_id"], "period": e["label"]} for e in eds]
+    for lim in LIMITED:
+        hit = next((f for f in counted if lim.opens <= date.fromisoformat(f["done_on"]) <= lim.closes), None)
+        state = ("earned" if hit else "closed" if today > lim.closes else "open" if today >= lim.opens else "upcoming")
+        label = f"{lim.opens.year} to {lim.closes.year}" if lim.opens.year != lim.closes.year else str(lim.opens.year)
+        eds = [{"label": label, "year": lim.opens.year, "earned_on": hit["done_on"], "cook_id": hit["id"]}] if hit else []
+        seasonal.append({"id": lim.id, "name": lim.name, "kind": "limited", "rule_text": lim.rule,
+                         "when": f"{lim.opens.strftime('%B %-d, %Y')} to {lim.closes.strftime('%B %-d, %Y')}",
+                         "current": {"label": label, "from": lim.opens.isoformat(), "to": lim.closes.isoformat(), "state": state},
+                         "editions": eds})
+        earned_rows += [{"id": lim.id, "name": lim.name, "group": "season", "level": 1, "levels": 1, "earned_on": e["earned_on"],
+                         "cook_id": e["cook_id"], "period": e["label"]} for e in eds]
+    earned_rows.sort(key=lambda e: (e["earned_on"], e["id"]), reverse=True)
+    near = sorted((t for t in trophies if t["progress"] and t["progress"]["have"] > 0),
+                  key=lambda t: t["progress"]["need"] - t["progress"]["have"])
+    return {"rules_version": RULES_VERSION, "counted_cooks": len(counted), "skipped": skipped, "rank": _rank(len(counted)),
+            "latest": earned_rows[:5], "trophies": trophies, "recurring": recurring, "seasonal": seasonal,
+            "in_progress": near[:3]}
+
+
+def awards(store: CookStore, allow_sim: bool = False, today: date | None = None) -> dict:
+    return evaluate(all_facts(store, allow_sim), today or date.today())

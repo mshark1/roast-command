@@ -1564,7 +1564,7 @@ def test_the_menu_is_on_every_page_and_marks_where_you_are(browser, site, page_n
     page, problems = _open(browser, site, page_name, 1280, 900)
     links = _rail(page)
     texts = [t for t, _, _ in links]
-    assert texts[0] == "Home" and "Start a cook" in texts and texts[-1] == "Past cooks"
+    assert texts[0] == "Home" and "Start a cook" in texts and texts[-2:] == ["Past cooks", "Record"]
     assert [t for t, _, c in links if c == "page"] == [here]
     assert all("fixture=1" in h for _, h, _ in links)        # the fixture mode rides along, like the key
     page.close()
@@ -1660,7 +1660,7 @@ def test_on_a_phone_the_menu_is_a_bottom_bar_that_covers_nothing(browser, site, 
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
     assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).every(a => a.getBoundingClientRect().height >= 44)")
     assert page.evaluate("getComputedStyle(document.body).paddingBottom") != "0px"   # the page leaves room
-    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 3   # Home, Start, Past cooks
+    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 4   # Home, Start, Past cooks, Record
     page.close()
 
 
@@ -1809,4 +1809,35 @@ def test_the_menu_width_is_on_the_page_before_scripts_run(browser, site):
     page.goto(f"{site}/debrief.html?fixture=1")
     assert "has-rail" in page.evaluate("window.__early")    # so the page never slides over when the menu arrives
     assert page.locator("nav.rail .cog .cog-t").is_hidden()  # the cog stands alone on a laptop
+    page.close()
+
+
+def test_record_page_shows_rank_trophies_and_how_a_cook_counts(browser, site):
+    page, problems = _open(browser, site, "record.html", 1440, 900)
+    fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
+    assert fx["rank"]["name"] in page.inner_text("main")
+    assert page.locator(".trophy").count() == len(fx["trophies"]) + len(fx["recurring"]) + len(fx["seasonal"])
+    assert page.locator(".trophy.locked").count() >= sum(1 for t in fx["trophies"] if not t["earned"])
+    assert "How a cook counts" in page.inner_text("main")
+    assert "Seasons and limited editions" in page.inner_text("main") and "limited edition" in page.inner_text("main").lower()
+    assert page.locator(".hiddenone").count() == sum(1 for t in fx["trophies"] if t["hidden"] and not t["earned"])
+    assert page.evaluate("document.documentElement.scrollWidth") <= 1440 + 1
+    # meaning is never by colour alone: every locked trophy says so in words
+    assert all("Not yet earned" in t for t in page.eval_on_selector_all(".trophies .trophy.locked", "els => els.map(e => e.innerText)"))
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_record_page_on_a_phone_does_not_overflow(browser, site):
+    page, problems = _open(browser, site, "record.html", 390, 844)
+    assert page.locator(".trophy").count() > 5
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_menu_links_to_record_and_marks_it_when_there(browser, site):
+    page, _ = _open(browser, site, "record.html", 1280, 900)
+    links = {t: (h, c) for t, h, c in _rail(page)}
+    assert "record.html" in links["Record"][0] and links["Record"][1] == "page"
     page.close()
