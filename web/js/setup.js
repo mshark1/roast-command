@@ -14,7 +14,7 @@ $('dinner').addEventListener('input', changed);
 const press = id => $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', parseFloat(b.dataset.v) === st[id]));
 const fillSeg = (id, opts, unit = '') => { $(id).innerHTML = opts.map(v => `<button type="button" data-v="${esc(v)}">${esc(v)}${unit}</button>`).join(''); };
 fillSeg('ribs', [2, 3, 4, 5, 6, 7]); press('ribs');
-['ribs', 'pull', 'bone', 'conv', 'cold', 'uncovered'].forEach(id => $(id).addEventListener('click', e => {
+['ribs', 'bone', 'conv', 'cold', 'uncovered'].forEach(id => $(id).addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   st[id] = parseFloat(b.dataset.v); press(id);
   if (id === 'ribs') { st.length = Math.round(st.ribs * 2.25 * 2 + 2) / 2; $('length').value = st.length; }
@@ -24,11 +24,50 @@ fillSeg('ribs', [2, 3, 4, 5, 6, 7]); press('ribs');
 // ---------------------------------------------------------------- cook profiles
 let profiles = [], prof = null, loading = false, loadFailed = false;  // prof: the chosen profile, null until loaded
 const doneness = () => ((prof ? prof.pull_options : []).find(o => o[0] === st.pull) || [])[1] || '';
+// Pull temperature: a preset, or Custom with a number field (#125). Until the field holds a whole number within its
+// min and max (limits.PULL_TEMP_F) st.pull is null: no plan is shown and Start waits, so no other value stands in for it.
+let custom = false;
+const pullOk = () => !prof || st.pull != null;
+const PULL_RANGE = `a whole number from ${$('pullIn').min} to ${$('pullIn').max} °F`;
+function showPull() {
+  $('pullCustom').hidden = !custom;
+  $('pull').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', custom ? b.dataset.v === 'custom' : Number(b.dataset.v) === st.pull));
+}
+$('pull').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.v !== 'custom') { custom = false; $('pullIn').value = ''; st.pull = Number(b.dataset.v); }
+  else if (!custom) { custom = true; st.pull = null; }
+  showPull(); changed();
+  if (custom) $('pullIn').focus();
+});
+$('pullIn').addEventListener('input', () => {
+  const el = $('pullIn'), v = Number(el.value);
+  st.pull = el.value !== '' && Number.isInteger(v) && v >= Number(el.min) && v <= Number(el.max) ? v : null;
+  changed();
+});
+// The words under the pull temperature. A custom value never borrows a nearby preset's doneness: it could make an
+// unsafe pull look fine. The NOT SAFE warning is the server's, shown only for the pull and profile it was made for.
+function pullWords(pv) {
+  const el = $('pullIn'), safe = prof && prof.safe_temp_f, bad = custom && st.pull == null && (el.value !== '' || el.validity.badInput);
+  const checked = pv && pv.pullKey === pullKey() ? pv.notes : null, warn = bad ? [`Enter ${PULL_RANGE}.`] : [...(checked || [])];
+  if (custom && st.pull != null && st.pull >= st.oven) warn.push(`The oven is set to ${st.oven}°F, so the center can't reach ${st.pull}°F.`);
+  let hint = doneness();
+  if (custom && st.pull == null) hint = bad ? '' : `Enter ${PULL_RANGE}.`;
+  else if (custom && !hint) hint = 'Custom temperature: no doneness note.' + (safe ? ` It must reach ${safe}°F before carving.` : '')
+    + (safe && offline && !checked ? ' The planner is offline, so this pull has not been checked against that.' : '');
+  el.setAttribute('aria-invalid', bad);
+  $('pullHint').textContent = hint;
+  if ($('pullWarn').textContent !== warn.join(' ')) $('pullWarn').textContent = warn.join(' ');
+}
+const pullKey = () => `${prof && prof.id} ${st.pull}`;
 const restStyle = () => (st.uncovered ? 'uncovered' : 'tented');
 function useProfile(p) {
   prof = p;
   fillSeg('pull', p.pull_options.map(o => o[0]), '°');
+  $('pull').insertAdjacentHTML('beforeend', '<button type="button" data-v="custom">Custom</button>');
+  custom = false; $('pullIn').value = '';   // a custom pull belongs to the cut it was typed for
   for (const [k, f] of Object.entries(METHOD)) { st[k] = Number(p[f]); if (NUM.includes(k)) $(k).value = st[k]; else press(k); }
+  showPull();
   SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; $(k).value = st[k]; } });
   if (p.has_ribs && !typed.has('weight')) { st.ribs = 4; press('ribs'); }
   $('probeHint').textContent = `Probe it before it goes in, ${p.probe_hint}`;
@@ -81,18 +120,22 @@ function localPreview(din) {
 }
 
 let timer = 0, seq = 0;
-function changed() { render(lastPreview, true); clearTimeout(timer); timer = setTimeout(fetchPreview, 350); }
+function changed() {
+  clearTimeout(timer);
+  if (pullOk()) timer = setTimeout(fetchPreview, 350); else { seq++; lastPreview = null; }   // drop a preview on its way too
+  render(lastPreview, true); gate();
+}
 let lastPreview = null, offline = false;
 async function fetchPreview() {
-  if (!prof) return;
-  const my = ++seq, din = dinnerMs();
+  if (!prof || !pullOk()) return;
+  const my = ++seq, din = dinnerMs(), key = pullKey();
   const b = body();  // same fields as Start cook, so the estimate is for the cook you'd get
   const params = { ...b.roast, ...b.plan, dinner_time: din != null ? isoLocal(din) : '' };
   let pv;
   try { if (FIXTURE) throw new Error('fixture'); pv = await planPreview(params); offline = false; }
   catch (e) { pv = localPreview(din); offline = true; }
   if (my !== seq) return;
-  lastPreview = pv; render(pv, false);
+  pv.pullKey = key; lastPreview = pv; render(pv, false);
 }
 
 // Girth check (#122). A roast of the same shape as the cut's example has a girth proportional to
@@ -119,10 +162,14 @@ function checkGirth() {
 }
 
 function render(pv, stale) {
-  $('pullHint').textContent = doneness();
+  pullWords(pv);
   checkGirth();
   $('restLabel').textContent = prof ? `Rest (${restStyle()})` : 'Rest';
   drawPic();
+  if (prof && !pv) {   // no pull temperature, or its plan is still on the way
+    $('ans').textContent = '--'; $('ansP').textContent = pullOk() ? '' : 'Enter a pull temperature to see the plan.';
+    ['stats', 'range', 'rl', 'tbl', 'sched'].forEach(id => { $(id).innerHTML = ''; });
+  }
   if (!pv || !prof) return;
   $('offline').hidden = !offline;
   document.querySelector('.big').style.opacity = stale ? .6 : 1;
@@ -150,7 +197,7 @@ function render(pv, stale) {
   if (put != null) {
     const pull = put + p50 * MIN;
     const rows = [['key', put, seared ? 'Roast goes in' : 'Into the oven', st.cold ? `Probes in, roast into the cold oven, turn it on to ${st.oven}°F` : `Oven at ${st.oven}°F, ambient probe clipped at roast height, meat probe ${esc(prof.probe_hint)}${prof.probe2_hint ? `; second probe ${esc(prof.probe2_hint)}` : ''}`],
-      ['key', pull, 'Planned pull', `Core reaches ${st.pull}°F · ${esc(doneness())}`],
+      ['key', pull, 'Planned pull', `Core reaches ${st.pull}°F${doneness() ? ` · ${esc(doneness())}` : ''}`],
       ['', pull, `Rest, ${restStyle()}`, `${st.rest} min in a warm spot, probe left in: its peak is the final temp`]];
     if (seared) rows.push(['', pull, 'Sear preheat', `Oven to ${st.searF}°F during the rest · about ${st.pre} min`],
       ['', pull + Math.max(st.rest, st.pre) * MIN, 'Sear', `${st.sear} min at ${st.searF}°F for the crust`]);
@@ -341,6 +388,7 @@ $('startBtn').addEventListener('click', async () => {
     if (!$('msg').textContent) msg('The probes changed since this page last looked (another cook started or moved one). Check the ticks, then press Start again.', true);
     return;
   }
+  if (!pullOk()) { $('startBtn').textContent = 'Start cook'; gate(); return; }   // edited while the probes were checked
   const r = await startCook(body());
   // the dashboard asks once whether the dinner time the plan got is right (#130)
   if (r.ok) sessionStorage.setItem('roastCheckDinner', r.cook_id);
@@ -356,14 +404,15 @@ $('resumeBtn').addEventListener('click', async () => {
 });
 // Start needs control and a loaded profile; resume only control.
 const NEED_PROBES = 'Choose this cook\'s probes under "Probes for this cook" first, or "No radio probes".';
+const NEED_PULL = `Enter ${PULL_RANGE} for the pull temperature first.`;
 function gate() {
   const v = store.view, can = v.canControl || !!ov?.can_control;
-  $('startBtn').disabled = !can || !prof || !probesChosen(); $('resumeBtn').disabled = !can;
+  $('startBtn').disabled = !can || !prof || !pullOk() || !probesChosen(); $('resumeBtn').disabled = !can;
   $('ctlChip').textContent = can ? 'Control' : 'View only';
   if ((v.state || ov) && !can && !$('msg').textContent) msg(KEY ? 'This key does not grant control.' : 'Open the control URL (…/?key=…) printed by the server to start a cook.', true);
-  // Start waits for the probe choice; say so beside the button too, since the picker is in the other column
-  if (can && !probesChosen() && !$('msg').textContent) msg(NEED_PROBES, true);
-  else if (probesChosen() && $('msg').textContent === NEED_PROBES) msg('');
+  // Start waits for the pull temperature and the probe choice; say so beside the button too, since the picker is in the other column
+  const need = !pullOk() ? NEED_PULL : !probesChosen() ? NEED_PROBES : '', now = $('msg').textContent;
+  if (now !== need && (now === NEED_PULL || now === NEED_PROBES || (can && need && !now))) msg(can ? need : '', !!need);
 }
 function header() {
   const v = store.view, s = v.state, n = ov ? running().length : 0;
