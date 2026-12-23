@@ -33,7 +33,7 @@ from pathlib import Path
 from . import planner
 from .archive import own_cooks
 from .limits import check_when
-from .engine import WELL_PAST_F, CookEngine
+from .engine import CookEngine
 from .models import Phase, Prediction, ProbeRole, Reading, Roast, Status
 from .physics import roast_geometry
 from .profiles import CUTS, DEFAULT_PROFILE, PROFILES, Profile, display_info, plan_for
@@ -167,7 +167,7 @@ def format_prediction(p: Prediction, eng: CookEngine, now: datetime) -> str:
     if p.minutes_vs_target is not None:
         vs = f"  ({'+' if p.minutes_vs_target >= 0 else ''}{p.minutes_vs_target:.0f} min vs target incl. {plan.buffer_min:.0f} min buffer)"
     due = p.fitted_params.get("pull_due")
-    if due and due["past_f"] >= WELL_PAST_F:
+    if due and due["well_past"]:
         guess = due["estimated"] or due["doubt"]
         st = f"PAST THE PULL by {'about ' if guess else ''}{due['past_f']:.0f} F{' (estimate)' if guess else ''}"
     elif due and due["doubt"]:

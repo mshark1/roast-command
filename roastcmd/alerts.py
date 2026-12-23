@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 PULL_WARN_MIN = (15, 5)  # minutes before the forecast pull
 PULL_REPEAT_MIN = 5      # a missed pull alarm sounds again this often while the readings go on (#196)
 CHECK_REPEAT_MIN = 10    # and an alarm that goes by the model, with no fresh reading, this often (#195)
-SILENCED_REARM_MIN = 5   # a silenced pull alarm stays silenced through a shorter gap: readings wobble around the pull temp
+SAME_ALARM_MIN = 5       # a pull alarm back within this long is the same one, silenced or not: readings wobble around the pull temp
 CLEAR_F = 2.0            # but not once the coolest reading was this far below the pull, or the pull temp moved this far
 REARM_MIN = 10           # a warning fires again if the forecast moves this far past its threshold
 PREHEAT_GRACE_MIN = 2    # after the pull, before saying the preheat is not marked: time to put the roast down
@@ -54,31 +54,34 @@ class PullAlarm:
 
 def _sound(alarms: dict[str, PullAlarm], kind: str, now: datetime, pull_f: float, every_min: float,
            read_at: str | None) -> str | None:
-    """"first" or "again" if this alarm is to sound now, else None. Updates ``alarms`` in place.
+    """"first" or "again" if this alarm is to sound now, else None. Updates ``alarms`` in place. An alarm that is back
+    after a short dip is "first" too, for its text, but keeps its id.
 
-    No silence outlasts what the cook silenced. A silenced "check" ends with a newer meat reading: if the readings stop
-    again, it asks again, but never within `every_min` of the last time, so a probe that comes and goes does not nag. A
-    silenced pull alarm ends when the reading has been clearly below the pull, or below it at all for a while.
-    A silence also ends when the pull temp is changed. The next alarm then has a new id, which no screen has silenced.
+    No silence outlasts what the cook silenced: a silence is for one id, and what ends it gives the next alarm a new one.
+    The server may not know of a silence (a view-only screen keeps its own), so the id never depends on `silenced`.
+    A "check" ends with a newer meat reading: if the readings stop again, it asks again, but never within `every_min` of
+    the last time, so a probe that comes and goes does not nag. A pull alarm ends when the reading has been clearly
+    below the pull, or below it at all for a while. A changed pull temp ends either.
     """
     a = alarms.get(kind)
-    moved = a is not None and abs(pull_f - a.pull_f) >= CLEAR_F
-    if a is not None and kind == "check":
-        newer = read_at is not None and (a.read_at is None or datetime.fromisoformat(read_at) > datetime.fromisoformat(a.read_at))
-        if a.silenced and (newer or moved):
-            a = alarms[kind] = PullAlarm(f"{kind}-{now.isoformat()}", a.last, pull_f)
-    elif a is not None and a.gone is not None:
-        # a real pull alarm that comes back sounds at once
-        if not a.silenced or moved or a.fell or now - a.gone >= timedelta(minutes=SILENCED_REARM_MIN):
-            a = None
-    if a is None:
-        alarms[kind] = PullAlarm(f"{kind}-{now.isoformat()}", now, pull_f, read_at=read_at)
-        return "first"
-    a.gone = None
-    if a.silenced or now - a.last < timedelta(minutes=every_min):
-        return None
-    a.last, a.read_at = now, read_at
-    return "again"
+    if a is not None:
+        over = abs(pull_f - a.pull_f) >= CLEAR_F
+        soon = now - a.last < timedelta(minutes=every_min)
+        if kind == "check":
+            over = over or (read_at is not None and (
+                a.read_at is None or datetime.fromisoformat(read_at) > datetime.fromisoformat(a.read_at)))
+            wait = soon or (a.silenced and not over)
+        else:   # a real pull alarm that comes back, or is for a new pull temp, sounds at once
+            over = over or a.fell or (a.gone is not None and now - a.gone >= timedelta(minutes=SAME_ALARM_MIN))
+            wait = not over and (a.silenced or (soon and a.gone is None))
+        back, a.gone = a.gone is not None, None
+        if wait:
+            return None
+        if not over:
+            a.last, a.read_at = now, read_at
+            return "first" if back else "again"
+    alarms[kind] = PullAlarm(f"{kind}-{now.isoformat()}", now, pull_f, read_at=read_at)
+    return "first"
 
 
 def active_alarm(alarms: dict[str, PullAlarm]) -> str | None:

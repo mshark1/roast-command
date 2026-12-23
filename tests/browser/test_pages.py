@@ -650,13 +650,20 @@ def test_an_overdue_pull_says_so_and_never_on_track(browser, site, page_name, st
     page.evaluate("""async () => {
       const s = await import('/js/state.js'), P = s.store.view.state.prediction;
       Object.assign(P, { status: 'behind', minutes_vs_target: null, recommendation: null, notes: ['CHECK NOW: no meat reading for 20 min.'] });
-      P.fitted_params.pull_due = { reading: false, estimated: true, past_f: 7.6, estimate_f: 125.6, read_f: 112, read_min: 20, since: P.computed_at };
+      P.fitted_params.pull_due = { reading: false, estimated: true, past_f: 7.6, estimate_f: 125.6, read_f: 112, read_min: 20, since: P.computed_at, well_past: true };
       s.localNotice('info', 'poke');
     }""")
     page.wait_for_function("s => document.querySelector(s).textContent.includes('Past the pull by about 8°F')", arg=status)
     assert "Due since about" in page.inner_text(sub)
     assert "Pull is due" in page.locator("#countL").text_content()
     assert "CHECK NOW" in page.inner_text("#alarm")
+    # the server decides what is well past, so that a wobble around 5 F does not flip the words
+    page.evaluate("""async () => {
+      const s = await import('/js/state.js'), P = s.store.view.state.prediction;
+      Object.assign(P.fitted_params.pull_due, { reading: true, estimated: false, past_f: 3.4, read_f: 121.4, read_min: 0, since: null });
+      s.localNotice('info', 'poke');
+    }""")
+    page.wait_for_function("s => document.querySelector(s).textContent.includes('Past the pull by 3°F')", arg=status)
     assert not problems, problems
     page.close()
 
@@ -666,7 +673,7 @@ def test_a_probe_that_may_have_moved_says_check_the_probe(browser, site):
     page.evaluate("""async () => {
       const s = await import('/js/state.js'), P = s.store.view.state.prediction;
       Object.assign(P, { status: 'insufficient_data', minutes_vs_target: null });
-      P.fitted_params.pull_due = { reading: true, estimated: false, doubt: true, past_f: -38.3, estimate_f: 79.7, read_f: 150, read_min: 0, since: null };
+      P.fitted_params.pull_due = { reading: true, estimated: false, doubt: true, past_f: -38.3, estimate_f: 79.7, read_f: 150, read_min: 0, since: null, well_past: false };
       s.localNotice('info', 'poke');
     }""")
     page.wait_for_function("document.querySelector('#st').textContent.includes('Check the probe')")

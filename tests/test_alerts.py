@@ -126,6 +126,49 @@ def test_a_silenced_pull_alarm_stays_silent_through_a_wobble_but_not_for_a_new_t
     assert len(go(due(50, 170, pull=170), pull=170)) == 1
 
 
+@pytest.mark.parametrize("silenced", [False, True])
+def test_a_pull_alarm_keeps_its_id_through_a_short_dip(silenced):
+    """A view-only screen can only remember the id, so a reading that hovers at the pull must not make a new one."""
+    go = Pull()
+    first = go(due(0, 160))[0][1]
+    go.alarms["pull-now"].silenced = silenced
+    got = {m: a[0][1] for m in range(1, 40) if (a := go(below(m, 159) if m % 2 else due(m, 160)))}
+    assert set(got.values()) == (set() if silenced else {first})
+    if not silenced:
+        assert list(got) == list(range(2, 40, 2))   # nobody told the server: it still sounds as soon as the pull is reached again
+
+
+@pytest.mark.parametrize("dip", [[(1, 157.9)], [(m, 159) for m in range(1, 7)]])
+def test_a_pull_alarm_after_a_real_dip_is_a_new_one(dip):
+    """Clearly below the pull, or below it for 5 min: no screen has silenced the alarm that comes next."""
+    go = Pull()
+    first = go(due(0, 160))[0][1]
+    assert not any(go(below(*x)) for x in dip)
+    assert [i != first for _, i in go(due(dip[-1][0] + 1, 160))] == [True]
+
+
+@pytest.mark.parametrize("silenced", [False, True])
+@pytest.mark.parametrize("to", [122.0, 128.0])
+def test_a_changed_pull_starts_a_new_alarm_while_the_old_one_still_holds(to, silenced):
+    go = Pull()
+    first = go(due(0, 131, pull=125), pull=125)[0][1]
+    go.alarms["pull-now"].silenced = silenced
+    assert go(due(1, 131, pull=126), pull=126) == []   # a small change is not a new alarm
+    again = go(due(2, 131, pull=to), pull=to)
+    assert len(again) == 1 and again[0][1] != first and f"reads 131 F (target {to:.0f} F)" in again[0][0]
+
+
+def test_a_check_after_a_newer_reading_has_a_new_id_even_if_the_server_was_not_told_of_a_silence():
+    """Else a view-only screen that silenced the first request would never sound for the later ones."""
+    go = Pull()
+    first = go(due(0, 113, est=119, read_min=5, pull=118), pull=118)[0][1]
+    assert go(due(10, 113, est=120, read_min=15, pull=118), pull=118)[0][1] == first   # the same gap: the same request
+    assert go(below(12, 113), pull=118) == []
+    assert go(due(16, 113, est=119, read_min=4, pull=118), pull=118) == []              # never within 10 min of the last
+    ids = [i for m in range(17, 41) for _, i in go(due(m, 113, est=119, read_min=m - 12, pull=118), pull=118)]
+    assert len(ids) == 3 and len(set(ids)) == 1 and ids[0] != first
+
+
 @pytest.mark.scenario(177)
 @pytest.mark.parametrize("back", [2, 6, 12])
 @pytest.mark.parametrize("silenced_at", [1, 30])

@@ -181,6 +181,32 @@ def test_pull_alerts_reach_listeners_once(cook):
     assert len([e for e in got if e["level"] == "alarm"]) == 2
 
 
+def test_a_raised_pull_ends_a_silence_while_the_roast_is_past_it(cook):
+    from roastcmd.models import PhaseEvent
+    store, cid, clock = cook
+    eng = CookEngine(ROAST, plan_for(None))
+    s = CookSession(store, cid, eng, clock=clock)
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    s.set_pull_temp(125)
+    got = []
+    s.listeners.append(lambda ev: got.append(ev) if ev["type"] == "alarm_over" or ev.get("pull_alarm") else None)
+    s.add_reading("m", 131.0, at(200))
+    s.predict(at(200))
+    first = got[-1]["pull_alarm"]
+    s.silence_alarm(first)
+    s.predict(at(206))
+    assert len(got) == 1
+    s.set_pull_temp(128)
+    s.predict(at(207))
+    assert got[1] == {"type": "alarm_over", "pull_alarm": first}   # the pages take the old one down, then ring
+    assert got[2]["level"] == "alarm" and got[2]["pull_alarm"] != first and "target 128 F" in got[2]["text"]
+    s.add_event(Phase.REST, at(208))
+    s.predict(at(208))
+    s.undo()                                                       # not pulled after all: it sounds at once
+    s.predict(at(209))
+    assert got[-1]["level"] == "alarm" and got[-1]["pull_alarm"] not in (first, got[2]["pull_alarm"])
+
+
 def test_an_answered_check_is_reported_as_over(cook):
     from roastcmd.models import PhaseEvent
     store, cid, clock = cook

@@ -289,6 +289,54 @@ def test_a_roast_well_past_its_pull_is_never_on_track_or_ahead(dinner_h):
     assert due["past_f"] == 6 and p.status == Status.BEHIND and p.minutes_vs_target is None
 
 
+def _statuses(eng, temps, start=181):
+    """(status, minutes against dinner, well past?) after each fresh reading, one a minute."""
+    out = []
+    for m, f in enumerate(temps, start):
+        _readings(eng, "m1", [(m, f)])
+        p, due = _due(eng, m)
+        out.append((p.status, p.minutes_vs_target, bool(due and due["well_past"])))
+    return out
+
+
+def test_the_status_does_not_flip_around_five_degrees_past_the_pull():
+    eng = _heating(dinner=T0 + timedelta(hours=9))
+    got = _statuses(eng, [118, 120, 122.9, 123.1, 122.8, 123.1, 121.1])
+    assert [s for s, _, _ in got] == [Status.ON_TRACK] * 3 + [Status.BEHIND] * 4
+    assert [w for _, _, w in got] == [False] * 3 + [True] * 4
+    assert all(m is None for _, m, _ in got)
+    assert _statuses(eng, [120.9, 122.9], 188)[0][0] == Status.ON_TRACK   # clearly below: over, until 5 F past again
+    assert _statuses(eng, [123], 190)[0][0] == Status.BEHIND
+
+
+def test_a_reading_that_hovers_at_the_pull_does_not_flip_to_ahead():
+    eng = _heating(dinner=T0 + timedelta(hours=9))
+    assert _statuses(eng, [117.5])[0][0] == Status.AHEAD    # not there yet: ahead of a late dinner is true
+    assert {s for s, _, _ in _statuses(eng, [118, 117.8, 118.1, 116.2, 118], 182)} == {Status.ON_TRACK}
+    assert _statuses(eng, [115.5], 187)[0][0] == Status.AHEAD
+
+
+def test_a_late_dinner_time_still_says_behind_at_the_pull():
+    eng = _heating(dinner=T0 + timedelta(hours=1))
+    status, minutes, well_past = _statuses(eng, [119])[0]
+    assert status == Status.BEHIND and minutes < 0 and not well_past
+
+
+def test_what_is_remembered_about_the_pull_ends_with_a_new_pull_temp_an_undo_or_the_pull():
+    eng = _heating(dinner=T0 + timedelta(hours=9))
+    assert _statuses(eng, [119, 124])[1][0] == Status.BEHIND
+    for pull, status in [(122.0, Status.ON_TRACK), (130.0, Status.AHEAD), (118.0, Status.BEHIND)]:   # 2 F past, not there, 6 F past
+        eng.plan.pull_temp_f = pull
+        assert _due(eng, 182)[0].status == status
+    del eng.readings[-2:]                                   # both were typos
+    assert _due(eng, 182)[0].status == Status.AHEAD
+    assert _statuses(eng, [119, 124], 183)[1][0] == Status.BEHIND
+    eng.add_event(PhaseEvent(T0 + timedelta(minutes=185), Phase.REST))
+    eng.predict(T0 + timedelta(minutes=185))
+    eng.events.pop()                                        # a pull that is undone starts from the reading
+    assert _statuses(eng, [122], 186)[0][0] == Status.ON_TRACK
+
+
 def test_the_status_follows_the_estimate_when_the_probe_dies_at_the_pull():
     eng = _heating()
     _readings(eng, "m1", [(181, 119)])

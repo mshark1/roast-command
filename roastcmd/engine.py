@@ -49,6 +49,7 @@ NOWCAST_GAP_F = 25.0
 STALE_AFTER = timedelta(minutes=3)   # a probe silent for longer is stale: shown as such, and the pull stops waiting for it
 MANUAL_STALE_AFTER = timedelta(minutes=10)   # a hand check is made once, so the pull waits for it longer
 WELL_PAST_F = 5.0   # this far past the pull temp, "on track" or "ahead" of dinner is no longer true of the roast (#196)
+PAST_CLEAR_F = 2.0  # the status keeps saying "due" or "well past" until the meat reads this far below the line, so it does not flip
 # The expected peak in the rest follows the probe once it has this much to go on: the model's rest curve
 # is scaled to the rise read since the pull. On the 2026-12-20 pork rib roast (local log) the model's rise
 # 12 min in was 1.35 times the probe's; on the 2026-12-19 beef cook 0.84 times. The clamp keeps one
@@ -107,6 +108,8 @@ class CookEngine:
         self._last_rec_sp: float | None = None
         self._last_rec_from_sp: float | None = None
         self._surely_late = False  # called behind before the forecast settled
+        # what the last low-roast forecast said of the pull, so that a wobble does not flip the status; a restart forgets it
+        self._was_due = self._well_past = False
         self._peak_cache: tuple[tuple, tuple[str, float, np.ndarray]] | None = None  # (inputs, result)
         # probe_id -> when the probe left this cook (moved to another one). Its readings stay in the
         # fit and the chart, but from then on the pull no longer waits for it or warns about it.
@@ -190,6 +193,8 @@ class CookEngine:
     # ------------------------------------------------------------------ predict
     def predict(self, now: datetime) -> Prediction:
         phase = self.phase_at(now)
+        if phase != Phase.LOW_ROAST:
+            self._was_due = self._well_past = False   # a pull that is undone starts from the reading
         if phase == Phase.SETUP:
             return self._predict_setup(now)
         if phase == Phase.LOW_ROAST:
@@ -440,6 +445,7 @@ class CookEngine:
         status = planner.classify(mvt, float(p50), can_advise)
 
         pull_due = None
+        well_past = False
         if pull_now or check_now:
             read = coolest if pull_now else newest
             # an old reading, typed in or from a probe that died: the meat has gone on heating since
@@ -447,15 +453,22 @@ class CookEngine:
             # a probe that may have moved says nothing certain about the meat: only the model does (#194)
             meat_f = est_f if not pull_now or in_doubt else max(est_f, read.temp_f) if guess else read.temp_f
             past_f = meat_f - plan.pull_temp_f
+            well_past = past_f >= WELL_PAST_F - (PAST_CLEAR_F if self._well_past else 0.0)
             pull_due = {"reading": pull_now, "estimated": guess, "doubt": in_doubt, "past_f": round(past_f, 1), "estimate_f": round(est_f, 1),
                         "read_f": None if read is None else round(read.temp_f, 1),
                         "read_min": None if read is None else round((now - read.t).total_seconds() / 60.0, 1),
                         "read_at": None if read is None else read.t.isoformat(),
-                        "since": since.isoformat() if check_now else None}
-            if past_f >= WELL_PAST_F:   # late for the roast, whatever dinner says; and not by any number of dinner minutes
+                        "since": since.isoformat() if check_now else None, "well_past": well_past}
+            if well_past:   # late for the roast, whatever dinner says; and not by any number of dinner minutes
                 status, mvt = Status.BEHIND, None
             elif in_doubt:   # neither "past it" nor "on track": it is not known until the probe is checked
                 status, mvt = Status.INSUFFICIENT_DATA, None
+            self._was_due = not in_doubt
+        else:
+            self._was_due = self._was_due and coolest is not None and coolest.temp_f >= plan.pull_temp_f - PAST_CLEAR_F
+        self._well_past = well_past
+        if self._was_due and status == Status.AHEAD:   # the roast is ready now: no time in hand, however late dinner is
+            status, mvt = Status.ON_TRACK, None
 
         # recommendation
         current_sp = fc.sched.setpoint_at(now)

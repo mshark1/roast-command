@@ -78,7 +78,7 @@ function renderCards(can) {
         ${due ? stat('Pull', due.doubt ? 'Check the probe' : 'Due now', due.since ? 'since about ' + ampm(T(due.since)) : '') : stat('Pull', ampm(T(c.pull_time)), '')}
         ${stat('Dinner ready', ampm(T(c.dinner_ready_time)), '')}
       </div>
-      <div class="status ${st ? st[1] : ''}">${pastPull(c.status, due) || (st ? st[0] : 'No forecast yet')}</div>
+      <div class="status ${st ? st[1] : ''}">${pastPull(due) || (st ? st[0] : 'No forecast yet')}</div>
       <div class="pl">${probes ? 'Probes: ' + probes : 'No radio probes'}</div>
       ${actions}
     </article>`;

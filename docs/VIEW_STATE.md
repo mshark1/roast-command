@@ -128,7 +128,9 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     a request to check stays silenced until there is a newer meat reading. If the readings then stop
     again, it asks again, at least 10 min after it last sounded. A pull alarm stays silenced until the coolest
     reading has been more than 2 F below the pull, or below it at all for 5 min. Either ends when the pull temperature is
-    changed by 2 F or more. An alarm from a probe that may have moved is a separate one: silencing it does
+    changed by 2 F or more. `pull_alarm` follows the same rule whether or not the server knows of a silence, so a
+    page that can only remember the id stays silent, and sounds again, when the others do. An alarm that nobody
+    silenced on the server sounds as soon as a short dip is over, with the same id. An alarm from a probe that may have moved is a separate one: silencing it does
     not silence the alarm that comes when the model's estimate also reaches the pull. After a silence ends, the next
     alarm has a new `pull_alarm`. A server restart forgets silences.
   * `{"type": "alarm_over", "pull_alarm": str, "cook_id": str}`, to every socket: that pull alarm no longer holds
@@ -241,12 +243,13 @@ Notes for page builders:
   for a typed-in reading. A note (a warning, with "colder" in it) names a probe left out.
 * `prediction.fitted_params.pull_due` is null until the pull is due in the low roast, then
   `{"reading": bool, "estimated": bool, "doubt": bool, "past_f": n, "estimate_f": n, "read_f": n|null, "read_min": n|null,
-  "read_at": iso|null, "since": iso|null}`.
+  "read_at": iso|null, "since": iso|null, "well_past": bool}`.
   `reading`: a meat reading says so ("PULL NOW"); false: only the model does ("CHECK NOW"), and `since` is
   when the model passed the pull temperature. `past_f` is how far past it the meat is, by the model's
   estimate when `estimated` is true (the last reading, `read_f`, is `read_min` minutes old). Never show an estimate as a
   reading. `doubt`: the reading is from a probe that may have moved. `past_f` then goes by the model only and can be
-  negative, and must not be shown as a fact. `pull_time` is then `computed_at`, so it moves with the clock: show that the pull is due, not a countdown.
+  negative, and must not be shown as a fact. `well_past`: say how far past the pull it is, in place of the status (see `status` below).
+  `pull_time` is then `computed_at`, so it moves with the clock: show that the pull is due, not a countdown.
 * A meat probe that rises faster than meat heats may have moved (`spikes.moved_probes`, #194). A `warn` notice
   says so once. "PULL NOW" still appears, with what to check. After the pull the note stays "NOT SAFE YET"
   until a typed-in reading from another thermometer: if it agrees with the probe (within 2 F), the probe counts
@@ -271,7 +274,10 @@ Notes for page builders:
   even `pull_time_lo` misses the target pull by more than the on-track band (10-20 min), it is `behind` and can have a
   `recommendation` (never to lower the oven). It goes back to `insufficient_data` once `pull_time_lo` no longer
   misses the target, for example after the oven is raised. Once the roast is 5 F or more past its pull temperature
-  (`pull_due.past_f`) and still in, it is `behind` with `minutes_vs_target` null, whatever the dinner time (#196).
+  (`pull_due.past_f`) and still in, it is `behind` with `minutes_vs_target` null, whatever the dinner time (#196), and
+  `pull_due.well_past` is true. Both stay until it is less than 3 F past, so a wobble does not flip them. From the pull temperature on
+  it is never `ahead`: a roast that is ready long before dinner is `on_track` with `minutes_vs_target` null, until the coolest
+  reading is more than 2 F below the pull. A server restart forgets these margins and starts from the reading.
   If only a probe that may have moved says that the pull is due, it is `insufficient_data`: pages say "Check the probe".
 * In the `setup` phase the last note compares the oven probe with the start the plan assumes (`oven.oven_check`). It
   is a warning when a cold-start oven is already hot, or a preheated one is holding away from its set point (and has

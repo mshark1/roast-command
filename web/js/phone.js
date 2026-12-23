@@ -55,7 +55,7 @@ function render() {
   } else { $('rng').hidden = true; $('rl').innerHTML = ''; }
   const s = STI[P.status] || STI.insufficient_data, m = P.minutes_vs_target == null ? null : Math.round(Math.abs(P.minutes_vs_target));
   const el = $('st'); el.style.background = s[2]; el.style.borderColor = s[3];
-  el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${s[4]}</svg><div><b style="color:${s[1]}">${pastPull(P.status, pullDue(P)) || s[0]}${m != null && (P.status === 'behind' || P.status === 'ahead') ? ' ' + m + ' min' : ''}</b><span>Dinner ready ${ampm(readyTime(st))} · target ${d.dinner != null ? ampm(d.dinner) : 'not set'}</span></div>`;
+  el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${s[4]}</svg><div><b style="color:${s[1]}">${pastPull(pullDue(P)) || s[0]}${m != null && (P.status === 'behind' || P.status === 'ahead') ? ' ' + m + ' min' : ''}</b><span>Dinner ready ${ampm(readyTime(st))} · target ${d.dinner != null ? ampm(d.dinner) : 'not set'}</span></div>`;
   $('core').innerHTML = f1(d.core) + '<sup>°F</sup>';
   $('coreS').textContent = d.core != null && d.phase === 'low_roast' ? (plan.pull_temp_f - d.core).toFixed(1) + '° to ' + f0(plan.pull_temp_f) + '°F' : notYetSafe(st) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' + (st.peak_temp_f != null ? ' · expected ' + f1(st.peak_temp_f) + '°F' : '') : st.peak_temp_f != null ? 'expected peak ' + f1(st.peak_temp_f) + '°F' : st.profile?.safe_temp_f && ['rest', 'done'].includes(d.phase) ? 'must reach ' + f0(st.profile.safe_temp_f) + '°F' : 'pull at ' + f0(plan.pull_temp_f) + '°F';
   const s0 = roast.start_temp_f ?? 38;
