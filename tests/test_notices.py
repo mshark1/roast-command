@@ -203,3 +203,18 @@ def test_a_full_queue_drops_new_alerts_instead_of_waiting(store, monkeypatch, ca
     gate.set()
     assert False in results and "not being saved fast enough" in caplog.text
     assert w.flush()
+
+
+def test_a_trim_that_fails_still_keeps_the_new_alert_and_trims_next_time(store, monkeypatch, caplog):
+    """Windows refuses the replace while a page is reading the file (#213 review)."""
+    monkeypatch.setattr(notices, "MAX_BYTES", 1500)
+    real = notices._drop_oldest
+    monkeypatch.setattr(notices, "_drop_oldest", lambda p: (_ for _ in ()).throw(PermissionError("in use")))
+    for i in range(30):                                     # every trim fails: the file keeps growing past its cap
+        assert notices.record(store, note(i, text=f"question {i}"))
+    assert (store.root / notices.APP_FILE).stat().st_size > 1500 and "trimmed next time" in caplog.text
+    assert [n["text"] for n in notices._read(store.root / notices.APP_FILE)][-1] == "question 29"
+    monkeypatch.setattr(notices, "_drop_oldest", real)
+    notices.record(store, note(99, text="after"))
+    texts = [n["text"] for n in notices._read(store.root / notices.APP_FILE)]
+    assert texts[-1] == "after" and "question 0" not in texts and (store.root / notices.APP_FILE).stat().st_size < 1500 + 400

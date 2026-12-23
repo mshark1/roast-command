@@ -71,7 +71,10 @@ def _record(store: CookStore, notice: dict[str, Any]) -> bool:
             if path.exists():
                 size = path.stat().st_size
                 if path == store.root / APP_FILE and size > MAX_BYTES:
-                    _drop_oldest(path)
+                    try:
+                        _drop_oldest(path)
+                    except OSError as e:     # Windows refuses the replace while a page is reading the file: save this alert, trim next time
+                        log.warning("could not trim %s now (%s); the alert is kept and it is trimmed next time", path, e)
                 elif path != store.root / APP_FILE and size > COOK_MAX_BYTES:
                     if str(path) not in _warned:
                         _warned.add(str(path))
