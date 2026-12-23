@@ -64,6 +64,8 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   on the air, or withdrawn once it is quiet (`AutoRelinker(ask_s=)`).
 - Radio readings pass `spikes.SpikeFilter` in `CookSession.ingest_reading`: a jump waits for the probe's next
   reading, so one bad packet never reaches the engine, the log or the pages. `CookStore.load` applies it to old logs.
+  A jump that stays is kept, but `spikes.moved_probes` marks a meat probe that rose faster than meat heats: it does
+  not count as having reached the safe temperature until a hand check (`CookEngine.probe_moves`, also in the debrief).
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`, and `notes.txt` once someone writes a note. Every cook gets logged so it can be replayed in the backtester.
   The raw rtl_433 log is shared by all cooks in `data/radio/rtl433_raw-YYYY-MM-DD.jsonl`; `archive.export_cook(raw=True)`

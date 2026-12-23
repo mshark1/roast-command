@@ -28,6 +28,7 @@ from . import notices, planner, profiles
 from .engine import CookEngine, _note_kind
 from .models import Phase, PhaseEvent, ProbeRole, Reading
 from .session import HISTORY_EVERY, STALE_AFTER
+from .spikes import safe_peaks
 from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict
 
 CHECKPOINTS = (0.0, 0.25, 0.5, 0.75, 1.0)   # fractions of the time from roast in to pull
@@ -202,12 +203,14 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
     """
     safe_f = profiles.safe_temp_f(eng.roast.cut)
     out: dict[str, Any] = {"probes": [], "forecast_peak_f": fs[-1].peak_temp_f if fs and pull else None,
-                           "safe_temp_f": safe_f, "reached_safe": None, "why": None}
+                           "safe_temp_f": safe_f, "reached_safe": None,
+                           "safe_why": None, "why": None}
     if pull is None:
         out["why"] = "No pull was logged."
         return out
     end = eng.phase_start(Phase.SEAR) or eng.phase_start(Phase.DONE)
-    highest = []
+    trusted, moves = eng.probe_moves(end)   # without the readings of a probe that may have moved (#194)
+    counted: set[int] = set()   # ids of the readings at the pull and in the rest
     for pid in eng.meat_probe_ids():
         rs = [r for r in eng.readings if r.probe_id == pid]
         before = [r for r in rs if r.t <= pull]
@@ -227,13 +230,16 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
             "still_rising": bool(peak and at_pull and end and peak.temp_f > at_pull.temp_f
                                  and end - peak.t <= STALE_AFTER),
             "why": why})
-        seen = [r.temp_f for r in (at_pull, peak) if r is not None]
-        if seen:
-            highest.append(max(seen))
+        counted |= {id(r) for r in (at_pull, *rest)}
     if not out["probes"]:
         out["why"] = "No meat readings."
-    if safe_f is not None and highest:
-        out["reached_safe"] = min(highest) >= safe_f
+    if safe_f is not None:
+        highest, doubt = safe_peaks([r for r in trusted if id(r) in counted], moves, safe_f)
+        if doubt is not None:
+            out["safe_why"] = (f"{doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {doubt.t:%H:%M} and may have "
+                               "moved. No other thermometer reading was entered to check it.")
+        elif highest:
+            out["reached_safe"] = min(highest.values()) >= safe_f
     return out
 
 

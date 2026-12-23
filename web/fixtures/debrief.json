@@ -478,6 +478,7 @@
     "forecast_peak_f": 140.3,
     "safe_temp_f": null,
     "reached_safe": null,
+    "safe_why": null,
     "why": null
    },
    "oven": {
@@ -733,6 +734,7 @@
     "forecast_peak_f": null,
     "safe_temp_f": null,
     "reached_safe": null,
+    "safe_why": null,
     "why": "No pull was logged."
    },
    "oven": {
@@ -852,6 +854,7 @@
     "forecast_peak_f": null,
     "safe_temp_f": null,
     "reached_safe": null,
+    "safe_why": null,
     "why": "No pull was logged."
    },
    "oven": {

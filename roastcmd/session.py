@@ -19,7 +19,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from .alerts import pull_alerts
+from .alerts import moved_alerts, pull_alerts
 from .engine import STALE_AFTER, CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
@@ -288,6 +288,8 @@ class CookSession:
                     pass
             self._add_history(vars(p))
             due = pull_alerts(p, self.eng.phase_at(now), self.alerts_fired)
+            if self.eng.phase_at(now) in (Phase.LOW_ROAST, Phase.REST):
+                due += moved_alerts(self.eng.probe_moves(now)[1], self.alerts_fired)
             if self.eng.phase_at(now) == Phase.SETUP:
                 ready = oven_ready_notice(*oven_check(self.eng.plan, self.eng.readings, now), self.alerts_fired)
                 if ready:
