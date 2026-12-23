@@ -32,6 +32,7 @@ MAX_PROBE_F = 600.0      # the TP07S reports 608 F for an unplugged or failed pr
 CYCLE_PROMINENCE_F = 3.0  # a peak or trough counts once the air turns back by this much
 MIN_CLIMB_F = 15.0       # smaller set point rises say little about the climb
 MIN_COOL_MIN = 8.0
+NO_CLIMB_MIN = 6.0       # a lowered oven that has not heated by now is not going to
 SETTLE_BAND_F = 10.0
 # Falling this many times faster than a closed oven cools means a door is open (or the probe was taken out).
 DOOR_COOL_TAU_MIN = 12.0
@@ -264,6 +265,10 @@ def measure(run: Run) -> Measures:
             continue
         if c.kind in ("setpoint", "load") and (climb := _climb(c, m, f, np.isfinite(end))):
             out.climbs.append(climb)
+        elif c.kind == "setpoint" and f[0] > c.setpoint_f + MIN_CLIMB_F and m[-1] - c.m >= NO_CLIMB_MIN and (
+                f[(m <= c.m + NO_CLIMB_MIN)].max() < f[0] + CYCLE_PROMINENCE_F):
+            # Lowered, and it simply cooled. Worth recording: some ovens heat up even then.
+            out.climbs.append(Climb(c.m, float(f[0]), c.setpoint_f, None, 0.0, float(f[0]), 0.0, None, False))
         for part in np.split(np.arange(len(m)), np.flatnonzero(np.diff(m) > GAP_MIN) + 1):
             if len(part) >= 5:
                 _measure_stretch(out, c.setpoint_f, m[part], f[part])

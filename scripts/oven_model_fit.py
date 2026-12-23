@@ -44,6 +44,24 @@ class Case:
     run: Run | None = None
 
 
+def two_oven_case(data: Path, oven: str) -> Case:
+    """The test of 2026-12-23, up to switching off (today's model has no "off"). See the README beside the logs."""
+    run = load_run(data / "calibration" / f"oven-cal_2026-12-23_094117_{oven}.jsonl")
+    start, off = run.commands[0].m, next(c.m for c in run.commands if c.kind == "off")
+    commands = [c for c in run.commands if c.logged and c.kind == "setpoint"]
+    dips = [(float(run.m[b]), float(run.f[b])) for _, b in door_dips(run.m, run.f) if run.m[b] > 100]
+    return Case("two-oven test", commands, start, off - start, float(np.interp(start, run.m, run.f)), True,
+                run.m, run.f, dips, 0.0, run)
+
+
+def top_cases(data: Path) -> dict[str, Case]:
+    cal = load_run(data / "calibration" / "oven-cal_2026-12-21_081440.jsonl", 350.0)
+    at = 4.6                               # the door dip at 08:19, dial just moved to 0
+    commands = [Command(at, "door", 350.0), *[c for c in cal.commands if c.kind == "off"]]
+    return {"calibration": Case("calibration", commands, at, cal.m[-1] - at - 0.5, float(np.interp(at, cal.m, cal.f)),
+                                False, cal.m, cal.f, [], 0.0, cal), "two-oven test": two_oven_case(data, "top")}
+
+
 def bottom_cases(data: Path) -> dict[str, Case]:
     out = {}
     cal = load_run(data / "calibration" / "oven-cal_2026-12-21_090157.jsonl")
@@ -61,6 +79,7 @@ def bottom_cases(data: Path) -> dict[str, Case]:
             commands = [c for c in commands if c.kind == "setpoint" or c is load]
         out[name] = Case(name, commands, load.m, end - load.m, air, load.from_cold, run.m, run.f, dips,
                          0.0 if load.from_cold else 3.0, run)
+    out["two-oven test"] = two_oven_case(data, "bottom")
     return out
 
 
@@ -162,7 +181,9 @@ def main(data: Path, out: Path) -> None:
     jobs = [([c for n, c in cases.items() if n != left], kind, left, seed)
             for kind in FIXED for left in [None, *cooks] for seed in (0, 1, 2)]
     with ProcessPoolExecutor(12) as pool:
+        top = [pool.submit(_job, (list(top_cases(data).values()), "boost", None, seed)) for seed in (0, 1, 2)]
         results = list(pool.map(_job, jobs))
+        _, _, top_oven, top_offsets, top_cost = min((f.result() for f in top), key=lambda r: r[4])
     best: dict[tuple, tuple] = {}
     for kind, left, oven, offsets, value in results:
         if (kind, left) not in best or value < best[kind, left][2]:
@@ -197,6 +218,9 @@ def main(data: Path, out: Path) -> None:
     for kind in FIXED:
         oven, offsets, _ = best[kind, None]
         print(f"  {kind:6s}", {k: round(v, 2) for k, v in vars(oven).items()}, {k: round(v) for k, v in offsets.items()})
+    print("  top   ", {k: round(v, 2) for k, v in vars(top_oven).items()}, {k: round(v) for k, v in top_offsets.items()},
+          f"cost {top_cost:.1f}")
+    best["top", None] = (top_oven, top_offsets, top_cost)
     out.write_text(json.dumps([{"kind": k, "left_out": left, "cost": v, "oven": vars(o), "offsets": off}
                                for (k, left), (o, off, v) in best.items()], indent=1), encoding="utf-8")
 
