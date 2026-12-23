@@ -1801,7 +1801,10 @@ _STRICT_AUDIO = """() => {
 
 
 def _locked(browser, site, name, w, h, wait, **kw):
+    """A page where sound still waits for the first tap. Without the 3D model: with no graphics card (CI) drawing it can
+    freeze the page for 10 s, longer than these tests wait for a tap to work."""
     page = browser.new_page(viewport={"width": w, "height": h}, **kw)
+    page.route("**/*.glb", lambda route: route.abort())
     page.add_init_script(f"({_STRICT_AUDIO})()")
     page.goto(f"{site}/{name}?fixture=1")
     page.wait_for_selector(wait)
@@ -1818,7 +1821,7 @@ def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w,
     page.mouse.down()
     page.wait_for_timeout(150)   # a real press lasts this long, and the header must not move under it
     page.mouse.up()
-    assert page.evaluate("window.__hit === true")
+    page.wait_for_function("window.__hit === true", timeout=3000)
     page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
     if button != "#fsBtn":   # full screen hides the menu, so the key stays
         page.wait_for_selector("header.top .snd", state="detached", timeout=3000)
