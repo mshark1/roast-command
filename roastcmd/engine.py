@@ -28,7 +28,7 @@ import numpy as np
 from . import planner
 from .fit import NFIX, PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C, Fitter, FitResult, Obs, bin_readings, structural_sd_min, t0_prior
 from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
-from .oven import OvenSchedule, air_series, oven_check
+from .oven import OvenSchedule, air_series, oven_check, sear_oven_state
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, two_spots
 from .physics import (IN, c2f, default_params, depth_profile, f2c, gray_band_in, roast_geometry, simulate, temp_at)
 from .spikes import ProbeMove, moved_probes, safe_peaks
@@ -581,19 +581,23 @@ class CookEngine:
         return notes
 
     # --- phases after the low roast ---------------------------------------------
-    def _sear_oven_hot(self, now: datetime) -> bool:
-        """The ambient probe says the oven has reached the sear temperature since the preheat began."""
-        start = self.phase_start(Phase.SEAR_PREHEAT)
-        if start is None:
-            return False
-        amb = [r for r in self.readings if r.role == ProbeRole.AMBIENT and start <= r.t <= now]
-        return bool(amb) and amb[-1].temp_f >= self.plan.sear_oven_f - 15
+    def sear_oven(self, now: datetime) -> tuple[str, float | None, float]:
+        """("hot" | "low" | "unknown", last oven probe reading, sear temperature) since the preheat was marked,
+        or since the pull if it was not. The one check behind the forecast, the notes and alerts.step_alerts.
+        The sear temperature is the set point logged with the preheat, else the plan's."""
+        target = next((e.oven_setpoint_f for e in reversed(self.events) if e.phase == Phase.SEAR_PREHEAT and e.t <= now
+                       and e.oven_setpoint_f is not None), self.plan.sear_oven_f)
+        since = self.phase_start(Phase.SEAR_PREHEAT) or self.phase_start(Phase.REST)
+        if since is None:
+            return "unknown", None, target
+        return *sear_oven_state(self.readings, since, target, now), target
 
     def post_pull_times(self, pull: datetime, now: datetime) -> tuple[datetime | None, datetime | None, datetime]:
         """(preheat start, sear start, done): actual where logged, else estimated.
 
         The single source for "dinner ready" (predictions and the server's schedule). The oven
-        preheats during the rest; a preheat that hasn't been logged can't start before `now`.
+        preheats during the rest; a preheat that hasn't been logged can't start before `now`, but
+        an oven probe that reads sear temperature means none is needed.
         Without a sear, preheat and sear are None and dinner is ready when the rest ends.
         """
         plan = self.plan
@@ -604,7 +608,7 @@ class CookEngine:
         if pre is None:
             pre = pull if sear else max(pull, now)
         if sear is None:
-            hot_at = now if self._sear_oven_hot(now) else max(now, pre + timedelta(minutes=plan.sear_preheat_min))
+            hot_at = now if self.sear_oven(now)[0] == "hot" else max(now, pre + timedelta(minutes=plan.sear_preheat_min))
             sear = max(pull + timedelta(minutes=plan.rest_min), hot_at)
         done = self.phase_start(Phase.DONE) or sear + timedelta(minutes=plan.sear_min)
         return pre, sear, done
@@ -706,10 +710,19 @@ class CookEngine:
             if plan.rest_uncovered:
                 notes.append("Rest uncovered in a warm spot, probe left in: the peak it reaches is the final "
                              "internal temp. Remove the probe before the sear.")
-            notes.append(f"Resting: {max(0, rest_left):.0f} min left. Heat the oven to {plan.sear_oven_f:.0f} F "
-                         f"during the rest (~{plan.sear_preheat_min:.0f} min), then sear ~{plan.sear_min:.0f} min.")
+            oven, oven_f, target = self.sear_oven(now)
+            if oven == "hot":
+                when = f"when the rest ends at {sear:%H:%M}" if sear > now else "now"
+                todo = f"The oven has reached sear temp (probe now {oven_f:.0f} F): roast in {when}, and sear"
+            else:
+                todo = f"Heat the oven to {target:.0f} F during the rest (~{plan.sear_preheat_min:.0f} min), then sear"
+            notes.append(f"Resting: {max(0, rest_left):.0f} min left. {todo} ~{plan.sear_min:.0f} min.")
         elif phase == Phase.SEAR_PREHEAT:
-            if not self._sear_oven_hot(now):
+            oven, _, target = self.sear_oven(now)
+            if oven == "unknown" and sear <= now:   # as the alert: go by the clock, but look at the oven first
+                notes.append("The rest and the planned preheat are over, with no recent oven probe reading: "
+                             f"check that the oven is at {target:.0f} F, then roast in!")
+            elif oven != "hot":
                 notes.append("Preheating for the sear.")
             elif sear > now:
                 notes.append(f"Oven is at sear temp: roast in when the rest ends at {sear:%H:%M}.")

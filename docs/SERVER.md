@@ -59,6 +59,9 @@ Each cook warns about its own probes going quiet; a stopped radio is one notice 
 **Alerts for the steps after the pull** (`alerts.step_alerts`, #51) are checked on every server tick, not with the
 forecast, and need no new readings. They are ordinary notices (`docs/VIEW_STATE.md` "Transport").
 
+Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast and
+its notes use too.
+
 | Alert | Level | When |
 |---|---|---|
 | Start the sear preheat | `warn` | It is time to (the rest's end less the planned preheat, at least 2 min after the pull), it is not marked, and the oven probe does not already read hot |
