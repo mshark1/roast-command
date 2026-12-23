@@ -6,6 +6,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roast Command past cooks</title>
 <link rel="stylesheet" href="css/debrief.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/nav.css">
+<script src="js/rail-boot.js"></script>
 </head>
 <body>
 <header>
@@ -13,7 +16,6 @@
   <span class="where" id="hdr">Past cooks</span>
   <span class="sp"></span>
   <a class="nav" id="allLink" href="debrief.html" hidden>← All cooks</a>
-  <a class="nav" id="backLink" href="./">Command center →</a>
 </header>
 <p class="status" id="status" role="status">Loading…</p>
 
@@ -55,5 +57,6 @@
   </section>
 </main>
 <script type="module" src="js/debrief.js"></script>
+<script type="module">import { mountNav } from "./js/nav.js"; mountNav("past");</script>
 </body>
 </html>

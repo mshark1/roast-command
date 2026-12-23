@@ -88,7 +88,11 @@ closed. A page that gets either should let the person pick a cook (the overview)
       "oven_setpoint_f": 250, "pull_temp_f": 118,
       "status": "on_track",           // prediction.status, or null before the first prediction
       "pull_time": "...", "dinner_ready_time": "...",   // from the prediction, or null
-      "probe_ids": ["tp08s-1", "tp08s-2", "tp07s-1"] }   // radio probes this cook holds
+      "probe_ids": ["tp08s-1", "tp08s-2", "tp07s-1"],  // radio probes this cook holds
+      "attention": { "level": "alarm", "id": "20261224-1340-rib/n7", "t": "..." } }  // newest alarm or warning
+                                      // (level "alarm" or "warn"; id = that notice's id), or null. Dropped
+                                      // 10 minutes after `t`. The menu badges a cook you are not viewing
+                                      // until the viewer's browser has seen that id (opening the cook counts).
   ],
   "resumable": ["20261223-1700-loin"] // unfinished cooks from the last 24 h that are not active
 }
@@ -206,7 +210,8 @@ Notes for page builders:
 * `plan.cookers` maps a phase to a cooker id. It is left out when the cook names no cookers, which is
   every cook until #22.
 * The oven preheats for the sear during the rest, so dinner is ready `max(rest_min, sear_preheat_min) +
-  sear_min` after the pull. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
+  sear_min` after the pull. An oven probe that reads sear temperature after the pull removes the preheat: the sear can
+  start when the rest ends, or now if it has. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
 * `prediction.profile` is `[[depth_fraction, temp_f], ...]` with 0 = surface and
   1 = thermal center. The 3D cutaway colors from it. The fraction is of the model's effective radius,

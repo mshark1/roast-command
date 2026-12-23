@@ -1,14 +1,14 @@
 // Phone status view (mock-up mobile.html) on the shared data layer. Read-only unless the key grants control.
 import { store, COOK, noticeHtml, watchCooks } from './state.js';
 import { command, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
-import { initAlerts, soundApi } from './alerts.js';
-import { initSettings } from './settings.js';
+import { initAlerts } from './alerts.js';
+import { mountNav, setHere } from './nav.js';
 import { initBanners } from './banners.js';
 import { initWake } from './wake.js';
 import { MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, warnNotes, notYetSafe, phaseTimes, withKey, readyTime, restEnd, linkStatus, ageText, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 
 const V = store.view, C = cssVar;
-$('setupLink').href = withKey('setup.html'); $('cooksLink').href = withKey('cooks.html');
+$('setupLink').href = withKey('setup.html'); $('cooksLink').href = withKey('cooks.html'); $('pastLink').href = withKey('debrief.html');
 
 function derive() {
   const st = V.state, P = st.prediction || {}, plan = st.plan || {}, roast = st.roast || {};
@@ -163,8 +163,9 @@ store.subscribe(() => { if (pend) return; pend = true; requestAnimationFrame(() 
 setInterval(tick, 500);
 new ResizeObserver(() => { if (V.state && V.state.cook_id) draw(derive()); }).observe($('chart'));
 initWake(store, { mount: document.querySelectorAll('.ph .bar')[1] });
-initAlerts(store, { mount: document.querySelectorAll('.ph .bar')[1], group: true });
-initSettings({ mount: document.querySelectorAll('.ph .bar')[1], group: true, sound: soundApi });
+initAlerts(store, { askMount: document.querySelectorAll('.ph .bar')[1] });   // sound is switched in Settings (the menu's cog); the key shows only until the first tap, while sound is locked
+mountNav('cook:' + COOK);
+store.subscribe(v => { if (v.state?.cook_id) setHere('cook:' + v.state.cook_id); });
 initBanners(store, { after: document.querySelectorAll('.ph .bar')[1] });
 watchCooks();
 bindRelinkButtons($('alarm'));

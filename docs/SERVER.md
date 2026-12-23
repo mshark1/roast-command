@@ -59,11 +59,14 @@ Each cook warns about its own probes going quiet; a stopped radio is one notice 
 **Alerts for the steps after the pull** (`alerts.step_alerts`, #51) are checked on every server tick, not with the
 forecast, and need no new readings. They are ordinary notices (`docs/VIEW_STATE.md` "Transport").
 
+Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast and
+its notes use too.
+
 | Alert | Level | When |
 |---|---|---|
 | Start the sear preheat | `warn` | It is time to (the rest's end less the planned preheat, at least 2 min after the pull), it is not marked, and the oven probe does not already read hot |
 | Preheat never marked | `alarm` | The rest is over, the preheat is still not marked, and the oven probe does not read hot |
-| Roast in for the sear | `alarm` | The rest is over and the oven probe has reached the sear temperature. With no recent probe reading: the rest and the planned preheat are both over |
+| Roast in for the sear | `alarm` | The rest is over and the oven probe has reached the sear temperature in the last 10 min and is not now more than 75 F below it. With no recent probe reading: the rest and the planned preheat are both over |
 | Oven not at sear temperature | `alarm` | Rest and planned preheat have been over for 5 min and the probe still reads low |
 | Sear time is up | `alarm` | The planned sear time after the sear was marked |
 | Rest is over | `warn` | Only for a cook with no sear |
@@ -228,7 +231,8 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
   least every 60 s.
 * `schedule` is derived: rest starts at the (predicted) pull. The oven heats to sear
   temperature during the rest, so the sear starts at max(pull + rest, pull + sear preheat), and
-  done is the sear start + sear minutes. Phases that have already happened carry their actual
+  done is the sear start + sear minutes. An oven probe that reads sear temperature after the pull removes the preheat:
+  the sear then starts at the end of the rest, or now if that has passed. Phases that have already happened carry their actual
   time and `estimated: false`.
 * `peak_temp_f` comes from the engine (`fitted_params.peak_temp_f`). Before the pull it is the
   planned pull temperature plus the predicted rise. After it, the engine refits the readings up to

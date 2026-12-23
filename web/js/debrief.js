@@ -222,7 +222,6 @@ function chart(box, d) {
 }
 
 // ---------------------------------------------------------------- start
-$('backLink').href = withKey('./');
 $('allLink').href = withKey('debrief.html');
 const id = new URLSearchParams(location.search).get('cook');
 (async () => {
