@@ -6,6 +6,7 @@ import pytest
 from roastcmd.alerts import Kitchen, pull_alerts, step_alerts
 from roastcmd.engine import CookEngine
 from roastcmd.models import CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status
+from roastcmd.server.app import schedule_for
 
 T0 = datetime(2026, 12, 24, 16, 0, tzinfo=timezone(timedelta(hours=-8)))
 
@@ -228,3 +229,109 @@ def test_undoing_the_pull_stops_the_steps():
 def test_the_text_says_which_roast_and_names_one_still_roasting():
     out = steps(cook(rest=30), [15, 30], kitchen=Kitchen("2.4 lb roast", ("Top loin",)))
     assert all(t.startswith("2.4 lb roast: ") and "Top loin may still be in the low roast" in t for *_, t in out)
+
+
+# ---------------------------------------------------------------- the forecast and its note agree with the alerts (#219)
+def forecast(eng, m):
+    """(the note about the oven, minutes from T0 to dinner ready) at minute m."""
+    p = eng.predict(at(m))
+    note = next(n for n in p.notes if "oven" in n.lower() or n.startswith("Preheating"))
+    return note, (p.dinner_ready_time - T0).total_seconds() / 60
+
+
+def test_unmarked_preheat_with_a_hot_oven_needs_no_preheat():
+    eng = cook()
+    for m in range(0, 17):
+        air(eng, m, 495)
+    note, ready = forecast(eng, 10)
+    assert "roast in when the rest ends at 16:15" in note and "Heat the oven" not in note and ready == 18
+    note, ready = forecast(eng, 16)      # the steps in the issue: was 34
+    assert "roast in now" in note and "Heat the oven" not in note and ready == 19
+    assert [(m, lv) for m, lv, _ in steps(eng, [14, 16])] == [(16, "alarm")]
+    sched = {s["phase"]: s["start"] for s in schedule_for(eng, eng.predict(at(16)))}
+    assert sched["sear"] == at(16) and sched["done"] == at(19)
+
+
+@pytest.mark.parametrize("temps", [{}, {0: 495, 5: 495}, {-1: 495}, {m: 225 for m in range(17)}],
+                         ids=["no probe", "silent", "only before the pull", "low"])
+def test_unmarked_preheat_without_a_hot_oven_still_adds_one(temps):
+    eng = cook()
+    for m, f in temps.items():
+        air(eng, m, f)
+    note, ready = forecast(eng, 16)
+    assert "Heat the oven to 500 F" in note and ready == 16 + 15 + 3
+    assert "never marked" in steps(eng, [16])[0][2]
+
+
+def test_an_oven_hot_from_the_roast_counts_until_it_has_cooled():
+    eng = cook(rest=30)
+    for m in range(0, 31):
+        air(eng, m, 500 - 6 * m)         # roasted at 500 and switched off at the pull: below 485 after 2 min
+    assert "roast in when the rest ends" in forecast(eng, 5)[0] and forecast(eng, 5)[1] == 33
+    note, ready = forecast(eng, 30)
+    assert "Heat the oven to 500 F" in note and ready == 48
+    assert "never marked" in steps(eng, [30])[0][2]
+
+
+def test_a_marked_preheat_forecast_uses_the_same_check_as_the_alert():
+    eng = cook()
+    mark(eng, Phase.SEAR_PREHEAT, 0, 450)     # dialed 450, not the plan's 500, and cycling
+    for m, f in ((5, 330), (10, 440), (12, 452), (14, 425), (16, 422)):
+        air(eng, m, f)
+    assert forecast(eng, 5) == ("Preheating for the sear.", 18)
+    assert forecast(eng, 12) == ("Oven is at sear temp: roast in when the rest ends at 16:15.", 18)
+    assert forecast(eng, 16) == ("Oven is at sear temp: roast in!", 19)
+    assert "the oven is hot" in steps(eng, [16])[0][2]
+    note, ready = forecast(eng, 25)           # silent since 16, and the planned preheat is over
+    assert note.startswith("Check that the oven is at 450 F, then roast in!") and ready == 28
+    assert "check that the oven is at 450 F" in steps(eng, [25])[0][2]
+
+
+def test_a_hot_oven_changes_nothing_without_a_sear():
+    eng = cook(rest=20, sear=0)
+    air(eng, 9, 495)
+    p = eng.predict(at(10))
+    assert p.dinner_ready_time == at(20) and not any("oven" in n.lower() or "sear" in n.lower() for n in p.notes)
+
+
+@pytest.mark.parametrize("source", ["rtl_433", "manual"])
+def test_marking_the_preheat_of_a_hot_oven_keeps_it_hot(source):
+    eng = cook()
+    for m in range(0, 17) if source == "rtl_433" else [12]:
+        air(eng, m, 495, source)
+    assert forecast(eng, 16)[1] == 19
+    mark(eng, Phase.SEAR_PREHEAT, 16)
+    assert forecast(eng, 16) == ("Oven is at sear temp: roast in!", 19)
+    assert [m for m, *_ in steps(eng, [16])] == [16]
+
+
+@pytest.mark.parametrize("source", ["rtl_433", "manual"])
+def test_marking_the_preheat_of_an_oven_that_is_not_hot_counts_from_the_mark(source):
+    eng = cook()
+    air(eng, 15, 300, source)
+    mark(eng, Phase.SEAR_PREHEAT, 16)
+    assert forecast(eng, 16) == ("Preheating for the sear.", 34) and steps(eng, [16]) == []
+    air(eng, 20, 490, source)
+    assert forecast(eng, 20) == ("Oven is at sear temp: roast in!", 23) and [m for m, *_ in steps(eng, [20])] == [20]
+
+
+@pytest.mark.parametrize("now_f, hot", [(425, True), (424, False), (300, False)])
+@pytest.mark.parametrize("marked", [False, True])
+def test_an_oven_far_below_sear_temperature_is_no_longer_hot(now_f, hot, marked):
+    eng = cook()
+    if marked:
+        mark(eng, Phase.SEAR_PREHEAT, 2)
+    air(eng, 14, 495)
+    air(eng, 16, now_f)
+    note, ready = forecast(eng, 16)
+    assert ("roast in" in note) is hot
+    assert ready == (19 if hot else 20 if marked else 34)    # marked at 2: planned to be hot at 17
+    assert any("the oven is hot" in t for *_, t in steps(eng, [16])) is hot
+
+
+@pytest.mark.parametrize("source, minutes", [("rtl_433", 3), ("manual", 10)])
+def test_how_long_an_oven_reading_counts_in_the_forecast(source, minutes):
+    eng = cook()
+    air(eng, 15, 495, source)
+    assert forecast(eng, 15 + minutes)[1] == 15 + minutes + 3
+    assert forecast(eng, 15 + minutes + 1)[1] == 15 + minutes + 1 + 15 + 3
