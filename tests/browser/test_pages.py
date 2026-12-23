@@ -1825,6 +1825,25 @@ def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w,
     page.close()
 
 
+@pytest.mark.parametrize("w", [1100, 1280, 1360])
+def test_the_key_that_asks_for_a_tap_does_not_move_the_header(browser, site, w):
+    """With a wide font (Linux, Verdana) the key got a row of its own: a taller header, a shorter chart, moving keys."""
+    page = _locked(browser, site, "index.html", w, 720, "header.top .snd.snd-ask")
+    page.wait_for_selector("#ctlBtn")
+    page.wait_for_selector("header.top .ann .w")
+    moved = page.evaluate("""() => {
+      const h = document.querySelector('header.top'), k = h.querySelector('.snd'), out = [];
+      const at = () => [h.getBoundingClientRect().height, document.querySelector('#ctlBtn').getBoundingClientRect().x].map(Math.round).join();
+      for (let pad = 0; pad <= 400; pad += 10) {   // wider and wider text, whatever font this machine has
+        h.querySelector('.clk').style.paddingLeft = pad + 'px';
+        k.style.display = ''; const on = at(); k.style.display = 'none'; const off = at();
+        if (on !== off) out.push([pad, on, off]);
+      }
+      return out; }""")
+    assert not moved, moved
+    page.close()
+
+
 def test_a_touch_on_the_page_unlocks_sound(browser, site):
     page = _locked(browser, site, "phone.html", 390, 844, ".ph .snd.snd-ask", has_touch=True)
     page.touchscreen.tap(195, 500)

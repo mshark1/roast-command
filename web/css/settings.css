@@ -31,7 +31,11 @@ header.top .tbtn,header.top .cog,header.top .snd{flex-shrink:0}
   header.top .mission{min-width:10em;flex-shrink:1000}   /* the name never goes to nothing: with two cooks it tells them apart */
   header.top .ann{flex:0 .001 auto;flex-wrap:wrap;min-width:min-content;max-width:45%;padding-right:1px}   /* the chips wrap to a second row before they take the cook name's room */
   /* on a tight screen with a warning showing, the cook name takes its own line so the chips and keys keep their room */
-  @media (max-width:1360px){header.top:has(.ann .w,.ann .a){flex-wrap:wrap}header.top:has(.ann .w,.ann .a) .mission{order:5;width:100%;flex:none}}
+  @media (max-width:1360px){header.top:has(.ann .w,.ann .a){flex-wrap:wrap}header.top:has(.ann .w,.ann .a) .mission{order:5;width:100%;flex:none}
+    /* the key that asks for a tap shares that line: in the first row a wide font pushed it onto a third, and the chart shrank */
+    header.top:has(.ann .w,.ann .a):has(.snd-ask) .mission{width:calc(100% - 34px - var(--u)*2)}
+    header.top:has(.ann .w,.ann .a) .snd-ask{order:6;min-height:0;height:20px;margin:-2px 0}
+    header.top:has(.ann .w,.ann .a) .snd-ask svg{width:16px;height:16px}}
   header.top .ann span{white-space:nowrap;flex-shrink:0}
 }
 /* that second header row costs height the right column's cards do not have (a food-safety note slid out of the
