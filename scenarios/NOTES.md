@@ -4,7 +4,7 @@ Run `py -3.14 simulate.py` for every cook, and `py -3.14 -m pytest tests` for th
 
 ## Physics
 - **Food** is a solid cylinder, or a hollow one for the chicken. Heat conduction is solved in radius and length, on cells of about 3 mm, with explicit steps of at most 2 s.
-- **Surface**: convection, radiation from the oven walls, and evaporation. Evaporation follows the vapour pressure of water at the surface, times a wetness between 0 and 1.
+- **Surface**: convection, radiation from the oven walls, and evaporation. Evaporation follows the vapor pressure of water at the surface, times a wetness between 0 and 1.
 - **Oven**: heavy walls and light air, a thermostat that cycles, and heat lost to the room and through the open door. Steam builds up inside and leaves by a vent. This matters when the oven is off and shut.
 - **Counter**: 70 F still air. Loose foil cuts losses.
 - **Before cooking**: food with `"starts_in": "fridge"` stays at its start temperature until it goes in the oven. A cooker with `"starts_off": true` starts at room temperature and unlit, until `oven_on`. Without these, food starts on the counter and the oven starts hot.

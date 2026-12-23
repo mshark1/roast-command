@@ -202,7 +202,7 @@ TP-07S (oven air). Map them once, before the cook:
 5. Then start the server (`docs/SERVER.md`, "Two roasts in two ovens").
 
 `discover --auto` names them `tp08s-1` to `tp08s-4` and `tp07s-1`, `tp07s-2`. That works, but the
-names don't say which roast or oven a probe is in, which is easy to get wrong when you tick probes for
+names don't say which roast or oven a probe is in, which is easy to get wrong when you select probes for
 each cook.
 
 ## 6. Watch live readings
@@ -285,7 +285,7 @@ python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --
   "One radio, probes assigned to cooks".
 * **Battery changes.** **Change one transmitter's batteries at a time, and only while it is
   switched on in the cook tool's sight:** let the tool hear it first, then swap the batteries
-  and switch it straight back on. That is the case the tool can recognise. A wrong match
+  and switch it straight back on. That is the case the tool can recognize. A wrong match
   would show another roast's (or a neighbor's) temperature as this probe's, so **the tool never
   switches a probe to a new transmitter on its own: it asks you** (decided by mshark1, #102).
   When it is unsure, it warns and waits for you to re-run `discover` (hot-water test).
@@ -342,6 +342,6 @@ python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --
   readings carry on from exactly one of them and clearly not from the others: every other
   one must miss the 20 F / 80 F limit, and miss it by at least a quarter of that limit more
   (5 F meat, 20 F oven) than the best match. Only then is it asked about. The 5 min limit is there because a roast keeps
-  rising while its transmitter is silent, so older readings would favour whichever roast was
+  rising while its transmitter is silent, so older readings would favor whichever roast was
   hotter. Otherwise the tool warns once and waits. That decision holds while the same ones stay
   silent, for up to 30 min. Not yet tested with real hardware (#99).

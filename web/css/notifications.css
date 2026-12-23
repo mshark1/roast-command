@@ -1,4 +1,4 @@
-/* Notifications page (notifications.html). Level is said in words and a shape, never by colour alone. */
+/* Notifications page (notifications.html). Level is said in words and a shape, never by color alone. */
 .lede{color:var(--ink2);margin:0 0 10px;max-width:64ch}
 .toggle{display:inline-flex;align-items:center;gap:.5em;color:var(--ink2);margin:4px 0 0;min-height:44px}
 .toggle input{width:20px;height:20px}

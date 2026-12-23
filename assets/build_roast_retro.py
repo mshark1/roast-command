@@ -233,7 +233,7 @@ def thermal_rgb(d):
 
 # ---------------- mesh builders ----------------
 def coons(bm, ring_v, ring_p, x, nx, ny, normal_sign=0):
-    """Quad grid filling a closed ring (len 2(nx+ny)), ring index 0 = bottom centre."""
+    """Quad grid filling a closed ring (len 2(nx+ny)), ring index 0 = bottom center."""
     N = len(ring_p)
     start = nx // 2
 

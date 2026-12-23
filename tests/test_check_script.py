@@ -29,6 +29,7 @@ def test_view_state_without_fixture_is_an_error():
     # the overview and debrief sections have their own fixtures
     assert not _errors(["docs/VIEW_STATE.md", "web/fixtures/overview.json"])
     assert not _errors(["docs/VIEW_STATE.md", "web/fixtures/debrief.json"])
+    assert not _errors(["docs/VIEW_STATE.md", "web/fixtures/awards.json"])
     assert _errors(["docs/VIEW_STATE.md", "web/fixtures/cook_timeline.json"])   # some other fixture is not the one
 
 

@@ -2,7 +2,7 @@
  "description": "Mid-length (x=0) cross-section of the Roast Command reference rib roast (3 ribs). Closed polygons, CCW, no repeated closing point.",
  "units": "meters",
  "slice_plane": "Blender X=0 (three.js x=0), perpendicular to the roast length axis",
- "point_format": "[u, v]: u = Blender +Y (across; +u = rib-tip / fat-cap lateral side) = three.js -Z; v = Blender +Z = three.js +Y (up). Origin = roast geometric centre (centre of meat+fat bounding box).",
+ "point_format": "[u, v]: u = Blender +Y (across; +u = rib-tip / fat-cap lateral side) = three.js -Z; v = Blender +Z = three.js +Y (up). Origin = roast geometric center (center of meat+fat bounding box).",
  "to_threejs": "three.js point on the slice = (0, v, -u)",
  "reference": {
   "length_m": 0.28,

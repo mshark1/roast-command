@@ -42,7 +42,7 @@ def to_clock(minutes):
 
 
 def saturation_pa(t_c):
-    """Vapour pressure over water (Magnus), capped at one atmosphere: at 100 C the water boils."""
+    """Vapor pressure over water (Magnus), capped at one atmosphere: at 100 C the water boils."""
     return np.minimum(610.94 * np.exp(17.625 * t_c / (t_c + 243.04)), 101325.0)
 
 
@@ -141,7 +141,7 @@ class Food:
 class Oven:
     """Two lumps: heavy walls, which the elements heat, and light air, which the thermostat senses.
 
-    Steam from the food builds up inside and leaves by the vent, whose draught weakens as the oven cools.
+    Steam from the food builds up inside and leaves by the vent, whose draft weakens as the oven cools.
     """
 
     def __init__(self, spec, room_c):
@@ -328,7 +328,7 @@ def simulate(script, version, noise_f=None, seed=None, cell=0.003, max_dt=2.0, p
         plain, alone = attempt(0.0, 0.0)
         if abs(plain - anchor["reads_f"]) <= anchor["tolerance_f"]:
             raise ValueError(f"{x['until']}: ordinary physics meets this reading, so it needs no unexplained effect")
-        # A loss pulls towards the coldest point in the food when it starts, a gain towards the hottest.
+        # A loss pulls toward the coldest point in the food when it starts, a gain toward the hottest.
         field = now.foods[i].t
         reference = float(field.min() if plain > anchor["reads_f"] else field.max())
         sign = 1 if plain > anchor["reads_f"] else -1

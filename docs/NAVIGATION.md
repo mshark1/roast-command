@@ -1,7 +1,7 @@
 # Navigation between the pages (#56)
 
-Status: built in #193 (steps 1 and 2 of #56). Notifications is a page (#203); Record and Probes are placeholders until
-their pages exist.
+Status: built in #193 (steps 1 and 2 of #56). Record (#35, slice 1) and Notifications (#203) are pages; Probes is a
+placeholder until its page exists.
 
 #56 proposed five sections for the whole app. Six pages had been built one at a time by then, so this
 started from what existed. It began as a strip across the top of three pages and became a **side menu on
@@ -31,8 +31,9 @@ One file draws it, so no page links to a different set of pages. A mock-up is in
   cook (the phone page at 600 px or less). Listing the cooks removes the guess about which cook a link means.
 - **Start a cook**, drawn only after the overview says `can_control`, so a view-only link is never offered a
   page that would refuse it. **Past cooks**.
+- **Record**: rank and trophies.
 - **Notifications**: every kept alert, newest first, info hidden unless asked (`docs/VIEW_STATE.md` "Alerts").
-- **Record** and **Probes**, greyed with "SOON": #35 and #47 and #114. Under 640 px of height they are hidden to leave room.
+- **Probes**, grayed with "SOON": #47 and #114. Under 640 px of height it is hidden to leave room.
 - **Settings** (the cog) at the foot, in every page. On the cook pages the sound key is not in the menu:
   sound is switched in the Settings popup, which also has a Full screen button (not on a phone).
 - **Alerts:** a cook with an alarm or warning this browser has not seen shows a "!" in a ring, and Home shows
@@ -77,7 +78,7 @@ overview.
 
 ## Not built
 
-- Record and Probes pages (placeholders only).
+- Probes page (placeholder only).
 - A count or dot on the Notifications entry for unread alerts. Only that an alert happened is kept, not whether it was seen.
 - Achievements on Home (#35) and the logbook inside Past cooks (#66).
 - Visual design beyond the menu itself, onboarding and the guided start (#50).

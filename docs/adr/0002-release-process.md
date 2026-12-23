@@ -76,7 +76,7 @@ Early and small beats late and big here, within what a stranger can trust:
 A short checklist, so the date comes from the work:
 
 1. At least two cuts with a **validated** forecast from real cooks (#39), shown as validated in the app,
-   and the rest labelled experimental.
+   and the rest labeled experimental.
 2. The safety wording is in the README and on the setup page (#33, done) and says the forecast is
    advice, not a food safety guarantee.
 3. It starts and runs from a fresh clone on Windows 11 and on macOS following only the README. A second

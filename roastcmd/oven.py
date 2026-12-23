@@ -52,6 +52,11 @@ COLD_MAX_F = 100.0               # a cold start from warmer than this heats the 
 OFF_TARGET_MIN = 10.0            # holding this long outside the band: it will not get there by waiting
 CHECK_STALE_MIN = {"manual": 10.0}   # a typed-in reading counts for longer than a radio one
 CHECK_STALE_DEFAULT_MIN = 3.0
+SEAR_OVEN_BAND_F = 15.0          # this close below the sear temperature counts as there
+SEAR_SEEN_MIN = 10.0             # reached within this long still counts: the thermostat cycles, and doors get opened
+# ...but not once the latest reading is this far below the sear temperature: the oven is off or was left open. A
+# judgment value, not fitted to any cook, meant to be wide enough for thermostat cycling and a door opening.
+SEAR_LOST_F = 75.0
 
 
 @dataclass
@@ -233,6 +238,25 @@ def oven_check(plan: CookPlan, readings: list[Reading], now: datetime) -> tuple[
                               "purpose, set the new set point in the app too.")
     return "heating", (f"Oven air is {last.temp_f:.0f} F, set for {sp:.0f} F. The forecast assumes it holds near "
                        f"{sp:.0f} F for {WALLS_HOLD_MIN:.0f} min or so before the roast goes in, so the walls heat up too.")
+
+
+def sear_oven_state(readings: list[Reading], since: datetime, target_f: float, now: datetime) -> tuple[str, float | None]:
+    """("hot" | "low" | "unknown", last reading) of the oven probe against the sear temperature, from readings
+    (sorted by time) since `since`. "hot" is reached in the last SEAR_SEEN_MIN and not lost since (SEAR_LOST_F).
+    "unknown" is no reading, or none lately."""
+    last, reached = None, False
+    since = max(since, now - timedelta(minutes=SEAR_SEEN_MIN))
+    for r in reversed(readings):
+        if r.t < since:
+            break
+        if r.role != ProbeRole.AMBIENT or r.t > now:
+            continue
+        if last is None:
+            last = r
+        reached = reached or r.temp_f >= target_f - SEAR_OVEN_BAND_F
+    if last is None or now - last.t > timedelta(minutes=CHECK_STALE_MIN.get(last.source, CHECK_STALE_DEFAULT_MIN)):
+        return "unknown", None
+    return ("hot" if reached and last.temp_f >= target_f - SEAR_LOST_F else "low"), last.temp_f
 
 
 def oven_ready_notice(state: str, text: str, fired: set[str]) -> str | None:

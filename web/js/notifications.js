@@ -5,7 +5,7 @@ import { $, withKey } from './util.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const WORD = { alarm: 'Alarm', warn: 'Warning', info: 'Info' };
-// a solid triangle for an alarm, an outlined triangle for a warning, an outlined circle for info: shape and word, not colour
+// a solid triangle for an alarm, an outlined triangle for a warning, an outlined circle for info: shape and word, not color
 const SHAPE = { alarm: 'M8 2 L15 14 H1 Z', warn: 'M8 2 L15 14 H1 Z', info: 'M8 2 A6 6 0 1 1 7.99 2 Z' };
 const h = (tag, attrs, ...kids) => { const el = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v); el.append(...kids.flat().filter(k => k != null)); return el; };
 const icon = level => { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 16 16'); s.setAttribute('aria-hidden', 'true'); const p = document.createElementNS(NS, 'path'); p.setAttribute('d', SHAPE[level] || SHAPE.info); s.append(p); return s; };

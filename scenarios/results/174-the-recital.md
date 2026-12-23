@@ -23,7 +23,7 @@ in that same minute, so the alarm never sounds.
   140 F or more (`engine.py:339`, `alerts.py:42`).
 - **It expects too little rise in the rest.** From 14:45: "Count on about +5 F while it rests (rule of thumb, not a prediction)".
   The true rise was 14 F uncovered from a 325 F oven (141 F to 155 F), and at least 9 F under foil. The 5 F is fixed for this cut, whatever the
-  oven (`profiles.py:74`). It errs towards dry meat, not unsafe meat. It is a quiet note, and the setup page has
+  oven (`profiles.py:74`). It errs toward dry meat, not unsafe meat. It is a quiet note, and the setup page has
   a better figure: "Simulated to end about 155 to 165".
 - **Its oven advice changed seven times in 21 minutes, and was too hopeful** (probes). From "Lower oven to 220 F now" at 15:30 to
   280 F at 15:49, then "Keep oven at 325 F" at 15:51. At 15:30 it said 220 F would still be "18 min ahead of the dinner

@@ -95,7 +95,7 @@ def test_a_cooks_file_past_the_ceiling_refuses_and_logs(store, cid, monkeypatch,
 def test_a_half_written_line_does_not_swallow_the_next_alert(store, cid):
     notices.record(store, note(1, cook=cid))
     with open(store.path(cid) / notices.NOTICES_FILE, "ab") as fh:
-        fh.write(b'{"level": "warn", "te')                    # power cut mid-write: no newline
+        fh.write(b'{"level": "warn", "te')                    # power outage mid-write: no newline
     notices.record(store, note(2, text="after", cook=cid))
     assert [n["text"] for n in notices.read_cook(store.path(cid))] == ["Pull in 15 minutes", "after"]
 
