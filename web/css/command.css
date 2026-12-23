@@ -196,3 +196,20 @@ a.othercook{color:inherit;text-decoration:underline;text-underline-offset:.15em;
 .relink-btn[data-ok="0"]{background:transparent;color:#fff}
 .relink-btn:disabled{opacity:.5;cursor:default}
 .alarmcard b.ask{font-size:max(16px,calc(var(--u)*1.25));line-height:1.25}
+
+/* larger temperature chart (#127): over the roast and the forecast history, never over the countdown card */
+.charthead{display:flex;align-items:flex-start;gap:.8em}
+.charthead h2{flex:1}
+.charthead .legend i{flex:none}
+.charthead .tbtn{flex:none;min-height:26px;margin-top:-4px}
+.bigchart .lower{grid-row:roast-start/chart-end;grid-template-columns:minmax(0,1fr)}
+.bigchart .roast{visibility:hidden}
+.bigchart .side2{display:none}
+@media (max-width:900px){
+  .charthead .tbtn{min-height:44px;margin:-8px 0 6px}
+  .charthead .legend{flex-wrap:wrap;gap:.1em .9em}
+  .bigchart .lower{grid-row:auto}
+  .bigchart .roast{visibility:visible}
+  .bigchart .side2{display:flex}
+  .bigchart #tplot{min-height:min(75vh,640px)}
+}

@@ -1586,3 +1586,112 @@ def test_in_sight_still_fails_for_an_alarm_that_stays_covered(browser):
     assert not _in_sight(page, "#a", wait_ms=400)
     assert _in_sight(page, "#b", wait_ms=400)
     page.close()
+
+
+# ---------------------------------------------------------------- the meat axis of the temperature chart (#127)
+_AXIS_JS = """async ([series, pull, prev]) => { const { axisTemps, meatAxis } = await import('/js/axis.js');
+    return meatAxis(series.flatMap(s => axisTemps(s.map(([m, t]) => [m * 60000, t]))), pull, prev); }"""
+
+
+def test_meat_axis_fits_the_readings_and_keeps_the_pull_in_view(browser, site):
+    page = browser.new_page()
+    page.goto(f"{site}/index.html?fixture=1")
+    axis = lambda series, pull=118, prev=None: page.evaluate(_AXIS_JS, [series, pull, prev])   # noqa: E731
+    flat = lambda t, n=20: [[m, t] for m in range(n)]   # noqa: E731
+    assert axis([]) == [30, 120] and axis([], None) == [30, 140]          # nothing read yet
+    assert axis([[[0, 38.0]]]) == [30, 120]                              # one reading, cold
+    assert axis([flat(110), flat(112)]) == [90, 120]                     # two probes near the pull: at least 30 F
+    assert axis([flat(70), flat(110)]) == [60, 120]                      # far apart: both in view
+    lo, hi = axis([flat(131)])                                           # the rest rises above the pull
+    assert lo < 118 and 131 < hi <= 135
+    assert axis([[[0, 50.0], [45, 90.0], [90, 112.0]]]) == [40, 120]     # typed readings, far apart in time, all count
+    # one bad packet does not move it, a change that lasts does
+    assert axis([[*flat(105), [20, 5.0], [21, 105.0], [22, 230.0], [23, 105.0]]]) == axis([flat(105)])
+    assert axis([[*flat(105), [20, 140.0], [21, 141.0]]])[1] >= 141
+    page.close()
+
+
+def test_meat_axis_moves_in_steps_and_does_not_flicker(browser, site):
+    page = browser.new_page()
+    page.goto(f"{site}/index.html?fixture=1")
+    seen = page.evaluate("""async () => { const { meatAxis } = await import('/js/axis.js');
+        const run = lows => { let a = null; const out = []; for (const [lo, hi] of lows) { const n = meatAxis([lo, hi], 118, a); if (!a || n[0] !== a[0] || n[1] !== a[1]) out.push(n); a = n; } return out; };
+        const wobble = c => Array.from({ length: 200 }, (_, i) => [c + (i % 2 ? .9 : -.9), c + 2]);
+        const flicker = []; for (let c = 35; c < 150; c += .25) flicker.push(run(wobble(c)).length);
+        return { flicker: Math.max(...flicker), rise: run(Array.from({ length: 1000 }, (_, i) => [38 + i * .08, 45 + i * .08])) }; }""")
+    assert seen["flicker"] <= 2          # noise of about 2 F settles after one step at most, at any temperature
+    lows = [a[0] for a in seen["rise"]]
+    assert lows == sorted(lows) and len(seen["rise"]) <= 9, seen["rise"]   # an 80 F rise: a few steps, one way
+    page.close()
+
+
+_CHART_JS = """() => {
+    const px = t => { const m = [...document.querySelectorAll('#tsvg text[text-anchor=end]')].filter(e => /^\\d+°$/.test(e.textContent));
+        const big = Math.max(...m.map(e => +e.getAttribute('font-size'))); return m.filter(e => +e.getAttribute('font-size') === big).map(e => [parseInt(e.textContent), +e.getAttribute('y')]); };
+    const g = px().sort((a, b) => a[0] - b[0]), [a, b] = [g[0], g[g.length - 1]];
+    const boxes = [...document.querySelectorAll('#tsvg text.lb')].map(e => [e.textContent, e.getBoundingClientRect()]);
+    const hit = []; boxes.forEach(([n, r], i) => boxes.slice(i + 1).forEach(([m, q]) => {
+        if (r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 4 && q.top < r.bottom - 4) hit.push([n, m]); }));
+    return { lo: a[0], hi: b[0], perDeg: (a[1] - b[1]) / (b[0] - a[0]), gaps: g.slice(1).map((v, i) => g[i][1] - v[1]), hit,
+             pull: boxes.some(([n]) => n.startsWith('Pull 118')), dots: document.querySelectorAll('#tsvg circle').length }; }"""
+
+
+@pytest.mark.parametrize("w,h", [(1512, 860), (1280, 720), (390, 844)])
+def test_chart_gives_the_meat_more_room_and_a_larger_view(browser, site, w, h):
+    page, problems = _fixture_cook(browser, site, w, h, lambda st: None)
+    small = page.evaluate(_CHART_JS)
+    # before #127 the axis ran from 30 to 140 F: 0.92, 0.68 and 1.42 px per degree at these sizes
+    assert small["perDeg"] > {1512: 1.5, 1280: 1.1, 390: 2.3}[w]
+    assert small["pull"] and small["dots"] == 3 and not small["hit"] and min(small["gaps"]) >= 14, small
+    page.focus("#bigBtn")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(200)
+    big = page.evaluate(_CHART_JS)
+    assert big["lo"] <= 38 and big["perDeg"] > 3 and not big["hit"], big      # the whole cook, and still larger
+    assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
+    assert page.inner_text("#bigBtn") == "SMALLER" and page.is_visible("#count")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+    assert page.inner_text("#bigBtn") == "LARGER" and page.evaluate("document.activeElement.id") == "bigBtn"
+    assert page.evaluate(_CHART_JS)["perDeg"] == pytest.approx(small["perDeg"])
+    page.close()
+    assert not problems, problems
+
+
+@pytest.mark.parametrize("note,shown", [(PULL_NOW, ".alarmcard b"), (NOT_SAFE, "#notes .note span")])
+def test_larger_chart_never_hides_an_alarm(browser, site, note, shown):
+    page = _open_state(browser, site, "index.html", 1512, 860, _state(), "#bigBtn")
+    page.click("#bigBtn")
+    _change(page, f"st.prediction.notes = [{note!r}]")
+    assert note in page.locator(shown).all_inner_texts() and _in_sight(page, shown), _why_hidden(page, shown)
+    # Escape closes what is on top first, and only that
+    for opener, top in (("#ctlBtn", ".drawer.open"), ("#planLine", "dialog.plan[open]"), ("header.top .cog", ".set-wrap:not([hidden])")):
+        page.locator(opener).first.click()
+        page.wait_for_selector(top)
+        page.keyboard.press("Escape")
+        page.wait_for_selector(top, state="hidden")
+        assert page.inner_text("#bigBtn") == "SMALLER", opener
+    page.keyboard.press("Escape")
+    assert page.inner_text("#bigBtn") == "LARGER"
+    page.close()
+
+
+def test_chart_draws_with_no_readings_one_probe_and_after_the_pull(browser, site):
+    def none(st):
+        st["readings"] = []
+
+    def single(st):
+        st["readings"] = [r for r in st["readings"] if r["probe_id"] == "tp08s-1"]
+        st["probes"] = [p for p in st["probes"] if p["probe_id"] == "tp08s-1"]
+
+    def rest(st):
+        st["phase"] = "rest"
+        st["events"].append({"t": "2026-12-24T16:00:00-08:00", "phase": "rest", "oven_setpoint_f": None, "note": ""})
+        st["readings"] += [{"t": f"2026-12-24T16:{m:02d}:00-08:00", "probe_id": "tp08s-1", "role": "meat", "temp_f": 126.0, "source": "rtl_433"}
+                           for m in range(5, 12)]
+    for mutate, dots in ((none, 1), (single, 2), (rest, 2)):
+        page, problems = _fixture_cook(browser, site, 1512, 860, mutate)
+        c = page.evaluate(_CHART_JS)
+        assert c["pull"] and c["dots"] == dots and not c["hit"] and c["lo"] < 118 <= c["hi"], (mutate.__name__, c)
+        page.close()
+        assert not problems, problems
