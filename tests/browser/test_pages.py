@@ -1695,3 +1695,53 @@ def test_chart_draws_with_no_readings_one_probe_and_after_the_pull(browser, site
         assert c["pull"] and c["dots"] == dots and not c["hit"] and c["lo"] < 118 <= c["hi"], (mutate.__name__, c)
         page.close()
         assert not problems, problems
+
+
+def _long_rest(pull, core, other):
+    """A rest of 100 min with both probes over the pull, so the axis ends close below the pull line."""
+    def mutate(st):
+        st["phase"], st["plan"]["pull_temp_f"], st["now"] = "rest", pull, "2026-12-24T17:52:00-08:00"
+        st["events"].append({"t": "2026-12-24T16:12:00-08:00", "phase": "rest", "oven_setpoint_f": None, "note": ""})
+        st["readings"] += [{"t": f"2026-12-24T{16 + m // 60}:{m % 60:02d}:00-08:00", "probe_id": p, "role": "meat", "temp_f": t, "source": "rtl_433"}
+                           for m in range(13, 112) for p, t in (("tp08s-1", core), ("tp08s-2", other))]
+    return mutate
+
+
+@pytest.mark.parametrize("w,h", [(1512, 860), (1280, 720), (390, 844)])
+@pytest.mark.parametrize("pull,core,other", [(118, 128, 140), (160, 166, 182), (134, 141, 149), (124, 138, 147)])
+def test_chart_labels_stay_apart_late_in_a_rest(browser, site, w, h, pull, core, other):
+    page, problems = _fixture_cook(browser, site, w, h, _long_rest(pull, core, other))
+    c = page.evaluate(_CHART_JS)
+    assert not c["hit"], c
+    label, clip = page.evaluate("""() => [[...document.querySelectorAll('#tsvg text.lb')].find(e => /^Pull \\d+°F$/.test(e.textContent)),
+        document.querySelector('#meatClip rect')].map(e => { const b = e.getBBox(); return [b.y, b.y + b.height]; })""")
+    assert clip[0] - 2 <= label[0] and label[1] <= clip[1] + 2, "the pull label left the plot"
+    page.close()
+    assert not problems, problems
+
+
+def test_chart_keeps_the_dot_of_a_reading_that_jumped_and_clips_lines(browser, site):
+    def jump(st):
+        st["readings"].append({"t": "2026-12-24T16:12:30-08:00", "probe_id": "tp08s-1", "role": "meat", "temp_f": 230.0, "source": "rtl_433"})
+        st["now"] = "2026-12-24T16:12:40-08:00"
+    page, _ = _fixture_cook(browser, site, 1512, 860, jump)
+    c = page.evaluate(_CHART_JS)
+    assert c["dots"] == 3 and c["hi"] == 120, c
+    assert page.locator("#tsvg .meatline[clip-path]").count() == 2 and page.locator("#earlier").count() == 1
+    page.click("#bigBtn")
+    page.wait_for_timeout(200)
+    assert page.locator("#earlier").count() == 0
+    page.close()
+
+
+def test_no_earlier_note_for_one_bad_packet(browser, site):
+    def late_start(st):   # the first meat reading is well into the cook, and one packet reads 5 F
+        st["readings"] = [r for r in st["readings"] if r["role"] != "meat" or r["t"] > "2026-12-24T15:20"]
+        for r in [r for r in st["readings"] if r["probe_id"] == "tp08s-1"][20:21]:
+            r["temp_f"] = 5.0
+    page, _ = _fixture_cook(browser, site, 1512, 860, late_start)
+    for _ in range(2):
+        assert page.locator("#earlier").count() == 0
+        page.click("#bigBtn")
+        page.wait_for_timeout(200)
+    page.close()

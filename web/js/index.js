@@ -6,7 +6,7 @@ import { lookFor } from './looks.js';
 import { initAlerts, soundApi } from './alerts.js';
 import { initSettings } from './settings.js';
 import { initBanners } from './banners.js';
-import { axisTemps, meatAxis, gridStep } from './axis.js';
+import { steady, axisTemps, meatAxis, gridStep } from './axis.js';
 
 const C = cssVar;
 const V = store.view;
@@ -290,6 +290,7 @@ function drawT() {
   const y = v => mTop + (yTop - v) / (yTop - yBot) * mH;
   const cut = (s) => s.filter(p => p[0] >= t0 && p[0] <= t1);
   const onAxis = v => v >= yBot && v <= yTop;
+  const edgeY = v => y(Math.max(yBot, Math.min(yTop, v)));   // a newest reading that jumped off the axis: its dot waits at the edge
   // lines that leave the axis stop at its edge
   let s = `<defs><clipPath id="meatClip"><rect x="${L}" y="${mTop}" width="${W - L}" height="${mH}"/></clipPath></defs>`;
   const vStep = gridStep(mH / (yTop - yBot), fs * 1.5);
@@ -304,7 +305,9 @@ function drawT() {
   ph.forEach(([, a, b], i) => { s += `<rect x="${x(a)}" y="${mTop}" width="${Math.max(0, x(b) - x(a) - 1)}" height="${mH}" fill="#ffffff" opacity="${.025 + i * .02}"/>`; });
   const pT = plan.pull_temp_f;
   // pull-temp label under the line at the left edge (early times: the curves are still low there)
-  if (pT != null) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(pT)}" y2="${y(pT)}" stroke="#c42a3a" stroke-width="2"/><text x="${L + 6}" y="${y(pT) + fs * 1.25}" fill="${C('--ink')}" font-size="${fs}" font-weight="600" class="lb">Pull ${f0(pT)}°F</text>`;
+  // (over the line when the axis ends close below it, late in a rest)
+  const pullY = y(pT) + (mTop + mH - y(pT) < fs * 2.8 ? -fs * .45 : fs * 1.25);
+  if (pT != null) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(pT)}" y2="${y(pT)}" stroke="#c42a3a" stroke-width="2"/><text x="${L + 6}" y="${pullY}" fill="${C('--ink')}" font-size="${fs}" font-weight="600" class="lb">Pull ${f0(pT)}°F</text>`;
   // forecast + pull-time range cone (median curve time-scaled to pull_time_lo / hi)
   const fc = (P.core_forecast || []).map(([t, v]) => [T(t), v]);
   if (d.phase === 'low_roast' && fc.length > 1 && pull != null && lo != null && hi != null && pull > fc[0][0]) {
@@ -320,8 +323,8 @@ function drawT() {
   ovenS.forEach(sr => { s += `<path d="${line(cut(sr), x, yo)}" fill="none" stroke="${C('--oven')}" stroke-width="2" stroke-linejoin="round"/>`; });
   meatS.map((sr, i) => [sr, i]).reverse().forEach(([sr, i]) => { s += `<path class="meatline" clip-path="url(#meatClip)" d="${line(cut(sr), x, y)}" fill="none" stroke="${col[meat[i].probe_id]}" stroke-width="${i ? 2 : 2.5}" stroke-linejoin="round"/>`; });
   // the lines start below the axis: say where the rest of them is, if there is room left of where they come in
-  const early = meatS.flatMap(sr => cut(sr)), seen = early.filter(p => onAxis(p[1])).map(p => p[0]), more = 'Earlier: LARGER';
-  if (early.some(p => p[1] < yBot) && x(Math.min(...seen, now)) > L + 12 + tw(more, .85)) s += `<text class="lb" id="earlier" x="${L + 6}" y="${mTop + mH - fs * .5}" fill="${C('--ink3')}" font-size="${fs * .85}">${more}</text>`;
+  const early = meatS.flatMap(sr => steady(cut(sr))), seen = early.filter(p => onAxis(p[1])).map(p => p[0]), more = 'Earlier: LARGER';
+  if (!bigChart && early.some(p => p[1] < yBot) && x(Math.min(...seen, now)) > L + 12 + tw(more, .85)) s += `<text class="lb" id="earlier" x="${L + 6}" y="${mTop + mH - fs * .5}" fill="${C('--ink3')}" font-size="${fs * .85}">${more}</text>`;
   // now + dinner markers
   // markers; their labels go in two rows above the meat plot, each placed left of its marker
   // (right if there is no room), taking the first row where it doesn't overlap another label
@@ -344,7 +347,7 @@ function drawT() {
   }
   ph.forEach(([n, a, b]) => { if (x(b) - x(a) > fs * 3) s += `<text x="${(x(a) + x(b)) / 2}" y="${mTop + mH - fs * .5}" text-anchor="middle" fill="${C('--ink3')}" font-size="${fs * .85}">${n}</text>`; });
   // end dots + direct labels
-  meatS.forEach((sr, i) => { const e = sr[sr.length - 1]; if (e && onAxis(e[1])) s += `<circle cx="${x(e[0])}" cy="${y(e[1])}" r="5" fill="${col[meat[i].probe_id]}" stroke="${C('--panel')}" stroke-width="2"/>`; });
+  meatS.forEach((sr, i) => { const e = sr[sr.length - 1]; if (e && (onAxis(e[1]) || e[0] >= from)) s += `<circle cx="${x(e[0])}" cy="${edgeY(e[1])}" r="5" fill="${col[meat[i].probe_id]}" stroke="${C('--panel')}" stroke-width="2"/>`; });
   // forecast pull: dot on the pull line (its label is in the band above)
   if (d.phase === 'low_roast' && pull != null && pT != null) {
     s += `<circle cx="${x(pull)}" cy="${y(pT)}" r="6" fill="${C('--ink')}" stroke="${C('--panel')}" stroke-width="2"/>`;
@@ -352,7 +355,7 @@ function drawT() {
   const ov = ovenS[0] && ovenS[0][ovenS[0].length - 1];
   if (ov && x(ov[0]) + 8 + tw('000°', .85) < W) s += `<text x="${x(ov[0]) + 8}" y="${yo(ov[1]) + fs * .35}" fill="${C('--oven')}" font-size="${fs * .85}" font-weight="600">${f0(ov[1])}°</text>`;
   // after the pull: the core's current value at the end of its line
-  if (meatS[0] && meatS[0].length && !(d.phase === 'low_roast' && pull != null)) { const e = meatS[0][meatS[0].length - 1]; if (onAxis(e[1])) s += `<text class="lb" x="${x(e[0]) + 10}" y="${y(e[1]) - 8}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Core ${f0(e[1])}°</text>`; }
+  if (meatS[0] && meatS[0].length && !(d.phase === 'low_roast' && pull != null)) { const e = meatS[0][meatS[0].length - 1]; s += `<text class="lb" x="${x(e[0]) + 10}" y="${Math.max(mTop + fs * .9, edgeY(e[1]) - 8)}" fill="${C('--ink')}" font-size="${fs}" font-weight="600">Core ${f0(e[1])}°</text>`; }
   s += `<g id="xh" visibility="hidden"><line id="xhl" y1="${top}" y2="${H - bot}" stroke="${C('--ink2')}"/></g>`;
   svg.innerHTML = s;
   const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
@@ -386,7 +389,7 @@ function setBigChart(on) {
 $('bigBtn').onclick = () => setBigChart(!bigChart);
 // Escape closes what is on top first. On window, to look before the other Escape handlers close theirs.
 window.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || !bigChart || document.querySelector('.drawer.open, .modal:not([hidden]), dialog[open], .set-wrap:not([hidden])') || document.activeElement?.closest('.banners')) return;
+  if (e.key !== 'Escape' || !bigChart || document.querySelector('.drawer.open, .modal:not([hidden]), dialog[open], .set-wrap:not([hidden]), .banners:focus-within .banner-more[aria-expanded=true]')) return;
   setBigChart(false); $('bigBtn').focus();
 }, true);
 
