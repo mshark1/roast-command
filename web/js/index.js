@@ -232,26 +232,35 @@ async function setLook(next) {
   loading = true;
   try { for (let cur = null; cur !== look;) { cur = look; await load3D(cur); } } finally { loading = false; }
 }
+// What the roast view shows: 'load' (a spinner), '2d' or '3d'. The 2D stand-in is only for a 3D view that fails or
+// takes very long: showing it on every load made it flash before the model.
+const SHOW_2D_AFTER_MS = 10000;
+function showView(what, tag = '') {
+  $('load3d').hidden = what !== 'load';
+  $('roastSvg').style.display = what === '2d' ? '' : 'none';
+  $('tag3d').hidden = !tag;
+  $('tag3d').textContent = tag;
+}
 async function load3D(files) {
-  if (viewer) {   // another cook's look: back to the 2D stand-in until the new one is ready
+  if (viewer) {   // another cook's look: the spinner until the new one is ready
     viewer.dispose(); viewer = null; $('view').querySelector('.host3d').remove(); lastProfileKey = '';
-    $('roastSvg').style.display = '';
-    $('tag3d').textContent = '2D STAND-IN · 3D LOADING';
   }
+  showView('load');
+  const slow = setTimeout(() => showView('2d', '2D STAND-IN · 3D LOADING'), SHOW_2D_AFTER_MS);
   const host = document.createElement('div'); host.className = 'host3d';
   try {
     const m = await import('/roast3d/roast3d.js');
     $('view').appendChild(host);
     viewer = await m.createRoastViewer(host, { ...files, twine: 'none', autoInspect: 3, padding: viewPad() });
-    $('roastSvg').style.display = 'none';
-    $('tag3d').textContent = '3D THERMAL CUTAWAY · TAP TO INSPECT';
+    clearTimeout(slow);
+    showView('3d', '3D THERMAL CUTAWAY · TAP TO INSPECT');
     const cs = viewer.colorScale;
     if (cs && cs.stops && cs.stops.length > 1) colorStops = cs.stops.map(s => [s.f, s.color]);
   } catch (e) {
     console.warn('3D viewer unavailable, using the 2D stand-in:', e && e.message);
+    clearTimeout(slow);
     viewer = null; host.remove();
-    $('roastSvg').style.display = '';
-    $('tag3d').textContent = '2D STAND-IN · 3D MODULE OFFLINE';
+    showView('2d', '2D STAND-IN · 3D MODULE OFFLINE');
   }
   renderLegend();
   if (V.state && V.state.cook_id) { lastProfileKey = ''; renderRoast(derive(), true); }
