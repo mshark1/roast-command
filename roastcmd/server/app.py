@@ -276,9 +276,10 @@ class Hub:
 
     def _cook_notice(self, sl: Slot, text: str, level: str = "info", **extra: Any) -> None:
         with self._mx:
-            self._flag(sl, level, f"{sl.cid}/h{time.monotonic_ns()}", self.now())
-            self._notices.append({"type": "notice", "id": f"{sl.cid}/h{time.monotonic_ns()}", "level": level,
-                                  "text": text, "t": self.now(), "cook_id": sl.cid, "cook_name": sl.name,
+            nid, now = f"{sl.cid}/h{time.monotonic_ns()}", self.now()     # one id and one time: the flag and the notice are the same event
+            self._flag(sl, level, nid, now)
+            self._notices.append({"type": "notice", "id": nid, "level": level,
+                                  "text": text, "t": now, "cook_id": sl.cid, "cook_name": sl.name,
                                   **extra})
 
     def close(self, cid: str) -> str:
