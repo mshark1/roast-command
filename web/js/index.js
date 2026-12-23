@@ -324,7 +324,8 @@ function drawT() {
   meatS.map((sr, i) => [sr, i]).reverse().forEach(([sr, i]) => { s += `<path class="meatline" clip-path="url(#meatClip)" d="${line(cut(sr), x, y)}" fill="none" stroke="${col[meat[i].probe_id]}" stroke-width="${i ? 2 : 2.5}" stroke-linejoin="round"/>`; });
   // the lines start below the axis: say where the rest of them is, if there is room left of where they come in
   const early = meatS.flatMap(sr => steady(cut(sr))), seen = early.filter(p => onAxis(p[1])).map(p => p[0]), more = 'Earlier: LARGER';
-  if (!bigChart && early.some(p => p[1] < yBot) && x(Math.min(...seen, now)) > L + 12 + tw(more, .85)) s += `<text class="lb" id="earlier" x="${L + 6}" y="${mTop + mH - fs * .5}" fill="${C('--ink3')}" font-size="${fs * .85}">${more}</text>`;
+  const crowded = pT != null && mTop + mH - y(pT) < fs * 1.5;   // the pull line and its label are down there
+  if (!bigChart && !crowded && early.some(p => p[1] < yBot) && x(Math.min(...seen, now)) > L + 12 + tw(more, .85)) s += `<text class="lb" id="earlier" x="${L + 6}" y="${mTop + mH - fs * .5}" fill="${C('--ink3')}" font-size="${fs * .85}">${more}</text>`;
   // now + dinner markers
   // markers; their labels go in two rows above the meat plot, each placed left of its marker
   // (right if there is no room), taking the first row where it doesn't overlap another label

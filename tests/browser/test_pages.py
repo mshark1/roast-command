@@ -1715,6 +1715,9 @@ def test_chart_labels_stay_apart_late_in_a_rest(browser, site, w, h, pull, core,
     assert not c["hit"], c
     label, clip = page.evaluate("""() => [[...document.querySelectorAll('#tsvg text.lb')].find(e => /^Pull \\d+°F$/.test(e.textContent)),
         document.querySelector('#meatClip rect')].map(e => { const b = e.getBBox(); return [b.y, b.y + b.height]; })""")
+    # strict, since fonts differ between machines: the pull label and the "Earlier" note do not touch at all
+    earlier = page.evaluate("(e => { if (!e) return null; const b = e.getBBox(); return [b.y, b.y + b.height]; })(document.querySelector('#earlier'))")
+    assert not earlier or label[1] <= earlier[0] or label[0] >= earlier[1], (label, earlier)
     assert clip[0] - 2 <= label[0] and label[1] <= clip[1] + 2, "the pull label left the plot"
     page.close()
     assert not problems, problems
