@@ -66,8 +66,9 @@ def test_oven_lag_and_door_dip():
 
 # ---------------------------------------------------------------- engine on model-generated data
 
-def _truth_curve(r_mult=0.92, h_mult=1.3, oven=212.0, minutes=600):
-    p = with_fit(default_params(ROAST), r_mult, h_mult)
+def _truth_curve(r_mult=0.92, h=18.2, oven=212.0, minutes=600):
+    base = default_params(ROAST)
+    p = with_fit(base, r_mult, h / base.h)    # h in W/m2K, so the cook stays the same when the default changes
     fld = simulate(p, f2c(40.0), np.full(minutes, f2c(oven)))
     cen = c2f(temp_at(fld, 0.0))
     return cen, first_crossing(np.arange(minutes + 1.0), cen, 118.0)
@@ -97,7 +98,7 @@ def test_fit_moves_a_parameter_that_starts_near_zero():
 @pytest.mark.scenario(166)
 def test_engine_converges_and_is_fast():
     import time
-    cen, truth = _truth_curve()
+    cen, truth = _truth_curve(h=8.0)     # inside the range fitted to the logged roasts
     eng = _engine()
     rng = np.random.default_rng(0)
     errs = []
@@ -352,7 +353,7 @@ def test_sear_preheat_overlaps_rest():
 # ---------------------------------------------------------------- planner
 
 def test_recommendation_raises_when_behind_and_respects_limits():
-    cen, truth = _truth_curve(r_mult=1.1, h_mult=0.8, oven=195)
+    cen, truth = _truth_curve(r_mult=1.1, h=11.2, oven=195)
     eng = _engine(dinner_h=4.0)  # tight dinner -> behind
     for m in range(0, 140, 20):
         eng.add_reading(Reading(T0 + timedelta(minutes=m), "m1", ProbeRole.MEAT, round(cen[m]), "manual"))
@@ -370,7 +371,7 @@ def test_recommendation_raises_when_behind_and_respects_limits():
 
 def test_no_oven_advice_until_the_forecast_settles():
     """On the first real cook the app said "lower to 170 F" 20 min in, then took it back."""
-    cen, _ = _truth_curve(r_mult=1.1, h_mult=0.8, oven=195)
+    cen, _ = _truth_curve(r_mult=1.1, h=11.2, oven=195)
     eng = _engine(dinner_h=5.75)  # there is advice to give, but the early end of the forecast makes dinner
     advised = []
     for m in range(0, 150, 5):
@@ -963,8 +964,8 @@ def test_pork_expected_peak_follows_the_rest_readings():
     peak_t = (pull + timedelta(minutes=int(np.argmax(rise)))).strftime("%H:%M")
     assert any(n.startswith("Expected peak ~") and peak_t in n for n in p.notes)
     # a predicted peak past 145 never clears the safety warning while the readings are under it
-    eng2, pull2, _ = _pork_pulled(scale=0.7, upto=5)
-    p2 = eng2.predict(pull2 + timedelta(minutes=5))
+    eng2, pull2, _ = _pork_pulled(scale=0.7, upto=6)
+    p2 = eng2.predict(pull2 + timedelta(minutes=6))
     assert p2.fitted_params["peak_temp_f"] > 145
     assert max(r.temp_f for r in eng2.readings if r.t >= pull2) < 145
     assert any(n.startswith("NOT SAFE YET") for n in p2.notes)
@@ -1081,15 +1082,16 @@ def _loin(**changes):
 
 
 def test_pork_loin_published_times_are_in_range():
-    # all at 250 F. Thyme & Joy, 30-40 min per lb to 140 F: 126-168 min for 4.2 lb; the estimate is a little early
-    # (p50 about 119 min), but its 80% range overlaps theirs. A per-pound rule overstates a long, thin loin.
-    # Two Kooks in the Kitchen, 2.2 lb to 135 F in 60-75 min: the estimate is slower, but its range reaches it.
+    # all at 250 F. Thyme & Joy, 30-40 min per lb to 140 F: 126-168 min for 4.2 lb; the estimate is inside that
+    # (p50 about 146 min).
+    # Two Kooks in the Kitchen, 2.2 lb to 135 F in 60-75 min: the estimate is slower and its range starts just past it.
+    # The default surface heat follows the logged roasts instead (physics.H_CONVENTIONAL).
     plan = plan_for("pork-loin")
     p10, p50, p90 = planner.prior_cook_minutes(LOIN, plan, 250)
     assert 110 < p50 < 170 and p10 < 126 < p90
     p10, p50, _ = planner.prior_cook_minutes(replace(LOIN, weight_lb=2.2, length_in=6.5, girth_in=11.5),
                                              replace(plan, pull_temp_f=135), 250)
-    assert p10 < 75 and p50 < 100
+    assert p10 < 85 and p50 < 115
 
 
 def test_pork_loin_is_experimental_and_not_changed_by_default():
@@ -1165,10 +1167,11 @@ def _tri_tip(**changes):
 @pytest.mark.scenario(175)
 def test_tri_tip_estimate_range_covers_published_times():
     # at 250 F, pulled at 110-115 F: about 40-55 min for a typical tri-tip (BBQGuys, Running to the Kitchen). The p50
-    # (about 58 min) is slower than that, outside the guide's rule: the piece is flatter than the model's cylinder
-    # (roundness 0.42), so the engine sizes it from the girth alone. Only the 80% range covers the published times.
+    # (about 70 min) is slower than that, outside the guide's rule: the piece is flatter than the model's cylinder
+    # (roundness 0.42), so the engine sizes it from the girth alone. The 80% range only reaches the slow end of the
+    # published times. Two real ones (3 and 3.25 lb, 2026-12-22) took 77-79 min to 115 F, at 220 F and then 300 F.
     p10, _, p90 = planner.prior_cook_minutes(TRI_TIP, plan_for("tri-tip"), 250)
-    assert p10 <= 45 and p90 >= 55
+    assert p10 <= 55 <= p90
 
 
 def test_tri_tip_is_experimental_and_not_changed_by_default():

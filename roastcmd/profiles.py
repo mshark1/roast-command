@@ -126,20 +126,17 @@ _LOW_AND_SLOW = replace(
     rest_uncovered=False, sear_oven_f=500.0, sear_min=8.0)
 
 # Roast time to the pull at each profile's example size: profile_check's 3D simulation against the app's own p50
-# (planner.prior_cook_minutes), run on Windows 11 with Python 3.14, 2026-12-20. Both are simulations.
+# (planner.prior_cook_minutes), run on Windows 11 with Python 3.14, 2026-12-22. Both are simulations.
 #
 #     profile                simulation   app p50
-#     prime-rib-cold-start      173 min   153 min
-#     prime-rib-preheated       216 min   175 min
-#     top-loin-low-slow         153 min   123 min
-#     pork-rib-roast            171 min   148 min
-#     pork-loin                 134 min   119 min
+#     prime-rib-cold-start      173 min   177 min
+#     prime-rib-preheated       216 min   209 min
+#     top-loin-low-slow         153 min   150 min
+#     pork-rib-roast            171 min   178 min
+#     pork-loin                 134 min   146 min
 #
-# The app is 12-24% earlier for every profile. The section shape is not the cause: profile_check's ellipse, with the
-# same area and girth, heats faster than the app's round cylinder. profile_check, like sim.py, adds random cooling
-# from the wet surface and a random oven error, and the backtest shows the same lean early in a cook (bias -8.5 min in
-# the first quarter, before the probes take over). Each simulated time is inside the app's 80% range. A logged cook
-# decides which is closer; until then, do not tune a profile to close the gap.
+# With the textbook surface heat of 14 the app was 12-24% earlier for every profile. The logged cooks settled it: at 10
+# (physics.H_CONVENTIONAL) the app is close to the simulation or a little later. Do not tune a profile to close the gap.
 PROFILES = (
     _COLD_START,
     replace(_COLD_START, id="prime-rib-rare", name="Prime rib, rare", pull_temp_f=115.0,
@@ -202,13 +199,13 @@ PROFILES = (
                     "Tri-tip in a preheated 250-degree oven, a short uncovered rest, then a hot sear.",
         # The "about" figures are profile_check's for a piece 2 in thick (--size 3.56 11 12.9: its section is the weight
         # divided by the length, so the example's own size simulates a tapered piece as 1.2 in thick all through).
-        # The thin ends of a real tri-tip come out warmer: simulated as 1.2 in thick, the 110 pull carves at about 135.
-        # No real cook has checked them yet.
-        pull_options=((105.0, "Rare: about 125 at carving, after the rest and sear"),
-                      (110.0, "Medium-rare: about 130 at carving, the thin ends warmer (recommended)"),
-                      (115.0, "Medium-rare to medium: about 134 at carving"),
-                      (120.0, "Medium: about 138 at carving"),
-                      (125.0, "Medium: about 142 at carving")),
+        # The thin ends of a real tri-tip come out warmer: simulated as 1.2 in thick, the 110 pull carves at about 128.
+        # Two real ones (2026-12-22, out at 114-116) peaked at 124 and 125, 4-5 F under the 115 figure.
+        pull_options=((105.0, "Rare: about 122 at carving, after the rest and sear"),
+                      (110.0, "Medium-rare: about 125 at carving, the thin ends warmer (recommended)"),
+                      (115.0, "Medium-rare: about 129 at carving"),
+                      (120.0, "Medium-rare to medium: about 133 at carving"),
+                      (125.0, "Medium: about 137 at carving")),
         pull_temp_f=110.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=300.0,
         # The rest is as long as the oven takes to heat up for the sear; the center stops rising after about 10 min.
         # A 3 min sear, not the 5-10 of the thicker roasts: in a 5 min sear at 500 F the 2 in piece rose to about 135-140.

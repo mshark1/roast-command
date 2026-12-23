@@ -40,11 +40,16 @@ ALPHA_BEEF = K_BEEF / (RHO_BEEF * CP_BEEF)  # ~1.22e-7 m2/s
 LB_PER_IN3 = 0.0375    # bulk density of a bone-in rib roast (meat ~0.038, fat/bone mix)
 IN = 0.0254
 
-# Default surface coefficients (W/m2 K), conv + linearised radiation
-H_CONVENTIONAL = 14.0
+# Default surface coefficients (W/m2 K), conv + linearised radiation.
+# H_CONVENTIONAL is an effective value, evaporation included. It was 14, a textbook figure, which forecast all five
+# logged roasts (3 cook days, 2026-12-19 to 22) 14-31 min early given their measured oven air. 10 is within 1 min on
+# three and 9-11 early on two tri-tips (#158). Fitted roast by roast: about 6 to 10.5 (#83).
+H_CONVENTIONAL = 10.0
 H_CONVECTION = 30.0
 H_REST_TENTED = 7.0
-H_REST_UNCOVERED = 10.0   # bare roast on the counter: more convection + radiation
+# Bare roast on the counter: more convection, radiation and evaporation. Was 10; the two tri-tips of 2026-12-22, the
+# only uncovered rests logged past their peak, cooled about twice as fast.
+H_REST_UNCOVERED = 20.0
 
 # Calibrated prior shape factor on the effective radius (bone shielding etc.).
 BONE_SHAPE_FACTOR = 1.12
