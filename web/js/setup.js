@@ -54,12 +54,21 @@ function pullWords(pv) {
   let hint = doneness();
   if (custom && st.pull == null) hint = bad ? '' : `Enter ${PULL_RANGE}.`;
   else if (custom && !hint) hint = 'Custom temperature: no doneness note.' + (safe ? ` It must reach ${safe}°F before carving.` : '')
-    + (safe && offline && !checked ? ' The planner is offline, so this pull has not been checked against that.' : '');
+    + (checking() ? ' Checking this pull…' : safe && (offline || gaveUp) && !checked ? ' The planner did not answer, so this pull has not been checked against that.' : '');
   el.setAttribute('aria-invalid', bad);
   $('pullHint').textContent = hint;
   if ($('pullWarn').textContent !== warn.join(' ')) $('pullWarn').textContent = warn.join(' ');
 }
 const pullKey = () => `${prof && prof.id} ${st.pull}`;
+// For a cut with a safe temperature, Start waits for the server's check of a custom pull, so a NOT SAFE warning is on
+// the page first. It never waits on the result: an unsafe pull warns only, and a check that fails or takes too long lets go.
+const CHECK_WAIT_MS = 10000;
+let gaveUp = false, checkTimer = 0;
+const checking = () => !!(custom && prof && prof.safe_temp_f && st.pull != null && !gaveUp && !(lastPreview && lastPreview.pullKey === pullKey()));
+function waitForCheck() {
+  clearTimeout(checkTimer); gaveUp = false;
+  if (checking()) checkTimer = setTimeout(() => { gaveUp = true; render(lastPreview, true); gate(); }, CHECK_WAIT_MS);
+}
 const restStyle = () => (st.uncovered ? 'uncovered' : 'tented');
 function useProfile(p) {
   prof = p;
@@ -123,6 +132,7 @@ let timer = 0, seq = 0;
 function changed() {
   clearTimeout(timer);
   if (pullOk()) timer = setTimeout(fetchPreview, 350); else { seq++; lastPreview = null; }   // drop a preview on its way too
+  waitForCheck();
   render(lastPreview, true); gate();
 }
 let lastPreview = null, offline = false;
@@ -135,7 +145,7 @@ async function fetchPreview() {
   try { if (FIXTURE) throw new Error('fixture'); pv = await planPreview(params); offline = false; }
   catch (e) { pv = localPreview(din); offline = true; }
   if (my !== seq) return;
-  pv.pullKey = key; lastPreview = pv; render(pv, false);
+  pv.pullKey = key; lastPreview = pv; render(pv, false); gate();
 }
 
 // Girth check (#122). A roast of the same shape as the cut's example has a girth proportional to
@@ -388,7 +398,7 @@ $('startBtn').addEventListener('click', async () => {
     if (!$('msg').textContent) msg('The probes changed since this page last looked (another cook started or moved one). Check the ticks, then press Start again.', true);
     return;
   }
-  if (!pullOk()) { $('startBtn').textContent = 'Start cook'; gate(); return; }   // edited while the probes were checked
+  if (!pullOk() || checking()) { $('startBtn').textContent = 'Start cook'; gate(); return; }   // edited while the probes were checked
   const r = await startCook(body());
   // the dashboard asks once whether the dinner time the plan got is right (#130)
   if (r.ok) sessionStorage.setItem('roastCheckDinner', r.cook_id);
@@ -407,7 +417,7 @@ const NEED_PROBES = 'Choose this cook\'s probes under "Probes for this cook" fir
 const NEED_PULL = `Enter ${PULL_RANGE} for the pull temperature first.`;
 function gate() {
   const v = store.view, can = v.canControl || !!ov?.can_control;
-  $('startBtn').disabled = !can || !prof || !pullOk() || !probesChosen(); $('resumeBtn').disabled = !can;
+  $('startBtn').disabled = !can || !prof || !pullOk() || checking() || !probesChosen(); $('resumeBtn').disabled = !can;
   $('ctlChip').textContent = can ? 'Control' : 'View only';
   if ((v.state || ov) && !can && !$('msg').textContent) msg(KEY ? 'This key does not grant control.' : 'Open the control URL (…/?key=…) printed by the server to start a cook.', true);
   // Start waits for the pull temperature and the probe choice; say so beside the button too, since the picker is in the other column

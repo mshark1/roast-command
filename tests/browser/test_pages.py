@@ -1707,3 +1707,35 @@ def test_setup_custom_pull_shows_the_engines_not_safe_warning(browser, live_one_
     page.wait_for_function("t => document.body.innerText.includes(t)", arg=note, timeout=20000)
     assert not problems, problems
     page.close()
+
+
+@pytest.mark.parametrize("answer", ["late", "error", "never"])
+def test_setup_start_waits_for_the_check_of_a_custom_pull(browser, live_one_oven, answer):
+    """The NOT SAFE warning must be on the page before Start can be pressed; without an answer Start is let go."""
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    held: list = []
+    page.route("**/api/plan_preview*", lambda r: held.append(r) if "pull_temp_f=120" in r.request.url else r.continue_())
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("!document.querySelector('#startBtn').disabled")
+    page.select_option("#profile", "roast-chicken")
+    page.click('#pull button[data-v="custom"]')
+    page.fill("#pullIn", "120")
+    assert page.is_disabled("#startBtn") and "Checking this pull" in page.inner_text("#pullHint")
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert held and page.is_disabled("#startBtn")
+    if answer == "late":
+        held[0].continue_()
+    elif answer == "error":
+        held[0].abort()
+    page.wait_for_function("!document.querySelector('#startBtn').disabled", timeout=15000)
+    if answer == "late":
+        assert page.inner_text("#pullWarn").startswith("NOT SAFE: pulling at 120 F")
+        assert "Checking" not in page.inner_text("#pullHint")
+    else:
+        assert "has not been checked" in page.inner_text("#pullHint")
+    assert not problems, problems
+    page.close()
