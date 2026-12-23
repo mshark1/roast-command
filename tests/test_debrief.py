@@ -237,6 +237,27 @@ def test_hand_check_before_the_pull_need_not_be_repeated_in_the_rest(store):
     assert t["reached_safe"] is True and t["safe_why"] is None
     hand = next(p for p in t["probes"] if p["manual"])
     assert (hand["at_pull_f"], hand["peak_f"], hand["why"]) == (161, None, "No readings in the rest.")
+    assert t["safe_skipped_f"] == [161]
+
+
+@pytest.mark.parametrize("f,safe", [(140, False), (156.9, False), (157, True)])
+def test_hand_check_that_read_lower_than_the_probe_still_counts(store, f, safe):
+    # the probe reads 159 at that time: a lower check may have found a colder spot, such as the thigh
+    t = chicken_temps(store, [*radio(60, 84, 155), typed(68, f)])
+    assert (t["reached_safe"], t["safe_skipped_f"]) == (safe, [f] if safe else [])
+
+
+@pytest.mark.parametrize("m,safe", [(69, True), (70, False)])
+def test_hand_check_at_the_pull_itself_counts_as_on_the_live_page(store, m, safe):
+    assert chicken_temps(store, [*radio(60, 84, 155), typed(m, 161)])["reached_safe"] is safe
+
+
+def test_nothing_is_said_about_a_check_that_was_safe_repeated_or_absent(store):
+    assert chicken_temps(store, [*radio(60, 84, 155), typed(68, 166)])["safe_skipped_f"] == []
+    assert chicken_temps(store, radio(60, 84, 155))["safe_skipped_f"] == []
+    # repeated in the rest: nothing was left out
+    t = chicken_temps(store, [*radio(60, 84, 155), typed(68, 161), typed(80, 166)])
+    assert (t["reached_safe"], t["safe_skipped_f"]) == (True, [])
 
 
 @pytest.mark.parametrize("readings", [
@@ -245,6 +266,8 @@ def test_hand_check_before_the_pull_need_not_be_repeated_in_the_rest(store):
     pytest.param([*radio(60, 84, 150), typed(68, 161)], id="other probe stays below in the rest"),
     pytest.param([*radio(60, 69, 162), typed(68, 161)], id="safe only at the pull, nothing in the rest"),
     pytest.param([typed(68, 161)], id="only the hand check"),
+    pytest.param([*radio(60, 70, 161), *radio(71, 84, 150), typed(68, 164)], id="other probe safe at the pull, below it in the rest"),
+    pytest.param([*radio(80, 84, 166), typed(68, 164)], id="no probe reading near the check"),
 ])
 def test_hand_check_before_the_pull_does_not_hide_an_unsafe_cook(store, readings):
     assert chicken_temps(store, readings)["reached_safe"] is False

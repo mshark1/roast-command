@@ -56,6 +56,13 @@ function renderList(cooks) {
 // One figure: name, value, and an optional line under it that explains it or says why it is missing.
 const row = (name, value, note) => h('div', {}, h('dt', {}, name), h('dd', {}, value ?? '--'), note ? h('dd', { class: 'x' }, note) : null);
 
+// Hand checks before the pull that did not count, because a probe that read the same then went on to the safe temperature.
+function skippedChecks(fs) {
+  if (!fs || !fs.length) return '';
+  const one = fs.length === 1;
+  return `. The ${fs.map(deg).join(' and ')} hand ${one ? 'check' : 'checks'} before the pull ${one ? 'was' : 'were'} not counted.`;
+}
+
 function renderDebrief(d) {
   const a = d.accuracy, name = title(d.label) || cookDay(d);
   document.title = `${name}: Roast Command debrief`;
@@ -104,7 +111,7 @@ function renderDebrief(d) {
     x.why || `Highest in the rest, at ${ampm(T(x.peak_t))}${x.still_rising ? ' and still rising when it ended' : ''}. Read ${deg(x.at_pull_f)} at the pull: ${x.carryover_f >= 0 ? '+' : '−'}${f0(Math.abs(x.carryover_f))}°F.`)));
   if (t.forecast_peak_f != null) $('temps').append(row('Forecast peak', deg(t.forecast_peak_f), 'The last forecast before the pull, for the coolest probe'));
   if (t.safe_temp_f != null) $('temps').append(row(`Reached ${f0(t.safe_temp_f)}°F`, t.reached_safe == null ? null : t.reached_safe ? 'Yes' : 'No',
-    t.safe_why || (t.reached_safe == null ? 'No meat readings around the pull or in the rest' : t.reached_safe ? 'At every meat probe, at the pull or in the rest. A hand check made only before the pull may be left out.' : 'At least one meat probe never read that high at the pull or in the rest')));
+    t.safe_why || (t.reached_safe == null ? 'No meat readings around the pull or in the rest' : t.reached_safe ? 'At every meat probe, at the pull or in the rest' + skippedChecks(t.safe_skipped_f) : 'At least one meat probe never read that high at the pull or in the rest')));
   $('tempNote').textContent = t.why || (hasSear(plan) ? 'Readings during the sear are left out: a hot oven is not carryover.' : '');
 
   const o = d.oven;

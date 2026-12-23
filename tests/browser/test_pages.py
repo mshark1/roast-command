@@ -235,6 +235,25 @@ def test_debrief_says_why_a_moved_probe_does_not_count(browser, site):
     assert not problems, "\n".join(problems)
 
 
+@pytest.mark.parametrize("skipped,said", [([], ""), ([161], ". The 161°F hand check before the pull was not counted."),
+                                          ([161, 160], ". The 161°F and 160°F hand checks before the pull were not counted.")])
+def test_debrief_names_a_hand_check_only_when_it_was_not_counted(browser, site, skipped, said):   # #224
+    page, problems = _open(browser, site, "debrief.html", 1440, 900)
+
+    def safe(fixture):
+        for d in fixture["debriefs"].values():
+            d["temps"].update(safe_temp_f=165, reached_safe=True, safe_skipped_f=skipped)
+        return fixture
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=safe(r.fetch().json())))
+    page.reload()
+    page.locator("#list a").first.click()
+    page.wait_for_selector("#debrief:not([hidden])")
+    text = page.inner_text("#temps")
+    assert "At every meat probe, at the pull or in the rest" + said in text and ("hand check" in text) == bool(skipped)
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def _moved_probe(fixture):
     for d in fixture["debriefs"].values():
         d["temps"].update(safe_temp_f=145, reached_safe=None, safe_why="tp08s-1 jumped 23 F at 17:30 and may have moved.")

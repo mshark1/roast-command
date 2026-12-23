@@ -28,7 +28,7 @@ from . import planner, profiles
 from .engine import CookEngine, _note_kind
 from .models import Phase, PhaseEvent, ProbeRole, Reading
 from .session import HISTORY_EVERY, STALE_AFTER
-from .spikes import safe_peaks
+from .spikes import AGREE_F, CHECK_FOR, safe_peaks
 from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict
 
 CHECKPOINTS = (0.0, 0.25, 0.5, 0.75, 1.0)   # fractions of the time from roast in to pull
@@ -204,7 +204,7 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
     safe_f = profiles.safe_temp_f(eng.roast.cut)
     out: dict[str, Any] = {"probes": [], "forecast_peak_f": fs[-1].peak_temp_f if fs and pull else None,
                            "safe_temp_f": safe_f, "reached_safe": None,
-                           "safe_why": None, "why": None}
+                           "safe_why": None, "safe_skipped_f": [], "why": None}
     if pull is None:
         out["why"] = "No pull was logged."
         return out
@@ -212,7 +212,7 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
     trusted, moves = eng.probe_moves(end)   # without the readings of a probe that may have moved (#194)
     counted: set[int] = set()   # ids of the readings at the pull and in the rest
     in_rest: set[int] = set()
-    early: set[int] = set()     # hand checks at the pull that were not repeated in the rest
+    early: list[Reading] = []   # hand checks before the pull that were not repeated in the rest
     for pid in eng.meat_probe_ids():
         rs = [r for r in eng.readings if r.probe_id == pid]
         before = [r for r in rs if r.t <= pull]
@@ -234,22 +234,37 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
             "why": why})
         counted |= {id(r) for r in (at_pull, *rest)}
         in_rest |= {id(r) for r in rest}
-        if at_pull and not rest and out["probes"][-1]["manual"]:
-            early.add(id(at_pull))
+        # one at the pull itself counts, as it does on the live page
+        if at_pull and at_pull.t < pull and not rest and out["probes"][-1]["manual"]:
+            early.append(at_pull)
     if not out["probes"]:
         out["why"] = "No meat readings."
     if safe_f is not None:
-        # A hand check need not be repeated once another probe confirms the safe temperature in the rest (#224).
+        # A hand check need not be repeated in the rest if it was in line with a probe that did reach the safe
+        # temperature there (#224). One that read lower may have found a colder spot, so it counts.
         # safe_peaks still counts one that disagreed with a probe that may have moved.
-        if any(id(r) in in_rest and r.temp_f >= safe_f for r in trusted):
-            counted -= early
+        confirmed = {r.probe_id for r in trusted if id(r) in in_rest and r.temp_f >= safe_f}
+        skipped = [c for c in early if c.temp_f < safe_f and _in_line(c, [r for r in trusted if r.probe_id in confirmed])]
+        counted -= {id(c) for c in skipped}
         highest, doubt = safe_peaks([r for r in trusted if id(r) in counted], moves, safe_f)
         if doubt is not None:
             out["safe_why"] = (f"{doubt.probe_id} jumped {doubt.to_f - doubt.from_f:.0f} F at {doubt.t:%H:%M} and may have "
                                "moved. No other thermometer reading was entered to check it.")
         elif highest:
             out["reached_safe"] = min(highest.values()) >= safe_f
+            if out["reached_safe"]:
+                out["safe_skipped_f"] = [c.temp_f for c in skipped]
     return out
+
+
+def _in_line(check: Reading, readings: list[Reading]) -> bool:
+    """Did a hand check read no lower than one of these probes at that time? No probe reading near then: not known, so no."""
+    near: dict[str, Reading] = {}
+    for r in readings:
+        gap = abs(r.t - check.t)
+        if gap <= CHECK_FOR and (r.probe_id not in near or gap < abs(near[r.probe_id].t - check.t)):
+            near[r.probe_id] = r
+    return any(check.temp_f >= r.temp_f - AGREE_F for r in near.values())
 
 
 # ------------------------------------------------------------------ oven

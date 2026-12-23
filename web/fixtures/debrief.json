@@ -479,6 +479,7 @@
     "safe_temp_f": null,
     "reached_safe": null,
     "safe_why": null,
+    "safe_skipped_f": [],
     "why": null
    },
    "oven": {
@@ -709,6 +710,7 @@
     "safe_temp_f": null,
     "reached_safe": null,
     "safe_why": null,
+    "safe_skipped_f": [],
     "why": "No pull was logged."
    },
    "oven": {
@@ -819,6 +821,7 @@
     "safe_temp_f": null,
     "reached_safe": null,
     "safe_why": null,
+    "safe_skipped_f": [],
     "why": "No pull was logged."
    },
    "oven": {
