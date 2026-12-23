@@ -44,7 +44,7 @@ Limits of the adapter:
 
 - Readings come once a minute; a real probe sends about every 12 seconds. So the app can discard one real dip in oven air
   when a door opens, and say it ignored a bad reading.
-- The cook does not tell the app about door openings or the power cut, and the app keeps running through the cut.
+- The cook does not tell the app about door openings or the power outage, and the app keeps running through it.
 - A report shows notices, notes, advice and forecasts, not the pages themselves.
 
 ## Keeping the app out of the cooks

@@ -1,0 +1,1643 @@
+{
+ "rules_version": 3,
+ "counted_cooks": 13,
+ "skipped": [
+  {
+   "cook_id": "20261221-1100-chicken-14",
+   "label": "chicken 14",
+   "why": "The safe temperature was not confirmed on every probe. This cook earns nothing."
+  },
+  {
+   "cook_id": "20261222-1100-prime_rib-15",
+   "label": "prime rib 15",
+   "why": "Simulated readings only."
+  }
+ ],
+ "rank": {
+  "id": "senior-cook",
+  "name": "Senior Cook",
+  "insignia": {
+   "kind": "bars",
+   "count": 3
+  },
+  "next": {
+   "id": "roast-officer",
+   "name": "Roast Officer",
+   "need": 15,
+   "have": 13,
+   "left": 2
+  }
+ },
+ "latest": [
+  {
+   "id": "steady-month",
+   "name": "Steady Month",
+   "group": "accuracy",
+   "level": 1,
+   "levels": 1,
+   "earned_on": "2026-12-20",
+   "cook_id": "20261220-1300-pork_rib_roast-13",
+   "period": "December 2026"
+  },
+  {
+   "level": 1,
+   "earned_on": "2026-12-20",
+   "cook_id": "20261220-1300-pork_rib_roast-13",
+   "id": "campaign-pork-rib-roast",
+   "name": "Pork Rib Roast Campaign Medal",
+   "group": "craft",
+   "levels": 3
+  },
+  {
+   "id": "annual-service",
+   "name": "Annual Service Ribbon",
+   "group": "service",
+   "level": 2,
+   "levels": 2,
+   "earned_on": "2026-12-12",
+   "cook_id": "20261212-1000-prime_rib-12",
+   "period": "2026"
+  },
+  {
+   "level": 2,
+   "earned_on": "2026-12-05",
+   "cook_id": "20261205-0900-prime_rib-11",
+   "id": "second-opinion",
+   "name": "Second Opinion",
+   "group": "completion",
+   "levels": 2
+  },
+  {
+   "level": 2,
+   "earned_on": "2026-12-05",
+   "cook_id": "20261205-0900-prime_rib-11",
+   "id": "full-record",
+   "name": "Complete Record",
+   "group": "completion",
+   "levels": 2
+  }
+ ],
+ "trophies": [
+  {
+   "id": "first-service",
+   "name": "First Service",
+   "group": "service",
+   "kind": "permanent",
+   "rule_text": "Finish your first counted cook.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-02-14",
+     "cook_id": "20260214-1100-prime_rib-1"
+    }
+   ],
+   "progress": null,
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "service-medal",
+   "name": "Service Medal",
+   "group": "service",
+   "kind": "permanent",
+   "rule_text": "Counted cooks: 5, 10, 25, 50.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 5
+    },
+    {
+     "level": 2,
+     "need": 10
+    },
+    {
+     "level": 3,
+     "need": 25
+    },
+    {
+     "level": 4,
+     "need": 50
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-07-04",
+     "cook_id": "20260704-1100-chicken-5"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-11-26",
+     "cook_id": "20261126-1100-prime_rib-10"
+    }
+   ],
+   "progress": {
+    "level": 3,
+    "have": 13,
+    "need": 25,
+    "unit": "cooks",
+    "detail": "13 of 25 cooks"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "months-aboard",
+   "name": "Months Aboard",
+   "group": "service",
+   "kind": "permanent",
+   "rule_text": "Counted cooks in 3, 6 and 12 different calendar months. They need not be in a row.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 3
+    },
+    {
+     "level": 2,
+     "need": 6
+    },
+    {
+     "level": 3,
+     "need": 12
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-04-04",
+     "cook_id": "20260404-1100-prime_rib-3"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    }
+   ],
+   "progress": {
+    "level": 3,
+    "have": 9,
+    "need": 12,
+    "unit": "months",
+    "detail": "9 of 12 months"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "back-at-the-grill",
+   "name": "Back at the Grill",
+   "group": "service",
+   "kind": "permanent",
+   "rule_text": "A counted cook after 60 days or more away. Welcome back; nothing is lost by a break.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 1,
+    "need": 3,
+    "unit": "returns",
+    "detail": "1 of 3 returns"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "forecast-commendation",
+   "name": "Forecast Accuracy Commendation",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "The forecast at the halfway point was within 10 minutes of the real pull.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    },
+    {
+     "level": 3,
+     "need": 15
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-03-20",
+     "cook_id": "20260320-1100-prime_rib-2"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    }
+   ],
+   "progress": {
+    "level": 3,
+    "have": 11,
+    "need": 15,
+    "unit": "cooks",
+    "detail": "11 of 15 cooks"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "inside-the-window",
+   "name": "Inside the Window",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "The real pull fell inside the forecast's 80% window, and that window was 60 minutes or narrower.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    },
+    {
+     "level": 3,
+     "need": 15
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-03-20",
+     "cook_id": "20260320-1100-prime_rib-2"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    }
+   ],
+   "progress": {
+    "level": 3,
+    "have": 11,
+    "need": 15,
+    "unit": "cooks",
+    "detail": "11 of 15 cooks"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "prompt-pull",
+   "name": "Prompt Pull",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "Pulled within 5 minutes after the coolest probe reached the pull temperature, never before it.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    },
+    {
+     "level": 3,
+     "need": 15
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-03-20",
+     "cook_id": "20260320-1100-prime_rib-2"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    }
+   ],
+   "progress": {
+    "level": 3,
+    "have": 11,
+    "need": 15,
+    "unit": "cooks",
+    "detail": "11 of 15 cooks"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "early-call",
+   "name": "Early Call",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "The forecast a quarter of the way through was within 15 minutes of the real pull.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-03-20",
+     "cook_id": "20260320-1100-prime_rib-2"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    }
+   ],
+   "progress": null,
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "final-call",
+   "name": "Final Call",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "The forecast three quarters of the way through was within 5 minutes of the real pull.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-03-20",
+     "cook_id": "20260320-1100-prime_rib-2"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    }
+   ],
+   "progress": null,
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "clean-sweep",
+   "name": "Clean Sweep",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "The forecast was within 10 minutes at the quarter, halfway and three-quarter marks of one cook.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-03-20",
+     "cook_id": "20260320-1100-prime_rib-2"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-10-10",
+     "cook_id": "20261010-1100-prime_rib-7"
+    }
+   ],
+   "progress": null,
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "punctuality",
+   "name": "Punctuality Commendation",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "Dinner was done within 10 minutes either side of the time you set.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    },
+    {
+     "level": 3,
+     "need": 15
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-03-20",
+     "cook_id": "20260320-1100-prime_rib-2"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    }
+   ],
+   "progress": {
+    "level": 3,
+    "have": 11,
+    "need": 15,
+    "unit": "cooks",
+    "detail": "11 of 15 cooks"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "personal-best",
+   "name": "Personal Best",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "A forecast closer to the pull than any of your earlier cooks (after your first five scored cooks).",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    },
+    {
+     "level": 3,
+     "need": 5
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-10-10",
+     "cook_id": "20261010-1100-prime_rib-7"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 1,
+    "need": 3,
+    "unit": "personal bests",
+    "detail": "1 of 3 personal bests"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "steady-hand",
+   "name": "Steady Hand",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "Cooks in a row with the forecast within 10 minutes. Your best run is kept.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 3
+    },
+    {
+     "level": 2,
+     "need": 5
+    },
+    {
+     "level": 3,
+     "need": 10
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-05-10",
+     "cook_id": "20260510-1100-pork_loin-4"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    }
+   ],
+   "progress": {
+    "level": 3,
+    "have": 7,
+    "need": 10,
+    "unit": "in a row",
+    "detail": "7 of 10 in a row"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "on-the-minute",
+   "name": "On the Minute",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "The forecast at halfway was within 2 minutes of the real pull.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-10-10",
+     "cook_id": "20261010-1100-prime_rib-7"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 1,
+    "need": 3,
+    "unit": "cooks",
+    "detail": "1 of 3 cooks"
+   },
+   "provisional": false,
+   "hidden": true
+  },
+  {
+   "id": "full-record",
+   "name": "Complete Record",
+   "group": "completion",
+   "kind": "permanent",
+   "rule_text": "A counted cook with a forecast score, every probe's pull and rest temperature, and an oven section.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 10
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-03-20",
+     "cook_id": "20260320-1100-prime_rib-2"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-12-05",
+     "cook_id": "20261205-0900-prime_rib-11"
+    }
+   ],
+   "progress": null,
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "field-notes",
+   "name": "Field Notes",
+   "group": "completion",
+   "kind": "permanent",
+   "rule_text": "Wrote a note of at least 10 characters on a counted cook.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    },
+    {
+     "level": 3,
+     "need": 15
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-03-20",
+     "cook_id": "20260320-1100-prime_rib-2"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-11-26",
+     "cook_id": "20261126-1100-prime_rib-10"
+    }
+   ],
+   "progress": {
+    "level": 3,
+    "have": 6,
+    "need": 15,
+    "unit": "cooks",
+    "detail": "6 of 15 cooks"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "second-opinion",
+   "name": "Second Opinion",
+   "group": "completion",
+   "kind": "permanent",
+   "rule_text": "A complete record with two or more meat probes.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 10
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-03-20",
+     "cook_id": "20260320-1100-prime_rib-2"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-12-05",
+     "cook_id": "20261205-0900-prime_rib-11"
+    }
+   ],
+   "progress": null,
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "campaign-prime-rib",
+   "name": "Prime Rib Campaign Medal",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "Full-method prime rib cooks.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    },
+    {
+     "level": 3,
+     "need": 6
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-02-14",
+     "cook_id": "20260214-1100-prime_rib-1"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-04-04",
+     "cook_id": "20260404-1100-prime_rib-3"
+    },
+    {
+     "level": 3,
+     "earned_on": "2026-10-24",
+     "cook_id": "20261024-1100-prime_rib-8"
+    }
+   ],
+   "progress": null,
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "campaign-chicken",
+   "name": "Whole Chicken Campaign Medal",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "Full-method whole chicken cooks.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    },
+    {
+     "level": 3,
+     "need": 6
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-07-04",
+     "cook_id": "20260704-1100-chicken-5"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 1,
+    "need": 3,
+    "unit": "cooks",
+    "detail": "1 of 3 cooks"
+   },
+   "provisional": true,
+   "hidden": false
+  },
+  {
+   "id": "campaign-top-loin",
+   "name": "Top Loin Campaign Medal",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "Full-method top loin cooks.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    },
+    {
+     "level": 3,
+     "need": 6
+    }
+   ],
+   "earned": [],
+   "progress": {
+    "level": 1,
+    "have": 0,
+    "need": 1,
+    "unit": "cooks",
+    "detail": "0 of 1 cooks"
+   },
+   "provisional": true,
+   "hidden": false
+  },
+  {
+   "id": "campaign-pork-rib-roast",
+   "name": "Pork Rib Roast Campaign Medal",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "Full-method pork rib roast cooks.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    },
+    {
+     "level": 3,
+     "need": 6
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-12-20",
+     "cook_id": "20261220-1300-pork_rib_roast-13"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 1,
+    "need": 3,
+    "unit": "cooks",
+    "detail": "1 of 3 cooks"
+   },
+   "provisional": true,
+   "hidden": false
+  },
+  {
+   "id": "campaign-pork-loin",
+   "name": "Pork Loin Campaign Medal",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "Full-method pork loin cooks.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    },
+    {
+     "level": 3,
+     "need": 6
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-05-10",
+     "cook_id": "20260510-1100-pork_loin-4"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 1,
+    "need": 3,
+    "unit": "cooks",
+    "detail": "1 of 3 cooks"
+   },
+   "provisional": true,
+   "hidden": false
+  },
+  {
+   "id": "campaign-tri-tip",
+   "name": "Tri-Tip Campaign Medal",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "Full-method tri-tip cooks.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    },
+    {
+     "level": 3,
+     "need": 6
+    }
+   ],
+   "earned": [],
+   "progress": {
+    "level": 1,
+    "have": 0,
+    "need": 1,
+    "unit": "cooks",
+    "detail": "0 of 1 cooks"
+   },
+   "provisional": true,
+   "hidden": false
+  },
+  {
+   "id": "cold-start",
+   "name": "Cold Start Method",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "A full-method cook with the oven started with the roast in.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-02-14",
+     "cook_id": "20260214-1100-prime_rib-1"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-10-10",
+     "cook_id": "20261010-1100-prime_rib-7"
+    }
+   ],
+   "progress": null,
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "preheated",
+   "name": "Preheated Oven Method",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "A full-method cook into a preheated oven.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-04-04",
+     "cook_id": "20260404-1100-prime_rib-3"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 2,
+    "need": 5,
+    "unit": "cooks",
+    "detail": "2 of 5 cooks"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "heavy-lift",
+   "name": "Heavy Lift",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "A full-method roast of 10 lb or more.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-04-04",
+     "cook_id": "20260404-1100-prime_rib-3"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 2,
+    "need": 5,
+    "unit": "cooks",
+    "detail": "2 of 5 cooks"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "dual-operations",
+   "name": "Dual Operations",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "A counted cook that overlapped another counted cook in the oven.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    }
+   ],
+   "earned": [],
+   "progress": {
+    "level": 1,
+    "have": 0,
+    "need": 1,
+    "unit": "overlaps",
+    "detail": "0 of 1 overlaps"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "full-muster",
+   "name": "Hidden trophy",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "Found by cooking well and never by rushing. It shows here once earned.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    }
+   ],
+   "earned": [],
+   "progress": null,
+   "provisional": false,
+   "hidden": true
+  },
+  {
+   "id": "safe-confirmed",
+   "name": "Safe Temperature Confirmed",
+   "group": "discipline",
+   "kind": "permanent",
+   "rule_text": "A chicken or pork cook where every meat probe read the safe temperature or more during the rest.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    },
+    {
+     "level": 3,
+     "need": 15
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-05-10",
+     "cook_id": "20260510-1100-pork_loin-4"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 3,
+    "need": 5,
+    "unit": "cooks",
+    "detail": "3 of 5 cooks"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "every-probe-confirmed",
+   "name": "Every Probe Confirmed",
+   "group": "discipline",
+   "kind": "permanent",
+   "rule_text": "A chicken or pork cook with two or more probes, every one at or above the safe temperature.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-05-10",
+     "cook_id": "20260510-1100-pork_loin-4"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 3,
+    "need": 5,
+    "unit": "cooks",
+    "detail": "3 of 5 cooks"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "full-rest",
+   "name": "Full Rest",
+   "group": "discipline",
+   "kind": "permanent",
+   "rule_text": "Held the whole rest the cut calls for: your plan or the profile's, whichever is longer, up to 2 hours.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 5
+    },
+    {
+     "level": 3,
+     "need": 15
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-02-14",
+     "cook_id": "20260214-1100-prime_rib-1"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-07-04",
+     "cook_id": "20260704-1100-chicken-5"
+    }
+   ],
+   "progress": {
+    "level": 3,
+    "have": 13,
+    "need": 15,
+    "unit": "cooks",
+    "detail": "13 of 15 cooks"
+   },
+   "provisional": false,
+   "hidden": false
+  }
+ ],
+ "recurring": [
+  {
+   "id": "steady-month",
+   "name": "Steady Month",
+   "group": "accuracy",
+   "period": {
+    "kind": "month",
+    "key": "2026-12",
+    "label": "December 2026"
+   },
+   "rule_text": "In one calendar month: at least 3 full-method cooks, and more than half of them forecast within 10 minutes. Kept once earned, even if a later cook that month misses.",
+   "top": 1,
+   "this_period": {
+    "level": 1,
+    "earned": true,
+    "detail": "Earned"
+   },
+   "history": [
+    {
+     "key": "2026-12",
+     "label": "December 2026",
+     "level": 1,
+     "earned_on": "2026-12-20",
+     "cook_id": "20261220-1300-pork_rib_roast-13"
+    }
+   ],
+   "periods_earned": 1
+  },
+  {
+   "id": "record-keepers-month",
+   "name": "Record Keeper's Month",
+   "group": "completion",
+   "period": {
+    "kind": "month",
+    "key": "2026-12",
+    "label": "December 2026"
+   },
+   "rule_text": "In one calendar month: at least 2 counted cooks, each with a note of 10 or more characters. Kept once earned.",
+   "top": 1,
+   "this_period": {
+    "level": 0,
+    "earned": false,
+    "detail": "1 of 3 cooks with a note"
+   },
+   "history": [],
+   "periods_earned": 0
+  },
+  {
+   "id": "quarterly-muster",
+   "name": "Quarterly Muster",
+   "group": "service",
+   "period": {
+    "kind": "quarter",
+    "key": "2026-Q4",
+    "label": "2026 quarter 4"
+   },
+   "rule_text": "At least one counted cook in the calendar quarter.",
+   "top": 1,
+   "this_period": {
+    "level": 1,
+    "earned": true,
+    "detail": "Earned"
+   },
+   "history": [
+    {
+     "key": "2026-Q1",
+     "label": "2026 quarter 1",
+     "level": 1,
+     "earned_on": "2026-02-14",
+     "cook_id": "20260214-1100-prime_rib-1"
+    },
+    {
+     "key": "2026-Q2",
+     "label": "2026 quarter 2",
+     "level": 1,
+     "earned_on": "2026-04-04",
+     "cook_id": "20260404-1100-prime_rib-3"
+    },
+    {
+     "key": "2026-Q3",
+     "label": "2026 quarter 3",
+     "level": 1,
+     "earned_on": "2026-07-04",
+     "cook_id": "20260704-1100-chicken-5"
+    },
+    {
+     "key": "2026-Q4",
+     "label": "2026 quarter 4",
+     "level": 1,
+     "earned_on": "2026-10-10",
+     "cook_id": "20261010-1100-prime_rib-7"
+    }
+   ],
+   "periods_earned": 4
+  },
+  {
+   "id": "annual-service",
+   "name": "Annual Service Ribbon",
+   "group": "service",
+   "period": {
+    "kind": "year",
+    "key": "2026",
+    "label": "2026"
+   },
+   "rule_text": "Counted cooks in the calendar year: 6, then 12.",
+   "top": 2,
+   "this_period": {
+    "level": 2,
+    "earned": true,
+    "detail": "Earned"
+   },
+   "history": [
+    {
+     "key": "2026",
+     "label": "2026",
+     "level": 1,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    },
+    {
+     "key": "2026",
+     "label": "2026",
+     "level": 2,
+     "earned_on": "2026-12-12",
+     "cook_id": "20261212-1000-prime_rib-12"
+    }
+   ],
+   "periods_earned": 1
+  },
+  {
+   "id": "four-quarters",
+   "name": "Four Quarters",
+   "group": "service",
+   "period": {
+    "kind": "year",
+    "key": "2026",
+    "label": "2026"
+   },
+   "rule_text": "At least one counted cook in each of the year's four quarters.",
+   "top": 1,
+   "this_period": {
+    "level": 1,
+    "earned": true,
+    "detail": "Earned"
+   },
+   "history": [
+    {
+     "key": "2026",
+     "label": "2026",
+     "level": 1,
+     "earned_on": "2026-10-10",
+     "cook_id": "20261010-1100-prime_rib-7"
+    }
+   ],
+   "periods_earned": 1
+  }
+ ],
+ "seasonal": [
+  {
+   "id": "new-years-table",
+   "name": "New Year's Table",
+   "kind": "seasonal",
+   "rule_text": "A counted cook finished on New Year's Eve or New Year's Day.",
+   "when": "December 31 and January 1",
+   "current": {
+    "label": "2027",
+    "from": "2026-12-31",
+    "to": "2027-01-01",
+    "state": "upcoming"
+   },
+   "editions": []
+  },
+  {
+   "id": "valentines-table",
+   "name": "Valentine's Table",
+   "kind": "seasonal",
+   "rule_text": "A counted cook finished on February 14.",
+   "when": "February 14",
+   "current": {
+    "label": "2027",
+    "from": "2027-02-14",
+    "to": "2027-02-14",
+    "state": "upcoming"
+   },
+   "editions": [
+    {
+     "label": "2026",
+     "year": 2026,
+     "earned_on": "2026-02-14",
+     "cook_id": "20260214-1100-prime_rib-1"
+    }
+   ]
+  },
+  {
+   "id": "easter-table",
+   "name": "Easter Table",
+   "kind": "seasonal",
+   "rule_text": "A counted cook finished on Easter Saturday or Easter Sunday.",
+   "when": "Easter weekend",
+   "current": {
+    "label": "2027",
+    "from": "2027-03-27",
+    "to": "2027-03-28",
+    "state": "upcoming"
+   },
+   "editions": [
+    {
+     "label": "2026",
+     "year": 2026,
+     "earned_on": "2026-04-04",
+     "cook_id": "20260404-1100-prime_rib-3"
+    }
+   ]
+  },
+  {
+   "id": "mothers-day-table",
+   "name": "Mother's Day Table",
+   "kind": "seasonal",
+   "rule_text": "A counted cook finished on Mother's Day.",
+   "when": "second Sunday of May",
+   "current": {
+    "label": "2027",
+    "from": "2027-05-09",
+    "to": "2027-05-09",
+    "state": "upcoming"
+   },
+   "editions": [
+    {
+     "label": "2026",
+     "year": 2026,
+     "earned_on": "2026-05-10",
+     "cook_id": "20260510-1100-pork_loin-4"
+    }
+   ]
+  },
+  {
+   "id": "memorial-day-table",
+   "name": "Memorial Day Table",
+   "kind": "seasonal",
+   "rule_text": "A counted cook finished on the Memorial Day weekend, Saturday to Monday.",
+   "when": "last weekend of May",
+   "current": {
+    "label": "2027",
+    "from": "2027-05-29",
+    "to": "2027-05-31",
+    "state": "upcoming"
+   },
+   "editions": []
+  },
+  {
+   "id": "fathers-day-table",
+   "name": "Father's Day Table",
+   "kind": "seasonal",
+   "rule_text": "A counted cook finished on Father's Day.",
+   "when": "third Sunday of June",
+   "current": {
+    "label": "2027",
+    "from": "2027-06-20",
+    "to": "2027-06-20",
+    "state": "upcoming"
+   },
+   "editions": []
+  },
+  {
+   "id": "independence-day-table",
+   "name": "Fourth of July Table",
+   "kind": "seasonal",
+   "rule_text": "A counted cook finished from July 3 to July 5.",
+   "when": "July 3 to 5",
+   "current": {
+    "label": "2027",
+    "from": "2027-07-03",
+    "to": "2027-07-05",
+    "state": "upcoming"
+   },
+   "editions": [
+    {
+     "label": "2026",
+     "year": 2026,
+     "earned_on": "2026-07-04",
+     "cook_id": "20260704-1100-chicken-5"
+    }
+   ]
+  },
+  {
+   "id": "labor-day-table",
+   "name": "Labor Day Table",
+   "kind": "seasonal",
+   "rule_text": "A counted cook finished on the Labor Day weekend, Saturday to Monday.",
+   "when": "first weekend of September",
+   "current": {
+    "label": "2027",
+    "from": "2027-09-04",
+    "to": "2027-09-06",
+    "state": "upcoming"
+   },
+   "editions": [
+    {
+     "label": "2026",
+     "year": 2026,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    }
+   ]
+  },
+  {
+   "id": "thanksgiving-table",
+   "name": "Thanksgiving Table",
+   "kind": "seasonal",
+   "rule_text": "A counted cook finished on Thanksgiving Day.",
+   "when": "fourth Thursday of November",
+   "current": {
+    "label": "2027",
+    "from": "2027-11-25",
+    "to": "2027-11-25",
+    "state": "upcoming"
+   },
+   "editions": [
+    {
+     "label": "2026",
+     "year": 2026,
+     "earned_on": "2026-11-26",
+     "cook_id": "20261126-1100-prime_rib-10"
+    }
+   ]
+  },
+  {
+   "id": "christmas-table",
+   "name": "Christmas Table",
+   "kind": "seasonal",
+   "rule_text": "A counted cook finished on Christmas Eve or Christmas Day.",
+   "when": "December 24 and 25",
+   "current": {
+    "label": "2026",
+    "from": "2026-12-24",
+    "to": "2026-12-25",
+    "state": "upcoming"
+   },
+   "editions": []
+  },
+  {
+   "id": "founding-table",
+   "name": "Founding Table",
+   "kind": "limited",
+   "rule_text": "A counted cook finished while the app was new: from January 1, 2026 to June 30, 2027. This edition closes for good after that.",
+   "when": "January 1, 2026 to June 30, 2027",
+   "current": {
+    "label": "2026 to 2027",
+    "from": "2026-01-01",
+    "to": "2027-06-30",
+    "state": "earned"
+   },
+   "editions": [
+    {
+     "label": "2026 to 2027",
+     "year": 2026,
+     "earned_on": "2026-02-14",
+     "cook_id": "20260214-1100-prime_rib-1"
+    }
+   ]
+  }
+ ],
+ "in_progress": [
+  {
+   "id": "back-at-the-grill",
+   "name": "Back at the Grill",
+   "group": "service",
+   "kind": "permanent",
+   "rule_text": "A counted cook after 60 days or more away. Welcome back; nothing is lost by a break.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-09-05",
+     "cook_id": "20260905-0400-prime_rib-6"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 1,
+    "need": 3,
+    "unit": "returns",
+    "detail": "1 of 3 returns"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "personal-best",
+   "name": "Personal Best",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "A forecast closer to the pull than any of your earlier cooks (after your first five scored cooks).",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    },
+    {
+     "level": 3,
+     "need": 5
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-10-10",
+     "cook_id": "20261010-1100-prime_rib-7"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 1,
+    "need": 3,
+    "unit": "personal bests",
+    "detail": "1 of 3 personal bests"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "on-the-minute",
+   "name": "On the Minute",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "The forecast at halfway was within 2 minutes of the real pull.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-10-10",
+     "cook_id": "20261010-1100-prime_rib-7"
+    }
+   ],
+   "progress": {
+    "level": 2,
+    "have": 1,
+    "need": 3,
+    "unit": "cooks",
+    "detail": "1 of 3 cooks"
+   },
+   "provisional": false,
+   "hidden": true
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 # Navigation between the pages (#56)
 
-Status: built in #193 (steps 1 and 2 of #56). Record, Probes and Notifications are placeholders until their
+Status: built in #193 (steps 1 and 2 of #56). Record is a page (#35, slice 1); Probes and Notifications are placeholders until their
 pages exist.
 
 #56 proposed five sections for the whole app. Six pages had been built one at a time by then, so this
@@ -31,7 +31,7 @@ One file draws it, so no page links to a different set of pages. A mock-up is in
   cook (the phone page at 600 px or less). Listing the cooks removes the guess about which cook a link means.
 - **Start a cook**, drawn only after the overview says `can_control`, so a view-only link is never offered a
   page that would refuse it. **Past cooks**.
-- **Record**, **Probes** and **Notifications**, greyed with "SOON". The first two are #35 and #47 and #114;
+- **Record**: rank and trophies. **Probes** and **Notifications**, grayed with "SOON": #47 and #114;
   Notifications is #203. Under 640 px of height they are hidden to leave room.
 - **Settings** (the cog) at the foot, in every page. On the cook pages the sound key is not in the menu:
   sound is switched in the Settings popup, which also has a Full screen button (not on a phone).
@@ -77,6 +77,6 @@ overview.
 
 ## Not built
 
-- Record, Probes and Notifications pages (placeholders only). Notifications needs a kept alert history (#203).
+- Probes and Notifications pages (placeholders only). Notifications needs a kept alert history (#203).
 - Achievements on Home (#35) and the logbook inside Past cooks (#66).
 - Visual design beyond the menu itself, onboarding and the guided start (#50).

@@ -458,7 +458,7 @@ def test_banners_stack_dismiss_and_stay_on_screen(browser, site, page_name, w, h
     assert page.locator(".banner").count() == 2
     assert "ALARM" in page.locator(".banner").first.inner_text()
     assert "+1 more" in page.inner_text(".banner-more")
-    # each level carries a word, not only a colour
+    # each level carries a word, not only a color
     assert "WARNING" in page.locator(".banner").nth(1).inner_text()
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
     page.locator(".banner button").first.click()   # acknowledge the alarm
@@ -660,7 +660,7 @@ def test_settings_panel_is_a_dialog_that_traps_tab_and_labels_rows(browser, site
     for _ in range(40):
         page.keyboard.press("Tab")
         assert page.evaluate("!!document.activeElement.closest('.set-panel')")
-    # tapping the name ticks the box
+    # tapping the name checks the box
     before = page.locator("input[aria-label='Info makes a sound']").is_checked()
     page.locator(".set-row b", has_text="Info").click()
     assert page.locator("input[aria-label='Info makes a sound']").is_checked() != before
@@ -1113,7 +1113,7 @@ def test_setup_picks_this_cooks_probes(browser, live):
     bodies: list[dict] = []
     page.on("request", lambda r: bodies.append(json.loads(r.post_data)) if r.url.endswith("/api/cook") and r.method == "POST" else None)
     start_enabled = lambda: page.is_enabled("#startBtn")   # noqa: E731
-    # no cook running, but probes for two ovens in the map: nothing is ticked, so the first cook can't take the
+    # no cook running, but probes for two ovens in the map: nothing is checked, so the first cook can't take the
     # other oven's probes by default, and Start waits for a choice
     page.goto(f"{base}/setup.html?key={LIVE_KEY}")
     page.wait_for_selector("#picker input[data-pick]")
@@ -1134,7 +1134,7 @@ def test_setup_picks_this_cooks_probes(browser, live):
     assert bodies[-1]["probes"] == ["rib-1", "rib-2", "air-a"] and bodies[-1]["move"] == [] and bodies[-1]["share"] == []
     assert sorted(hub.assignments.probes_of(a)) == ["air-a", "rib-1", "rib-2"]
 
-    # with that cook running, the free probes are ticked and nothing it holds is, oven air included. Move one of
+    # with that cook running, the free probes are checked and nothing it holds is, oven air included. Move one of
     # its meat probes here, and share its oven air: moving is the default (a second oven), sharing is on purpose
     page.goto(f"{base}/setup.html")
     page.wait_for_selector("#picker input[data-pick]")
@@ -1166,7 +1166,7 @@ def test_setup_picks_this_cooks_probes(browser, live):
     page.click("#startBtn")
     page.wait_for_function("document.querySelector('#msg').textContent.startsWith('Not started')")
     assert page.inner_text("#msg") == ('Not started: Air-b is in cook "Prime rib, medium-rare": say to move it, or for an oven '
-                                       'air probe to share it. Tick it again and choose to move or share it, or untick it.')
+                                       'air probe to share it. Select it again and choose to move or share it, or deselect it.')
     assert not dialogs and not problems, problems
     page.close()
 
@@ -1220,7 +1220,7 @@ def test_setup_with_one_ovens_probes_gives_the_first_cook_every_probe(browser, l
     page.on("request", lambda r: bodies.append(json.loads(r.post_data)) if r.url.endswith("/api/cook") and r.method == "POST" else None)
     page.goto(f"{base}/setup.html?key={LIVE_KEY}")
     page.wait_for_selector("#picker input[data-pick]")
-    assert page.locator("#picker input[data-pick]:checked").count() == 3   # today's behaviour
+    assert page.locator("#picker input[data-pick]:checked").count() == 3   # today's behavior
     assert "gets every probe" in page.inner_text("#probeSub") and not page.is_visible("#probeNeed")
     page.wait_for_function("!document.querySelector('#startBtn').disabled")
     page.click("#startBtn")
@@ -1238,8 +1238,8 @@ def _cook_posts(page) -> list[dict]:
     return bodies
 
 
-def test_setup_unticks_a_probe_another_cook_took_meanwhile(browser, live_one_oven):
-    """Ticks the user has not touched follow the server: Start never moves another cook's probe unasked."""
+def test_setup_unchecks_a_probe_another_cook_took_meanwhile(browser, live_one_oven):
+    """Checkboxes the user has not touched follow the server: Start never moves another cook's probe unasked."""
     base, hub, post = live_one_oven
     page, problems = _live_page(browser, 1280, 1000)
     bodies = _cook_posts(page)
@@ -1261,7 +1261,7 @@ def test_setup_unticks_a_probe_another_cook_took_meanwhile(browser, live_one_ove
     page.close()
 
 
-def test_setup_unticks_a_probe_the_user_ticked_when_another_cook_takes_it(browser, live):
+def test_setup_unchecks_a_probe_the_user_checked_when_another_cook_takes_it(browser, live):
     base, hub, post = live
     page, problems = _live_page(browser, 1280, 1000)
     bodies = _cook_posts(page)
@@ -1276,15 +1276,15 @@ def test_setup_unticks_a_probe_the_user_ticked_when_another_cook_takes_it(browse
     assert page.evaluate("document.activeElement.dataset.pick") == "rib-2"
     a = post("/api/cook", {**RIB, "probes": ["rib-1", "air-a"]})["cook_id"]
     page.click("#startBtn")
-    page.wait_for_function("document.querySelector('#msg').textContent.includes('no longer ticked')")
+    page.wait_for_function("document.querySelector('#msg').textContent.includes('no longer selected')")
     assert "rib center is now in Prime rib, medium-rare" in page.inner_text("#msg") and bodies == []
     assert not page.is_checked('#picker input[data-pick="rib-1"]') and page.is_checked('#picker input[data-pick="rib-2"]')
-    # ticked again on purpose: it moves
+    # checked again on purpose: it moves
     page.check('#picker input[data-pick="rib-1"]')
     page.click("#startBtn")
     page.wait_for_url("**/?cook=*", timeout=15000)
     b = page.url.split("cook=")[1]
-    # with a cook running, the free probes the user left alone became ticked (the rule for a second cook)
+    # with a cook running, the free probes the user left alone became checked (the rule for a second cook)
     assert bodies[-1]["probes"] == ["rib-1", "rib-2", "loin-1", "loin-2", "air-b"] and bodies[-1]["move"] == ["rib-1"]
     assert hub.assignments.holders("rib-1") == [b] and hub.assignments.holders("air-a") == [a]
     assert not problems, problems
@@ -1643,7 +1643,7 @@ def test_the_menu_is_on_every_page_and_marks_where_you_are(browser, site, page_n
     page, problems = _open(browser, site, page_name, 1280, 900)
     links = _rail(page)
     texts = [t for t, _, _ in links]
-    assert texts[0] == "Home" and "Start a cook" in texts and texts[-1] == "Past cooks"
+    assert texts[0] == "Home" and "Start a cook" in texts and texts[-2:] == ["Past cooks", "Record"]
     assert [t for t, _, c in links if c == "page"] == [here]
     assert all("fixture=1" in h for _, h, _ in links)        # the fixture mode rides along, like the key
     page.close()
@@ -1739,7 +1739,7 @@ def test_on_a_phone_the_menu_is_a_bottom_bar_that_covers_nothing(browser, site, 
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
     assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).every(a => a.getBoundingClientRect().height >= 44)")
     assert page.evaluate("getComputedStyle(document.body).paddingBottom") != "0px"   # the page leaves room
-    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 3   # Home, Start, Past cooks
+    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 4   # Home, Start, Past cooks, Record
     page.close()
 
 
@@ -1777,7 +1777,7 @@ def test_an_unusual_cook_gets_a_plain_dot_a_name_and_an_encoded_link(browser, si
     page.close()
 
 
-def test_the_menu_says_what_its_dots_and_badge_mean_without_colour(browser, site):
+def test_the_menu_says_what_its_dots_and_badge_mean_without_color(browser, site):
     page, _ = _open(browser, site, "setup.html", 1280, 900)
     _rail(page)
     names = page.evaluate("[...document.querySelectorAll('nav.rail a')].map(a => a.textContent.replace(/\\s+/g, ' ').trim())")
@@ -1820,7 +1820,10 @@ _STRICT_AUDIO = """() => {
 
 
 def _locked(browser, site, name, w, h, wait, **kw):
+    """A page where sound still waits for the first tap. Without the 3D model: with no graphics card (CI) drawing it can
+    freeze the page for 10 s, longer than these tests wait for a tap to work."""
     page = browser.new_page(viewport={"width": w, "height": h}, **kw)
+    page.route("**/*.glb", lambda route: route.abort())
     page.add_init_script(f"({_STRICT_AUDIO})()")
     page.goto(f"{site}/{name}?fixture=1")
     page.wait_for_selector(wait)
@@ -1837,7 +1840,7 @@ def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w,
     page.mouse.down()
     page.wait_for_timeout(150)   # a real press lasts this long, and the header must not move under it
     page.mouse.up()
-    assert page.evaluate("window.__hit === true")
+    page.wait_for_function("window.__hit === true", timeout=3000)
     page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
     if button != "#fsBtn":   # full screen hides the menu, so the key stays
         page.wait_for_selector("header.top .snd", state="detached", timeout=3000)
@@ -1897,7 +1900,7 @@ def test_the_phone_page_asks_for_the_tap_that_unlocks_sound(browser, site):
 
 
 def test_home_sound_switch_matches_what_the_page_can_play(browser, site):
-    """#193 review: Home never unlocked audio, so Settings showed 'Sound on' unticked after the user had tapped."""
+    """#193 review: Home never unlocked audio, so Settings showed 'Sound on' switched off after the user had tapped."""
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.goto(f"{site}/cooks.html?fixture=1")
     page.wait_for_selector("nav.rail .cog")
@@ -2040,6 +2043,37 @@ def test_the_menu_width_is_on_the_page_before_scripts_run(browser, site):
     page.goto(f"{site}/debrief.html?fixture=1")
     assert "has-rail" in page.evaluate("window.__early")    # so the page never slides over when the menu arrives
     assert page.locator("nav.rail .cog .cog-t").is_hidden()  # the cog stands alone on a laptop
+    page.close()
+
+
+def test_record_page_shows_rank_trophies_and_how_a_cook_counts(browser, site):
+    page, problems = _open(browser, site, "record.html", 1440, 900)
+    fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
+    assert fx["rank"]["name"] in page.inner_text("main")
+    assert page.locator(".trophy").count() == len(fx["trophies"]) + len(fx["recurring"]) + len(fx["seasonal"])
+    assert page.locator(".trophy.locked").count() >= sum(1 for t in fx["trophies"] if not t["earned"])
+    assert "How a cook counts" in page.inner_text("main")
+    assert "Seasons and limited editions" in page.inner_text("main") and "limited edition" in page.inner_text("main").lower()
+    assert page.locator(".hiddenone").count() == sum(1 for t in fx["trophies"] if t["hidden"] and not t["earned"])
+    assert page.evaluate("document.documentElement.scrollWidth") <= 1440 + 1
+    # meaning is never by color alone: every locked trophy says so in words
+    assert all("Not yet earned" in t for t in page.eval_on_selector_all(".trophies .trophy.locked", "els => els.map(e => e.innerText)"))
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_record_page_on_a_phone_does_not_overflow(browser, site):
+    page, problems = _open(browser, site, "record.html", 390, 844)
+    assert page.locator(".trophy").count() > 5
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_menu_links_to_record_and_marks_it_when_there(browser, site):
+    page, _ = _open(browser, site, "record.html", 1280, 900)
+    links = {t: (h, c) for t, h, c in _rail(page)}
+    assert "record.html" in links["Record"][0] and links["Record"][1] == "page"
     page.close()
 
 

@@ -55,7 +55,7 @@ CHECK_STALE_DEFAULT_MIN = 3.0
 SEAR_OVEN_BAND_F = 15.0          # this close below the sear temperature counts as there
 SEAR_SEEN_MIN = 10.0             # reached within this long still counts: the thermostat cycles, and doors get opened
 # ...but not once the latest reading is this far below the sear temperature: the oven is off or was left open. A
-# judgement value, not fitted to any cook, meant to be wide enough for thermostat cycling and a door opening.
+# judgment value, not fitted to any cook, meant to be wide enough for thermostat cycling and a door opening.
 SEAR_LOST_F = 75.0
 
 

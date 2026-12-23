@@ -383,7 +383,7 @@ def test_pull_logged_before_the_roast_went_in(store):
 def test_label_comes_from_the_cook_id():
     assert db.cook_label("20261224-1340-xmas-eve") == "xmas eve"
     assert db.cook_label("20261224-1340") is None
-    assert db.cook_label("20261224-1340-2") is None   # the second unlabelled cook of that minute
+    assert db.cook_label("20261224-1340-2") is None   # the second unlabeled cook of that minute
 
 
 def test_created_is_the_clock_time_in_the_id_as_utc():

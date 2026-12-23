@@ -109,7 +109,7 @@ Nothing here depends on either; this survey is for one band at a time.
 
 - Whether the transmitters keep working for a six hour cook (battery, heat). Leave one running in the
   closed oven for a long capture before trusting it.
-- Neighbours' transmitters. They appear in the report as extra devices. A busy band lowers the
+- Neighbors' transmitters. They appear in the report as extra devices. A busy band lowers the
   numbers for everyone.
 - The kit's own receiver. It is not needed for Roast Command, which listens through the dongle. If it
   is on, it may transmit nothing, but keep it off for the captures so the baseline is not changed.

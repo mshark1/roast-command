@@ -309,7 +309,7 @@ def test_a_silent_rtl433_is_killed_and_restarted(pm, caplog):
         msgs = list(src.iter_messages())
     per_run = sum(1 for line in SESSION.read_text().splitlines() if '"model"' in line)
     assert len(msgs) == 2 * per_run       # readings resumed after the restart
-    assert src.restarts == 1              # the watchdog counts towards max_restarts
+    assert src.restarts == 1              # the watchdog counts toward max_restarts
     assert src.watchdog_restarts == 2     # told apart from a crash, for the radio's notice (#144); the fake hangs on both runs
     assert any("printed nothing" in r.getMessage() for r in caplog.records)
 
@@ -709,13 +709,13 @@ def test_two_silent_one_never_heard_is_not_guessed():
     assert len(warnings) == 1 and "id 54 hasn't been heard since startup" in warnings[0]
 
 
-def test_neighbours_tp08s_not_adopted_while_both_of_ours_are_on_the_air():
+def test_neighbors_tp08s_not_adopted_while_both_of_ours_are_on_the_air():
     pm = _six_probe_map()
     lines = []
     for i in range(20):
         lines.append(_tp12(_at(12 * i), 53, 40.0, 41.0))
         lines.append(_tp12(_at(12 * i + 4), 54, 50.0, 51.0))
-        lines.append(_tp12(_at(12 * i + 8), 200, 40.2, 41.2))  # neighbour, similar temps
+        lines.append(_tp12(_at(12 * i + 8), 200, 40.2, 41.2))  # neighbor, similar temps
     readings, events = _run(lines, pm)
     assert events == []
     assert _ids(pm, "Thermopro-TP12") == {"rib-1": "53", "rib-2": "53", "loin-1": "54", "loin-2": "54"}
@@ -758,8 +758,8 @@ def test_review_both_silent_with_stale_readings_is_not_adopted():
     assert len(warnings) == 1 and "too long ago to compare" in warnings[0]
 
 
-def test_review_never_heard_transmitter_is_not_adopted_onto_a_neighbour():
-    # the second cook's TP-08S (54) isn't switched on; a neighbour's smoker reads 194 F
+def test_review_never_heard_transmitter_is_not_adopted_onto_a_neighbor():
+    # the second cook's TP-08S (54) isn't switched on; a neighbor's smoker reads 194 F
     pm = _six_probe_map()
     warnings = []
     lines = []
@@ -773,8 +773,8 @@ def test_review_never_heard_transmitter_is_not_adopted_onto_a_neighbour():
     assert len(warnings) == 1 and "id 54 hasn't been heard since startup" in warnings[0]
 
 
-def test_review_short_dropout_with_a_neighbour_near_its_last_value_is_not_adopted():
-    # 54 drops out for 5 min while 53 keeps transmitting; a neighbour 1.4 F off 54's last
+def test_review_short_dropout_with_a_neighbor_near_its_last_value_is_not_adopted():
+    # 54 drops out for 5 min while 53 keeps transmitting; a neighbor 1.4 F off 54's last
     # reading shows up during the dropout; then 54 comes back
     pm = _six_probe_map()
     lines = []
@@ -793,8 +793,8 @@ def test_review_short_dropout_with_a_neighbour_near_its_last_value_is_not_adopte
 
 
 def test_review_old_id_returning_links_its_probes_back(tmp_path):
-    # 53 is out of range for 12 min; a neighbour near its last value is adopted after 10 min.
-    # When 53 is heard again, the rib probes go back to it and the neighbour is ignored.
+    # 53 is out of range for 12 min; a neighbor near its last value is adopted after 10 min.
+    # When 53 is heard again, the rib probes go back to it and the neighbor is ignored.
     pm = _six_probe_map()
     warnings = []
     lines = []
@@ -915,8 +915,8 @@ def test_question_is_withdrawn_when_the_old_id_comes_back():
         rl.accept("Thermopro-TP12", "53", "118")
 
 
-def test_review_neighbour_after_12_min_silence_is_held_not_shown():
-    # #102 review (22:06): 54 silent 12+ min, a neighbour within 20 F of its last reading.
+def test_review_neighbor_after_12_min_silence_is_held_not_shown():
+    # #102 review (22:06): 54 silent 12+ min, a neighbor within 20 F of its last reading.
     # It passes every check, so it is asked about, but its readings never reach the loin probes.
     pm = _six_probe_map()
     rl, props, _ = _asking(pm)

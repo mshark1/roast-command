@@ -30,6 +30,7 @@ from ..models import CookPlan, Phase, Reading, Roast
 from ..radio import ASSIGNMENTS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
+from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
 from .archive_routes import add_archive_routes
 from .launch import unfinished_cooks
@@ -1204,6 +1205,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
                 tk.cancel()
 
     add_debrief_routes(app, hub, lambda request: has_key(key_of(request)), j)
+    add_awards_routes(app, hub, j)
     add_archive_routes(app, hub, lambda request: has_key(key_of(request)), j)
 
     assets_dir.mkdir(exist_ok=True)
