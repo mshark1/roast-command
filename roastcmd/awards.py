@@ -417,7 +417,10 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
         p.get("at_pull_f") is not None and p.get("peak_f") is not None and p["peak_f"] >= safe_f for p in probes))
     # every meat probe that was used must have read the safe temperature in the rest: one that dropped out colder does not
     # get to be ignored because the other one was fine
-    f["rest_safe_all"] = bool(safe_f is not None and probes and all(p.get("peak_f") is not None and p["peak_f"] >= safe_f for p in probes))
+    # A hand check typed in before the pull is its own probe with nothing in the rest: it has nothing to confirm, so it is
+    # left out. A radio probe with no rest reading (it dropped out) still counts against the cook.
+    judged = [p for p in probes if not (p.get("manual") and p.get("peak_f") is None)]
+    f["rest_safe_all"] = bool(safe_f is not None and judged and all(p.get("peak_f") is not None and p["peak_f"] >= safe_f for p in judged))
     f["complete_record"] = bool(f["error_min"] is not None and probes and all(
         p.get("at_pull_f") is not None and p.get("peak_f") is not None for p in probes) and (d["oven"].get("periods") or []))
     why = None

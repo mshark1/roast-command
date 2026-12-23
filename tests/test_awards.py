@@ -411,6 +411,47 @@ def test_a_probe_that_dropped_out_cold_is_not_ignored_because_the_other_was_fine
     assert f["rest_safe_all"] is False and not f["counted"]
 
 
+def test_a_hand_check_before_the_pull_does_not_stop_a_safe_cook_counting(store):
+    """The app asks for a hand check before the pull; typed readings are their own probe with nothing in the rest."""
+    typed = Reading(_at(60), "manual-meat-1", ProbeRole.MEAT, 110.0, "manual")
+    cid = save_cook(store, profile="roast-chicken", cut="chicken", pull_m=120, rest_m=30,
+                    probes=(("tp08s-1", 160.0, 168.0),), extra_readings=[typed])
+    f = _f(store, cid)
+    assert f["rest_safe_all"] is True and f["counted"], f["why_not"]
+
+
+def test_a_radio_probe_that_dropped_out_still_fails_next_to_a_hand_check(store, monkeypatch):
+    typed = Reading(_at(60), "manual-meat-1", ProbeRole.MEAT, 110.0, "manual")
+    real = awards.debrief.debrief
+    monkeypatch.setattr(awards.debrief, "debrief", lambda st, cid: {**real(st, cid), "temps": {**real(st, cid)["temps"], "reached_safe": True}})
+    cid = save_cook(store, profile="roast-chicken", cut="chicken", pull_m=120, rest_m=30, dropped=("tp08s-2",),
+                    probes=(("tp08s-1", 160.0, 168.0), ("tp08s-2", 120.0, 127.0)), extra_readings=[typed])
+    assert _f(store, cid)["rest_safe_all"] is False
+
+
+def test_a_cook_whose_only_probes_are_hand_checks_with_no_rest_reading_has_nothing_confirming_it(store):
+    typed = Reading(_at(100), "manual-meat-1", ProbeRole.MEAT, 150.0, "manual")
+    cid = save_cook(store, profile="roast-chicken", cut="chicken", pull_m=120, rest_m=30, probes=(), extra_readings=[typed])
+    f = _f(store, cid)
+    assert f["rest_safe_all"] is False and not f["counted"]
+
+
+def test_the_debriefs_own_safe_check_must_pass_too(store, monkeypatch):
+    """Every probe reads above the safe temperature, but the debrief says it is in doubt (a probe that jumped and may
+    have moved): the cook earns nothing."""
+    real = awards.debrief.debrief
+
+    def doubtful(st, cid):
+        d = real(st, cid)
+        d["temps"]["reached_safe"] = None
+        d["temps"]["safe_why"] = "tp08s-1 jumped 40 F and may have moved."
+        return d
+    monkeypatch.setattr(awards.debrief, "debrief", doubtful)
+    cid = save_cook(store, profile="roast-chicken", cut="chicken", pull_m=120, rest_m=30, probes=(("tp08s-1", 160.0, 168.0),))
+    f = _f(store, cid)
+    assert f["rest_safe_all"] is True and not f["counted"]
+
+
 def test_every_probe_safe_in_the_rest_is_counted(store):
     cid = save_cook(store, profile="roast-chicken", cut="chicken", pull_m=120, rest_m=30,
                     probes=(("tp08s-1", 160.0, 168.0), ("tp08s-2", 160.0, 166.0)))
