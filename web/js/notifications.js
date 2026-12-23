@@ -65,7 +65,17 @@ function render() {
 }
 
 async function load() {
-  const r = FIXTURE ? await fetch('fixtures/notices.json') : await fetch('/api/notices', { headers: KEY ? { 'X-Roast-Key': KEY } : {} });
+  const headers = KEY ? { 'X-Roast-Key': KEY } : {};
+  if (FIXTURE) { const r = await fetch('fixtures/notices.json'); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+  // one cook: ask for that cook's own file, so an older cook is never lost behind newer alerts of other cooks
+  if (only) {
+    const r = await fetch('/api/cooks/' + encodeURIComponent(only) + '/notices', { headers });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    return { cooks: (d.notices || []).slice().reverse(), app: [], truncated: false };   // newest first, like the full list
+  }
+  // info messages are hidden by default: leave them out on the server so they cannot use up the limit
+  const r = await fetch('/api/notices' + (showInfo ? '' : '?info=0'), { headers });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
@@ -79,6 +89,7 @@ $('showInfo').addEventListener('change', e => {
   showInfo = e.target.checked;
   try { localStorage.setItem('roastNoticeInfo', showInfo ? '1' : '0'); } catch { /* not saved: fine */ }
   if (data) render();
+  if (!only && !FIXTURE) refresh();                         // the list was cut without (or with) info messages: ask again
 });
 refresh();
 if (!FIXTURE) setInterval(() => { if (!document.hidden) refresh(); }, 15000);

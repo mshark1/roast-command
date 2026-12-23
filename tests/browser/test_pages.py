@@ -1919,3 +1919,25 @@ def test_in_sight_still_fails_for_an_alarm_that_stays_covered(browser):
     assert not _in_sight(page, "#a", wait_ms=400)
     assert _in_sight(page, "#b", wait_ms=400)
     page.close()
+
+
+def test_one_cooks_alerts_come_from_that_cooks_own_list_and_hidden_info_is_not_asked_for(browser, site):
+    """#213 review: ?cook= must not filter the newest 300 of all cooks, and hidden info messages must not use up the limit."""
+    asked = []
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    body = {"cook_id": "old", "notices": [{"id": "old/n1", "level": "warn", "text": "Probe dropped out", "t": "2026-01-02T18:00:00+00:00",
+                                           "cook_id": "old", "cook_name": "Old roast"}]}
+    page.route("**/api/**", lambda r: (asked.append(r.request.url), r.fulfill(json=body if "/notices" in r.request.url and "cooks/old" in r.request.url
+                                                                              else {"cooks": [], "app": [], "truncated": False}))[1])
+    page.goto(f"{site}/notifications.html?cook=old")
+    page.wait_for_selector("#cookList .alerts li")
+    assert "Probe dropped out" in page.inner_text("#cookList")
+    assert any("/api/cooks/old/notices" in u for u in asked) and not any(u.endswith("/api/notices") or "/api/notices?" in u for u in asked)
+    page.close()
+    asked.clear()
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/api/**", lambda r: (asked.append(r.request.url), r.fulfill(json={"cooks": [], "app": [], "truncated": False}))[1])
+    page.goto(f"{site}/notifications.html")
+    page.wait_for_selector("#cookList .empty-note")
+    assert any("/api/notices?info=0" in u for u in asked)
+    page.close()

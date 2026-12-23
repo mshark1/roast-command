@@ -12,9 +12,9 @@ from .. import notices
 
 def add_notices_routes(app: FastAPI, hub: Any, reply: Callable[..., Any]) -> None:
     @app.get("/api/notices")
-    async def get_notices(limit: int = Query(300, ge=1, le=1000)):
+    async def get_notices(limit: int = Query(300, ge=1, le=1000), info: bool = True):
         try:
-            return reply(await asyncio.to_thread(notices.read_all, hub.store, limit))
+            return reply(await asyncio.to_thread(notices.read_all, hub.store, limit, info))
         except OSError as e:
             return reply({"ok": False, "message": f"the cooks folder could not be read: {e.strerror}"}, 500)
 

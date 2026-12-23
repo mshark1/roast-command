@@ -364,11 +364,16 @@ stopped, a question about a probe id) go to `app-notices.jsonl` in the cooks fol
 notice as it was sent; nothing is added to `models.py`.
 
 Only that a notice **happened** is kept. Silencing or dismissing one happens in the browser and is not recorded.
-Nothing is deleted: the files stay with the cook. A file stops growing at 1 MB, and a write that fails is logged
-once and dropped, never raised into the cook. A damaged line is skipped when reading. Cooks from before this have
+Nothing is deleted: the files stay with the cook. The server hands each notice to one background writer with a
+bounded queue, so a slow disk never delays the alarm that is being sent; a write that fails is logged once and
+dropped, never raised into the cook. A cook's own file is kept whole (a 20 MB ceiling stops a runaway, and logs it).
+The app file drops its oldest alerts past 1 MB, and logs that. A damaged line, one that is not UTF-8, or one whose
+`t` is not text is skipped when reading, and a write cut short is closed off before the next line. Cooks from before this have
 no file and no alerts. Reading needs no key.
 
-* `GET /api/notices?limit=300` (1 to 1000) returns `{cooks: [...], app: [...], truncated}`, each newest first and
+* `GET /api/notices?limit=300&info=1` (limit 1 to 1000; `info=0` leaves info messages out before the cut) returns `{cooks: [...], app: [...], truncated}`, each newest first and
   cut to `limit`. `cooks` are the notices that name a cook, `app` the rest.
 * `GET /api/cooks/{cook_id}/notices` returns `{cook_id, notices: [...]}`, oldest first. An unknown id is a 404.
 * The same notices are `alerts` in the cook's debrief (Past cooks, above).
+* The Notifications page asks for `?cook=<id>` through the cook's own endpoint, not the list above, so an older cook is never lost behind newer alerts.
+* Not carried yet: exporting a cook leaves its `notices.jsonl` out, and an imported cook has no alerts.

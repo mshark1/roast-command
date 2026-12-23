@@ -69,11 +69,54 @@ def test_a_damaged_line_is_skipped_and_the_rest_is_read(store, cid):
     assert [n["text"] for n in notices.read_cook(store.path(cid))] == ["Pull in 15 minutes", "after"]
 
 
-def test_a_file_past_the_cap_stops_growing(store, cid, monkeypatch):
+def test_the_app_file_past_its_cap_drops_its_oldest_alerts_and_says_so(store, monkeypatch, caplog):
+    monkeypatch.setattr(notices, "MAX_BYTES", 1500)
+    for i in range(40):
+        notices.record(store, note(i, text=f"question {i}"))
+    texts = [n["text"] for n in notices._read(store.root / notices.APP_FILE)]
+    assert texts[-1] == "question 39" and "question 0" not in texts      # the newest stay, the oldest went
+    assert (store.root / notices.APP_FILE).stat().st_size < 1500 + 400
+    assert "dropped its" in caplog.text
+
+
+def test_a_cooks_own_file_is_kept_whole_past_the_app_cap(store, cid, monkeypatch):
     monkeypatch.setattr(notices, "MAX_BYTES", 300)
+    for i in range(10):
+        assert notices.record(store, note(i, text=f"alert {i}", cook=cid))
+    assert len(notices.read_cook(store.path(cid))) == 10
+
+
+def test_a_cooks_file_past_the_ceiling_refuses_and_logs(store, cid, monkeypatch, caplog):
+    monkeypatch.setattr(notices, "COOK_MAX_BYTES", 300)
     results = [notices.record(store, note(i, cook=cid)) for i in range(10)]
-    assert results[0] is True and results[-1] is False
-    assert (store.path(cid) / notices.NOTICES_FILE).stat().st_size < 300 + 400
+    assert results[0] is True and results[-1] is False and "not kept" in caplog.text
+
+
+def test_a_half_written_line_does_not_swallow_the_next_alert(store, cid):
+    notices.record(store, note(1, cook=cid))
+    with open(store.path(cid) / notices.NOTICES_FILE, "ab") as fh:
+        fh.write(b'{"level": "warn", "te')                    # power cut mid-write: no newline
+    notices.record(store, note(2, text="after", cook=cid))
+    assert [n["text"] for n in notices.read_cook(store.path(cid))] == ["Pull in 15 minutes", "after"]
+
+
+def test_a_line_that_is_not_utf8_or_has_a_numeric_time_is_skipped_everywhere(store, cid):
+    notices.record(store, note(1, cook=cid))
+    with open(store.path(cid) / notices.NOTICES_FILE, "ab") as fh:
+        fh.write(b'{"level": "warn", "text": "\xff\xfe"}\n')
+        fh.write(json.dumps({"level": "warn", "text": "number time", "t": 12345}).encode() + b"\n")
+    notices.record(store, note(2, text="after", cook=cid))
+    assert [n["text"] for n in notices.read_cook(store.path(cid))] == ["Pull in 15 minutes", "after"]
+    assert len(notices.read_all(store)["cooks"]) == 2          # the sort does not trip on either
+    assert len(debrief.debrief(store, cid)["alerts"]) == 2
+
+
+def test_hidden_info_messages_do_not_use_up_the_limit(store, cid):
+    notices.record(store, note(1, "warn", "the one that matters", cook=cid, t=T))
+    for i in range(5):
+        notices.record(store, note(10 + i, "info", f"chatter {i}", cook=cid, t=T.replace(hour=18, minute=i)))
+    assert [n["text"] for n in notices.read_all(store, limit=1)["cooks"]] == ["chatter 4"]
+    assert [n["text"] for n in notices.read_all(store, limit=1, info=False)["cooks"]] == ["the one that matters"]
 
 
 def test_a_write_that_fails_never_raises(store, cid, monkeypatch):
@@ -128,5 +171,35 @@ def test_the_server_keeps_each_notice_when_it_sends_it(api):
         hub._notices.append(note(1, "alarm", "PULL NOW", cook=cid))
         hub._notices.append(note(2, "warn", "radio quiet"))
     hub._tick()
+    assert hub._notice_writer.flush()
     assert [n["text"] for n in notices.read_cook(hub.store.path(cid))] == ["PULL NOW"]
     assert [n["text"] for n in notices.read_all(hub.store)["app"]] == ["radio quiet"]
+
+
+def test_a_slow_disk_does_not_delay_the_alarm_going_out(api, monkeypatch):
+    import threading
+    import time
+    c, hub = api
+    gate = threading.Event()
+    monkeypatch.setattr(notices, "record", lambda store, n: gate.wait(5))     # a write that takes seconds
+    sent = []
+    hub.broadcast = lambda msgs, everyone=False: sent.append(msgs)
+    with hub._mx:
+        hub._notices.append(note(1, "alarm", "PULL NOW"))
+    t0 = time.monotonic()
+    hub._tick()
+    took = time.monotonic() - t0
+    gate.set()
+    assert sent and took < 0.5, took                                          # the alarm was sent without waiting for the disk
+    assert hub._notice_writer.flush()
+
+
+def test_a_full_queue_drops_new_alerts_instead_of_waiting(store, monkeypatch, caplog):
+    import threading
+    gate = threading.Event()
+    monkeypatch.setattr(notices, "record", lambda s, n: gate.wait(5))
+    w = notices.NoticeWriter(store, maxsize=2)
+    results = [w.submit(note(i)) for i in range(8)]
+    gate.set()
+    assert False in results and "not being saved fast enough" in caplog.text
+    assert w.flush()

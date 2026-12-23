@@ -67,7 +67,8 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   A jump that stays is kept, but `spikes.moved_probes` marks a meat probe that rose faster than meat heats: it does
   not count as having reached the safe temperature until a hand check (`CookEngine.probe_moves`, also in the debrief).
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
-  `events.jsonl`, `predictions.jsonl`, and `notes.txt` once someone writes a note. Every cook gets logged so it can be replayed in the backtester.
+  `events.jsonl`, `predictions.jsonl`, `notices.jsonl` (the alerts raised during the cook, from #203), and `notes.txt` once someone writes a note. Every cook gets logged so it can be replayed in the backtester.
+  Alerts that belong to no cook are in `app-notices.jsonl` in the cooks folder itself. (Export and import do not carry `notices.jsonl` yet: see the issue linked in `docs/VIEW_STATE.md`, "Alerts".)
   The raw rtl_433 log is shared by all cooks in `data/radio/rtl433_raw-YYYY-MM-DD.jsonl`; `archive.export_cook(raw=True)`
   cuts it to the cook's time span. Cooks from before have `rtl433_raw.jsonl` in their own folder instead.
   A cook imported from another machine also has `imported.json` (`archive.is_imported`); anything that picks

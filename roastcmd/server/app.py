@@ -180,6 +180,7 @@ class Hub:
         self.driver = None  # demo / replay driver (has .stop())
         self._mx = threading.RLock()
         self._notices: list[dict] = []
+        self._notice_writer = notices_mod.NoticeWriter(store)   # saves alerts off the server loop
         self._roster_changed = True  # cooks added or closed: settle the sockets in the push loop
         self._empty_state = 0.0
         self.clients: dict[Any, Client] = {}
@@ -738,7 +739,7 @@ class Hub:
         for n in notices:
             m = dumps(n)
             self.broadcast({False: m, True: m}, everyone=True)
-            notices_mod.record(self.store, n)   # kept for the debrief and the Notifications page; never raises
+            self._notice_writer.submit(n)   # kept for the debrief and the Notifications page, off this loop: a slow disk must not delay an alarm
         if roster:
             self._settle_roster()
         if not slots and time.monotonic() - self._empty_state >= STATE_HEARTBEAT_S:
@@ -884,6 +885,8 @@ class Hub:
         return cid, notes
 
     def shutdown(self) -> None:
+        self._notice_writer.flush(3.0)
+        self._notice_writer.stop()
         if self.driver is not None:
             self.driver.stop()
         if self.radio is not None:
