@@ -19,7 +19,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from .alerts import Kitchen, PullAlarm, moved_alerts, pull_alerts, step_alerts
+from .alerts import Kitchen, PullAlarm, active_alarm, moved_alerts, pull_alerts, step_alerts
 from .engine import STALE_AFTER, CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
@@ -304,6 +304,7 @@ class CookSession:
                 except OSError:
                     pass
             self._add_history(vars(p))
+            ringing = active_alarm(self.pull_alarms)
             pull_due = pull_alerts(p, self.eng.phase_at(now), self.alerts_fired, self.pull_alarms, self.eng.plan.pull_temp_f)
             due = []
             if self.eng.phase_at(now) in (Phase.LOW_ROAST, Phase.REST):
@@ -312,7 +313,10 @@ class CookSession:
                 ready = oven_ready_notice(*oven_check(self.eng.plan, self.eng.readings, now), self.alerts_fired)
                 if ready:
                     due.append(("warn", ready))
+            over = ringing if active_alarm(self.pull_alarms) != ringing else None
         self.changed("prediction")
+        if over is not None:   # answered, or replaced by another: the pages take it down
+            self.emit({"type": "alarm_over", "pull_alarm": over})
         for level, text, alarm in pull_due:
             self.notice(text, level, **({"pull_alarm": alarm} if alarm else {}))
         for level, text in due:

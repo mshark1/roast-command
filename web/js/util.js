@@ -66,10 +66,12 @@ export function noteLevel(n) {
 
 // The pull is due and the roast is still in (VIEW_STATE pull_due), or null.
 export const pullDue = P => (P && P.fitted_params && P.fitted_params.pull_due) || null;
-// The status in words when the roast is well past its pull: how far, not how many minutes behind dinner. Else ''.
-export function pastPull(P) {
-  const d = pullDue(P);
-  return d && P.status === 'behind' && P.minutes_vs_target == null ? `Past the pull by ${d.estimated ? 'about ' : ''}${Math.round(d.past_f)}°F` : '';
+// The status in words when the roast is well past its pull: how far, not how many minutes behind dinner. A probe that may
+// have moved is no proof of that, so then it goes by the model, or says to check the probe. Else ''.
+export function pastPull(status, d) {
+  if (!d) return '';
+  if (status === 'behind' && d.past_f >= 5) return `Past the pull by ${d.estimated || d.doubt ? 'about ' : ''}${Math.round(d.past_f)}°F`;
+  return d.doubt ? 'Check the probe' : '';
 }
 
 // Warn notes to show, at most `max`. "NOT SAFE" notes come first and are never dropped by the cap.

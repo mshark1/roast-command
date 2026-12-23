@@ -385,7 +385,7 @@ class CookEngine:
         newest = max(latest.values(), key=lambda r: r.t, default=None)
         fresh = any(now - r.t <= _max_age(r) for r in latest.values())
         latest, silent = self._split_silent(latest)
-        pull_now = False
+        pull_now = in_doubt = False
         serve = planner.serve_target_f(plan, self.roast.cut)
         coolest = min(latest.values(), key=lambda r: r.temp_f, default=None)
         if serve is not None:
@@ -396,6 +396,7 @@ class CookEngine:
                 p10 = p50 = p90 = 0.0
                 # the alarm still sounds for a probe that may have moved: a missed real one is bad too
                 move = self.probe_moves(now)[1].get(coolest.probe_id)
+                in_doubt = move is not None
                 doubt = "" if move is None else (
                     f", but it jumped {move.to_f - move.from_f:.0f} F at {move.t:%H:%M} and may have moved. "
                     "Check the middle with another thermometer before you pull")
@@ -443,14 +444,18 @@ class CookEngine:
             read = coolest if pull_now else newest
             # an old reading, typed in or from a probe that died: the meat has gone on heating since
             guess = not pull_now or now - read.t > STALE_AFTER
-            meat_f = est_f if not pull_now else max(est_f, read.temp_f) if guess else read.temp_f
+            # a probe that may have moved says nothing certain about the meat: only the model does (#194)
+            meat_f = est_f if not pull_now or in_doubt else max(est_f, read.temp_f) if guess else read.temp_f
             past_f = meat_f - plan.pull_temp_f
-            pull_due = {"reading": pull_now, "estimated": guess, "past_f": round(past_f, 1), "estimate_f": round(est_f, 1),
+            pull_due = {"reading": pull_now, "estimated": guess, "doubt": in_doubt, "past_f": round(past_f, 1), "estimate_f": round(est_f, 1),
                         "read_f": None if read is None else round(read.temp_f, 1),
                         "read_min": None if read is None else round((now - read.t).total_seconds() / 60.0, 1),
+                        "read_at": None if read is None else read.t.isoformat(),
                         "since": since.isoformat() if check_now else None}
             if past_f >= WELL_PAST_F:   # late for the roast, whatever dinner says; and not by any number of dinner minutes
                 status, mvt = Status.BEHIND, None
+            elif in_doubt:   # neither "past it" nor "on track": it is not known until the probe is checked
+                status, mvt = Status.INSUFFICIENT_DATA, None
 
         # recommendation
         current_sp = fc.sched.setpoint_at(now)
@@ -549,6 +554,7 @@ class CookEngine:
                             if latest and not never[0] and fixed is None else None),
             "target_pull_time": tgt.isoformat() if tgt else None,
             "pull_due": pull_due,
+            "coolest_f": None if coolest is None else round(coolest.temp_f, 1),
             "geometry": self.geom.describe(),
         }
         return Prediction(computed_at=now, status=status, pull_time=pull, pull_time_lo=lo, pull_time_hi=hi,

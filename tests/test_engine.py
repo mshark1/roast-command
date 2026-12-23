@@ -297,6 +297,16 @@ def test_the_status_follows_the_estimate_when_the_probe_dies_at_the_pull():
     assert p.status == Status.BEHIND and p.notes[0].startswith("PULL NOW")
 
 
+@pytest.mark.parametrize("dinner_h", [None, 5, 9])
+def test_a_probe_that_may_have_moved_is_not_called_past_the_pull(dinner_h):
+    eng = _engine()
+    eng.plan.dinner_time = dinner_h and T0 + timedelta(hours=dinner_h)
+    _readings(eng, "m1", [(m, 40 + 40 * m / 120) for m in range(0, 121, 5)] + [(121, 150)])
+    p, due = _due(eng, 121)
+    assert p.notes[0].startswith("PULL NOW") and due["doubt"] and due["read_f"] == 150 and due["past_f"] < 0
+    assert p.status == Status.INSUFFICIENT_DATA and p.minutes_vs_target is None
+
+
 @pytest.mark.parametrize("due", [False, True])
 def test_dont_pull_early_is_not_said_once_the_pull_is_due(due):
     plan = CookPlan(sear_min=0, sear_preheat_min=0, dinner_time=T0)

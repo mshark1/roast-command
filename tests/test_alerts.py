@@ -72,6 +72,13 @@ def test_no_forecast_no_warning():
     assert run([None]) == [[]]
 
 
+def below(m, read):
+    """A prediction at minute m with a fresh reading below the pull."""
+    p = pred(20, at=at(m))
+    p.fitted_params["coolest_f"] = read
+    return p
+
+
 def due(m, read=None, est=None, read_min=0.0, pull=160.0, doubt=False):
     """A prediction at minute m: "PULL NOW" from a reading, or with only an estimate "CHECK NOW"."""
     reading = read is not None and read >= pull
@@ -80,7 +87,9 @@ def due(m, read=None, est=None, read_min=0.0, pull=160.0, doubt=False):
              + (", but it jumped 40 F at 15:00 and may have moved. Check it." if doubt else ".")] if reading else ["CHECK NOW: x."]
     p = pred(0, notes, at(m))
     est = read if est is None else est
-    p.fitted_params["pull_due"] = {"reading": reading, "estimated": guess, "past_f": (est if guess else read) - pull,
+    p.fitted_params["coolest_f"] = read
+    p.fitted_params["pull_due"] = {"reading": reading, "doubt": doubt,
+                                   "read_at": None if read is None else at(m - read_min).isoformat(), "estimated": guess, "past_f": (est if guess else read) - pull,
                                    "estimate_f": est, "read_f": read, "read_min": None if read is None else read_min, "since": None}
     return p
 
@@ -115,6 +124,59 @@ def test_a_silenced_pull_alarm_stays_silent_through_a_wobble_but_not_for_a_new_t
     go.alarms["pull-now"].silenced = True
     go(pred(20, at=at(35)))                           # well below the pull for a while, then really there
     assert len(go(due(50, 170, pull=170), pull=170)) == 1
+
+
+@pytest.mark.scenario(177)
+@pytest.mark.parametrize("back", [2, 6, 12])
+@pytest.mark.parametrize("silenced_at", [1, 30])
+def test_a_silenced_check_asks_again_when_the_probe_comes_back_and_dies_again(back, silenced_at):
+    """The silence is for the readings that were missing then, not for the rest of the roast."""
+    go, got = Pull(), []
+    for m in range(0, 120):
+        start = silenced_at + 2
+        if start <= m < start + back:
+            got += [(m, x) for x in go(below(m, 113), pull=118)]
+            continue
+        last = -5 if m < start else start + back - 1
+        # the engine calls a probe silent after 3 min
+        p = below(m, 113) if last >= 0 and m - last <= 3 else due(m, 113, est=119 + m / 5, read_min=m - last, pull=118)
+        got += [(m, x) for x in go(p, pull=118)]
+        if m == silenced_at:
+            go.alarms["check"].silenced = True
+            silenced = go.alarms["check"].id
+    after = [(m, i) for m, (_, i) in got if m > silenced_at]
+    first = max(silenced_at + 2 + back + 3, ([m for m, _ in got if m <= silenced_at][-1]) + 10)
+    assert after[0][0] == first and all(b[0] - a[0] == 10 for a, b in zip(after, after[1:])) and after[-1][0] > 105
+    assert silenced not in {i for _, i in after}   # a new id: the browsers remember the silenced one
+
+
+def test_a_silenced_check_stays_silent_while_the_estimate_wobbles_and_no_reading_comes():
+    go = Pull()
+    go(due(0, 113, est=118.1, read_min=5, pull=118), pull=118)
+    go.alarms["check"].silenced = True
+    for m in range(1, 60):
+        assert go(below(m, 113) if m % 7 == 0 else due(m, 113, est=118.1, read_min=5 + m, pull=118), pull=118) == []
+
+
+@pytest.mark.scenario(173)
+def test_a_silenced_pull_alarm_sounds_again_after_a_clearly_lower_reading():
+    """A cooler probe was silent, the cook silenced the early alarm, and that probe came back for a moment."""
+    go = Pull()
+    go(due(0, 161))
+    go.alarms["pull-now"].silenced = True
+    assert go(due(1, 162)) == [] and go(below(2, 159)) == [] and go(due(3, 161)) == []   # a wobble
+    assert go(below(4, 150)) == []
+    assert len(go(due(5, 162))) == 1
+
+
+def test_silencing_a_doubtful_alarm_does_not_silence_the_real_one():
+    go = Pull()
+    text, doubtful = go(due(0, 170, est=100, doubt=True))[0]
+    assert text.startswith("Time to pull?")
+    go.alarms["pull-doubt"].silenced = True
+    assert not any(go(due(m, 170, est=100 + m, doubt=True)) for m in range(1, 60))
+    real = {m: a[0][1] for m in range(60, 71) if (a := go(due(m, 170, est=160 + (m % 2) * -1, doubt=True)))}
+    assert list(real) == [60, 65, 70] and doubtful not in real.values()   # the estimate got there; its wobble changes nothing
 
 
 def test_a_repeated_alarm_keeps_the_doubt_about_a_probe_that_may_have_moved():

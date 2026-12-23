@@ -21,7 +21,7 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from .. import planner, profiles
-from ..alerts import Kitchen
+from ..alerts import Kitchen, active_alarm
 from ..archive import own_cooks
 from ..cli import PHASE_CMDS, parse_clock
 from ..engine import CookEngine, unsafe_pull_note
@@ -491,10 +491,14 @@ class Hub:
         with self._mx:
             if ev["type"] == "readings":
                 sl.readings.extend(ev["readings"])
+                if any(r.source == "manual" for r in ev["readings"]):
+                    sl.predict_now = True   # a typed reading may answer an alarm: don't let it sound on until the next forecast
             elif ev["type"] == "notice":
                 extra = {"pull_alarm": ev["pull_alarm"]} if "pull_alarm" in ev else {}
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
                                       "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name, **extra})
+            elif ev["type"] == "alarm_over":
+                self._notices.append({"type": "alarm_over", "pull_alarm": ev["pull_alarm"], "cook_id": sl.cid})
             else:
                 sl.dirty = True
                 if ev.get("reason") in ("event", "plan", "undo"):
@@ -533,7 +537,8 @@ class Hub:
         base = {"now": self.now(), "speed": self.speed, "mode": self.mode, "can_control": False,
                 "cook_id": None, "cook_name": None, "phase": Phase.SETUP.value, "oven_setpoint_f": None,
                 "roast": None, "plan": None, "profile": None, "events": [], "prediction": None,
-                "prediction_history": [], "probes": [], "schedule": [], "radio": radio, "peak_temp_f": None}
+                "prediction_history": [], "probes": [], "schedule": [], "radio": radio, "peak_temp_f": None,
+                "pull_alarm": None}
         if include_readings:
             base["readings"] = []
         return base
@@ -564,7 +569,8 @@ class Hub:
                 prediction=pred.to_dict() if pred else None,
                 prediction_history=list(s.prediction_history),
                 probes=s.probes(now), schedule=schedule_for(eng, pred),
-                peak_temp_f=(pred.fitted_params.get("peak_temp_f") if pred else None))
+                peak_temp_f=(pred.fitted_params.get("peak_temp_f") if pred else None),
+                pull_alarm=active_alarm(s.pull_alarms))
             if include_readings:
                 base["readings"] = [reading_to_dict(r) for r in eng.readings]
         return jsonable(base)
@@ -616,6 +622,7 @@ class Hub:
                 "oven_setpoint_f": self._setpoint(eng, now, phase), "pull_temp_f": eng.plan.pull_temp_f,
                 "status": pred.status if pred else None,
                 "pull_time": pred.pull_time if pred else None,
+                "pull_due": pred.fitted_params.get("pull_due") if pred and phase == Phase.LOW_ROAST else None,
                 "dinner_ready_time": pred.dinner_ready_time if pred else None,
                 "probe_ids": list(s.radio_expected)})
 
@@ -634,7 +641,7 @@ class Hub:
             cooks.append(sl.headline or {  # busy since it started: nothing measured to show yet
                 "cook_id": sl.cid, "name": sl.name, "phase": None, "profile": None, "meat_f": None,
                 "oven_f": None, "oven_setpoint_f": None, "pull_temp_f": None, "status": None,
-                "pull_time": None, "dinner_ready_time": None, "probe_ids": []})
+                "pull_time": None, "pull_due": None, "dinner_ready_time": None, "probe_ids": []})
         active = {sl.cid for sl in slots}
         probes = []
         if self.radio is not None:

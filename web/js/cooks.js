@@ -3,7 +3,7 @@
 // are told to pick a cook (409, or the socket's `cooks` message) come here. Polls; no WebSocket.
 import { KEY, FIXTURE, getOverview } from './state.js';
 import { resumeCook, closeCook, assignProbe, relinkQuestions, relinkButtons, bindRelinkButtons } from './commands.js';
-import { T, $, esc, ampm, f0, f1, PHASE_NAME, withKey, cookLabel } from './util.js';
+import { T, $, esc, ampm, f0, f1, PHASE_NAME, withKey, cookLabel, pastPull } from './util.js';
 
 const POLL_MS = 5000;
 let ov = null, lastOk = 0, lost = false, confirming = '', busy = false;
@@ -60,6 +60,7 @@ function renderCards(can) {
   const labels = Object.fromEntries((ov.probes || []).map(p => [p.probe_id, p.label || p.probe_id]));
   setHtml($('cards'), cooks.map(c => {
     const st = STATUS[c.status] || null;
+    const due = c.pull_due;
     const phase = c.phase ? PHASE_NAME[c.phase] || c.phase : 'Starting';
     const label = cookLabel(c.cook_id);
     const probes = (c.probe_ids || []).map(id => esc(labels[id] || id)).join(', ');
@@ -74,10 +75,10 @@ function renderCards(can) {
       <div class="stats">
         ${stat('Coolest meat', f1(c.meat_f) + '°F', c.pull_temp_f != null ? 'pull at ' + f0(c.pull_temp_f) + '°F' : '')}
         ${stat('Oven air', f0(c.oven_f) + '°F', c.oven_setpoint_f != null ? 'set ' + f0(c.oven_setpoint_f) + '°F' : 'oven off')}
-        ${stat('Pull', ampm(T(c.pull_time)), '')}
+        ${due ? stat('Pull', due.doubt ? 'Check the probe' : 'Due now', due.since ? 'since about ' + ampm(T(due.since)) : '') : stat('Pull', ampm(T(c.pull_time)), '')}
         ${stat('Dinner ready', ampm(T(c.dinner_ready_time)), '')}
       </div>
-      <div class="status ${st ? st[1] : ''}">${st ? st[0] : 'No forecast yet'}</div>
+      <div class="status ${st ? st[1] : ''}">${pastPull(c.status, due) || (st ? st[0] : 'No forecast yet')}</div>
       <div class="pl">${probes ? 'Probes: ' + probes : 'No radio probes'}</div>
       ${actions}
     </article>`;

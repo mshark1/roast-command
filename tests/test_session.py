@@ -181,6 +181,27 @@ def test_pull_alerts_reach_listeners_once(cook):
     assert len([e for e in got if e["level"] == "alarm"]) == 2
 
 
+def test_an_answered_check_is_reported_as_over(cook):
+    from roastcmd.models import PhaseEvent
+    store, cid, clock = cook
+    eng = CookEngine(ROAST, plan_for(None))
+    s = CookSession(store, cid, eng, clock=clock)
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    got = []
+    s.listeners.append(lambda ev: got.append(ev) if ev["type"] in ("notice", "alarm_over") else None)
+    clock.t = at(600)
+    s.predict()
+    check = got[-1]["pull_alarm"]
+    assert "probably at about" in got[-1]["text"]
+    s.add_reading("m", 150.0, at(601))
+    s.predict(at(601))      # the reading is at the pull: the request is over before the real alarm sounds
+    assert got[1] == {"type": "alarm_over", "pull_alarm": check}
+    assert got[2]["text"].startswith("Pull the roast now.") and got[2]["pull_alarm"] != check
+    s.add_event(Phase.REST, at(602))
+    s.predict(at(602))
+    assert {"type": "alarm_over", "pull_alarm": got[2]["pull_alarm"]} in got
+
+
 @pytest.mark.scenario(177)
 def test_a_probe_that_goes_quiet_is_warned_about_once(cook):
     """#177: the probe dies before the roast is done; the cook is told it has gone quiet, once, and the others are not."""

@@ -262,6 +262,9 @@ def test_silencing_a_pull_alarm_stops_it_for_that_cook(live):
     assert n["cook_id"] == b and n["level"] == "alarm"
     assert cmd(c, b, "silence", {"pull_alarm": n["pull_alarm"]}).json() == {"ok": True, "message": "alarm silenced"}
     assert hub.find(b).pull_alarms["pull-now"].silenced
+    assert hub.state(cook_id=b)["pull_alarm"] == n["pull_alarm"] and hub.state(cook_id=a)["pull_alarm"] is None
+    cooks = {x["cook_id"]: x for x in c.get("/api/overview").json()["cooks"]}
+    assert cooks[b]["pull_due"]["reading"] is True and cooks[a]["pull_due"] is None
     assert not cmd(c, b, "silence").json()["ok"]   # which one?
 
 

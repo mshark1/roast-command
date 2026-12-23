@@ -168,7 +168,10 @@ def format_prediction(p: Prediction, eng: CookEngine, now: datetime) -> str:
         vs = f"  ({'+' if p.minutes_vs_target >= 0 else ''}{p.minutes_vs_target:.0f} min vs target incl. {plan.buffer_min:.0f} min buffer)"
     due = p.fitted_params.get("pull_due")
     if due and due["past_f"] >= WELL_PAST_F:
-        st = f"PAST THE PULL by {'about ' if due['estimated'] else ''}{due['past_f']:.0f} F{' (estimate)' if due['estimated'] else ''}"
+        guess = due["estimated"] or due["doubt"]
+        st = f"PAST THE PULL by {'about ' if guess else ''}{due['past_f']:.0f} F{' (estimate)' if guess else ''}"
+    elif due and due["doubt"]:
+        st = "CHECK THE PROBE (it may have moved)"
     L.append(f" Status: {st}{vs}")
     if p.recommendation:
         r = p.recommendation

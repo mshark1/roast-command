@@ -88,6 +88,7 @@ closed. A page that gets either should let the person pick a cook (the overview)
       "oven_setpoint_f": 250, "pull_temp_f": 118,
       "status": "on_track",           // prediction.status, or null before the first prediction
       "pull_time": "...", "dinner_ready_time": "...",   // from the prediction, or null
+      "pull_due": null,               // prediction.fitted_params.pull_due in the low roast: show that the pull is due, not a time
       "probe_ids": ["tp08s-1", "tp08s-2", "tp07s-1"] }   // radio probes this cook holds
   ],
   "resumable": ["20261223-1700-loin"] // unfinished cooks from the last 24 h that are not active
@@ -123,6 +124,16 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     reading (radio over 3 min old, typed in over 10 min for the first request). That goes on until the
     roast is marked pulled, the reason goes away, or the alarm is silenced (the `silence` command). The newest one
     replaces the older ones of its cook, whose readings are out of date.
+    A silence covers only the alarm that was silenced, never the rest of the cook:
+    a request to check stays silenced until there is a newer meat reading. If the readings then stop
+    again, it asks again, at least 10 min after it last sounded. A pull alarm stays silenced until the coolest
+    reading has been more than 2 F below the pull, or below it at all for 5 min. Either ends when the pull temperature is
+    changed by 2 F or more. An alarm from a probe that may have moved is a separate one: silencing it does
+    not silence the alarm that comes when the model's estimate also reaches the pull. After a silence ends, the next
+    alarm has a new `pull_alarm`. A server restart forgets silences.
+  * `{"type": "alarm_over", "pull_alarm": str, "cook_id": str}`, to every socket: that pull alarm no longer holds
+    (a reading answered it, the roast was marked pulled, or another alarm took its place). Pages take down its notices and
+    banner and stop its sound, and leave every other alarm alone. State has the one that still holds in `pull_alarm`.
     After a battery change the radio never switches a probe to a new transmitter on its own: it
     asks with an `alarm` notice that also has `"relink": {"model": str, "old_id": str, "new_id": str}`.
     Pages with the control key show **Accept** / **Not mine** on it, which call
@@ -195,6 +206,7 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
                                      // it prints. The pages then call a probe that was still heard at that time "radio
                                      // silent", not "lost". A radio that printed nothing this run is never silent: rtl_433 prints
                                      // nothing when no probe is on.
+  "pull_alarm": null,                // id of the pull alarm whose reason still holds, silenced or not; see "Transport"
   "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, for chicken,
                                      // and for pork until it has risen in the rest (see below)
 }
@@ -228,11 +240,13 @@ Notes for page builders:
   meat reading, the same limit as `probes[].stale`, or within 10 minutes
   for a typed-in reading. A note (a warning, with "colder" in it) names a probe left out.
 * `prediction.fitted_params.pull_due` is null until the pull is due in the low roast, then
-  `{"reading": bool, "estimated": bool, "past_f": n, "estimate_f": n, "read_f": n|null, "read_min": n|null, "since": iso|null}`.
+  `{"reading": bool, "estimated": bool, "doubt": bool, "past_f": n, "estimate_f": n, "read_f": n|null, "read_min": n|null,
+  "read_at": iso|null, "since": iso|null}`.
   `reading`: a meat reading says so ("PULL NOW"); false: only the model does ("CHECK NOW"), and `since` is
   when the model passed the pull temperature. `past_f` is how far past it the meat is, by the model's
   estimate when `estimated` is true (the last reading, `read_f`, is `read_min` minutes old). Never show an estimate as a
-  reading. `pull_time` is then `computed_at`, so it moves with the clock: show that the pull is due, not a countdown.
+  reading. `doubt`: the reading is from a probe that may have moved. `past_f` then goes by the model only and can be
+  negative, and must not be shown as a fact. `pull_time` is then `computed_at`, so it moves with the clock: show that the pull is due, not a countdown.
 * A meat probe that rises faster than meat heats may have moved (`spikes.moved_probes`, #194). A `warn` notice
   says so once. "PULL NOW" still appears, with what to check. After the pull the note stays "NOT SAFE YET"
   until a typed-in reading from another thermometer: if it agrees with the probe (within 2 F), the probe counts
@@ -258,6 +272,7 @@ Notes for page builders:
   `recommendation` (never to lower the oven). It goes back to `insufficient_data` once `pull_time_lo` no longer
   misses the target, for example after the oven is raised. Once the roast is 5 F or more past its pull temperature
   (`pull_due.past_f`) and still in, it is `behind` with `minutes_vs_target` null, whatever the dinner time (#196).
+  If only a probe that may have moved says that the pull is due, it is `insufficient_data`: pages say "Check the probe".
 * In the `setup` phase the last note compares the oven probe with the start the plan assumes (`oven.oven_check`). It
   is a warning when a cold-start oven is already hot, or a preheated one is holding away from its set point (and has
   stopped climbing or cooling). A preheated oven whose air has held near the set point for 5 min gets a note that the

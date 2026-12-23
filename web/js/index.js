@@ -115,7 +115,7 @@ function renderHero(d) {
   } else { $('bandW').textContent = phase === 'low_roast' || phase === 'setup' ? '--' : 'pulled ' + ampm(d.pt.actual.rest); $('bandbar').innerHTML = ''; $('bandlab').innerHTML = ''; }
   const s = ST[P.status] || ST.insufficient_data;
   const m = P.minutes_vs_target == null ? null : Math.round(Math.abs(P.minutes_vs_target));
-  const word = pastPull(P) || s[0] + (m != null && P.status !== 'on_track' && P.status !== 'insufficient_data' ? ' ' + m + ' min' : '');
+  const word = pastPull(P.status, pullDue(P)) || s[0] + (m != null && P.status !== 'on_track' && P.status !== 'insufficient_data' ? ' ' + m + ' min' : '');
   const el = $('status'); el.style.background = s[2]; el.style.borderColor = s[3];
   el.classList.toggle('dim', !d.st.prediction);
   el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${s[4]}</svg><div><b style="color:${s[1]}">${word}</b><span>Dinner ready ${ampm(readyTime(d.st))} · target ${dinner != null ? ampm(dinner) : 'not set'}</span></div>`;
