@@ -195,3 +195,89 @@ def test_a_probe_that_goes_quiet_is_warned_about_once(cook):
     quiet = [e for e in got if e["text"].startswith("nothing from")]
     assert len(quiet) == 1 and "tp08s-1" in quiet[0]["text"] and quiet[0]["level"] == "warn"
     assert not any("tp08s-2" in e["text"] for e in got)
+
+
+def _seared(cook):
+    """A cook seared at minute 100 for 8 min, its app stopped at minute 100: (store, cook id, clock)."""
+    store, cid, clock = cook
+    s = CookSession(store, cid, CookEngine(ROAST, plan_for("prime-rib-preheated")), clock=clock)
+    store.save_plan(cid, s.eng.plan)
+    for m, ph in ((0, Phase.LOW_ROAST), (60, Phase.REST), (61, Phase.SEAR_PREHEAT), (100, Phase.SEAR)):
+        clock.t = at(m)
+        s.phase_change(ph, at(m))
+    return store, cid, clock, s
+
+
+def _heard(s):
+    got = []
+    s.add_listener(lambda ev: got.append(ev) if ev["type"] == "notice" else None)
+    return got
+
+
+def test_step_alerts_need_no_reading_and_no_forecast(cook):
+    _, _, clock, s = _seared(cook)
+    got = _heard(s)
+    for m in (107.9, 108, 108.1):
+        clock.t = at(m)
+        s.check_steps()
+    s.predict(at(108.2))
+    assert [(e["level"], e["t"]) for e in got] == [("alarm", at(108))] and "Sear time is up" in got[0]["text"]
+
+
+def test_resume_does_not_replay_a_step_alert(cook):
+    store, cid, clock, s = _seared(cook)
+    s.predict(at(109))                       # raised, and logged as the last sign of life
+    clock.t = at(110)
+    r = resume(store, cid, clock)
+    got = _heard(r)
+    for m in (110, 111, 130):
+        clock.t = at(m)
+        r.check_steps()
+    assert got == []
+
+
+@pytest.mark.parametrize("back,heard", [(112, 1), (100 + 24 * 60, 0)])
+def test_resume_tells_a_step_that_came_due_while_the_app_was_down(cook, back, heard):
+    store, cid, clock, _ = _seared(cook)
+    clock.t = at(back)
+    r = resume(store, cid, clock)
+    got = _heard(r)
+    r.check_steps()
+    assert got == []                         # the pages are still connecting
+    for m in (1, 2):
+        clock.t = at(back + m)
+        r.check_steps()
+    assert len(got) == heard
+
+
+def test_undo_then_a_new_sear_and_a_longer_rest_tell_again(cook):
+    _, _, clock, s = _seared(cook)
+    got = _heard(s)
+
+    def go(m):
+        clock.t = at(m)
+        s.check_steps()
+        out = [e["text"] for e in got]
+        got.clear()
+        return out
+    assert "Sear time is up" in go(108)[0]
+    s.undo()
+    assert "Roast in for the sear now" in go(109)[0]     # never told: the sear was marked before the first check
+    s.set_rest_min(60)
+    assert go(110) == [] and "Roast in" in go(120)[0]
+    s.phase_change(Phase.SEAR, at(121))
+    assert go(121) == [] and "Sear time is up" in go(129)[0] and go(130) == []
+
+
+def test_check_steps_does_not_wait_for_a_slow_forecast(cook):
+    import threading
+    _, _, clock, s = _seared(cook)
+    got = _heard(s)
+    clock.t = at(108)
+    with s.lock:
+        t = threading.Thread(target=lambda: s.check_steps(wait=False))
+        t.start()
+        t.join(5)
+        assert not t.is_alive() and got == []
+    s.check_steps(wait=False)
+    assert len(got) == 1

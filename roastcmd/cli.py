@@ -223,6 +223,7 @@ class Session:
             def watch() -> None:
                 radio.check_silence(self.core.radio_started)   # None until the cook holds probes
                 self.core.check_probes()
+                self.core.check_steps()
             probes = radio.start(self.core.ingest_reading, on_watch=watch)
         except RadioError as e:
             print(f"  ! radio: {e}")
