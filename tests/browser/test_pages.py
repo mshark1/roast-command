@@ -564,10 +564,10 @@ def test_speaker_key_says_when_only_the_alarm_sounds(browser, site):
 
 
 def test_sound_switch_agrees_with_the_key_before_the_first_tap(browser, site):
-    page = _with_settings(browser, site, "{}")
+    page = _locked(browser, site, "index.html", 1512, 860, "header.top .snd.snd-ask")
     _fake_fullscreen(page)
     assert "not enabled" in page.get_attribute("header.top .snd", "aria-label")
-    page.evaluate("document.querySelector('.cog').click()")   # a pointer press would unlock the audio first
+    page.evaluate("document.querySelector('.cog').click()")   # opened without a tap: a real one would unlock the audio
     assert not page.locator("input[aria-label='Sound on']").is_checked()
     page.close()
 
@@ -1788,6 +1788,68 @@ def test_sound_key_shows_only_while_sound_is_locked_then_goes(browser, site):
     page.close()
 
 
+# Audio that starts only when the browser says the user has tapped, on every machine: a real one may refuse to
+# start at all, and Escape is not a tap.
+_STRICT_AUDIO = """() => {
+  let tapped = false;   // what browsers count: a mouse press, the end of a touch, a key other than Escape
+  for (const type of ['mousedown', 'touchend', 'keydown']) window.addEventListener(type, e => { if (e.isTrusted && e.key !== 'Escape') tapped = true; }, true);
+  window.AudioContext = class extends EventTarget {
+    constructor() { super(); this.state = 'suspended'; window.__ctx = this; }
+    resume() { if (tapped) setTimeout(() => { this.state = 'running'; this.onstatechange?.(); }, 5); return Promise.resolve(); }
+  };
+}"""
+
+
+def _locked(browser, site, name, w, h, wait, **kw):
+    page = browser.new_page(viewport={"width": w, "height": h}, **kw)
+    page.add_init_script(f"({_STRICT_AUDIO})()")
+    page.goto(f"{site}/{name}?fixture=1")
+    page.wait_for_selector(wait)
+    return page
+
+
+@pytest.mark.parametrize("w,button", [(1280, "#ctlBtn"), (1280, "#fsBtn"), (1100, "#bigBtn")])
+def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w, button):
+    page = _locked(browser, site, "index.html", w, 720, "header.top .snd.snd-ask")
+    page.wait_for_selector(button)
+    page.evaluate("b => document.querySelector(b).addEventListener('click', () => { window.__hit = true; })", button)
+    r = page.locator(button).bounding_box()
+    page.mouse.move(r["x"] + r["width"] / 2, r["y"] + r["height"] / 2)
+    page.mouse.down()
+    page.wait_for_timeout(150)   # a real press lasts this long, and the header must not move under it
+    page.mouse.up()
+    assert page.evaluate("window.__hit === true")
+    page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
+    if button != "#fsBtn":   # full screen hides the menu, so the key stays
+        page.wait_for_selector("header.top .snd", state="detached", timeout=3000)
+    page.close()
+
+
+def test_a_touch_on_the_page_unlocks_sound(browser, site):
+    page = _locked(browser, site, "phone.html", 390, 844, ".ph .snd.snd-ask", has_touch=True)
+    page.touchscreen.tap(195, 500)
+    page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
+    page.wait_for_selector(".ph .snd", state="detached", timeout=3000)
+    page.close()
+
+
+def test_escape_first_does_not_use_up_the_unlock(browser, site):
+    page = _locked(browser, site, "index.html", 1512, 860, "header.top .snd.snd-ask")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(150)
+    assert page.locator("header.top .snd.snd-ask").count() == 1
+    page.mouse.click(700, 500)
+    page.wait_for_selector("header.top .snd", state="detached", timeout=3000)
+    page.close()
+
+
+def test_sound_switch_is_on_when_the_first_tap_opens_settings(browser, site):
+    page = _locked(browser, site, "cooks.html", 1280, 900, "nav.rail .cog")
+    page.click("nav.rail .cog")
+    page.wait_for_function("document.querySelector(\"input[aria-label='Sound on']\").checked", timeout=3000)
+    page.close()
+
+
 def test_the_phone_page_asks_for_the_tap_that_unlocks_sound(browser, site):
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.goto(f"{site}/phone.html?fixture=1")
@@ -2183,7 +2245,7 @@ def test_larger_chart_never_hides_an_alarm(browser, site, note, shown):
     _change(page, f"st.prediction.notes = [{note!r}]")
     assert note in page.locator(shown).all_inner_texts() and _in_sight(page, shown), _why_hidden(page, shown)
     # Escape closes what is on top first, and only that
-    for opener, top in (("#ctlBtn", ".drawer.open"), ("#planLine", "dialog.plan[open]"), ("header.top .cog", ".set-wrap:not([hidden])")):
+    for opener, top in (("#ctlBtn", ".drawer.open"), ("#planLine", "dialog.plan[open]"), ("nav.rail .cog", ".set-wrap:not([hidden])")):
         page.locator(opener).first.click()
         page.wait_for_selector(top)
         page.keyboard.press("Escape")
@@ -2245,7 +2307,7 @@ def test_chart_keeps_the_dot_of_a_reading_that_jumped_and_clips_lines(browser, s
     def jump(st):
         st["readings"].append({"t": "2026-12-24T16:12:30-08:00", "probe_id": "tp08s-1", "role": "meat", "temp_f": 230.0, "source": "rtl_433"})
         st["now"] = "2026-12-24T16:12:40-08:00"
-    page, _ = _fixture_cook(browser, site, 1512, 860, jump)
+    page, _ = _fixture_cook(browser, site, 1700, 860, jump)   # wide enough for the "Earlier" note beside the menu
     c = page.evaluate(_CHART_JS)
     assert c["dots"] == 3 and c["hi"] == 120, c
     assert page.locator("#tsvg .meatline[clip-path]").count() == 2 and page.locator("#earlier").count() == 1

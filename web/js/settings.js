@@ -49,6 +49,9 @@ export function initSettings({ mount, keyClass = '', group = false, sound } = {}
     return i;
   }
 
+  let soundOn = null;
+  if (sound) window.addEventListener('rc-audio', () => { if (soundOn) soundOn.checked = sound.isOn(); });
+
   function render() {
     box.replaceChildren();
     box.append(el('div', { className: 'set-head' }, el('h2', { textContent: 'Settings' }),
@@ -58,6 +61,7 @@ export function initSettings({ mount, keyClass = '', group = false, sound } = {}
     box.append(el('h3', { textContent: 'Sound' }));
     if (sound) {
       const on = check(sound.isOn(), v => { sound.set(v); setTimeout(() => { on.checked = sound.isOn(); }, 150); }, 'Sound on');   // in place: a re-render would drop keyboard focus
+      soundOn = on;
       box.append(row('Sound on', 'Turning it on plays a test chime. Browsers need one tap before they allow sound.', on, on));
     }
     const vol = el('input', { type: 'range', min: 0, max: 100, step: 5, value: prefs.volume });
