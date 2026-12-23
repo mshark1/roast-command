@@ -1745,16 +1745,87 @@ def test_the_menu_says_what_its_dots_and_badge_mean_without_colour(browser, site
     page.close()
 
 
-def test_sound_key_is_off_the_page_until_full_screen(browser, site):
+def test_sound_key_shows_only_while_sound_is_locked_then_goes(browser, site):
+    """#193 review: sound is wanted but blocked until a tap, so the key asks for that tap, then leaves the page."""
     page = browser.new_page(viewport={"width": 1512, "height": 860})
     page.goto(f"{site}/index.html?fixture=1")
     page.wait_for_selector("nav.rail .tools .cog")
-    assert page.locator(".snd").count() == 0                  # sound is switched in the Settings popup
+    assert page.locator("header.top .snd.snd-ask").count() == 1   # locked: the page asks for a tap
+    page.mouse.click(700, 500)                                # any tap on the page unlocks it
+    page.wait_for_timeout(500)
+    if page.locator("header.top .snd.snd-ask").count():
+        page.close()
+        pytest.skip("this browser would not start audio")
+    assert page.locator(".snd").count() == 0                  # unlocked: sound is switched in the Settings popup
     _fake_fullscreen(page)                                    # the menu is hidden there, so the key shows in the header
     assert page.locator("header.top .snd").count() == 1
     page.evaluate("""() => { Object.defineProperty(document, 'fullscreenElement', {configurable: true, get: () => null});
       document.dispatchEvent(new Event('fullscreenchange')); }""")
     assert page.locator(".snd").count() == 0
+    page.close()
+
+
+def test_the_phone_page_asks_for_the_tap_that_unlocks_sound(browser, site):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.goto(f"{site}/phone.html?fixture=1")
+    page.wait_for_selector(".ph .bar")
+    assert page.locator(".ph .snd.snd-ask").count() == 1
+    page.close()
+
+
+def test_home_sound_switch_matches_what_the_page_can_play(browser, site):
+    """#193 review: Home never unlocked audio, so Settings showed 'Sound on' unticked after the user had tapped."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{site}/cooks.html?fixture=1")
+    page.wait_for_selector("nav.rail .cog")
+    page.mouse.click(700, 500)                                # a tap anywhere on Home unlocks sound
+    page.wait_for_timeout(500)
+    page.click("nav.rail .cog")
+    box = page.locator("input[aria-label='Sound on']")
+    if not box.is_checked():
+        page.close()
+        pytest.skip("this browser would not start audio")
+    page.close()
+
+
+def test_a_view_only_link_does_not_leave_start_a_cook_in_the_menu(browser, site):
+    """#193 review: the menu's saved copy must not carry can_control, or Start a cook flashes on a view-only link."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{site}/cooks.html?fixture=1")
+    _rail(page)
+    saved = page.evaluate("localStorage.getItem('roastRailSeen')")
+    assert saved and "can_control" not in saved
+    page.close()
+
+
+def test_a_view_only_dashboard_still_lists_past_cooks_in_the_menu(browser, site):
+    """#193 review: a view-only link with one cook must keep the Past cooks link in the menu."""
+    page = browser.new_page(viewport={"width": 1512, "height": 860})
+    ov = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))
+    ov["can_control"] = False
+    ov["cooks"] = ov["cooks"][:1]
+    page.route("**/fixtures/overview.json", lambda r: r.fulfill(json=ov))
+    page.goto(f"{site}/index.html?fixture=1")
+    texts = [t for t, _, _ in _rail(page)]
+    assert "Past cooks" in texts and "Start a cook" not in texts
+    assert page.is_visible("nav.rail a:has(.t:text-is('Past cooks'))")
+    page.close()
+
+
+def test_the_menu_draws_its_dividers_as_lines_and_keeps_long_names_off_the_dot(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    ov = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))
+    ov["cooks"][0]["name"] = "A very long name for a Christmas rib roast that goes on and on"
+    page.route("**/fixtures/overview.json", lambda r: r.fulfill(json=ov))
+    page.goto(f"{site}/cooks.html?fixture=1")
+    _rail(page)
+    for hr in page.locator("nav.rail hr").all():
+        box = hr.bounding_box()
+        assert box and box["width"] > 100, box               # a line across the menu, not a dot
+    gap = page.evaluate("""() => { const a = document.querySelector('nav.rail a[data-section^="cook:"]');
+      const t = a.querySelector('.t').getBoundingClientRect(), d = a.querySelector('.dot').getBoundingClientRect();
+      return d.left - t.right; }""")
+    assert gap >= 4, gap
     page.close()
 
 

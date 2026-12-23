@@ -9,15 +9,16 @@
 // never offered a page that would refuse it. The menu folds to icons (the panel key, or "[") and remembers it.
 import { getOverview } from './state.js';
 import { initSettings } from './settings.js';
-import { soundApi } from './alerts.js';
+import { soundApi, armUnlock } from './alerts.js';
 import { withKey, esc, cookLabel } from './util.js';
 
 const POLL_MS = 10000;      // the menu follows cooks starting and closing, like the cooks page does
 const WAIT_MS = 2500;       // how long a slow server holds the first drawing
 const FOLD = 'roastRail';
 const SEEN = 'roastRailSeen';   // the last overview, so a new page draws the menu at once instead of after a fetch
-const seen = () => { try { return JSON.parse(localStorage.getItem(SEEN)); } catch (e) { return null; } };
-const remember = ov => { try { localStorage.setItem(SEEN, JSON.stringify({ can_control: !!ov.can_control, cooks: (ov.cooks || []).map(c => ({ cook_id: c.cook_id, name: c.name, status: c.status, attention: c.attention || null })) })); } catch (e) { /* storage blocked */ } };
+// can_control is never trusted from the saved copy: a view-only link must not flash "Start a cook" because this browser once had control
+const seen = () => { try { const v = JSON.parse(localStorage.getItem(SEEN)); if (v) delete v.can_control; return v; } catch (e) { return null; } };
+const remember = ov => { try { localStorage.setItem(SEEN, JSON.stringify({ cooks: (ov.cooks || []).map(c => ({ cook_id: c.cook_id, name: c.name, status: c.status, attention: c.attention || null })) })); } catch (e) { /* storage blocked */ } };
 const ICON = {
   home: '<path d="M4 11.5 12 4l8 7.5"/><path d="M6 10.5V20h12v-9.5"/><path d="M10 20v-5h4v5"/>',
   cook: '<path d="M12 3c1 3 4 4.5 4 8a4 4 0 0 1-8 0c0-1.4.6-2.3 1.4-3.2C10 9 11 8 11.2 6.5 11.5 5 12 4 12 3z"/><path d="M6 20h12"/>',
@@ -81,6 +82,7 @@ tools.className = 'tools';
 export function mountNav(here, mount = document.body) {
   if (document.querySelector('nav.rail')) return null;     // one menu, one "[" key
   HERE = here;
+  armUnlock();                                             // a page with no alerts of its own still unlocks sound on the first tap
   const settings = initSettings({ sound: soundApi });      // Settings are saved in this browser, so they belong to the menu, not to a cook
   tools.innerHTML = `<button type="button" class="item cog" title="Settings" aria-label="Settings" aria-haspopup="dialog">${svg('gear')}<span class="t cog-t">Settings</span></button>`;
   tools.querySelector('.cog').onclick = () => settings.open();

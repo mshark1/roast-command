@@ -362,3 +362,12 @@ def test_overview_flags_a_cook_with_an_alarm_or_warning_until_it_expires(live):
     assert c.get("/api/overview").json()["cooks"][0]["attention"]["level"] == "alarm"
     sl.attention["t"] = hub.now() - hub.ATTENTION_FOR - timedelta(seconds=1)
     assert c.get("/api/overview").json()["cooks"][0]["attention"] is None
+
+
+def test_a_cook_notice_and_its_attention_flag_share_one_id_and_time(live):
+    c, hub = live
+    a = start(c, RIB)
+    sl = hub.slots[a]
+    hub._cook_notice(sl, "Probe dropped out", "warn")
+    note = hub._notices[-1]
+    assert sl.attention["id"] == note["id"] and sl.attention["t"] == note["t"]
