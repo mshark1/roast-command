@@ -1,29 +1,58 @@
-# Mission Briefing: Roast Command
+# NOTICE OF INDUCTION
 
-[Date]
+**ROAST COMMAND. FIRST CREW.**
 
-Dear [Name],
+Order no.: [Number]
+Date of notice: [Date]
+Issued to: [Name]
 
-By order of the maintainers, you are invited to serve as a first crew member of Roast Command.
+---
 
-**What it is.** Roast Command is a small open-source program (MIT licence) that watches the temperature probes in your roast, predicts when it will reach its pull temperature, and plans backward from the time you want to eat. If you are running early or late, it recommends oven changes. It runs on your own computer, shows a live dashboard on a TV or laptop and a view for your phone, and keeps your cook data on your machine.
+**GREETINGS.**
 
-**What you will need.**
-- A roast, and an oven or cooker you can adjust.
-- A computer with Python installed. So far it has been tested on Windows 11 only.
-- For live readings: ThermoPro wireless probes (we have tested the TP-08S with two meat probes and the TP-07S for oven air) and a USB radio dongle called an RTL-SDR (we have tested a Nooelec NESDR Smart v5; roughly $40 buys one). We will help with setup.
-- Optional: no hardware at all. There is a demo that plays a simulated cook, and you can type readings in by hand.
+You have been selected for service in Roast Command.
 
-**What we ask of you.** Cook something. Tell us what broke, confused you, or felt wrong, however small. If you are willing, share the saved cook with us; it stays private unless you choose to send it. Ranks and commendations are coming, but are not built yet, so there is nothing to earn today.
+This order is voluntary. It will be treated as binding.
 
-**Safety comes first.** The probe is the authority; the forecast is a guess, and early in a cook it can be well off. Roast Command never decides that food is safe. Check the final temperature yourself with a thermometer you trust, in the thickest part, and follow official food-safety guidance.
+**MISSION**
 
-**Your first mission**
-1. Run the demo with no hardware and watch a simulated cook from start to finish.
-2. Start a real cook, typing in readings or using probes if you have them.
-3. Debrief: look over the finished cook and tell us what you noticed.
+Roast Command is a free, open-source program (MIT licence). It reads the temperature probes in your roast. It forecasts when the roast reaches its pull temperature. It plans backward from the time you want to eat. When you run early or late, it recommends oven changes.
+
+It runs on your own computer. It shows a live dashboard on a TV or laptop, and a view for your phone. Your cook data stays on your machine.
+
+**EQUIPMENT**
+
+- One roast.
+- One oven or cooker you can adjust.
+- One computer with Python installed. Tested on Windows 11 only.
+- Optional, for live readings: ThermoPro wireless probes (tested: TP-08S, two meat probes; TP-07S, oven air) and an RTL-SDR USB radio dongle (tested: Nooelec NESDR Smart v5; budget about $40). Setup assistance will be provided.
+- No hardware? Acceptable. A demo plays a simulated cook. Readings can be typed in by hand.
+
+**ORDERS**
+
+1. Run the demo. Watch one simulated cook from start to finish.
+2. Start a real cook. Type in readings, or use probes if you have them.
+3. Debrief. Review the finished cook.
+4. Report what broke, confused you, or felt wrong. Small things count. Do not omit them.
+5. Optional: send us the saved cook. It stays private unless you choose to send it.
+
+**STANDING ORDER: SAFETY**
+
+The probe is the authority. The forecast is a guess. Early in a cook it can be well off.
+
+Roast Command never decides that food is safe. Verify the final temperature yourself. Use a thermometer you trust. Measure the thickest part. Follow official food-safety guidance.
+
+This order is not to be overridden by the program, the forecast, or this letter.
+
+**RANK**
+
+Ranks and commendations are in development. None have been issued. Nothing is to be earned yet.
+
+**REPORTING**
 
 Report to [Contact] by [Date].
 
-With respect,
-The Maintainers, Roast Command
+Failure to report will be noted with regret.
+
+*The Maintainers*
+*Roast Command*

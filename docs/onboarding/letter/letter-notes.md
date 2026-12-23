@@ -7,6 +7,12 @@
 - "Debrief" step assumes the past cooks page (debrief.html) is usable; NAVIGATION.md says it exists but was unlinked at that time, and the new side menu (#193) is only mocked up in what I read.
 - Contact and date are placeholders.
 
+## Tone (v2, after Mike's note on #201)
+- Rewritten as a straight-faced draft notice; the rules are in `tone.md`. All facts and the safety text are unchanged from v1; only the voice moved.
+- Added "This order is voluntary" twice (letter and text) so the joke cannot read as pressure on a friend or relative.
+- "Failure to report will be noted with regret" is the one soft line; cut it if it reads as guilt.
+- Added an order number placeholder. It is a placeholder only, not a real numbering scheme.
+
 ## Could not verify
 - Whether macOS or Linux works. Only Windows 11 is stated as tested; commands in the README look generic.
 - Whether the side menu is merged. The letter does not mention it.
@@ -24,3 +30,5 @@
 1. Is there a real way for crew to send back a saved cook (zip of `data/`, issue attachment), and what in that folder is private?
 2. Should we say macOS/Linux are untested, or ask for a Windows machine, and who does the setup help?
 3. Do we want to supply probes and a dongle (and the patch) to crew, or ask them to buy their own?
+4. Is the voice right now, or still too warm or too cartoonish? Is "GREETINGS." too close to the real thing, and should the opener go?
+5. Should the other pieces (quick-start card, mission log, probe-tip card) get the same voice, or stay plain so the instructions are easy to follow?
