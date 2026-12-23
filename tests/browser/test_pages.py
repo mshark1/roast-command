@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("playwright.sync_api")
+from playwright.sync_api import TimeoutError as PWTimeout  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -197,12 +198,29 @@ def _rows(page) -> dict[str, str]:
     return dict(page.evaluate("[...document.querySelectorAll('.planrows dt')].map(d => [d.textContent, d.nextSibling.textContent])"))
 
 
-def _in_sight(page, selector: str) -> bool:
-    """The middle of the element is on screen and nothing else is drawn over it."""
-    return page.evaluate("""s => [...document.querySelectorAll(s)].some(e => {
+_SIGHT_JS = """s => [...document.querySelectorAll(s)].some(e => {
+    const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return r.width > 0 && !!hit && (e.contains(hit) || hit.contains(e) && hit.closest('section, dialog') === e.closest('section, dialog'));
+})"""
+
+
+def _in_sight(page, selector: str, wait_ms: int = 3000) -> bool:
+    """The middle of the element is on screen and nothing else is drawn over it. It may take a moment to settle on a
+    busy machine, so this waits up to `wait_ms` for it; an alarm that stays covered still fails (#150)."""
+    try:
+        page.wait_for_function(f"({_SIGHT_JS})({selector!r})", timeout=wait_ms)
+        return True
+    except PWTimeout:
+        return False
+
+
+def _why_hidden(page, selector: str) -> str:
+    """What to print when `_in_sight` fails: the box of each match and the element drawn on top of its middle."""
+    return str(page.evaluate("""s => [...document.querySelectorAll(s)].map(e => {
         const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-        return r.width > 0 && !!hit && (e.contains(hit) || hit.contains(e) && hit.closest('section, dialog') === e.closest('section, dialog'));
-    })""", selector)
+        return {text: e.textContent.slice(0, 40), box: [r.x, r.y, r.width, r.height].map(Math.round),
+                on_top: hit ? hit.tagName + '.' + hit.className + ' ' + (hit.textContent || '').slice(0, 30) : null};
+    })""", selector))
 
 
 def test_debrief_says_why_a_moved_probe_does_not_count(browser, site):
@@ -288,12 +306,12 @@ def test_plan_never_hides_an_alarm(browser, site, page_name, w, h, button, note)
     page.evaluate("document.querySelector('.planrows').scrollTop = 9999")
     _change(page, f"st.prediction.notes = [{note!r}]")
     assert page.is_visible("dialog.plan")
-    assert note in page.locator(shown).all_inner_texts() and _in_sight(page, shown)
+    assert note in page.locator(shown).all_inner_texts() and _in_sight(page, shown), _why_hidden(page, shown)
     page.close()
     # it was already on when the plan was opened
     page = _open_state(browser, site, page_name, w, h, _state(prediction={"notes": [note]}), button)
     page.click(button)
-    assert note in page.locator(shown).all_inner_texts() and _in_sight(page, shown)
+    assert note in page.locator(shown).all_inner_texts() and _in_sight(page, shown), _why_hidden(page, shown)
     page.close()
 
 
@@ -1497,6 +1515,7 @@ def test_pages_say_radio_silent_instead_of_lost_for_probes_that_went_quiet_with_
     page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
     page.goto(f"{site}/phone.html?fixture=1")
     page.wait_for_function("document.querySelector('#core').textContent.trim() !== ''")
+    page.wait_for_function("document.querySelector('#probes').textContent.toLowerCase().includes('radio silent')")   # the cards draw after the core
     cards = page.text_content("#probes").lower()
     assert cards.count("radio silent") == 3 and "lost" not in cards
 
@@ -1556,4 +1575,14 @@ def test_holding_enter_on_a_confirmed_button_asks_once(browser, site):
     page.click("#modalNo")
     page.wait_for_timeout(200)
     assert sent == [] and page.is_hidden("#modal")
+    page.close()
+
+
+def test_in_sight_still_fails_for_an_alarm_that_stays_covered(browser):
+    """The wait added for #150 must not turn a real covered alarm into a pass."""
+    page = browser.new_page(viewport={"width": 400, "height": 300})
+    page.set_content("<b id=a style='position:absolute;top:10px;left:10px'>PULL NOW</b>"
+                     "<div style='position:fixed;inset:0;background:#000'></div><i id=b style='position:fixed;top:50px;left:10px;z-index:5'>shown</i>")
+    assert not _in_sight(page, "#a", wait_ms=400)
+    assert _in_sight(page, "#b", wait_ms=400)
     page.close()
