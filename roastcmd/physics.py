@@ -30,6 +30,7 @@ from scipy.linalg import eigh, solve_banded
 from scipy.signal import lfilter
 
 from .models import Roast
+from .profiles import CUTS
 
 # Beef (lean, raw) properties
 K_BEEF = 0.45          # W/m K
@@ -311,7 +312,9 @@ def first_crossing(times_s: np.ndarray, series_c: np.ndarray, target_c: float) -
 
 def default_params(roast: Roast, convection: bool = False) -> ThermalParams:
     g = roast_geometry(roast)
-    return ThermalParams(radius_m=g.radius_m, h=H_CONVECTION if convection else H_CONVENTIONAL,
+    cut = CUTS.get(roast.cut)
+    h = (cut.surface_h if cut else None) or H_CONVENTIONAL
+    return ThermalParams(radius_m=g.radius_m, h=H_CONVECTION if convection else h,
                          end_factor=g.end_factor)
 
 

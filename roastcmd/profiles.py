@@ -27,6 +27,8 @@ class Cut:
     # Rise during the rest to count on, instead of the model's estimate. The model is a solid cylinder,
     # so for a hollow bird it predicts several times the real rise: wrong in the unsafe direction.
     carryover_f: float | None = None
+    # Starting surface heat (W/m2K) in a conventional oven, instead of physics.H_CONVENTIONAL.
+    surface_h: float | None = None
     # Planning from a serving temperature (CookPlan.serve_temp_f): the share of the model's rise in the rest to
     # count on, or carryover_f if that is more, but never more than the model's rise. None = this cut can't have a
     # serving temperature, so a new cut has to opt in. PROVISIONAL for pork: on the one hot-oven rest logged
@@ -71,7 +73,9 @@ class Profile:
 
 CUTS = {c.id: c for c in (
     Cut("prime_rib", "prime rib", has_ribs=True, serve_rise_share=1.0),
-    Cut("chicken", "whole chicken", safe_temp_f=165.0, carryover_f=5.0, safe_spot="the thickest breast and thigh",
+    Cut("chicken", "whole chicken", safe_temp_f=165.0, carryover_f=5.0,
+        # H_CONVENTIONAL comes from beef and pork at 220-375 F. No bird is logged, and 14 fits the published times.
+        surface_h=14.0, safe_spot="the thickest breast and thigh",
         length_hint="the body only, neck to tail, without the legs",
         probe_hint="deep in the thickest part of the breast, not touching bone",
         probe2_hint="in the inner thigh, close to the body, not touching bone", example=(4.5, 8.0, 17.0)),
@@ -135,8 +139,8 @@ _LOW_AND_SLOW = replace(
 #     pork-rib-roast            171 min   178 min
 #     pork-loin                 134 min   146 min
 #
-# With the textbook surface heat of 14 the app was 12-24% earlier for every profile. The logged cooks settled it: at 10
-# (physics.H_CONVENTIONAL) the app is close to the simulation or a little later. Do not tune a profile to close the gap.
+# With the textbook surface heat of 14 the app was 11-20% earlier for every profile. The logged cooks point the same
+# way. At 10 (physics.H_CONVENTIONAL) it is 3% earlier to 9% later. Do not tune a profile to close the gap.
 PROFILES = (
     _COLD_START,
     replace(_COLD_START, id="prime-rib-rare", name="Prime rib, rare", pull_temp_f=115.0,
@@ -159,13 +163,13 @@ PROFILES = (
     # A shorter rest and sear than prime rib: the roast is only about 2.5 in thick, so its center is done
     # rising sooner (profile_check.py) and a long sear overcooks it.
     replace(_LOW_AND_SLOW, id="top-loin-low-slow", name="Top loin, low and slow",
-            description="Experimental: the timing has not been checked against a real top loin, so go by the probe. "
+            description="Experimental: the timing has been checked against only one real top loin, so go by the probe. "
                         "Boneless strip roast in a preheated 200-degree oven, a tented rest, then a short hot sear.",
             rest_min=20.0, sear_min=5.0, cut="top_loin", bone_in=False, visual="top_loin"),
     Profile(
         id="pork-rib-roast",
         name="Bone-in pork rib roast",
-        description="Experimental: the timing has not been checked against a real pork rib roast, so go by the probe. "
+        description="Experimental: the timing has been checked against only one real pork rib roast, so go by the probe. "
                     "Rack of pork in a preheated 250-degree oven, a tented rest, then a short hot sear to brown it.",
         # The "ends about" figures are profile_check's, at 3.5 to 8 lb; no real cook has checked them yet.
         pull_options=((140.0, "Simulated to end about 155 to 165 after the rest and sear, not yet checked on a real "
@@ -182,7 +186,7 @@ PROFILES = (
     Profile(
         id="pork-loin",
         name="Boneless pork loin roast",
-        description="Experimental: the timing has not been checked against a real pork loin, so go by the probe. "
+        description="Experimental: the timing has been checked against only one real pork loin, so go by the probe. "
                     "Boneless loin in a preheated 250-degree oven, a tented rest, then a short hot sear to brown it.",
         # The "ends about" figures are profile_check's, at 2.5 to 6 lb; no real cook has checked them yet.
         pull_options=((140.0, "Simulated to end about 155 to 165 after the rest and sear, not yet checked on a real "
@@ -195,7 +199,7 @@ PROFILES = (
     Profile(
         id="tri-tip",
         name="Tri-tip, reverse sear",
-        description="Experimental: the timing has not been checked against a real tri-tip, so go by the probe. "
+        description="Experimental: the timing has been checked against only two real tri-tips, so go by the probe. "
                     "Tri-tip in a preheated 250-degree oven, a short uncovered rest, then a hot sear.",
         # The "about" figures are profile_check's for a piece 2 in thick (--size 3.56 11 12.9: its section is the weight
         # divided by the length, so the example's own size simulates a tapered piece as 1.2 in thick all through).
@@ -208,7 +212,7 @@ PROFILES = (
                       (125.0, "Medium: about 137 at carving")),
         pull_temp_f=110.0, low_oven_f=250.0, oven_min_f=220.0, oven_max_f=300.0,
         # The rest is as long as the oven takes to heat up for the sear; the center stops rising after about 10 min.
-        # A 3 min sear, not the 5-10 of the thicker roasts: in a 5 min sear at 500 F the 2 in piece rose to about 135-140.
+        # A 3 min sear, not the 5-10 of the thicker roasts: in a 5 min sear at 500 F the 2 in piece rose to about 131 (128-137).
         rest_min=15.0, rest_uncovered=True, sear_oven_f=500.0, sear_preheat_min=15.0, sear_min=3.0,
         buffer_min=10.0, cut="tri_tip", bone_in=False, visual="tri_tip"),
 )

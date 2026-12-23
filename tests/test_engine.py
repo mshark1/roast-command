@@ -739,6 +739,31 @@ def _chicken(**changes):
     return eng
 
 
+@pytest.mark.parametrize("profile_id, simulated_min", [
+    ("prime-rib-cold-start", 173), ("prime-rib-preheated", 216), ("top-loin-low-slow", 153),
+    ("pork-rib-roast", 171), ("pork-loin", 134)])
+def test_first_forecast_is_near_the_simulated_time(profile_id, simulated_min):
+    # the table in profiles.py. With the old surface heat of 14 each one was 11-20% early, as the real cooks were (#83).
+    plan = plan_for(profile_id)
+    cut = CUTS[get_profile(profile_id).cut]
+    roast = Roast(*cut.example, bone_in=False, start_temp_f=38, cut=cut.id)
+    _, p50, _ = planner.prior_cook_minutes(roast, plan, plan.low_oven_f)
+    assert p50 == pytest.approx(simulated_min, rel=0.10)
+
+
+def test_uncovered_rest_rise_is_closer_to_the_logged_tri_tips():
+    # 2026-12-22: 231 F air for 42 min, then 306 F, out at 78 min. They rose 7.4 and 7.7 F. The model
+    # gives 10.8 here, still too much, and gave 12.4 with the old rest value.
+    p = replace(default_params(Roast(3.0, 13, 13, bone_in=False, cut="tri_tip")), h=7.0)
+    at_pull = simulate(p, f2c(45.0), f2c(np.r_[np.full(42, 231.0), np.full(36, 306.0)]))[-1]
+    assert 6 < planner.rest_rise_f(p, at_pull, 0.0, 15, uncovered=True).max() < 11.5
+
+
+def test_chicken_keeps_its_own_surface_heat():
+    assert default_params(CHICKEN).h == 14.0 and default_params(replace(CHICKEN, cut="prime_rib")).h == 10.0
+    assert default_params(CHICKEN, convection=True).h == default_params(ROAST, convection=True).h
+
+
 def test_chicken_cook_time_is_realistic():
     plan = plan_for("roast-chicken")
     _, p50, _ = planner.prior_cook_minutes(CHICKEN, plan, 425.0)

@@ -267,7 +267,7 @@
   {
    "id": "top-loin-low-slow",
    "name": "Top loin, low and slow",
-   "description": "Experimental: the timing has not been checked against a real top loin, so go by the probe. Boneless strip roast in a preheated 200-degree oven, a tented rest, then a short hot sear.",
+   "description": "Experimental: the timing has been checked against only one real top loin, so go by the probe. Boneless strip roast in a preheated 200-degree oven, a tented rest, then a short hot sear.",
    "pull_options": [
     [
      115.0,
@@ -322,7 +322,7 @@
   {
    "id": "pork-rib-roast",
    "name": "Bone-in pork rib roast",
-   "description": "Experimental: the timing has not been checked against a real pork rib roast, so go by the probe. Rack of pork in a preheated 250-degree oven, a tented rest, then a short hot sear to brown it.",
+   "description": "Experimental: the timing has been checked against only one real pork rib roast, so go by the probe. Rack of pork in a preheated 250-degree oven, a tented rest, then a short hot sear to brown it.",
    "pull_options": [
     [
      140.0,
@@ -365,7 +365,7 @@
   {
    "id": "pork-loin",
    "name": "Boneless pork loin roast",
-   "description": "Experimental: the timing has not been checked against a real pork loin, so go by the probe. Boneless loin in a preheated 250-degree oven, a tented rest, then a short hot sear to brown it.",
+   "description": "Experimental: the timing has been checked against only one real pork loin, so go by the probe. Boneless loin in a preheated 250-degree oven, a tented rest, then a short hot sear to brown it.",
    "pull_options": [
     [
      140.0,
@@ -408,7 +408,7 @@
   {
    "id": "tri-tip",
    "name": "Tri-tip, reverse sear",
-   "description": "Experimental: the timing has not been checked against a real tri-tip, so go by the probe. Tri-tip in a preheated 250-degree oven, a short uncovered rest, then a hot sear.",
+   "description": "Experimental: the timing has been checked against only two real tri-tips, so go by the probe. Tri-tip in a preheated 250-degree oven, a short uncovered rest, then a hot sear.",
    "pull_options": [
     [
      105.0,
