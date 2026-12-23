@@ -22,7 +22,8 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
 | `roastcmd/session.py`, `roastcmd/radio.py`, `roastcmd/radio_survey.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session and radio (CLI + server), cook export and import, local web server, demo mode |
 | `roastcmd/debrief.py`, `roastcmd/server/debrief_routes.py` | server agent | Past cooks: list, debrief computed from a saved cook, notes |
-| `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone and past cooks pages (`debrief.html`, `js/debrief.js`, `css/debrief.css`) |
+| `roastcmd/awards.py`, `roastcmd/server/awards_routes.py` | server agent | Rank and trophies (`GET /api/awards`), computed from finished cooks; rules in `docs/VIEW_STATE.md` "Awards" |
+| `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone and past cooks pages (`debrief.html`, `js/debrief.js`, `css/debrief.css`), Record (`record.html`, `js/record.js`, `css/record.css`) |
 | `site/` | dashboard agent | The public landing page, built into `_site/` by `site/build.py` with the viewer, models and screenshots from elsewhere in the repo |
 | `web/roast3d/`, `web/vendor/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `scenarios/` | scenario agent | Cooking stories, and simulated cooks made from them. Only `run_app.py` may import `roastcmd`. To write a story, follow [WRITING.md](scenarios/WRITING.md); to test the app with one, [PROCESS.md](scenarios/PROCESS.md) |

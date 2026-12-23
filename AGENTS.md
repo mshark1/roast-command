@@ -30,7 +30,7 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 - **`roastcmd/models.py` is the shared data contract.** Do not change it without telling the
   lead, and update `CONTRACT.md` with it.
 - **`docs/VIEW_STATE.md` is the server-to-browser contract.** Change it deliberately, and update
-  the fixture it describes in the same change: `web/fixtures/state.json`, `overview.json` or `debrief.json`.
+  the fixture it describes in the same change: `web/fixtures/state.json`, `overview.json`, `debrief.json` or `awards.json`.
 - **Stay in your area.** The table in `CONTRACT.md` maps paths to owners. A change that crosses
   areas should say so in the PR.
 - **Units at module boundaries:** temperatures in degrees F (`_f`), lengths in inches (`_in`),
@@ -41,6 +41,7 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 - **Engine changes need numbers.** If a change touches the heat model, fitter or planner, run
   the backtest before and after and put both results in the PR.
 - **American English.** Use US spelling in docs, comments and anything a user sees ("color", "canceled").
+  Existing code names and frozen stories stay as they are.
 
 ## Adding a cook profile
 
