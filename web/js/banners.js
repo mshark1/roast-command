@@ -3,7 +3,7 @@
 //   warn      stays until dismissed (or 15 minutes, as long as a server warning stayed in the notes before banners)
 //   alarm     stays until acknowledged here (alerts.js raises it, with its sound)
 //   complete  the cook is finished; stays until dismissed
-// Colour is never the only signal: each level has an icon and a word. At most two show at once, alarms
+// Color is never the only signal: each level has an icon and a word. At most two show at once, alarms
 // first and then the newest; the rest are counted on a "+N more" button that opens the full list. Acknowledging only affects this screen.
 //
 //   import { initBanners, showBanner, removeBanner } from './banners.js';

@@ -42,13 +42,13 @@
    "number": 170,
    "title": "Ice in the middle",
    "status": "not covered",
-   "gaps": "A frozen core is not modelled or detected, so the estimate is optimistic. Only the generic 145 F check applies."
+   "gaps": "A frozen core is not modeled or detected, so the estimate is optimistic. Only the generic 145 F check applies."
   },
   {
    "number": 171,
    "title": "The old hand",
    "status": "partial",
-   "gaps": "The oven offset maths is unit-tested; the \"oven runs cool\" note shown to the cook has no test, and there is no lamb profile."
+   "gaps": "The oven offset math is unit-tested; the \"oven runs cool\" note shown to the cook has no test, and there is no lamb profile."
   },
   {
    "number": 172,

@@ -1,11 +1,14 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-US">
 <head>
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roast Command past cooks</title>
 <link rel="stylesheet" href="css/debrief.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/nav.css">
+<script src="js/rail-boot.js"></script>
 </head>
 <body>
 <header>
@@ -13,7 +16,6 @@
   <span class="where" id="hdr">Past cooks</span>
   <span class="sp"></span>
   <a class="nav" id="allLink" href="debrief.html" hidden>← All cooks</a>
-  <a class="nav" id="backLink" href="./">Command center →</a>
 </header>
 <p class="status" id="status" role="status">Loading…</p>
 
@@ -45,6 +47,7 @@
   <section class="p" aria-labelledby="tempH"><h2 id="tempH">Final temperatures</h2><dl id="temps"></dl><p class="why" id="tempNote"></p></section>
   <section class="p" aria-labelledby="ovenH"><h2 id="ovenH">The oven</h2><dl id="oven"></dl><p class="why" id="ovenNote"></p></section>
   <section class="p" aria-labelledby="probeH"><h2 id="probeH">Probes and readings</h2><dl id="probes"></dl><p class="why" id="probeNote"></p></section>
+  <section class="p wide2" aria-labelledby="alertH"><h2 id="alertH">Alerts</h2><dl id="alerts"></dl><p class="why" id="alertNote"></p><p class="why"><a id="alertLink" href="notifications.html">All alerts for this cook</a></p></section>
   <section class="p wide2" aria-labelledby="notesH">
     <h2 id="notesH">Notes</h2>
     <p class="notes" id="notesText" hidden></p>
@@ -55,5 +58,6 @@
   </section>
 </main>
 <script type="module" src="js/debrief.js"></script>
+<script type="module">import { mountNav } from "./js/nav.js"; mountNav("past");</script>
 </body>
 </html>

@@ -512,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         s = create_interactive(store)
     except (EOFError, KeyboardInterrupt):
-        print("\ncancelled")
+        print("\ncanceled")
         return 1
     if s.eng.plan.cold_start:
         print("\nRoast (probe in) goes into the COLD oven, bottom third. When you TURN THE OVEN ON, type:  in"

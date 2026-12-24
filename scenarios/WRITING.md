@@ -43,7 +43,7 @@ Once a story has a script in `scripts/`, do not change it: the cook was built fr
 | Cooker | Such as oven, smoker or grill |
 | Themes | A few short tags. Reuse existing ones where they fit. |
 
-An **event** is something that happens after the cooking plan is made and changes the plan or what the cook believes: a text, a surprising reading, a power cut. Facts known from the start, such as having only one oven, are not events.
+An **event** is something that happens after the cooking plan is made and changes the plan or what the cook believes: a text, a surprising reading, a power outage. Facts known from the start, such as having only one oven, are not events.
 
 In a story with several events, make them affect each other. A second event is worth adding when it makes the answer to the first one wrong or harder.
 

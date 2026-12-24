@@ -118,7 +118,14 @@ function renderDebrief(d) {
     row(`Silent for more than ${f0(d.stale_after_min)} min`, d.radio_probes ? String(d.gaps.length) : null, d.radio_probes ? null : 'No radio probes were logged'),
     ...d.gaps.map(g => row(probeName(g.probe_id), mins(g.minutes), `${ampm(T(g.start))} – ${ampm(T(g.end))}`)),
     row('Typed-in readings', String(d.manual_readings)), row('Door openings logged', String(d.door_openings)));
-  $('probeNote').textContent = 'Alarms raised during a cook are not saved yet.';
+  $('probeNote').textContent = '';
+  const WORD = { alarm: 'Alarm', warn: 'Warning', info: 'Info' };
+  const alerts = d.alerts || [];
+  $('alerts').append(...alerts.map(a => row(`${WORD[a.level] || a.level}: ${a.text}`, ampm(T(a.t)))));
+  $('alertLink').href = withKey('notifications.html?cook=' + encodeURIComponent(d.id));
+  $('alertLink').hidden = !alerts.length;
+  $('alertNote').textContent = alerts.length ? 'Only that each alert was raised is kept, not whether it was silenced.'
+    : 'No alerts were kept for this cook. A cook from before alerts were saved has none.';
 
   notes(d);
   status('');
@@ -222,7 +229,6 @@ function chart(box, d) {
 }
 
 // ---------------------------------------------------------------- start
-$('backLink').href = withKey('./');
 $('allLink').href = withKey('debrief.html');
 const id = new URLSearchParams(location.search).get('cook');
 (async () => {

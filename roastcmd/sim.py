@@ -113,7 +113,7 @@ def make_cook(seed: int, oven_sp_f: float = 200.0, pull_f: float = 118.0,
     fat = inside & (Y > 0) & ((X / A) ** 2 + (Y / B) ** 2 > ((1 - fat_th / B) ** 2))
     k = np.where(bone, 0.35, np.where(fat, 0.21, k_meat)) * inside
     cap = np.where(bone, 2.6e6, np.where(fat, 1.9e6, rcp))
-    # face conductances between neighbours (harmonic mean), and boundary faces
+    # face conductances between neighbors (harmonic mean), and boundary faces
     def face(k1, k2):
         with np.errstate(divide="ignore", invalid="ignore"):
             return np.where((k1 > 0) & (k2 > 0), 2 * k1 * k2 / (k1 + k2), 0.0)

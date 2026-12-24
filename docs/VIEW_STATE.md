@@ -15,6 +15,8 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 | `/setup.html` | New-cook setup and planner (mock-up `setup.html`). |
 | `/phone.html` | Phone status view (mock-up `mobile.html`). |
 | `/debrief.html` | Past cooks. With `?cook=<id>`, that cook's debrief. Its fixture is `web/fixtures/debrief.json`. |
+| `/notifications.html` | Kept alerts of every cook and of the app (`GET /api/notices`). With `?cook=<id>`, just that cook's. An alert of a running cook (from the overview) links to its live screen, any other to its debrief. Its fixture is `web/fixtures/notices.json`. |
+| `/record.html` | Rank and trophies (`GET /api/awards`). Its fixture is `web/fixtures/awards.json`. |
 | `/cooks.html` | Overview of every cook (`GET /api/overview`): cards with links to each cook's pages, cooks that can be resumed, which cook holds each probe, close a cook, move or share a probe. It polls the overview and has no WebSocket, so it shows no notices and plays no alarm sound: alarms sound on each cook's dashboard and phone pages. It does show the radio's open battery-change questions (`radio.relink`) with **Accept** / **Not mine**. |
 | `/roast3d/demo.html` | Standalone 3D viewer demo (3D agent). |
 | `/assets/*` | The repository's `assets/` folder (glb and cross-section JSON). |
@@ -89,7 +91,11 @@ closed. A page that gets either should let the person pick a cook (the overview)
       "status": "on_track",           // prediction.status, or null before the first prediction
       "pull_time": "...", "dinner_ready_time": "...",   // from the prediction, or null
       "pull_due": null,               // prediction.fitted_params.pull_due in the low roast: show that the pull is due, not a time
-      "probe_ids": ["tp08s-1", "tp08s-2", "tp07s-1"] }   // radio probes this cook holds
+      "probe_ids": ["tp08s-1", "tp08s-2", "tp07s-1"],  // radio probes this cook holds
+      "attention": { "level": "alarm", "id": "20261224-1340-rib/n7", "t": "..." } }  // newest alarm or warning
+                                      // (level "alarm" or "warn"; id = that notice's id), or null. Dropped
+                                      // 10 minutes after `t`. The menu badges a cook you are not viewing
+                                      // until the viewer's browser has seen that id (opening the cook counts).
   ],
   "resumable": ["20261223-1700-loin"] // unfinished cooks from the last 24 h that are not active
 }
@@ -225,7 +231,8 @@ Notes for page builders:
 * `plan.cookers` maps a phase to a cooker id. It is left out when the cook names no cookers, which is
   every cook until #22.
 * The oven preheats for the sear during the rest, so dinner is ready `max(rest_min, sear_preheat_min) +
-  sear_min` after the pull. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
+  sear_min` after the pull. An oven probe that reads sear temperature after the pull removes the preheat: the sear can
+  start when the rest ends, or now if it has. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
 * `prediction.profile` is `[[depth_fraction, temp_f], ...]` with 0 = surface and
   1 = thermal center. The 3D cutaway colors from it. The fraction is of the model's effective radius,
@@ -378,11 +385,81 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading. `reached_safe`: every probe that counts reached `safe_temp_f`; null when that is not known. `safe_why`: set when a probe that may have moved, with no hand check, is the reason |
 | `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled; `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear |
 | `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
+| `alerts` | The notices the server raised during the cook, oldest first: `[{id, level, text, t, cook_id, cook_name}]` (see "Alerts"). A cook from before alerts were kept has `[]` |
 | `notes`, `problems`, `can_control` | The free-text note; files that could not be read; whether this request had the control key |
 
   `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus
   target: + means it happened late. A null value has its reason in the `why` beside it.
   Only forecasts made during the low roast and before the logged pull count. The targets come from
-  the plan as it was last saved. Alarms are not recorded, so they are not reported.
+  the plan as it was last saved. Alerts are the one thing it does not work out: they are read as saved (`alerts`).
 * `POST /api/cooks/{cook_id}/notes` (control key) takes `{"text": str}`, at most 10,000 characters, and
   replaces the note in the cook's `notes.txt`. It returns `{ok, message, notes}` with the text as saved.
+
+## Alerts
+
+Every notice the server sends (`notice` messages, above) is also kept, so a page opened later can list it (#203).
+A cook's notices are appended to `notices.jsonl` in its folder; notices that belong to no cook (the radio
+stopped, a question about a probe id) go to `app-notices.jsonl` in the cooks folder. One JSON object per line:
+`{id, level: "info"|"warn"|"alarm", text, t, cook_id, cook_name}` (`text` cut to 500 characters). It is the
+notice as it was sent; nothing is added to `models.py`.
+
+Only that a notice **happened** is kept. Silencing or dismissing one happens in the browser and is not recorded.
+Nothing is deleted: the files stay with the cook. The server hands each notice to one background writer with a
+bounded queue, so a slow disk never delays the alarm that is being sent; a write that fails is logged once and
+dropped, never raised into the cook. A cook's own file is kept whole (a 20 MB ceiling stops a runaway, and logs it).
+The app file drops its oldest alerts past 1 MB, and logs that. A damaged line, one that is not UTF-8, or one whose
+`t` is not text is skipped when reading, and a write cut short is closed off before the next line. Cooks from before this have
+no file and no alerts. Reading needs no key.
+
+* `GET /api/notices?limit=300&info=1` (limit 1 to 1000; `info=0` leaves info messages out before the cut) returns `{cooks: [...], app: [...], truncated}`, each newest first and
+  cut to `limit`. `cooks` are the notices that name a cook, `app` the rest.
+* `GET /api/cooks/{cook_id}/notices` returns `{cook_id, notices: [...]}`, oldest first. An unknown id is a 404.
+* The same notices are `alerts` in the cook's debrief (Past cooks, above).
+* The Notifications page asks for `?cook=<id>` through the cook's own endpoint, not the list above, so an older cook is never lost behind newer alerts.
+* Not carried yet: exporting a cook leaves its `notices.jsonl` out, and an imported cook has no alerts (#220).
+
+## Awards
+
+`GET /api/awards` (`roastcmd/awards.py`, #35). Read only, no key. Nothing is stored: it is worked out from
+the finished cooks each time (cached per cook until its files change), so changing a rule changes the
+past too. Four kinds: **permanent** trophies with levels (some hidden until earned), **recurring** awards
+(a calendar month, quarter or year), **seasonal** holiday editions (once a year) and **limited** editions
+(open between two dates, closed for good after). `rules_version` says which rules made the answer. On a demo or replay server simulated cooks
+count; on a live server they do not. Fixture: `web/fixtures/awards.json`.
+
+Awards reward an accurate forecast and a cook done properly. Never speed, a lower pull temperature or a
+shorter rest. A cook whose safe-temperature check is in doubt earns nothing.
+
+A cook **counts** when it is finished, real (not simulated, not imported), at least 30 minutes from roast in
+to pull, and, for a cut with a safe temperature, every meat probe that was used read it in the rest (the
+debrief's `reached_safe` and each probe's own highest reading both have to agree). A hand check from before the
+pull, not repeated in the rest, is not one of those probes. A counted cook is
+**full method** when it was pulled at or after the pull temperature and at most 15 minutes after it was
+reached, the whole rest was held (2 minutes of slack) and the pull temperature is one the profile offers (or
+worked out from a serving temperature). The rest it must hold is the longer of the cook's own plan and its
+profile's, at least 3 minutes for pork, and at most 2 hours, so planning no rest earns nothing. Accuracy and
+discipline trophies need a full-method cook. A recurring award, once reached in a period, stays reached. A holiday
+dinner finished before 3 am belongs to the day before. A limited edition that closed unearned is no longer listed.
+The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, `predictions.jsonl`,
+`readings.jsonl`, `notes.txt` or `imported.json` changes.
+
+```
+{rules_version, counted_cooks,
+ skipped: [{cook_id, label, why}],
+ rank: {id, name, insignia: {kind: "bars"|"diamonds", count}, next: {id, name, need, have, left} | null},
+ latest: [{id, name, group, level, levels, earned_on, cook_id, period?}],        // newest first, at most 5
+ trophies: [{id, name, group, kind: "permanent", rule_text, levels: [{level, need}],
+             earned: [{level, earned_on, cook_id}], progress: {level, have, need, unit, detail} | null,
+             provisional, hidden}],   // an unearned hidden trophy has the name "Hidden trophy" and no progress
+ seasonal: [{id, name, kind: "seasonal"|"limited", rule_text, when,
+             current: {label, from, to, state: "earned"|"open"|"upcoming"|"closed"},   // this year's edition, or the next one
+             editions: [{label, year, earned_on, cook_id}]}],                          // every edition earned, kept
+ recurring: [{id, name, group, period: {kind: "month"|"quarter"|"year", key, label}, rule_text, top,
+              this_period: {level, earned, detail}, history: [{key, label, level, earned_on, cook_id}], periods_earned}],
+ in_progress: [trophy, ...]}                                                       // closest to the next level, at most 3
+```
+
+`earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
+`completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.
+`provisional` marks a cut whose profile is still experimental. A recurring award can be earned again each period; missing a period
+costs nothing. A cook that cannot be read is listed in `skipped` and the rest still count.

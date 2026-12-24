@@ -20,6 +20,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
+from .. import notices as notices_mod
 from .. import planner, profiles
 from ..alerts import Kitchen, active_alarm
 from ..archive import own_cooks
@@ -30,7 +31,9 @@ from ..models import CookPlan, Phase, Reading, Roast
 from ..radio import ASSIGNMENTS, UNASSIGNED, ProbeAssignments, RadioError, RadioService, radio_dir
 from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
+from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
+from .notices_routes import add_notices_routes
 from .archive_routes import add_archive_routes
 from .launch import unfinished_cooks
 
@@ -138,6 +141,7 @@ class Slot:
         self.last_state = 0.0
         self.last_readings = 0.0
         self.headline: dict[str, Any] | None = None  # last overview entry, used while the cook is busy
+        self.attention: dict[str, Any] | None = None  # newest alarm or warning: {"level", "id", "t"}, for the overview
 
 
 def cook_name(s: CookSession) -> str:
@@ -179,6 +183,7 @@ class Hub:
         self.driver = None  # demo / replay driver (has .stop())
         self._mx = threading.RLock()
         self._notices: list[dict] = []
+        self._notice_writer = notices_mod.NoticeWriter(store)   # saves alerts off the server loop
         self._roster_changed = True  # cooks added or closed: settle the sockets in the push loop
         self._empty_state = 0.0
         self.clients: dict[Any, Client] = {}
@@ -288,10 +293,25 @@ class Hub:
         self._roster_changed = True
         return sl.session
 
+    ATTENTION_FOR = timedelta(minutes=10)   # how long an alarm or warning keeps its cook flagged in the overview
+
+    def _flag(self, sl: Slot, level: str, nid: str, t: Any) -> None:
+        """Remember the newest alarm or warning of a cook, so the overview can point at it. Caller holds `_mx`."""
+        if level in ("alarm", "warn"):
+            sl.attention = {"level": level, "id": nid, "t": t}
+
+    def _attention(self, sl: Slot) -> dict[str, Any] | None:
+        a = sl.attention
+        if a is not None and self.now() - a["t"] > self.ATTENTION_FOR:
+            sl.attention = a = None
+        return dict(a) if a else None
+
     def _cook_notice(self, sl: Slot, text: str, level: str = "info", **extra: Any) -> None:
         with self._mx:
-            self._notices.append({"type": "notice", "id": f"{sl.cid}/h{time.monotonic_ns()}", "level": level,
-                                  "text": text, "t": self.now(), "cook_id": sl.cid, "cook_name": sl.name,
+            nid, now = f"{sl.cid}/h{time.monotonic_ns()}", self.now()     # one id and one time: the flag and the notice are the same event
+            self._flag(sl, level, nid, now)
+            self._notices.append({"type": "notice", "id": nid, "level": level,
+                                  "text": text, "t": now, "cook_id": sl.cid, "cook_name": sl.name,
                                   **extra})
 
     def close(self, cid: str) -> str:
@@ -495,6 +515,7 @@ class Hub:
                     sl.predict_now = True   # a typed reading may answer an alarm: don't let it sound on until the next forecast
             elif ev["type"] == "notice":
                 extra = {"pull_alarm": ev["pull_alarm"]} if "pull_alarm" in ev else {}
+                self._flag(sl, ev["level"], f"{sl.cid}/{ev['id']}", ev["t"])
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
                                       "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name, **extra})
             elif ev["type"] == "alarm_over":
@@ -638,10 +659,12 @@ class Hub:
                     sl.headline = self._headline(sl)
                 finally:
                     sl.session.lock.release()
-            cooks.append(sl.headline or {  # busy since it started: nothing measured to show yet
+            with self._mx:
+                attention = self._attention(sl)
+            cooks.append({**(sl.headline or {  # busy since it started: nothing measured to show yet
                 "cook_id": sl.cid, "name": sl.name, "phase": None, "profile": None, "meat_f": None,
                 "oven_f": None, "oven_setpoint_f": None, "pull_temp_f": None, "status": None,
-                "pull_time": None, "pull_due": None, "dinner_ready_time": None, "probe_ids": []})
+                "pull_time": None, "pull_due": None, "dinner_ready_time": None, "probe_ids": []}), "attention": jsonable(attention)})
         active = {sl.cid for sl in slots}
         probes = []
         if self.radio is not None:
@@ -754,6 +777,7 @@ class Hub:
         for n in notices:
             m = dumps(n)
             self.broadcast({False: m, True: m}, everyone=True)
+            self._notice_writer.submit(n)   # kept for the debrief and the Notifications page, off this loop: a slow disk must not delay an alarm
         if roster:
             self._settle_roster()
         if not slots and time.monotonic() - self._empty_state >= STATE_HEARTBEAT_S:
@@ -912,6 +936,8 @@ class Hub:
         return cid, notes
 
     def shutdown(self) -> None:
+        self._notice_writer.flush(3.0)
+        self._notice_writer.stop()
         if self.driver is not None:
             self.driver.stop()
         if self.radio is not None:
@@ -1195,6 +1221,8 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
                 tk.cancel()
 
     add_debrief_routes(app, hub, lambda request: has_key(key_of(request)), j)
+    add_notices_routes(app, hub, j)
+    add_awards_routes(app, hub, j)
     add_archive_routes(app, hub, lambda request: has_key(key_of(request)), j)
 
     assets_dir.mkdir(exist_ok=True)

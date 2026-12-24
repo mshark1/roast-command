@@ -22,7 +22,9 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
 | `roastcmd/session.py`, `roastcmd/radio.py`, `roastcmd/radio_survey.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session and radio (CLI + server), cook export and import, local web server, demo mode |
 | `roastcmd/debrief.py`, `roastcmd/server/debrief_routes.py` | server agent | Past cooks: list, debrief computed from a saved cook, notes |
-| `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone and past cooks pages (`debrief.html`, `js/debrief.js`, `css/debrief.css`) |
+| `roastcmd/notices.py`, `roastcmd/server/notices_routes.py` | server agent | Kept alerts: `notices.jsonl` per cook, `app-notices.jsonl`, `GET /api/notices` (`docs/VIEW_STATE.md` "Alerts") |
+| `roastcmd/awards.py`, `roastcmd/server/awards_routes.py` | server agent | Rank and trophies (`GET /api/awards`), computed from finished cooks; rules in `docs/VIEW_STATE.md` "Awards" |
+| `web/` (except `web/roast3d/`, `web/vendor/`) | dashboard agent | Command center, setup, phone and past cooks pages (`debrief.html`, `js/debrief.js`, `css/debrief.css`), Record (`record.html`, `js/record.js`, `css/record.css`), Notifications (`notifications.html`, `js/notifications.js`, `css/notifications.css`) |
 | `site/` | dashboard agent | The public landing page, built into `_site/` by `site/build.py` with the viewer, models and screenshots from elsewhere in the repo |
 | `web/roast3d/`, `web/vendor/` | 3D agent | three.js roast viewer, animation, vendored three.js |
 | `scenarios/` | scenario agent | Cooking stories, and simulated cooks made from them. Only `run_app.py` may import `roastcmd`. To write a story, follow [WRITING.md](scenarios/WRITING.md); to test the app with one, [PROCESS.md](scenarios/PROCESS.md) |
@@ -66,7 +68,8 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   A jump that stays is kept, but `spikes.moved_probes` marks a meat probe that rose faster than meat heats: it does
   not count as having reached the safe temperature until a hand check (`CookEngine.probe_moves`, also in the debrief).
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
-  `events.jsonl`, `predictions.jsonl`, and `notes.txt` once someone writes a note. Every cook gets logged so it can be replayed in the backtester.
+  `events.jsonl`, `predictions.jsonl`, `notices.jsonl` (the alerts raised during the cook, from #203), and `notes.txt` once someone writes a note. Every cook gets logged so it can be replayed in the backtester.
+  Alerts that belong to no cook are in `app-notices.jsonl` in the cooks folder itself. (Export and import do not carry `notices.jsonl` yet: issue #220.)
   The raw rtl_433 log is shared by all cooks in `data/radio/rtl433_raw-YYYY-MM-DD.jsonl`; `archive.export_cook(raw=True)`
   cuts it to the cook's time span. Cooks from before have `rtl433_raw.jsonl` in their own folder instead.
   A cook imported from another machine also has `imported.json` (`archive.is_imported`); anything that picks

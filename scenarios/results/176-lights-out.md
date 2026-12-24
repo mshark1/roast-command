@@ -23,5 +23,5 @@ thermometer, typed in.
 
 - The 93 F needs a hidden heat loss of 207 kJ. It takes most from the outer meat. If that stayed warmer, dinner would be earlier.
 - Ruth uses the 250 F medium-rare profile, with the sear left out because the story has none.
-- She does not tell the app about the power cut, and the app keeps running through it. A run where she logs the oven as off
+- She does not tell the app about the power outage, and the app keeps running through it. A run where she logs the oven as off
   at 15:40 would show whether the app recovers well once it knows. It has not been done.

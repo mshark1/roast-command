@@ -8,7 +8,7 @@
   "running": true,
   "gain": 30,
   "last_packet": "2026-12-24T16:12:00-08:00",
-   "relink": []
+  "relink": []
  },
  "probes": [
   {
@@ -105,7 +105,8 @@
     "tp08s-1",
     "tp08s-2",
     "tp07s-1"
-   ]
+   ],
+   "attention": null
   },
   {
    "cook_id": "2026-12-24_1455_loin",
@@ -131,7 +132,12 @@
     "tp08s-3",
     "tp08s-4",
     "tp07s-2"
-   ]
+   ],
+   "attention": {
+    "level": "warn",
+    "id": "2026-12-24_1700_loin/n7",
+    "t": "2026-12-24T16:05:00-08:00"
+   }
   }
  ],
  "resumable": [

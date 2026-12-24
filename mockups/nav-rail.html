@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roast Command: side menu mock-up (#56)</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0e12;--panel:#12161b;--panel2:#171c22;--line:#252c35;--ink:#eef2f6;--ink2:#a3afbd;--ink3:#6f7c8b;
+  --p1:#338ced;--good:#35d07f;--warn:#ffb020;--crit:#ff4d4d;--font:"Bahnschrift","DIN Alternate","Barlow","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:#06080b;color:var(--ink);font:15px/1.45 var(--font)}
+.top{padding:14px 20px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line)}
+.top b{margin-right:8px}
+.top button{font:600 14px var(--font);color:var(--ink2);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 14px;cursor:pointer}
+.top button[aria-pressed=true]{color:var(--ink);border-color:var(--p1);background:#13243a}
+.note{color:var(--ink3);padding:10px 20px;max-width:900px}
+.stage{padding:20px;display:flex;justify-content:center}
+
+/* ---------- the app frame ---------- */
+.app{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto 1fr;width:min(1180px,100%);height:560px;background:var(--bg);border:1px solid var(--line);border-radius:10px;overflow:hidden;position:relative}
+header.top2{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:.5em;font-weight:700;font-size:19px}
+.logo svg{width:26px;height:26px}
+.sp{flex:1}
+.chip{padding:.25em .8em;border-radius:99px;background:#1b2633;color:#cfe3ff;border:1px solid #2c4560;font-weight:700;font-size:13px}
+.body{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr;min-height:0}
+
+/* ---------- the rail ---------- */
+nav.rail{width:60px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:8px 6px;gap:2px;transition:width .18s ease;overflow:hidden}
+.app.open nav.rail{width:208px}
+nav.rail button,nav.rail a{display:flex;align-items:center;gap:14px;height:44px;padding:0 13px;border-radius:7px;color:var(--ink2);background:none;border:0;font:600 15px var(--font);cursor:pointer;white-space:nowrap;text-decoration:none;position:relative}
+nav.rail svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav.rail .t{opacity:0;transition:opacity .12s}
+.app.open nav.rail .t{opacity:1}
+nav.rail [aria-current=page]{color:var(--ink);background:var(--panel2);box-shadow:inset 3px 0 0 var(--p1)}
+nav.rail button:hover,nav.rail a:hover{color:var(--ink);background:var(--panel2)}
+nav.rail [disabled]{opacity:.4;cursor:default}
+nav.rail .soon{margin-left:auto;font-size:11px;letter-spacing:.06em;color:var(--ink3);opacity:0}
+.app.open nav.rail .soon{opacity:1}
+nav.rail .badge{position:absolute;left:30px;top:5px;min-width:17px;height:17px;border-radius:9px;background:var(--p1);color:#fff;font-size:11px;display:grid;place-items:center;padding:0 4px}
+.app.open nav.rail .badge{left:auto;right:12px;top:13px}
+nav.rail .gap{flex:1}
+nav.rail .fold{color:var(--ink3)}nav.rail .fold:hover{color:var(--ink)}
+nav.rail hr{border:0;border-top:1px solid var(--line);margin:6px 8px}
+/* tooltips while collapsed */
+.app:not(.open) nav.rail [data-tip]:hover::after{content:attr(data-tip);position:fixed;margin-left:46px;background:#000;color:var(--ink);border:1px solid var(--line);padding:5px 10px;border-radius:6px;font-size:13px;z-index:5}
+.collapse svg{transition:transform .18s}
+.app.open .collapse svg{transform:rotate(180deg)}
+
+/* ---------- page content (a stand-in) ---------- */
+main{padding:22px 26px;overflow:auto}
+main h1{margin:0 0 4px;font-size:28px}
+main p{color:var(--ink2);margin:0 0 16px;max-width:60ch}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.card b{display:block;font-size:30px}
+.card small{color:var(--ink3)}
+.big{font-size:56px!important;font-weight:700}
+
+/* ---------- TV: rail hidden, a small handle brings it back ---------- */
+.app.tv nav.rail{display:none}
+.app.tv .body{grid-template-columns:1fr}
+.handle{display:none;position:absolute;left:0;top:50%;width:14px;height:64px;margin-top:-32px;background:var(--panel2);border:1px solid var(--line);border-left:0;border-radius:0 8px 8px 0;color:var(--ink3);cursor:pointer;z-index:4;font-size:11px;align-items:center;justify-content:center}
+.app.tv .handle{display:flex}
+
+/* ---------- phone: bottom bar + More sheet ---------- */
+.phone{display:none;width:390px;height:700px;background:var(--bg);border:1px solid var(--line);border-radius:26px;overflow:hidden;position:relative;flex-direction:column}
+.stage.isphone .app{display:none}
+.stage.isphone .phone{display:flex}
+.phone .bar{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.phone main{flex:1}
+.phone nav.bottom{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);background:var(--panel);padding:6px 4px 12px}
+.phone nav.bottom button{background:none;border:0;color:var(--ink2);font:600 11px var(--font);display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0;min-height:52px;cursor:pointer;position:relative}
+.phone nav.bottom svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.phone nav.bottom [aria-current=page]{color:var(--ink)}
+.phone nav.bottom [aria-current=page]::before{content:"";position:absolute;top:-7px;width:28px;height:3px;border-radius:2px;background:var(--p1)}
+.sheet{position:absolute;left:0;right:0;bottom:78px;background:var(--panel2);border:1px solid var(--line);border-radius:14px 14px 0 0;padding:10px;display:none;gap:2px;flex-direction:column}
+.sheet.show{display:flex}
+.sheet button{display:flex;gap:14px;align-items:center;background:none;border:0;color:var(--ink);font:600 16px var(--font);height:50px;padding:0 12px;border-radius:8px;cursor:pointer}
+.sheet svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sheet [disabled]{opacity:.4}
+
+/* ---------- home, running cooks, cook switcher ---------- */
+nav.rail .grp{font-size:11px;letter-spacing:.08em;color:var(--ink3);padding:10px 14px 2px;height:26px;white-space:nowrap;overflow:hidden}
+.app:not(.open) nav.rail .grp{padding:0;height:1px;margin:8px 10px;background:var(--line);font-size:0;color:transparent}
+nav.rail .dot{position:absolute;left:30px;bottom:7px;width:9px;height:9px;border-radius:50%;border:2px solid var(--panel)}
+.app.open nav.rail .dot{left:auto;right:14px;bottom:auto;top:17px}
+.dot.ok{background:var(--good)}.dot.late{background:var(--warn)}
+.switch{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.switch a{padding:6px 14px;border-radius:99px;border:1px solid var(--line);color:var(--ink2);cursor:pointer;font-weight:600;font-size:14px}
+.switch a[aria-current=true]{color:var(--ink);border-color:var(--p1);background:#13243a}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-bottom:22px}
+h2{font-size:14px;letter-spacing:.06em;color:var(--ink3);font-weight:600;margin:6px 0 10px;text-transform:uppercase}
+.cookcard{cursor:pointer;display:flex;flex-direction:column;gap:6px}
+.cookcard:hover{border-color:var(--p1)}
+.cookcard h3{margin:0;font-size:20px}
+.cookcard .row{display:flex;justify-content:space-between;color:var(--ink2);font-size:14px}
+.meter{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--p1)}
+.pill{display:inline-block;padding:1px 9px;border-radius:99px;font-size:12px;font-weight:700}
+.pill.ok{background:#12301f;color:var(--good)}.pill.late{background:#3a2a0a;color:var(--warn)}
+.stat b{font-size:26px}
+.sample{color:var(--ink3);font-size:12px;margin-top:-4px;margin-bottom:12px}
+.alert{background:var(--crit);color:#fff;font-weight:700;padding:8px 12px;margin:10px 12px 0;border-radius:6px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="top">
+  <b>Side menu mock-up v2</b>
+  <button data-view="open" aria-pressed="true">Laptop, open</button>
+  <button data-view="closed" aria-pressed="false">Laptop, icons only</button>
+  <button data-view="tv" aria-pressed="false">TV, full screen</button>
+  <button data-view="phone" aria-pressed="false">Phone</button>
+</div>
+<div class="note">Click anything. In the laptop views the panel icon at the top of the menu folds it to icons; hover an icon for its name. The TV view hides the menu entirely, with a small tab on the left edge to bring it back. On the phone Home, Start and Past cooks sit in a bottom bar and the rest are under More; the running cooks are cards on Home. Icons and wording are placeholders; Record and Probes are grayed because those pages are not built yet (#35, #47).</div>
+
+<div class="stage" id="stage">
+  <div class="app open" id="app">
+    <header class="top2">
+      <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#338ced" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" fill="#c42a3a"/><circle cx="12" cy="12" r="2" fill="#eef2f6"/></svg>Roast Command</div>
+      <span class="sp"></span><span class="chip">Control</span>
+    </header>
+    <div class="body">
+      <nav class="rail" id="rail" aria-label="Sections"></nav>
+      <main id="page"></main>
+    </div>
+    <div class="handle" id="handle" title="Show the menu">›</div>
+  </div>
+
+  <div class="phone" id="phone">
+    <div class="bar"><div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#338ced" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" fill="#c42a3a"/><circle cx="12" cy="12" r="2" fill="#eef2f6"/></svg>Roast Command</div></div>
+    <div class="alert">Oven 14 F under the plan. Raise to 225 F.</div>
+    <main id="pphone"></main>
+    <div class="sheet" id="sheet"></div>
+    <nav class="bottom" id="bottom" aria-label="Sections"></nav>
+  </div>
+</div>
+
+<script>
+// Icons are drawn for this mock-up (24 x 24 strokes).
+const I = {
+  home: '<path d="M4 11.5 12 4l8 7.5"/><path d="M6 10.5V20h12v-9.5"/><path d="M10 20v-5h4v5"/>',
+  cook: '<path d="M12 3c1 3 4 4.5 4 8a4 4 0 0 1-8 0c0-1.4.6-2.3 1.4-3.2C10 9 11 8 11.2 6.5 11.5 5 12 4 12 3z"/><path d="M6 20h12"/>',
+  start: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  past: '<path d="M5 4.5h10a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10M9 8h5"/>',
+  record: '<circle cx="12" cy="9" r="5"/><path d="M9 13.5 7.5 21 12 18.5l4.5 2.5L15 13.5"/>',
+  probes: '<path d="M5 19V15M10 19V11M15 19V7M20 19V3"/>',
+  gear: '<path d="M9.5 4.4 L10.0 1.7 L14.0 1.7 L14.5 4.4 L15.6 4.9 L17.9 3.3 L20.7 6.1 L19.1 8.4 L19.6 9.5 L22.3 10.0 L22.3 14.0 L19.6 14.5 L19.1 15.6 L20.7 17.9 L17.9 20.7 L15.6 19.1 L14.5 19.6 L14.0 22.3 L10.0 22.3 L9.5 19.6 L8.4 19.1 L6.1 20.7 L3.3 17.9 L4.9 15.6 L4.4 14.5 L1.7 14.0 L1.7 10.0 L4.4 9.5 L4.9 8.4 L3.3 6.1 L6.1 3.3 L8.4 4.9Z"/><circle cx="12" cy="12" r="3.2"/>',
+  chev: '<path d="M9 5l7 7-7 7"/>',
+  panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
+  more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'
+};
+const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
+// Sample data only. With one cook running there is one entry under Running; with none, the group is gone.
+const COOKS = [
+  { id: 'rib',  name: 'Prime rib',    sub: '9.6 lb, low roast', pct: 62, pull: '6:19 PM', state: 'late', status: '12 min behind', now: '4:12 PM' },
+  { id: 'loin', name: 'Pork loin',    sub: '3.1 lb, low roast', pct: 35, pull: '5:05 PM', state: 'ok',   status: 'On track',      now: '4:12 PM' },
+];
+const PAGES = {
+  start: ['Start', 'Measure the roast, choose probes and the oven, start the cook.', ['Weight', 'Length', 'Girth']],
+  past:  ['Past cooks', 'A debrief for each finished cook, then the logbook by cut and cooker (#66).', ['Dec 20 pork rib roast', 'Dec 20 pork loin', 'Dec 12 prime rib']],
+  record:['Record', 'Rank, commendations and achievements (#35). Accuracy and completion only.', ['Rank', 'Commendations', 'Achievements']],
+  probes:['Probes', 'Heard transmitters, signal and calibration (#47, #114).', ['Meat 1', 'Meat 2', 'Oven']],
+  settings:['Settings', 'Sound set, alerts, units, and the display.', ['Sound set', 'Alerts', 'Display']],
+};
+let here = 'home';
+const app = document.getElementById('app'), stage = document.getElementById('stage');
+const isCook = id => id.startsWith('cook:');
+const cookOf = id => COOKS.find(c => 'cook:' + c.id === id);
+const cur = id => here === id ? 'aria-current="page"' : '';
+
+function btn(id, name, icon, extra = '', tip = name) {
+  return `<button data-go="${id}" data-tip="${tip}" ${cur(id)}>${svg(icon)}<span class="t">${name}</span>${extra}</button>`;
+}
+function renderRail() {
+  const run = COOKS.map(c => btn('cook:' + c.id, c.name, 'cook', `<i class="dot ${c.state}"></i>`)).join('');
+  document.getElementById('rail').innerHTML =
+    `<button class="fold" data-fold aria-label="${app.classList.contains('open') ? 'Collapse menu' : 'Expand menu'}" aria-expanded="${app.classList.contains('open')}" data-tip="Expand menu" title="Collapse or expand the menu">${svg('panel')}</button><hr>` +
+    btn('home', 'Home', 'home', COOKS.length ? `<i class="badge">${COOKS.length}</i>` : '', 'Every cook, and how you are doing') +
+    (COOKS.length ? `<div class="grp">RUNNING NOW</div>${run}<div class="grp">&nbsp;</div>` : '<hr>') +
+    btn('start', 'Start a cook', 'start', '', 'Measure the roast and start a cook') + btn('past', 'Past cooks', 'past', '', 'Debriefs and the logbook') +
+    '<hr><button disabled data-tip="Ranks and commendations">' + svg('record') + '<span class="t">Record</span><span class="soon">SOON</span></button>' +
+    '<button disabled data-tip="Check and calibrate probes">' + svg('probes') + '<span class="t">Probes</span><span class="soon">SOON</span></button>' +
+    '<span class="gap"></span>' + btn('settings', 'Settings', 'gear') +
+    '';
+}
+const card = (c, i) => `<div class="card"><small></small><b>${c}</b></div>`;
+function cookCard(c) {
+  return `<div class="card cookcard" data-go="cook:${c.id}"><div class="row"><h3>${c.name}</h3><span class="pill ${c.state}">${c.status}</span></div>
+    <div class="row"><span>${c.sub}</span><span>pull ${c.pull}</span></div><div class="meter"><i style="width:${c.pct}%"></i></div></div>`;
+}
+function home() {
+  return `<h1>Home</h1><p>Everything running now, how the last cooks went, and what you have earned.</p>
+  <h2>Running now</h2>
+  ${COOKS.length ? `<div class="grid2">${COOKS.map(cookCard).join('')}</div>` : `<div class="grid2"><div class="card cookcard" data-go="start"><h3>No cook running</h3><div class="row"><span>Measure the roast and start one</span><span>Start →</span></div></div></div>`}
+  <h2>Kitchen so far</h2><div class="sample">Sample figures, to show the layout. The real ones come from the saved cooks.</div>
+  <div class="grid2"><div class="card stat"><small>Cooks finished</small><b>14</b></div><div class="card stat"><small>Forecast error at halfway</small><b>6 min</b></div><div class="card stat"><small>On time (within 10 min)</small><b>11 of 14</b></div></div>
+  <h2>Latest results</h2>
+  <div class="grid2"><div class="card cookcard" data-go="past"><h3>Pork rib roast</h3><div class="row"><span>Dec 20</span><span>pulled 9 min late</span></div></div>
+  <div class="card cookcard" data-go="past"><h3>Pork loin</h3><div class="row"><span>Dec 20</span><span>forecast within 4 min</span></div></div></div>
+  <h2>Latest achievements</h2><div class="sample">Placeholders (#35). Accuracy and completion only; nothing rewards serving early.</div>
+  <div class="grid2"><div class="card stat"><small>Commendation</small><b style="font-size:20px">Forecast Accuracy</b></div><div class="card stat"><small>Achievement</small><b style="font-size:20px">Ten Cooks</b></div></div>`;
+}
+function liveCook(c) {
+  const chips = COOKS.map(o => `<a data-go="cook:${o.id}" ${o.id === c.id ? 'aria-current="true"' : ''}>${o.name}</a>`).join('');
+  return `<div class="switch">${chips}<a data-go="home">All cooks</a></div><h1>${c.name}</h1><p>${c.sub}. The live dashboard for this cook goes here.</p>
+  <div class="cards"><div class="card"><small>Now</small><b class="big">${c.now}</b></div><div class="card"><small>Pull at</small><b>${c.pull}</b></div><div class="card"><small>Status</small><b>${c.status}</b></div></div>`;
+}
+function content(id) {
+  if (id === 'home') return home();
+  if (isCook(id)) return liveCook(cookOf(id));
+  const [h, p, cards] = PAGES[id];
+  return `<h1>${h}</h1><p>${p}</p><div class="cards">${cards.map(c => `<div class="card"><b>${c}</b></div>`).join('')}</div>`;
+}
+function renderPhone() {
+  const b = (id, name, icon) => `<button data-go="${id}" ${here === id || (id === 'home' && isCook(here)) ? 'aria-current="page"' : ''}>${svg(icon)}<span>${name}</span></button>`;
+  document.getElementById('bottom').innerHTML = b('home', 'Home', 'home') + b('start', 'Start', 'start') + b('past', 'Past cooks', 'past') +
+    `<button data-more>${svg('more')}<span>More</span></button>`;
+  document.getElementById('bottom').style.gridTemplateColumns = 'repeat(4,1fr)';
+  document.getElementById('sheet').innerHTML = '<button disabled>' + svg('record') + 'Record <small style="color:var(--ink3)">(soon)</small></button><button disabled>' + svg('probes') + 'Probes <small style="color:var(--ink3)">(soon)</small></button>' +
+    `<button data-go="settings">${svg('gear')}Settings</button>`;
+}
+function go(id) { here = id; document.getElementById('sheet').classList.remove('show'); renderRail(); renderPhone(); const h = content(id); document.getElementById('page').innerHTML = h; document.getElementById('pphone').innerHTML = h; }
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-go],[data-fold],[data-more]'); if (!t || t.disabled) return;
+  if (t.dataset.go) go(t.dataset.go);
+  else if ('fold' in t.dataset) { app.classList.toggle('open'); renderRail(); }
+  else document.getElementById('sheet').classList.toggle('show');
+});
+document.getElementById('handle').onclick = () => setView('open');
+function setView(v) {
+  stage.classList.toggle('isphone', v === 'phone');
+  app.classList.toggle('tv', v === 'tv');
+  app.classList.toggle('open', v === 'open');
+  document.querySelectorAll('.top [data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === v));
+}
+document.querySelectorAll('.top [data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+go('home');
+</script>
+</body>
+</html>

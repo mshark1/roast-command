@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-US">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -92,7 +92,7 @@ const view = $('view');
 const v = await createRoastViewer(view, {
   ...lookFor(q.get('look')),
   twine: q.get('twine') || 'none',
-  padding: { top: 30, bottom: 44 },   // HUD line, colour legend
+  padding: { top: 30, bottom: 44 },   // HUD line, color legend
   autoRotate: !q.has('still'),
   quality: q.get('quality') || 'auto',
   autoScan: !q.has('noscan'),

@@ -15,8 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from .models import Phase, Prediction, ProbeRole
-from .oven import CHECK_STALE_DEFAULT_MIN, CHECK_STALE_MIN
+from .models import Phase, Prediction
 from .planner import has_sear
 from .profiles import safe_spot, safe_temp_f
 from .spikes import ProbeMove
@@ -31,8 +30,6 @@ SAME_ALARM_MIN = 5       # a pull alarm back within this long is the same one, s
 CLEAR_F = 2.0            # but not once the coolest reading was this far below the pull, or the pull temp moved this far
 REARM_MIN = 10           # a warning fires again if the forecast moves this far past its threshold
 PREHEAT_GRACE_MIN = 2    # after the pull, before saying the preheat is not marked: time to put the roast down
-SEAR_OVEN_BAND_F = 15    # as the engine: this close below the sear temperature counts as there
-OVEN_SEEN_MIN = 10       # reached within this long still counts: the thermostat cycles, and doors get opened
 OVEN_LATE_MIN = 5        # rest and planned preheat both over for this long, and the oven probe still reads low
 
 
@@ -195,24 +192,6 @@ class Kitchen:
     roasting: tuple[str, ...] = ()   # other cooks still in the low roast, maybe in this oven
 
 
-def _oven(eng: CookEngine, since: datetime, target_f: float, now: datetime) -> tuple[str, float | None]:
-    """("hot" | "low" | "unknown", last reading) of the oven probe against the sear temperature, from readings
-    since `since`. "unknown" is no reading, or none lately."""
-    last, reached = None, False
-    since = max(since, now - timedelta(minutes=OVEN_SEEN_MIN))
-    for r in reversed(eng.readings):   # sorted by time
-        if r.t < since:
-            break
-        if r.role != ProbeRole.AMBIENT or r.t > now:
-            continue
-        if last is None:
-            last = r
-        reached = reached or r.temp_f >= target_f - SEAR_OVEN_BAND_F
-    if last is None or now - last.t > timedelta(minutes=CHECK_STALE_MIN.get(last.source, CHECK_STALE_DEFAULT_MIN)):
-        return "unknown", None
-    return ("hot" if reached else "low"), last.temp_f
-
-
 def step_alerts(eng: CookEngine, now: datetime, fired: dict[str, datetime],
                 kitchen: Kitchen = Kitchen()) -> list[tuple[str, str]]:
     """(level, text) for each alert due now after the pull. ``fired`` (alert -> when it was raised) is updated in place.
@@ -247,9 +226,7 @@ def step_alerts(eng: CookEngine, now: datetime, fired: dict[str, datetime],
         return raise_("rest-over", "warn", rest_end, f"The rest is over: the planned {plan.rest_min:g} min ended at "
                                                      f"{_hm(rest_end)}.{check or ' Carve when you are ready.'}")
 
-    target = next((e.oven_setpoint_f for e in reversed(eng.events) if e.phase == Phase.SEAR_PREHEAT and e.t <= now
-                   and e.oven_setpoint_f is not None), plan.sear_oven_f)
-    oven, oven_f = _oven(eng, pre or pull, target, now)
+    oven, oven_f, target = eng.sear_oven(now)
     sear_now = f"Roast in for the sear now, for about {plan.sear_min:g} min."
     then = "Take the meat probe out first, then mark the sear."
     if oven == "hot":

@@ -72,7 +72,7 @@ a test checks today. {counts['covered']} covered, {counts['partial']} partly, {c
 
 {data['how']} Assessed {data['assessed']}.
 
-**Status** is a judgement kept in `docs/scenario_coverage.json`: *covered* means the behavior the good outcome
+**Status** is a judgment kept in `docs/scenario_coverage.json`: *covered* means the behavior the good outcome
 needs is checked; *partial* means some events are; *not covered* means nothing checks it, or the app has no
 such behavior yet (the gaps column says which). A test name here means the test checks something the scenario
 needs, not that it replays the scenario.

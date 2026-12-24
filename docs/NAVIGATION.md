@@ -1,119 +1,84 @@
 # Navigation between the pages (#56)
 
-Status: proposal, for agreement before any code. Nothing here changes behavior.
+Status: built in #193 (steps 1 and 2 of #56). Record (#35, slice 1) and Notifications (#203) are pages; Probes is a
+placeholder until its page exists.
 
-#56 proposed five sections for the whole app. Since then six pages have been built one at a time, so
-this note starts from what exists and says what to build first.
+#56 proposed five sections for the whole app. Six pages had been built one at a time by then, so this
+started from what existed. It began as a strip across the top of three pages and became a **side menu on
+every page**, after trying the strip by hand: with two cooks running, a "Cook" link could not tell which cook
+you meant, and the dashboard lost its way around.
 
-## What exists
+## The pages
 
-| Page | Opened from | Links out to |
+| Page | What it is | In the menu |
 |---|---|---|
-| `index.html` (dashboard) | the address, the overview, the setup page | overview, setup |
-| `phone.html` | the overview, or the address | overview, setup |
-| `setup.html` | the dashboard, the phone page, the overview | dashboard, overview |
-| `cooks.html` (every cook) | the dashboard, the phone page, setup | setup, each cook's dashboard and phone page |
-| `debrief.html` (past cooks) | **nothing** | dashboard (back link) |
-| `sounds.html` | **nothing** | dashboard |
+| `cooks.html` | **Home**: the running cooks, "Kitchen so far" figures and the latest results | Home |
+| `index.html?cook=<id>` | The cook's dashboard (laptop and TV) | the cook's entry under "Running now" |
+| `phone.html?cook=<id>` | The cook's phone page | the same entry, at 600 px or less |
+| `setup.html` | Start or resume a cook | Start a cook (control link only) |
+| `debrief.html` | Past cooks and each cook's debrief | Past cooks |
+| `sounds.html` | Linked from nowhere; sound sets are chosen in Settings | none |
 
-Settings is a panel on the dashboard and the phone page, not a page.
+Settings is a popup (`web/js/settings.js`), not a page. It is saved per browser, so it belongs to the menu
+and not to a cook.
 
-## What is wrong today
+## The menu (`web/js/nav.js`, `web/css/nav.css`)
 
-1. **Nothing links to the past cooks page.** `debrief.html` can be reached only by typing its address, so
-   the work of #53 and #78 can't be found from the app.
-2. **Every page links to a different set of pages.** The setup page has no way to the past cooks, the
-   overview reaches a dashboard only through a cook's card, and the sounds page (now in the settings
-   panel) is linked from nowhere.
-3. **Links lose the cook, and a new tab loses the key.** `withKey` copies only `fixture`, `play` and `speed`.
-   The control key lives in `sessionStorage`, so it survives plain links in the same tab, but not a link opened
-   in a new tab. What a link really loses is the cook: from `/?cook=A`, `withKey('./')` gives `/`.
-4. **With two cooks the page you want depends on which cook you mean,** and only the overview knows.
+One file draws it, so no page links to a different set of pages. A mock-up is in `mockups/nav-rail.html`.
 
-## Proposal
+- **Home**, with the number of running cooks, then **Running now**: each running cook with a dot for how it
+  is going (on track, ahead or behind, also said in words for a screen reader) and a link straight to that
+  cook (the phone page at 600 px or less). Listing the cooks removes the guess about which cook a link means.
+- **Start a cook**, drawn only after the overview says `can_control`, so a view-only link is never offered a
+  page that would refuse it. **Past cooks**.
+- **Record**: rank and trophies.
+- **Notifications**: every kept alert, newest first, info hidden unless asked (`docs/VIEW_STATE.md` "Alerts").
+- **Probes**, grayed with "SOON": #47 and #114. Under 640 px of height it is hidden to leave room.
+- **Settings** (the cog) at the foot, in every page. On the cook pages the sound key is not in the menu:
+  sound is switched in the Settings popup, which also has a Full screen button (not on a phone).
+- **Alerts:** a cook with an alarm or warning this browser has not seen shows a "!" in a ring, and Home shows
+  one too. The server gives each cook in `GET /api/overview` an `attention` field (newest alarm or warning,
+  dropped after 10 minutes); opening the cook counts as seeing it, kept in this browser.
+- **The page you are on is marked,** and clicking it does nothing. Other links go through `withKey`, which
+  carries `fixture`, `play` and `speed`; the control key lives in `sessionStorage`.
+- It **folds to icons** with the panel key at its top or the `[` key (ignored while typing in a field), and
+  remembers that in `localStorage`. Under 900 px it starts folded. On a phone (600 px or less) it is a bottom
+  bar: Home, Start a cook, Past cooks, Settings.
+- **Full screen hides it** (the TV), and the sound key shows in the header there, since Settings is out of
+  reach.
+- It follows the server: the overview is polled every 10 s, and a failed poll keeps what was drawn.
 
-### 1. Sections to show
+### Not jumping between pages
 
-#56's five sections, matched to what exists:
+Each link is a normal page load, so the menu is made to sit still: a script in the head
+(`web/js/rail-boot.js`) puts the menu's width on the page before the first paint, the column is painted from
+the first frame, the menu is drawn from the last overview this browser saw and then corrected, and its width
+animates only when a person folds it.
 
-| Section | Page | Shown today? |
-|---|---|---|
-| **Cook** | dashboard on a laptop, `phone.html` on a phone | yes |
-| **Cooks** | `cooks.html`, the overview: the active cooks, probes, resume, close | yes, but the dashboard and phone page hide the link with one cook |
-| **Start** | `setup.html` | yes |
-| **History** | `debrief.html` (named "Past cooks" on the page; to settle) | yes, unlinked |
-| **Probes** | probe check, calibration and signal (#47, #114) | no, not built |
-| **Record** | ranks and commendations (#35) | no, not built |
+### Short screens
 
-**Cooks is always shown,** not only with two cooks: the overview also does resume, close and moving probes.
-**Only show sections that exist.** Probes and Record get a link when their page lands, so there are no
-dead entries and #47 and #35 don't wait on this.
+Rows shrink from 44 to 32 px with the screen's height, so the menu scrolls only when it cannot fit.
 
-### 2. One strip, drawn by one file
+## What a view-only link sees
 
-A new `web/js/nav.js` draws a `<nav>` on each page with the sections above. The current section is marked.
-Every link goes through `withKey`. Only the **Cook** link carries the cook (`?cook=<id>`), and only when that id
-is one of the active cooks in `/api/overview`: on `debrief.html`, `?cook=` means "open this cook's debrief", so
-History must not carry it, and the id of a finished cook sends the dashboard to the overview. **Cook** goes to
-`./` on a laptop and `phone.html` on a phone; the strip chooses by the page's width when it loads (600 px or
-less is a phone), and the dashboard and phone page link to their own kind.
+The same menu without Start a cook. With one cook running, the dashboard has no header link to anything, so
+the menu is how a view-only visitor reaches Home and Past cooks. The control drawer on the dashboard no
+longer carries the only link to Past cooks.
 
-It stays plain pages and links, with no build step and no single-page app. This answers #56's open
-question: links are enough.
-
-### 3. Where it goes
-
-- **Phone (up to 600 px wide):** a bottom bar, on every page, setup, cooks and past cooks included, as #56 proposed, because the phone is used
-  one-handed at the oven. Alerts and banners stay above it. It must not cover the plan or the alarm card; the existing
-  banner overlay (#87) already starts under the header, so the bar takes the other edge.
-- **Laptop and TV dashboard:** the dashboard header is full (see #84, #86), so it gets one **Menu** key
-  that opens the list, not a row of five links. Setup, cooks and past cooks pages get the strip along the
-  top on a laptop.
-- **Opening page:** unchanged. The dashboard and phone page open as they do now (the cook's own page with
-  one cook, the overview with two, `docs/SERVER.md`).
-
-### 4. View-only and control
-
-- Whether the page is view-only comes from `can_control` in `/api/overview`, not from having a key, since a
-  stored key can be out of date.
-- A view-only link on the home network (and today's view URL) shows **Cook**, **Cooks** and **Past cooks**. **Start** and
-  anything that changes a cook are left out, rather than shown and then refused. The overview already
-  says "View only" and hides its close, resume and move keys without the control key (`cooks.js`), and the
-  past cooks page needs the key only for notes. The remote page in #46 stays limited to its one cook: no
-  Cooks, no Past cooks.
-- With the control key, everything is shown.
-
-### 5. What it costs to build
-
-| Step | Size | Touches |
-|---|---|---|
-| 1. `nav.js`, the strip on the three non-dashboard pages, and a "Past cooks" link on the dashboard and the phone page | small | new `web/js/nav.js`, `cooks.html`, `setup.html`, `debrief.html`, `index.html`, `phone.html`, their CSS |
-| 2. Phone bottom bar | small | `phone.html`, `phone.css` |
-| 3. Dashboard Menu key | small | `index.html`, header CSS, `settings.css`: the header width tests in `tests/browser` must keep passing at 1280, 1366 and 1512 px |
-| 4. Probes and Record entries | each with its own page | |
-
-Step 1 alone fixes the unreachable past cooks page, because the dashboard and the phone page get their own
-"Past cooks" link (with one cook they hide the overview link, so the strip alone would not reach it). No server change and no `VIEW_STATE.md` change is
-needed; the pages already know whether they have the key and which cooks are active (`/api/overview`).
-
-Tests: a browser test per page that every shown link opens a page that loads without errors and keeps
-the key; one that a view-only link shows no Start; one that, with two cooks, the strip keeps the cook.
-
-## Where this differs from #56
-
-#56 proposed one strip for the whole app, with five sections, built in one go. This note drops Probes and
-Record until their pages exist, keeps the dashboard to a single Menu key, and starts with step 1 alone. What a
-view-only link sees, and the opening page, are above.
+With two cooks, going from a cook's page to Past cooks and then to a cook's entry opens that cook; Home is the
+overview.
 
 ## Decisions (answered by mshark1 on the PR)
 
-1. **Phone and laptop pages stay separate** for now; only the strip is shared.
-2. **The TV dashboard gets one Menu key,** hidden in full screen.
-3. **The overview is the cook switcher:** Cook and Cooks stay two sections.
-4. **"Past cooks,"** the name the page already uses.
-5. **Step 1 goes ahead on its own,** with the extra "Past cooks" link on the dashboard and phone page.
+1. **Phone and laptop pages stay separate** for now; only the menu is shared.
+2. **The overview is the cook switcher:** the running cooks are listed in the menu, so chips on each page are
+   not needed.
+3. **"Past cooks,"** the name the page already uses.
+4. **The menu is on every page,** and hidden only in full screen.
 
-## Not in scope
+## Not built
 
-Visual design (colors, icons, spacing), onboarding and the guided start (#50), and what Probes and Record
-contain. They plug into the strip when they exist.
+- Probes page (placeholder only).
+- A count or dot on the Notifications entry for unread alerts. Only that an alert happened is kept, not whether it was seen.
+- Achievements on Home (#35) and the logbook inside Past cooks (#66).
+- Visual design beyond the menu itself, onboarding and the guided start (#50).

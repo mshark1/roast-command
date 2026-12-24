@@ -1,17 +1,20 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-US">
 <head>
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0e12">
-<title>Roast Command cooks</title>
+<title>Roast Command home</title>
 <link rel="stylesheet" href="css/cooks.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/nav.css">
+<script src="js/rail-boot.js"></script>
 </head>
 <body>
 <header>
   <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#338ced" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" fill="#c42a3a"/><circle cx="12" cy="12" r="2" fill="#eef2f6"/></svg>Roast Command</div>
-  <span class="hdr" id="hdr">Cooks</span>
+  <span class="hdr" id="hdr">Home</span>
   <span class="sp"></span>
   <span class="upd" id="upd">connecting…</span>
   <a class="btn" id="newLink" href="setup.html">New cook</a>
@@ -22,10 +25,16 @@
   <p class="msg" id="msg" role="status"></p>
   <div id="relinkQ" role="alert"></div>
 
+  <h1 class="pageh">Home</h1>
   <section aria-labelledby="cooksH">
-    <h1 id="cooksH">Cooks running now</h1>
+    <h2 id="cooksH">Running now</h2>
     <div class="cards" id="cards"></div>
     <div class="empty" id="empty" hidden><p>No cook is running.</p><a class="btn pri" id="emptyLink" href="setup.html">Start a cook</a></div>
+  </section>
+
+  <section aria-labelledby="kitchenH" id="kitchenSec">
+    <h2 id="kitchenH">Kitchen so far <small>from the saved cooks</small></h2>
+    <div id="kitchen"></div>
   </section>
 
   <section aria-labelledby="resH" id="resSec" hidden>
@@ -39,5 +48,7 @@
   </section>
 </main>
 <script type="module" src="js/cooks.js"></script>
+<script type="module" src="js/home.js"></script>
+<script type="module">import { mountNav } from "./js/nav.js"; mountNav("home");</script>
 </body>
 </html>

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e12">
+<title>Roast Command record</title>
+<link rel="stylesheet" href="css/cooks.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/record.css">
+<link rel="stylesheet" href="css/nav.css">
+<script src="js/rail-boot.js"></script>
+</head>
+<body>
+<header>
+  <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#338ced" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" fill="#c42a3a"/><circle cx="12" cy="12" r="2" fill="#eef2f6"/></svg>Roast Command</div>
+  <span class="hdr">Record</span>
+</header>
+<main>
+  <h1 class="pageh">Record</h1>
+  <p class="lede">Ranks and trophies from finished cooks. They reward an accurate forecast and a cook done properly, never speed.</p>
+  <p class="msg" id="msg" role="status"></p>
+
+  <section aria-labelledby="rankH" id="rankSec" hidden>
+    <h2 id="rankH">Rank</h2>
+    <div id="rank"></div>
+  </section>
+
+  <section aria-labelledby="latestH" id="latestSec" hidden>
+    <h2 id="latestH">Latest</h2>
+    <ul class="latestlist" id="latest"></ul>
+  </section>
+
+  <section aria-labelledby="progH" id="progSec" hidden>
+    <h2 id="progH">Closest to earning</h2>
+    <ul class="latestlist" id="prog"></ul>
+  </section>
+
+  <section aria-labelledby="permH" id="permSec" hidden>
+    <h2 id="permH">Trophies <small>kept once earned</small></h2>
+    <div id="perm"></div>
+  </section>
+
+  <section aria-labelledby="recH" id="recSec" hidden>
+    <h2 id="recH">Each month, quarter and year <small>can be earned again; missing one costs nothing</small></h2>
+    <div class="cards" id="rec"></div>
+  </section>
+
+  <section aria-labelledby="seaH" id="seaSec" hidden>
+    <h2 id="seaH">Seasons and limited editions <small>one a year, or open for a set time; never a rush</small></h2>
+    <div class="cards" id="sea"></div>
+  </section>
+
+  <section aria-labelledby="whyH" id="whySec" hidden>
+    <h2 id="whyH">How a cook counts</h2>
+    <p>A cook counts when it is finished, real (not a simulation or an import), at least 30 minutes from roast in to pull, and, for chicken and pork, every meat probe read the safe temperature in the rest (a hand check from before the pull, not repeated in the rest, is left out). A cook where the safe temperature is in doubt earns nothing.</p>
+    <p>Accuracy and discipline trophies need a full-method cook: pulled at the pull temperature (not before it, and not more than 15 minutes after), the whole rest held (the longer of your plan and the profile's, at least 3 minutes for pork, at most 2 hours), and a pull temperature the profile offers or one worked out from a serving temperature.</p>
+    <details id="key"><summary>What the badge shapes mean</summary>
+      <ul class="keylist">
+        <li>Circle: service. Hexagon: accuracy. Square with a cut corner: completion. Octagon: craft. Rounded rectangle: discipline.</li>
+        <li>A small ring on top: can be earned again each month, quarter or year. A scalloped seal: a holiday edition. A shield: a limited edition.</li>
+        <li>Bars under a badge, and the numeral inside it, show the level. A dashed outline means not yet earned. A question mark is a hidden trophy.</li>
+      </ul>
+    </details>
+    <details id="skipped"><summary id="skippedSum"></summary><ul id="skippedList"></ul></details>
+  </section>
+</main>
+<script type="module" src="js/record.js"></script>
+<script type="module">import { mountNav } from "./js/nav.js"; mountNav("record");</script>
+</body>
+</html>
