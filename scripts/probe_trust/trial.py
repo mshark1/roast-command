@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 import resting
-from check import SURE, minute_means
+from check import LAG, SURE, minute_means, warmed
 from cooks import REAL, Cook
 from faults import WINDOW, cases
 from roastcmd.models import ProbeRole
@@ -98,17 +98,22 @@ def show_faults(rows: list[dict]) -> None:
 
 
 # ---- a wrong "Reached" ---------------------------------------------------------------------------------------------------
-def wrongly(c: Cook, readings: list, start: int, dur: float, safe_f: float, flag: int | None, since: float = 0) -> dict:
+def wrongly(c: Cook, readings: list, start: int, dur: float, safe_f: float, flag: int | None, since: float = 0,
+            already: bool = False) -> dict:
     """Would the app say the meat reached `safe_f`? At the end of the slip and AFTER minutes, by today's rule, by the check alone, and
-    with today's rule kept inside the check. "live" is whether the check alone was ever wrong on the way there."""
+    with today's rule kept inside the check. "live" is whether the check alone was ever wrong on the way there.
+
+    `already`: the check had flagged the probe falsely before the slip. The app then says nothing, so that is not a wrong "Reached".
+    "strict" gives no credit for it, as the first run did."""
     end = start + dur + AFTER
     rs = [r for r in drop_spikes(readings) if r.role == ProbeRole.MEAT and since <= c.minute(r.t) <= end]
     trusted, moves = moved_probes(rs)
     peaks, doubt = safe_peaks(trusted, moves, safe_f)
     by_today = doubt is None and bool(peaks) and max(peaks.values()) >= safe_f
     over = next((c.minute(r.t) for r in rs if r.temp_f >= safe_f), None)
-    alone = over is not None and flag is None
-    return dict(today=by_today, bayes=alone, both=alone and by_today, live=over is not None and (flag is None or flag > np.ceil(over)))
+    alone = over is not None and flag is None and not already
+    return dict(today=by_today, bayes=alone, both=alone and by_today, strict=over is not None and flag is None,
+                live=over is not None and not already and (flag is None or flag > np.ceil(over)))
 
 
 def _before(a) -> list[dict]:
@@ -127,7 +132,8 @@ def _before(a) -> list[dict]:
                 continue            # the meat itself gets there
             r = judge(k, case, w, H, False)
             only = [x for x in case.readings if x.probe_id == pid]
-            out.append(dict(cook=k.cook.name, dur=dur, **wrongly(k.cook, only, s, dur, safe, r["bayes"])))
+            begins = next((f.cut + LAG for f in k.fs if warmed(k.y, f.cut)[i]), k.cook.pull)
+            out.append(dict(cook=k.cook.name, dur=dur, judged=begins <= s, **wrongly(k.cook, only, s, dur, safe, r["bayes"])))
     return out
 
 
@@ -150,15 +156,16 @@ def _during(a) -> list[dict]:
                 q = minute_means(c, drop_spikes(case.readings), ids, c.end)[:, c.pull + 1:]
                 p = resting.path(q, f, w, s, end)
                 flag = next((m for m in sorted(p) if p[m][i] > SURE), None)
+                already = clean is not None and clean <= s
                 flag = None if flag is None or (clean is not None and clean <= flag) else c.pull + flag
                 only = [r for r in case.readings if r.probe_id == pid]
-                out.append(dict(cook=c.name, dur=dur, **wrongly(c, only, c.pull + s, dur, safe, flag, c.pull)))
+                out.append(dict(cook=c.name, dur=dur, **wrongly(c, only, c.pull + s, dur, safe, flag, c.pull, already)))
     return out
 
 
 def show_reached(title: str, rows: list[dict]) -> None:
     print(title)
-    ways = ("today", "bayes", "both", "live")
+    ways = ("today", "bayes", "both", "strict", "live")
     for name, pick in [(f"{d} min", lambda r, d=d: r["dur"] == d) for d in DURS] + [("3 min or less", lambda r: r["dur"] <= 3), ("all", lambda r: True)]:
         v = [r for r in rows if pick(r)]
         if v:
@@ -172,6 +179,10 @@ def part_reached(root: Path, shift: int) -> dict:
     before = [r for x in pmap(_before, [(k, width_for(k.cook, Z["widths"]), Z["drift"], i) for i, k in enumerate(ks)]) for r in x]
     rests = pmap(_rest, [(root, n) for n in REAL] + list(range(SEEDS_3D + shift, SEEDS_3D + shift + N_3D)))
     during = [r for x in pmap(_during, [(r, Z["rest_width"], i, 3 if r[0].group == "real" else 1) for i, r in enumerate(rests)]) for r in x]
+    early = [r for r in before if not r["judged"]]
+    print("Before the pull: wrong with the check and today's rule", sum(r["both"] for r in before), "; the check alone", sum(r["bayes"] for r in before),
+          "of", len(before), "; of these the slip began before the probe was judged:", sum(r["both"] for r in early), "and",
+          sum(r["bayes"] for r in early), "of", len(early))
     real = lambda rows, yes: [r for r in rows if (r["cook"] in REAL) == yes]
     for where, rows in (("Before the pull", before), ("In the rest", during)):
         show_reached(f"{where}, real roasts: wrong 'Reached'", real(rows, True))
