@@ -15,6 +15,7 @@ Base URL: `http://<pc>:8433/`, served on the LAN so the TV, laptop and phones ca
 | `/setup.html` | New-cook setup and planner (mock-up `setup.html`). |
 | `/phone.html` | Phone status view (mock-up `mobile.html`). |
 | `/debrief.html` | Past cooks. With `?cook=<id>`, that cook's debrief. Its fixture is `web/fixtures/debrief.json`. |
+| `/notifications.html` | Kept alerts of every cook and of the app (`GET /api/notices`). With `?cook=<id>`, just that cook's. An alert of a running cook (from the overview) links to its live screen, any other to its debrief. Its fixture is `web/fixtures/notices.json`. |
 | `/record.html` | Rank and trophies (`GET /api/awards`). Its fixture is `web/fixtures/awards.json`. |
 | `/cooks.html` | Overview of every cook (`GET /api/overview`): cards with links to each cook's pages, cooks that can be resumed, which cook holds each probe, close a cook, move or share a probe. It polls the overview and has no WebSocket, so it shows no notices and plays no alarm sound: alarms sound on each cook's dashboard and phone pages. It does show the radio's open battery-change questions (`radio.relink`) with **Accept** / **Not mine**. |
 | `/roast3d/demo.html` | Standalone 3D viewer demo (3D agent). |
@@ -349,14 +350,38 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading. `reached_safe`: every probe that counts reached `safe_temp_f`; null when that is not known. `safe_why`: set when a probe that may have moved, with no hand check, is the reason. `safe_skipped_f`: hand checks before the pull, below `safe_temp_f`, that were left out of a `reached_safe` true because they, and every other one entered on that line in the 10 min before the pull, read no more than 2 F below a probe (its readings on both sides of the check, the nearest within 10 min) that went on to reach it in the rest |
 | `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled; `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear |
 | `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
+| `alerts` | The notices the server raised during the cook, oldest first: `[{id, level, text, t, cook_id, cook_name}]` (see "Alerts"). A cook from before alerts were kept has `[]` |
 | `notes`, `problems`, `can_control` | The free-text note; files that could not be read; whether this request had the control key |
 
   `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus
   target: + means it happened late. A null value has its reason in the `why` beside it.
   Only forecasts made during the low roast and before the logged pull count. The targets come from
-  the plan as it was last saved. Alarms are not recorded, so they are not reported.
+  the plan as it was last saved. Alerts are the one thing it does not work out: they are read as saved (`alerts`).
 * `POST /api/cooks/{cook_id}/notes` (control key) takes `{"text": str}`, at most 10,000 characters, and
   replaces the note in the cook's `notes.txt`. It returns `{ok, message, notes}` with the text as saved.
+
+## Alerts
+
+Every notice the server sends (`notice` messages, above) is also kept, so a page opened later can list it (#203).
+A cook's notices are appended to `notices.jsonl` in its folder; notices that belong to no cook (the radio
+stopped, a question about a probe id) go to `app-notices.jsonl` in the cooks folder. One JSON object per line:
+`{id, level: "info"|"warn"|"alarm", text, t, cook_id, cook_name}` (`text` cut to 500 characters). It is the
+notice as it was sent; nothing is added to `models.py`.
+
+Only that a notice **happened** is kept. Silencing or dismissing one happens in the browser and is not recorded.
+Nothing is deleted: the files stay with the cook. The server hands each notice to one background writer with a
+bounded queue, so a slow disk never delays the alarm that is being sent; a write that fails is logged once and
+dropped, never raised into the cook. A cook's own file is kept whole (a 20 MB ceiling stops a runaway, and logs it).
+The app file drops its oldest alerts past 1 MB, and logs that. A damaged line, one that is not UTF-8, or one whose
+`t` is not text is skipped when reading, and a write cut short is closed off before the next line. Cooks from before this have
+no file and no alerts. Reading needs no key.
+
+* `GET /api/notices?limit=300&info=1` (limit 1 to 1000; `info=0` leaves info messages out before the cut) returns `{cooks: [...], app: [...], truncated}`, each newest first and
+  cut to `limit`. `cooks` are the notices that name a cook, `app` the rest.
+* `GET /api/cooks/{cook_id}/notices` returns `{cook_id, notices: [...]}`, oldest first. An unknown id is a 404.
+* The same notices are `alerts` in the cook's debrief (Past cooks, above).
+* The Notifications page asks for `?cook=<id>` through the cook's own endpoint, not the list above, so an older cook is never lost behind newer alerts.
+* Not carried yet: exporting a cook leaves its `notices.jsonl` out, and an imported cook has no alerts (#220).
 
 ## Awards
 

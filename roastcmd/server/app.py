@@ -20,6 +20,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
+from .. import notices as notices_mod
 from .. import planner, profiles
 from ..alerts import Kitchen
 from ..archive import own_cooks
@@ -32,6 +33,7 @@ from ..session import PROBES, CookSession, RealClock
 from ..store import CookStore, event_to_dict, plan_to_dict, reading_to_dict, roast_from_dict
 from .awards_routes import add_awards_routes
 from .debrief_routes import add_debrief_routes
+from .notices_routes import add_notices_routes
 from .archive_routes import add_archive_routes
 from .launch import unfinished_cooks
 
@@ -181,6 +183,7 @@ class Hub:
         self.driver = None  # demo / replay driver (has .stop())
         self._mx = threading.RLock()
         self._notices: list[dict] = []
+        self._notice_writer = notices_mod.NoticeWriter(store)   # saves alerts off the server loop
         self._roster_changed = True  # cooks added or closed: settle the sockets in the push loop
         self._empty_state = 0.0
         self.clients: dict[Any, Client] = {}
@@ -766,6 +769,7 @@ class Hub:
         for n in notices:
             m = dumps(n)
             self.broadcast({False: m, True: m}, everyone=True)
+            self._notice_writer.submit(n)   # kept for the debrief and the Notifications page, off this loop: a slow disk must not delay an alarm
         if roster:
             self._settle_roster()
         if not slots and time.monotonic() - self._empty_state >= STATE_HEARTBEAT_S:
@@ -922,6 +926,8 @@ class Hub:
         return cid, notes
 
     def shutdown(self) -> None:
+        self._notice_writer.flush(3.0)
+        self._notice_writer.stop()
         if self.driver is not None:
             self.driver.stop()
         if self.radio is not None:
@@ -1205,6 +1211,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
                 tk.cancel()
 
     add_debrief_routes(app, hub, lambda request: has_key(key_of(request)), j)
+    add_notices_routes(app, hub, j)
     add_awards_routes(app, hub, j)
     add_archive_routes(app, hub, lambda request: has_key(key_of(request)), j)
 
