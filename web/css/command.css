@@ -128,6 +128,15 @@ svg text.lb{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linej
   .top{flex-wrap:wrap;gap:12px}.mission{order:5;width:100%}
 }
 
+/* A short window (#245): the countdown gives up height first, then the rows stop at the height of their content and
+   the page scrolls, so that no button, alarm or time axis is cut off. Where everything fits, nothing changes. */
+@media (min-width:901px){
+  .app{grid-template-rows:auto minmax(min-content,1.3fr) minmax(min-content,1fr) max-content max-content}
+  .count{font-size:max(56px,min(calc(var(--u)*10.6),calc(100vh - 569px)))}   /* the cap only matters below about 700 px */
+}
+/* From 720 px up, the one note under a single alarm may still be cut a little, as before, rather than add a scrollbar */
+@media (min-width:901px) and (min-height:720px){.hero:has(.alarmcard):not(:has(.relink,.alarmcard b+b,.note+.note)) .notes{height:0}}
+
 /* ---- live additions (not in the mock-up) ---- */
 .dim{opacity:.45}
 .ann{display:flex;gap:4px;flex-wrap:wrap}

@@ -2767,3 +2767,101 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.wait_for_timeout(10500)   # the timer for a slow model must not relabel it
     assert page.inner_text("#tag3d") == "2D STAND-IN · 3D MODULE OFFLINE" and not page.is_visible("#load3d")
     page.close()
+
+
+# --- short windows (#245) ---
+def _short_state(name) -> dict:
+    st = _state()
+    if name == "setup":
+        st.update(phase="setup", events=[])
+    if name in ("alarm", "relink_alarm"):
+        st["prediction"]["notes"] = [PULL_NOW] + st["prediction"]["notes"]
+    if name.startswith("relink"):
+        st["radio"] = {**(st.get("radio") or {}), "relink": [{"model": "Probe", "old_id": "1", "new_id": "2",
+                       "text": "Meat 1 went quiet and a new probe appeared. Same probe after a battery change?"}]}
+    return st
+
+
+# the button's whole box is inside the window and inside every parent that clips
+_WHOLE_JS = """e => { const r = e.getBoundingClientRect(), ok = b => r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && r.left >= b.left - 1 && r.right <= b.right + 1;
+    if (!r.height || !ok({ top: 0, left: 0, bottom: innerHeight, right: innerWidth })) return 'outside the window';
+    for (let p = e.parentElement; p && p !== document.body; p = p.parentElement)
+      if (getComputedStyle(p).overflowY !== 'visible' && !ok(p.getBoundingClientRect())) return 'cut off by ' + p.className;
+    return ''; }"""
+_SCROLLS_JS = "document.documentElement.scrollHeight - innerHeight"
+
+
+def _check_short_window(page, w, h):
+    # a click is recorded and goes no further, so that Dismiss does not remove the card under test
+    page.evaluate("addEventListener('click', e => { window.__hit = e.target; e.preventDefault(); e.stopImmediatePropagation(); }, true)")
+    buttons = page.locator(".hero .rec button, .hero .relink button")
+    assert buttons.count() >= 1
+    for i in range(buttons.count()):
+        b = buttons.nth(i)
+        name = b.inner_text()
+        # scroll the page only, as a user can: scrollIntoView would also move the content of a card that hides its overflow
+        b.evaluate("e => scrollTo(0, scrollY + e.getBoundingClientRect().bottom - innerHeight + 20)")
+        assert b.evaluate(_WHOLE_JS) == "", f"{name} at {w}x{h}"
+        box = b.bounding_box()
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        assert b.evaluate("e => window.__hit === e"), f"the click on {name} landed on something else"
+    cut = page.evaluate("""() => ['.hero .alarmcard', '#tplot', '#eplot', '#tl'].filter(s => { const e = document.querySelector(s); if (!e) return false;
+        return e.getBoundingClientRect().bottom > e.closest('.p').getBoundingClientRect().bottom + 1; })""")
+    assert not cut, f"cut off by their card: {cut}"
+    assert page.evaluate("document.documentElement.scrollWidth") <= w
+    page.evaluate("scrollTo(0, 0)")
+    for sel in ("#count", ".alarmcard b"):
+        if page.locator(sel).count():
+            assert page.locator(sel).first.evaluate(_WHOLE_JS) == "", f"{sel} is not in view at the top of the page"
+
+
+@pytest.mark.parametrize("state", ["low_roast", "alarm", "setup", "relink", "relink_alarm"])
+@pytest.mark.parametrize("w,h", [(1366, 650), (1600, 618), (1280, 600), (1024, 600), (1280, 720), (1536, 730)])
+def test_every_button_in_the_main_card_can_be_reached_in_a_short_window(browser, site, w, h, state):
+    page = _open_state(browser, site, "index.html", w, h, _short_state(state), ".hero .rec button")
+    _check_short_window(page, w, h)
+    if h >= 720 and not state.startswith("relink"):   # these fit, so there is no scrollbar and the countdown keeps its size
+        assert page.evaluate(_SCROLLS_JS) <= 0
+        assert page.evaluate("parseFloat(getComputedStyle(document.querySelector('#count')).fontSize)") > 110
+    page.close()
+
+
+@pytest.mark.parametrize("w,h", [(1512, 860), (1920, 1080)])
+@pytest.mark.parametrize("state", ["alarm", "relink"])
+def test_the_dashboard_does_not_scroll_in_a_taller_window(browser, site, w, h, state):
+    page = _open_state(browser, site, "index.html", w, h, _short_state(state), ".hero .rec button")
+    assert page.evaluate(_SCROLLS_JS) <= 0
+    page.close()
+
+
+@pytest.mark.parametrize("menu", ["wide", "icons"])
+def test_a_short_window_follows_alarms_large_text_and_the_larger_chart(browser, site, menu):
+    w, h = 1366, 650
+    page = _open_state(browser, site, "index.html", w, h, _short_state("low_roast"), ".hero .rec button")
+    page.evaluate("on => document.documentElement.classList.toggle('rail-icons', on)", menu == "icons")
+    page.wait_for_timeout(300)
+    size = "[...document.querySelectorAll('.p')].map(e => Math.round(e.getBoundingClientRect().height))"
+    before = page.evaluate(size)
+    _change(page, f"st.prediction.notes.unshift({PULL_NOW!r})")
+    grown = page.evaluate(size)
+    page.wait_for_timeout(500)
+    assert page.evaluate(size) == grown, "a card keeps growing"
+    # the plan, opened from the top and still open after scrolling, stays beside the alarm
+    page.click("#planLine")
+    assert _in_sight(page, ".alarmcard b"), _why_hidden(page, ".alarmcard b")
+    page.evaluate("scrollTo(0, 9999)")
+    assert _in_sight(page, "dialog.plan .planx"), _why_hidden(page, "dialog.plan .planx")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("dialog.plan", state="hidden")
+    _change(page, "st.prediction.notes.shift()")
+    page.wait_for_timeout(300)
+    assert page.evaluate(size) == before
+    page.evaluate("scrollTo(0, 0)")
+    page.click("#bigBtn")
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.querySelector('#tplot').getBoundingClientRect().bottom <= document.querySelector('.chart').getBoundingClientRect().bottom")
+    page.click("#bigBtn")
+    page.add_style_tag(content=".hero .rec p,.hero .rec .a,.hero .pullat{font-size:26px !important}")
+    page.wait_for_timeout(300)
+    _check_short_window(page, w, h)
+    page.close()
