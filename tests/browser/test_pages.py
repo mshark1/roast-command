@@ -2059,10 +2059,22 @@ def _locked(browser, site, name, w, h, wait, **kw):
     return page
 
 
+def _still(page, selector, frames=15):
+    """Wait until the element has stayed in the same place for this many frames: the dashboard moves its keys (about
+    43 px for CONTROL) when it first fills in, and a click aimed before that lands on the wrong spot."""
+    page.wait_for_function("""([sel, n]) => { const r = () => { const b = document.querySelector(sel).getBoundingClientRect();
+        return [b.x, b.y, b.width, b.height].map(Math.round).join(); };
+      const s = window.__still = window.__still && window.__still.sel === sel ? window.__still : {sel, at: r(), n: 0};
+      const now = r(); s.n = now === s.at ? s.n + 1 : 0; s.at = now; return s.n >= n; }""",
+                           arg=[selector, frames], polling="raf", timeout=10000)
+
+
 @pytest.mark.parametrize("w,button", [(1280, "#ctlBtn"), (1280, "#fsBtn"), (1100, "#bigBtn")])
 def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w, button):
     page = _locked(browser, site, "index.html", w, 720, "header.top .snd.snd-ask")
     page.wait_for_selector(button)
+    page.wait_for_selector("header.top .ann .w")
+    _still(page, button)
     page.evaluate("b => document.querySelector(b).addEventListener('click', () => { window.__hit = true; })", button)
     r = page.locator(button).bounding_box()
     page.mouse.move(r["x"] + r["width"] / 2, r["y"] + r["height"] / 2)
