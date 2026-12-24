@@ -228,6 +228,25 @@ def _why_hidden(page, selector: str) -> str:
     })""", selector))
 
 
+@pytest.mark.parametrize("buffer,said", [(20, "20 min ahead of the latest pull"), (0, "the latest pull for dinner on time")])
+def test_debrief_planned_pull_with_and_without_a_buffer(browser, site, buffer, said):   # #243
+    page, problems = _open(browser, site, "debrief.html", 1440, 900)
+
+    def planned(fixture):
+        for d in fixture["debriefs"].values():
+            d["plan"]["buffer_min"] = buffer
+            d["pull"].update(t=d["start"], target=d["start"], why=None)
+        return fixture
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=planned(r.fetch().json())))
+    page.reload()
+    page.locator("#list a").first.click()
+    page.wait_for_selector("#debrief:not([hidden])")
+    text = page.inner_text("#times")
+    assert "Planned for" in text and said in text and "0 min ahead" not in text.replace("20 min ahead", "")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_debrief_says_why_a_moved_probe_does_not_count(browser, site):
     page, problems = _open(browser, site, "debrief.html", 1440, 900)
     page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=_moved_probe(r.fetch().json())))
@@ -1528,6 +1547,24 @@ def test_setup_dinner_time_starts_blank(browser, site):
     page, problems = _open(browser, site, "setup.html", 1280, 900)
     assert page.input_value("#dinner") == ""
     assert "Set a dinner time" in page.inner_text("#sched")
+    page.close()
+    assert not problems, problems
+
+
+def test_setup_plans_without_a_buffer_unless_one_is_set(browser, site):   # #243
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    assert page.input_value("#buffer") == "0"
+    page.fill("#dinner", "18:00")                      # rest 30, sear 10: the latest pull is 5:20
+    page.wait_for_function("document.querySelector('#ansP').textContent.includes('the pull lands by')")
+    assert "the pull lands by 5:20 PM, the latest pull for dinner on time." in page.inner_text("#ansP")
+    page.locator("#buffer").evaluate("e => { e.value = 15; e.dispatchEvent(new Event('input')); }")   # under Advanced
+    page.wait_for_function("document.querySelector('#ansP').textContent.includes('5:05 PM, 15 min ahead of the latest pull.')")
+    page.locator("#buffer").evaluate("e => { e.value = 0; e.dispatchEvent(new Event('input')); }")
+    page.wait_for_function("document.querySelector('#ansP').textContent.includes('5:20 PM, the latest pull')")
+    page.select_option("#profile", "tri-tip")
+    assert page.input_value("#buffer") == "10"
+    page.select_option("#profile", "pork-loin")
+    assert page.input_value("#buffer") == "0"
     page.close()
     assert not problems, problems
 

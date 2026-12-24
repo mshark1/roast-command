@@ -287,6 +287,10 @@ Notes for page builders:
   it is never `ahead`: a roast that is ready long before dinner is `on_track` with `minutes_vs_target` null, until the coolest
   reading is more than 2 F below the pull. A server restart forgets these margins and starts from the reading.
   If only a probe that may have moved says that the pull is due, it is `insufficient_data`: pages say "Check the probe".
+* `prediction.minutes_vs_target`: + is ahead, - is behind, null without a dinner time. Until the pull it compares the
+  forecast pull with the planned one, which is `plan.buffer_min` before the latest pull. From the pull on (rest, sear
+  preheat, sear, done) the buffer no longer counts: it is the dinner time minus `dinner_ready_time`, and `status` follows
+  it. So a cook with a buffer that is pulled exactly on plan goes from on track to ahead by the buffer (#243).
 * In the `setup` phase the last note compares the oven probe with the start the plan assumes (`oven.oven_check`). It
   is a warning when a cold-start oven is already hot, or a preheated one is holding away from its set point (and has
   stopped climbing or cooling). A preheated oven whose air has held near the set point for 5 min gets a note that the

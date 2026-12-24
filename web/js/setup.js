@@ -190,7 +190,7 @@ function render(pv, stale) {
   const verb = st.cold ? 'Into the cold oven, turn it on to' : 'Into the preheated oven at';
   if (put != null) {
     $('ans').innerHTML = `${ampm(put)} <span>at ${st.oven}°F</span>`;
-    $('ansP').innerHTML = `${verb} <b>${st.oven}°F</b> by <b>${ampm(put)}</b>. Expected ${roast} <b>${durHM(p50)}</b> to ${st.pull}°F; planned on the slow side so the pull lands by <b>${ampm(latest - st.buffer * MIN)}</b>, ${st.buffer} min ahead of the latest pull.`;
+    $('ansP').innerHTML = `${verb} <b>${st.oven}°F</b> by <b>${ampm(put)}</b>. Expected ${roast} <b>${durHM(p50)}</b> to ${st.pull}°F; planned on the slow side so the pull lands by <b>${ampm(latest - st.buffer * MIN)}</b>, ${st.buffer ? `${st.buffer} min ahead of the latest pull` : 'the latest pull for dinner on time'}.`;
   } else {
     $('ans').innerHTML = `${durHM(p50)} <span>at ${st.oven}°F</span>`;
     $('ansP').innerHTML = `Expected ${roast} <b>${durHM(p50)}</b> to ${st.pull}°F. Set a dinner time to get a put-in time.`;

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from roastcmd import planner, profiles
-from roastcmd.cli import Session, create_interactive, parse_clock, split_when
+from roastcmd.cli import Session, create_interactive, format_prediction, parse_clock, split_when
 from roastcmd.engine import CookEngine
 from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast, Status
 from roastcmd.oven import OvenSchedule, ambient_offset, nominal_air
@@ -569,6 +569,47 @@ def test_an_early_behind_call_does_not_come_and_go():
     assert eng.predict(now).status == Status.INSUFFICIENT_DATA
 
 
+STEPS = [(0, Phase.LOW_ROAST), (180, Phase.REST), (195, Phase.SEAR_PREHEAT), (212, Phase.SEAR), (220, Phase.DONE)]
+
+
+@pytest.mark.parametrize("sear_min", [8, 0])
+@pytest.mark.parametrize("buffer", [0, 20])
+def test_after_the_pull_the_status_goes_by_the_dinner_time_alone(buffer, sear_min):   # #243
+    plan = CookPlan(buffer_min=buffer, sear_min=sear_min)
+    eng = CookEngine(ROAST, plan)
+    for m, phase in STEPS:
+        if not sear_min and phase in (Phase.SEAR_PREHEAT, Phase.SEAR):
+            continue
+        eng.add_event(PhaseEvent(T0 + timedelta(minutes=m), phase, oven_setpoint_f=200 if not m else None))
+        if phase == Phase.LOW_ROAST:
+            continue
+        now = T0 + timedelta(minutes=m + 2)
+        plan.dinner_time = None
+        p = eng.predict(now)
+        assert p.minutes_vs_target is None and p.status == Status.ON_TRACK
+        for early, status in ((36, Status.AHEAD), (15, Status.AHEAD), (9, Status.ON_TRACK), (0, Status.ON_TRACK),
+                              (-9, Status.ON_TRACK), (-15, Status.BEHIND)):
+            plan.dinner_time = p.dinner_ready_time + timedelta(minutes=early)
+            q = eng.predict(now)
+            assert (q.minutes_vs_target, q.status) == (early, status), (phase, early)
+            assert "buffer" not in format_prediction(q, eng, now)
+
+
+def test_the_buffer_counts_until_the_pull():
+    cen, _ = _truth_curve()
+    for buffer in (0, 20):
+        eng = _engine(dinner_h=7)
+        eng.plan.buffer_min = buffer
+        for m in range(0, 121, 10):
+            eng.add_reading(Reading(T0 + timedelta(minutes=m), "m1", ProbeRole.MEAT, float(cen[m]), "manual"))
+        now = T0 + timedelta(minutes=120)
+        p = eng.predict(now)
+        early = (eng.plan.dinner_time - p.dinner_ready_time).total_seconds() / 60
+        assert p.minutes_vs_target == pytest.approx(early - buffer, abs=0.1)
+        text = format_prediction(p, eng, now)
+        assert "min vs target" in text and ("incl. 20 min buffer" in text) == (buffer == 20)
+
+
 def test_a_maybe_late_or_early_cook_still_waits_to_settle():
     _, p = _early_cook(dinner_h=3.0)
     into = lambda t: (t - T0).total_seconds() / 3600 + (planner.post_pull_minutes(CookPlan()) + CookPlan().buffer_min) / 60
@@ -713,6 +754,11 @@ def test_default_profile_plan():
 
 
 # ---------------------------------------------------------------- cook profiles
+
+@pytest.mark.parametrize("profile", PROFILES, ids=lambda p: p.id)
+def test_only_short_cooks_start_with_a_buffer(profile):   # #243
+    assert plan_for(profile.id).buffer_min == (10 if profile.cut in ("chicken", "tri_tip") else 0)
+
 
 def test_profiles_differ_the_way_they_say():
     def minutes(pid):
