@@ -30,6 +30,7 @@ const subs = new Set();
 const view = {
   state: null, series: {}, roles: {}, notices: [], conn: 'connecting', mode: FIXTURE ? (PLAY ? 'play' : 'fixture') : 'live',
   key: KEY, cookId: COOK, overview: null, get canControl() { return !!(this.state && this.state.can_control); },
+  over: new Set(),   // pull alarms that are over, as pullAlarmKey(): their notices are gone, and alerts.js stops their sound
   lastMsgAt: 0, lastReadingAt: 0,
   // server clock now, ticking locally at state.speed
   now() {
@@ -63,15 +64,30 @@ function addReadings(rs) {
   }
 }
 
+export const pullAlarmKey = n => (n.cook_id || '') + '|' + n.pull_alarm;
+// Take down the pull alarms for which done(notice) is true: answered with a reading, pulled, or replaced by another.
+function endPullAlarms(done) {
+  const gone = view.notices.filter(n => n.pull_alarm && done(n));
+  if (!gone.length) return;
+  gone.forEach(n => view.over.add(pullAlarmKey(n)));
+  view.notices = view.notices.filter(n => !gone.includes(n));
+  emit('over');
+}
+// This cook's own State says which one still holds, for a page that missed the message. A State made before the notice cannot.
+const overByState = st => endPullAlarms(n => n.cook_id === st.cook_id && n.pull_alarm !== st.pull_alarm && T(st.now) >= T(n.t));
+
 function handle(msg) {
   view.lastMsgAt = Date.now();
   switch (msg.type) {
-    case 'snapshot': setState(msg.state, true); emit('snapshot'); break;
-    case 'state': setState(msg.state, false); emit('state'); break;
+    case 'snapshot': setState(msg.state, true); overByState(msg.state); emit('snapshot'); break;
+    case 'state': setState(msg.state, false); overByState(msg.state); emit('state'); break;
     case 'readings': addReadings(msg.readings || []); emit('readings'); break;
     case 'cooks': sentAway = true; break;   // the socket closes next; see ws.onclose
+    case 'alarm_over': endPullAlarms(n => n.cook_id === msg.cook_id && n.pull_alarm === msg.pull_alarm); break;
     case 'notice':
-      view.notices = view.notices.filter(n => n.id !== msg.id);
+      if (msg.pull_alarm) view.over.delete(pullAlarmKey(msg));   // the same alarm again
+      // a pull alarm that repeats replaces the one before it: its reading is out of date
+      view.notices = view.notices.filter(n => n.id !== msg.id && !(msg.pull_alarm && n.pull_alarm && n.cook_id === msg.cook_id));
       view.notices.push({ ...msg, rx: Date.now(), other: isOther(msg) });
       if (view.notices.length > 40) view.notices.shift();
       emit('notice'); break;

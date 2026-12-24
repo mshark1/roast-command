@@ -2,7 +2,8 @@
 
 A cook's notices go in `notices.jsonl` in its own folder, one JSON object per line. Notices that belong to no
 cook (the radio stopped, a question about a probe id) go in `app-notices.jsonl` in the cooks folder. Only that a
-notice happened is kept: silencing or dismissing one happens in the browser and is not recorded.
+notice happened is kept: silencing or dismissing one is not recorded. A pull alarm keeps its `pull_alarm` id, which
+its repeats share, so that a page can group them.
 
 Writing must never hurt or delay a cook: the server loop only hands a notice to `NoticeWriter`, one background
 thread with a bounded queue, so a slow or stuck disk cannot hold back a live alarm. A failed write is logged and
@@ -64,8 +65,11 @@ def _record(store: CookStore, notice: dict[str, Any]) -> bool:
         return False
     cook_id = notice.get("cook_id") or None
     path = _file_for(store, cook_id)
-    line = json.dumps({"id": str(notice.get("id") or ""), "level": level, "text": text[:MAX_TEXT], "t": _iso(notice.get("t")),
-                       "cook_id": cook_id, "cook_name": notice.get("cook_name") or None}, ensure_ascii=False)
+    kept = {"id": str(notice.get("id") or ""), "level": level, "text": text[:MAX_TEXT], "t": _iso(notice.get("t")),
+            "cook_id": cook_id, "cook_name": notice.get("cook_name") or None}
+    if notice.get("pull_alarm"):
+        kept["pull_alarm"] = str(notice["pull_alarm"])
+    line = json.dumps(kept, ensure_ascii=False)
     try:
         with _lock:
             if path.exists():
@@ -183,6 +187,8 @@ def _read(path: Path) -> list[dict[str, Any]]:
                 for k in ("id", "cook_id", "cook_name"):
                     if n[k] is not None and not isinstance(n[k], str):
                         n[k] = None
+                if d.get("pull_alarm") and isinstance(d["pull_alarm"], str):
+                    n["pull_alarm"] = d["pull_alarm"]
                 out.append(n)
     except FileNotFoundError:
         pass

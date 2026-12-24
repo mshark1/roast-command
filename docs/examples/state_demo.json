@@ -225,6 +225,8 @@
       "oven_setpoint_f": 250.0,
       "carryover_f": 16.6,
       "target_pull_time": "2026-12-13T15:45:00-08:00",
+      "pull_due": null,
+      "coolest_f": 79.7,
       "geometry": "R_eff 3.16 in (girth-R 2.83 in, area-R 2.83 in), end factor 1.13"
     },
     "notes": [

@@ -99,6 +99,7 @@
    "pull_temp_f": 118.0,
    "status": "on_track",
    "pull_time": "2026-12-24T18:00:02.167576-08:00",
+   "pull_due": null,
    "dinner_ready_time": "2026-12-24T18:40:02.167576-08:00",
    "probe_ids": [
     "tp08s-1",
@@ -125,6 +126,7 @@
    "pull_temp_f": 125.0,
    "status": "behind",
    "pull_time": "2026-12-24T18:10:00-08:00",
+   "pull_due": null,
    "dinner_ready_time": "2026-12-24T18:40:00-08:00",
    "probe_ids": [
     "tp08s-3",

@@ -291,6 +291,8 @@
    "carryover_f": -2.9,
    "peak_temp_f": 119.6,
    "target_pull_time": "2026-12-24T18:00:00-08:00",
+   "pull_due": null,
+   "coolest_f": 85.7,
    "geometry": "R_eff 2.62 in (girth-R 3.66 in, area-R 2.93 in), end factor 1.10"
   },
   "notes": [
@@ -459,6 +461,7 @@
   "relink": []
  },
  "peak_temp_f": null,
+ "pull_alarm": null,
  "readings": [
   {
    "t": "2026-12-24T13:40:00-08:00",

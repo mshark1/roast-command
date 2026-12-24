@@ -30,7 +30,7 @@ from .fit import NFIX, PRIOR_SD_OVEN_AMB_C, PRIOR_SD_OVEN_C, Fitter, FitResult, 
 from .models import (CookPlan, Phase, PhaseEvent, Prediction, ProbeRole, Reading, Roast, Status)
 from .oven import OvenSchedule, air_series, oven_check, sear_oven_state
 from .profiles import fixed_carryover_f, safe_spot, safe_temp_f, two_spots
-from .physics import (IN, c2f, default_params, depth_profile, f2c, gray_band_in, roast_geometry, simulate, temp_at)
+from .physics import (IN, c2f, default_params, depth_profile, f2c, first_crossing, gray_band_in, roast_geometry, simulate, temp_at)
 from .spikes import ProbeMove, moved_probes, safe_peaks
 
 DT = 60.0
@@ -48,6 +48,8 @@ NOWCAST_W = 0.5
 NOWCAST_GAP_F = 25.0
 STALE_AFTER = timedelta(minutes=3)   # a probe silent for longer is stale: shown as such, and the pull stops waiting for it
 MANUAL_STALE_AFTER = timedelta(minutes=10)   # a hand check is made once, so the pull waits for it longer
+WELL_PAST_F = 5.0   # this far past the pull temp, "on track" or "ahead" of dinner is no longer true of the roast (#196)
+PAST_CLEAR_F = 2.0  # the status keeps saying "due" or "well past" until the meat reads this far below the line, so it does not flip
 # The expected peak in the rest follows the probe once it has this much to go on: the model's rest curve
 # is scaled to the rise read since the pull. On the 2026-12-20 pork rib roast (local log) the model's rise
 # 12 min in was 1.35 times the probe's; on the 2026-12-19 beef cook 0.84 times. The clamp keeps one
@@ -62,6 +64,10 @@ PULL_READING_S = 120   # a probe reading this close to the pull is its temperatu
 
 def _note_kind(e: PhaseEvent) -> str:
     return (e.note or "").strip().lower().split(" ")[0] if e.note else ""
+
+
+def _max_age(r: Reading) -> timedelta:
+    return MANUAL_STALE_AFTER if r.source == "manual" else STALE_AFTER
 
 
 def _check_as(m: ProbeMove) -> str:
@@ -102,6 +108,8 @@ class CookEngine:
         self._last_rec_sp: float | None = None
         self._last_rec_from_sp: float | None = None
         self._surely_late = False  # called behind before the forecast settled
+        # what the last low-roast forecast said of the pull, so that a wobble does not flip the status; a restart forgets it
+        self._was_due = self._well_past = False
         self._peak_cache: tuple[tuple, tuple[str, float, np.ndarray]] | None = None  # (inputs, result)
         # probe_id -> when the probe left this cook (moved to another one). Its readings stay in the
         # fit and the chart, but from then on the pull no longer waits for it or warns about it.
@@ -185,6 +193,8 @@ class CookEngine:
     # ------------------------------------------------------------------ predict
     def predict(self, now: datetime) -> Prediction:
         phase = self.phase_at(now)
+        if phase != Phase.LOW_ROAST:
+            self._was_due = self._well_past = False   # a pull that is undone starts from the reading
         if phase == Phase.SETUP:
             return self._predict_setup(now)
         if phase == Phase.LOW_ROAST:
@@ -377,8 +387,10 @@ class CookEngine:
         for r in meat_now:
             if not (r.probe_id in self.released and self.released[r.probe_id] <= now):
                 latest[r.probe_id] = r
+        newest = max(latest.values(), key=lambda r: r.t, default=None)
+        fresh = any(now - r.t <= _max_age(r) for r in latest.values())
         latest, silent = self._split_silent(latest)
-        pull_now = False
+        pull_now = in_doubt = False
         serve = planner.serve_target_f(plan, self.roast.cut)
         coolest = min(latest.values(), key=lambda r: r.temp_f, default=None)
         if serve is not None:
@@ -389,13 +401,27 @@ class CookEngine:
                 p10 = p50 = p90 = 0.0
                 # the alarm still sounds for a probe that may have moved: a missed real one is bad too
                 move = self.probe_moves(now)[1].get(coolest.probe_id)
+                in_doubt = move is not None
                 doubt = "" if move is None else (
                     f", but it jumped {move.to_f - move.from_f:.0f} F at {move.t:%H:%M} and may have moved. "
                     "Check the middle with another thermometer before you pull")
                 notes.append(f"PULL NOW: coolest meat probe reads {coolest.temp_f:.0f} F "
                              f"(target {plan.pull_temp_f:.0f} F){doubt}.")
+        # past due by the model: a forecast can only say "now" from here on, so say that it is overdue (#195)
+        s_pull = temp_at(map_fld, fc.rho_pull)
+        i_now = int(min(len(map_fld) - 1, round(fc.now_step)))
+        est_f = float(c2f(float(s_pull[i_now])))
+        check_now = est_f >= plan.pull_temp_f and not pull_now and not fresh
+        if check_now:
+            p10 = p50 = 0.0
+            step = first_crossing(np.arange(i_now + 1.0), s_pull[:i_now + 1], f2c(plan.pull_temp_f))
+            since = t_in + timedelta(seconds=step * DT)
+            why = ("no meat reading yet" if newest is None else
+                   f"no meat reading for {(now - newest.t).total_seconds() / 60:.0f} min")
+            notes.append(f"CHECK NOW: {why}. By the model's estimate the roast reached its {plan.pull_temp_f:.0f} F pull at "
+                         f"about {since:%H:%M} and is probably at about {est_f:.0f} F. Check it with a thermometer.")
         notes.extend(self._silent_notes(silent, now, pull_now))
-        if not pull_now and latest and NOWCAST_W > 0:
+        if not pull_now and not check_now and latest and NOWCAST_W > 0:
             shift = self._nowcast_shift(meat_now, min(latest.values(), key=lambda r: r.temp_f), now, float(p50))
             p10, p50, p90 = (max(0.0, float(x) + shift) for x in (p10, p50, p90))
         if never.mean() > 0.5 and not pull_now:
@@ -418,13 +444,40 @@ class CookEngine:
         can_advise = settled or self._surely_late
         status = planner.classify(mvt, float(p50), can_advise)
 
+        pull_due = None
+        well_past = False
+        if pull_now or check_now:
+            read = coolest if pull_now else newest
+            # an old reading, typed in or from a probe that died: the meat has gone on heating since
+            guess = not pull_now or now - read.t > STALE_AFTER
+            # a probe that may have moved says nothing certain about the meat: only the model does (#194)
+            meat_f = est_f if not pull_now or in_doubt else max(est_f, read.temp_f) if guess else read.temp_f
+            past_f = meat_f - plan.pull_temp_f
+            well_past = past_f >= WELL_PAST_F - (PAST_CLEAR_F if self._well_past else 0.0)
+            pull_due = {"reading": pull_now, "estimated": guess, "doubt": in_doubt, "past_f": round(past_f, 1), "estimate_f": round(est_f, 1),
+                        "read_f": None if read is None else round(read.temp_f, 1),
+                        "read_min": None if read is None else round((now - read.t).total_seconds() / 60.0, 1),
+                        "read_at": None if read is None else read.t.isoformat(),
+                        "since": since.isoformat() if check_now else None, "well_past": well_past}
+            if well_past:   # late for the roast, whatever dinner says; and not by any number of dinner minutes
+                status, mvt = Status.BEHIND, None
+            elif in_doubt:   # neither "past it" nor "on track": it is not known until the probe is checked
+                status, mvt = Status.INSUFFICIENT_DATA, None
+            self._was_due = not in_doubt
+        else:
+            self._was_due = self._was_due and coolest is not None and coolest.temp_f >= plan.pull_temp_f - PAST_CLEAR_F
+        self._well_past = well_past
+        if self._was_due and status == Status.AHEAD:   # the roast is ready now: no time in hand, however late dinner is
+            status, mvt = Status.ON_TRACK, None
+
         # recommendation
         current_sp = fc.sched.setpoint_at(now)
         if self._last_rec_from_sp is not None and current_sp != self._last_rec_from_sp:
             self._last_rec_sp = None  # user changed the oven: start fresh
         outcome = self._outcome_fn(fc, now, median_shift)
-        rec = None if pull_now else planner.recommend(plan, now, current_sp, pull, float(p50), outcome,
-                                                      self._last_rec_sp, can_advise, cut=self.roast.cut)
+        rec = None if pull_now or check_now else planner.recommend(
+            plan, now, current_sp, pull, float(p50), outcome, self._last_rec_sp, can_advise, cut=self.roast.cut,
+            pull_due=est_f >= plan.pull_temp_f or p50 < 1.0)
         if rec is not None and rec.oven_setpoint_f != current_sp:
             self._last_rec_sp, self._last_rec_from_sp = rec.oven_setpoint_f, current_sp
         elif rec is not None:
@@ -434,8 +487,6 @@ class CookEngine:
             rec.gray_band_note = f"Est. gray band (>{planner.GRAY_BAND_THRESHOLD_F:.0f} F) at {current_sp:.0f} F: ~{o.gray_band_in:.2f} in."
 
         # forecast curve & profile (MAP)
-        i_now = int(min(len(map_fld) - 1, round(fc.now_step)))
-        s_pull = temp_at(map_fld, fc.rho_pull)
         end_step = int(min(len(map_fld) - 1, np.ceil(fc.now_step + (map_min + 20) * 60 / DT)))
         core = []
         for i in range(i_now, end_step + 1, 5):
@@ -515,6 +566,8 @@ class CookEngine:
             "peak_temp_f": (round(max(plan.pull_temp_f, coolest.temp_f) + co_peak, 1)
                             if latest and not never[0] and fixed is None else None),
             "target_pull_time": tgt.isoformat() if tgt else None,
+            "pull_due": pull_due,
+            "coolest_f": None if coolest is None else round(coolest.temp_f, 1),
             "geometry": self.geom.describe(),
         }
         return Prediction(computed_at=now, status=status, pull_time=pull, pull_time_lo=lo, pull_time_hi=hi,
@@ -555,8 +608,7 @@ class CookEngine:
         reading, so it counts for longer.
         """
         newest = max((r.t for r in latest.values()), default=None)
-        fresh = {pid: r for pid, r in latest.items()
-                 if newest - r.t <= (MANUAL_STALE_AFTER if r.source == "manual" else STALE_AFTER)}
+        fresh = {pid: r for pid, r in latest.items() if newest - r.t <= _max_age(r)}
         return fresh, [r for pid, r in latest.items() if pid not in fresh]
 
     def _silent_notes(self, silent: list[Reading], now: datetime, pull_now: bool) -> list[str]:

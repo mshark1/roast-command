@@ -171,6 +171,86 @@ def test_pull_alerts_reach_listeners_once(cook):
     s.predict(at(16))
     alarms = [e for e in got if e["level"] == "alarm"]
     assert len(alarms) == 1 and alarms[0]["text"].startswith("Pull the roast now.")
+    s.ingest_reading(Reading(at(20), "tp08s-1", ProbeRole.MEAT, 124.0, "rtl_433"))
+    s.predict(at(20))
+    alarms = [e for e in got if e["level"] == "alarm"]
+    assert len(alarms) == 2 and alarms[0]["pull_alarm"] == alarms[1]["pull_alarm"]   # missed: again (#196)
+    assert s.silence_alarm("another") == "that alarm is already over"
+    assert s.silence_alarm(alarms[0]["pull_alarm"]) == "alarm silenced"
+    s.predict(at(40))
+    assert len([e for e in got if e["level"] == "alarm"]) == 2
+
+
+def test_a_raised_pull_ends_a_silence_while_the_roast_is_past_it(cook):
+    from roastcmd.models import PhaseEvent
+    store, cid, clock = cook
+    eng = CookEngine(ROAST, plan_for(None))
+    s = CookSession(store, cid, eng, clock=clock)
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    s.set_pull_temp(125)
+    got = []
+    s.listeners.append(lambda ev: got.append(ev) if ev["type"] == "alarm_over" or ev.get("pull_alarm") else None)
+    s.add_reading("m", 131.0, at(200))
+    s.predict(at(200))
+    first = got[-1]["pull_alarm"]
+    s.silence_alarm(first)
+    s.predict(at(206))
+    assert len(got) == 1
+    s.set_pull_temp(128)
+    s.predict(at(207))
+    assert got[1] == {"type": "alarm_over", "pull_alarm": first}   # the pages take the old one down, then ring
+    assert got[2]["level"] == "alarm" and got[2]["pull_alarm"] != first and "target 128 F" in got[2]["text"]
+    s.add_event(Phase.REST, at(208))
+    s.predict(at(208))
+    s.undo()                                                       # not pulled after all: it sounds at once
+    s.predict(at(209))
+    assert got[-1]["level"] == "alarm" and got[-1]["pull_alarm"] not in (first, got[2]["pull_alarm"])
+
+
+def test_an_answered_check_is_reported_as_over(cook):
+    from roastcmd.models import PhaseEvent
+    store, cid, clock = cook
+    eng = CookEngine(ROAST, plan_for(None))
+    s = CookSession(store, cid, eng, clock=clock)
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    got = []
+    s.listeners.append(lambda ev: got.append(ev) if ev["type"] in ("notice", "alarm_over") else None)
+    clock.t = at(600)
+    s.predict()
+    check = got[-1]["pull_alarm"]
+    assert "probably at about" in got[-1]["text"]
+    s.add_reading("m", 150.0, at(601))
+    s.predict(at(601))      # the reading is at the pull: the request is over before the real alarm sounds
+    assert got[1] == {"type": "alarm_over", "pull_alarm": check}
+    assert got[2]["text"].startswith("Pull the roast now.") and got[2]["pull_alarm"] != check
+    s.add_event(Phase.REST, at(602))
+    s.predict(at(602))
+    assert {"type": "alarm_over", "pull_alarm": got[2]["pull_alarm"]} in got
+
+
+def test_pulling_into_a_hot_oven_ends_the_pull_alarm_and_still_calls_for_the_sear(cook):   # #196 with #219
+    from roastcmd.models import PhaseEvent
+    store, cid, clock = cook
+    eng = CookEngine(ROAST, plan_for(None))
+    s = CookSession(store, cid, eng, clock=clock)
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    got = []
+    s.listeners.append(lambda ev: got.append(ev) if ev["type"] in ("notice", "alarm_over") else None)
+    s.add_reading("m", 150.0, at(200))
+    s.predict(at(200))
+    pull = got[-1]["pull_alarm"]
+    s.add_event(Phase.REST, at(201))
+    s.predict(at(201))
+    assert got[-1] == {"type": "alarm_over", "pull_alarm": pull}
+    end = 201 + eng.plan.rest_min
+    s.ingest_reading(Reading(at(end), "air", ProbeRole.AMBIENT, eng.plan.sear_oven_f, "rtl_433"))
+    n = len(got)
+    s.predict(at(end))
+    sear = [e for e in got[n:] if e["type"] == "notice" and e["level"] == "alarm"]
+    assert len(sear) == 1 and "the oven is hot" in sear[0]["text"] and "pull_alarm" not in sear[0]
+    s.ingest_reading(Reading(at(end + 10), "air", ProbeRole.AMBIENT, eng.plan.sear_oven_f, "rtl_433"))
+    s.predict(at(end + 10))      # the sear alarm sounds once: only a pull alarm repeats
+    assert len([e for e in got[n:] if e["type"] == "notice" and e["level"] == "alarm"]) == 1
 
 
 @pytest.mark.scenario(177)

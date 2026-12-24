@@ -19,6 +19,7 @@ import http.server
 import json
 import os
 import threading
+from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 
@@ -623,6 +624,72 @@ def test_two_cooks_due_together_both_keep_their_alarm(browser, site, page_name, 
     page.close()
 
 
+PUSH_PULL_ALARM = """async ([id, alarm, text]) => {
+  const s = await import('/js/state.js'), v = s.store.view, cook = v.state.cook_id;
+  v.notices = v.notices.filter(n => !(n.pull_alarm && n.cook_id === cook));   // as state.js does for a repeat
+  v.notices.push({ id, level: 'alarm', text, pull_alarm: alarm, t: new Date().toISOString(), cook_id: cook, cook_name: 'Rib', rx: Date.now() });
+  s.localNotice('info', 'poke');
+}"""
+
+
+@pytest.mark.scenario(173)
+def test_a_repeated_pull_alarm_comes_back_until_it_is_silenced(browser, site):   # #196
+    page, problems = _open(browser, site, "phone.html", 390, 844)
+    alarm = page.locator(".banner-alarm")
+    page.evaluate(PUSH_PULL_ALARM, ["n1", "pull-now-1", "Now 161 F"])
+    page.wait_for_selector(".banner-alarm")
+    page.evaluate(PUSH_PULL_ALARM, ["n2", "pull-now-1", "Now 167 F"])   # missed: again, with the newer reading
+    assert alarm.locator(".banner-text").all_inner_texts() == ["Now 167 F"]
+    alarm.locator("button", has_text="SILENCE").click()
+    page.evaluate(PUSH_PULL_ALARM, ["n3", "pull-now-1", "Now 173 F"])
+    assert alarm.count() == 0
+    page.reload()                                                      # silenced for a reload and the other pages too
+    page.wait_for_timeout(1000)
+    page.evaluate(PUSH_PULL_ALARM, ["n4", "pull-now-1", "Now 178 F"])
+    assert alarm.count() == 0
+    page.evaluate(PUSH_PULL_ALARM, ["n5", "pull-now-2", "Now 126 F"])   # another alarm is not
+    assert alarm.count() == 1
+    assert not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,status,sub", [("index.html", "#status", "#pullat"), ("phone.html", "#st", "#pa")])
+def test_an_overdue_pull_says_so_and_never_on_track(browser, site, page_name, status, sub):   # #195, #196
+    page, problems = _open(browser, site, page_name, 1280 if page_name == "index.html" else 390, 844)
+    page.evaluate("""async () => {
+      const s = await import('/js/state.js'), P = s.store.view.state.prediction;
+      Object.assign(P, { status: 'behind', minutes_vs_target: null, recommendation: null, notes: ['CHECK NOW: no meat reading for 20 min.'] });
+      P.fitted_params.pull_due = { reading: false, estimated: true, past_f: 7.6, estimate_f: 125.6, read_f: 112, read_min: 20, since: P.computed_at, well_past: true };
+      s.localNotice('info', 'poke');
+    }""")
+    page.wait_for_function("s => document.querySelector(s).textContent.includes('Past the pull by about 8°F')", arg=status)
+    assert "Due since about" in page.inner_text(sub)
+    assert "Pull is due" in page.locator("#countL").text_content()
+    assert "CHECK NOW" in page.inner_text("#alarm")
+    # the server decides what is well past, so that a wobble around 5 F does not flip the words
+    page.evaluate("""async () => {
+      const s = await import('/js/state.js'), P = s.store.view.state.prediction;
+      Object.assign(P.fitted_params.pull_due, { reading: true, estimated: false, past_f: 3.4, read_f: 121.4, read_min: 0, since: null });
+      s.localNotice('info', 'poke');
+    }""")
+    page.wait_for_function("s => document.querySelector(s).textContent.includes('Past the pull by 3°F')", arg=status)
+    assert not problems, problems
+    page.close()
+
+
+def test_a_probe_that_may_have_moved_says_check_the_probe(browser, site):
+    page, _ = _open(browser, site, "phone.html", 390, 844)
+    page.evaluate("""async () => {
+      const s = await import('/js/state.js'), P = s.store.view.state.prediction;
+      Object.assign(P, { status: 'insufficient_data', minutes_vs_target: null });
+      P.fitted_params.pull_due = { reading: true, estimated: false, doubt: true, past_f: -38.3, estimate_f: 79.7, read_f: 150, read_min: 0, since: null, well_past: false };
+      s.localNotice('info', 'poke');
+    }""")
+    page.wait_for_function("document.querySelector('#st').textContent.includes('Check the probe')")
+    assert "Past the pull" not in page.inner_text("#st")
+    page.close()
+
+
 def test_sound_toggle_keeps_keyboard_focus(browser, site):
     page, _ = _open(browser, site, "index.html", 1512, 860)
     page.click(".cog")
@@ -1083,6 +1150,124 @@ def test_a_notice_from_another_cook_names_it(browser, live):
     hub.notice("tp08s-1 silent for 3 min", "warn", a)
     page.wait_for_function("document.querySelector('.banners').textContent.includes('silent for 3 min')", timeout=10000)
     assert "Prime rib" not in page.inner_text(".banner-warn")   # server warnings show as banners now
+    assert not problems, problems
+    page.close()
+
+
+def _overdue(post, cook_id, hours=9):
+    """In the oven for hours with nothing typed: the model alone says that the pull is due, and the alarm asks for a check."""
+    t = (datetime.now().astimezone() - timedelta(hours=hours)).isoformat()
+    assert post(f"/api/cooks/{cook_id}/command", {"cmd": "in", "args": {"setpoint_f": 250}, "t": t})["ok"]
+
+
+@pytest.mark.scenario(173, 177)
+@pytest.mark.parametrize("page_name", ["", "phone.html"])
+def test_an_answered_check_leaves_the_page_and_stops_sounding(browser, live, page_name):   # #195
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    b = post("/api/cook", {**LOIN, "probes": []})["cook_id"]
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/{page_name}?cook={a}&key={LIVE_KEY}")
+    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
+    _overdue(post, a)
+    _overdue(post, b)
+    page.wait_for_function("document.querySelectorAll('.banner-alarm').length === 2", timeout=20000)
+    assert "probably at about" in page.inner_text("#alarm")
+    for cook, left in ((a, "Top loin"), (b, None)):   # this page's cook, then the other one
+        assert post(f"/api/cooks/{cook}/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 60}})["ok"]
+        n = 1 if left else 0
+        page.wait_for_function(f"document.querySelectorAll('.banner-alarm').length === {n}", timeout=20000)
+        if left:
+            assert left in page.inner_text(".banner-alarm")   # the other cook's alarm still holds
+        assert page.evaluate("import('/js/alerts.js').then(a => a.isSounding())") is bool(left)
+    page.wait_for_function("!document.querySelector('#alarm').textContent.includes('probably at about')")
+    assert not problems, problems
+    page.close()
+
+
+@pytest.mark.scenario(173)
+def test_a_check_replaced_by_the_real_alarm_and_silence_reach_the_server(browser, live):   # #196
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
+    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _overdue(post, a)
+    page.wait_for_selector(".banner-alarm", timeout=20000)
+    assert post("/api/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 150}})["ok"]
+    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Pull the roast now')", timeout=20000)
+    s = hub.find(a)
+    alarm = s.pull_alarms["pull-now"].id
+    pull_cards = "[...document.querySelectorAll('.alarmcard b')].map(b => b.textContent).filter(t => /Pull the roast now/.test(t))"
+    s.notice("Pull the roast now. Now 157 F", "alarm", pull_alarm=alarm)   # as the server repeats it
+    page.wait_for_function(f"{pull_cards}.some(t => t.includes('157'))", timeout=10000)
+    assert len(page.evaluate(pull_cards)) == 1                             # the older reading is gone
+    page.locator(".banner-alarm button", has_text="SILENCE").click()
+    for _ in range(50):
+        if s.pull_alarms["pull-now"].silenced:
+            break
+        page.wait_for_timeout(100)
+    assert s.pull_alarms["pull-now"].silenced                              # so no screen gets the repeats
+    assert not problems, problems
+    page.close()
+
+
+def test_an_answered_check_leaves_the_same_cooks_other_alarm_sounding(browser, live):
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
+    page.wait_for_function("document.querySelector('#mission').textContent.includes(',')")   # connected
+    page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
+    _overdue(post, a)
+    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('probably at about')", timeout=20000)
+    hub.notice("Roast in for the sear now", "alarm", a)
+    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Roast in for the sear now')", timeout=10000)
+    assert post(f"/api/cooks/{a}/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 60}})["ok"]
+    page.wait_for_function("!document.querySelector('#alarm').textContent.includes('probably at about')", timeout=20000)
+    assert "Roast in for the sear now" in page.inner_text(".banner-alarm")
+    assert page.evaluate("import('/js/alerts.js').then(a => a.isSounding())") is True
+    assert not problems, problems
+    page.close()
+
+
+def test_a_view_only_screen_silences_only_itself(browser, live):
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    pages = []
+    for _ in range(2):                                    # two screens, each with its own storage and no control key
+        page, problems = _live_page(browser)
+        page.goto(f"{base}/phone.html?cook={a}")
+        page.wait_for_function("document.querySelector('#cookName').textContent !== ''")   # connected
+        pages.append((page, problems))
+    (one, _), (two, _) = pages
+    sent = []
+    one.on("request", lambda r: sent.append(r.url) if r.method == "POST" else None)
+    _overdue(post, a)
+    for page, _ in pages:
+        page.wait_for_selector(".banner-alarm", timeout=20000)
+    one.locator(".banner-alarm button", has_text="SILENCE").click()
+    s = hub.find(a)
+    s.notice("Is the roast still in?", "alarm", pull_alarm=s.pull_alarms["check"].id)   # as the server repeats it
+    two.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Is the roast still in?')", timeout=10000)
+    one.wait_for_function("document.querySelector('#alarm').textContent.includes('Is the roast still in?')", timeout=10000)
+    assert one.locator(".banner-alarm").count() == 0
+    assert not s.pull_alarms["check"].silenced and not sent
+    for page, problems in pages:
+        assert not problems, problems
+        page.close()
+
+
+def test_the_overview_says_that_a_pull_is_due(browser, live):   # #195
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    page, problems = _live_page(browser)
+    _overdue(post, a)
+    page.goto(f"{base}/cooks.html?key={LIVE_KEY}")
+    page.wait_for_function("document.querySelector('article.card')?.textContent.includes('Due now')", timeout=20000)
+    card = page.inner_text("article.card")
+    assert "since about" in card and "Past the pull by about" in card
     assert not problems, problems
     page.close()
 

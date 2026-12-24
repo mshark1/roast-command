@@ -55,13 +55,23 @@ export function profileAt(prof, d) {
 export const line = (pts, x, y) => pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join('');
 export const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
-// Note severity per docs/VIEW_STATE.md: "PULL NOW..." = alarm; "NOT SAFE..." / off-center / hot / cold = warn.
+// Note severity per docs/VIEW_STATE.md: "PULL NOW..." / "CHECK NOW..." = alarm; "NOT SAFE..." / off-center / hot / cold = warn.
 // ("cold oven" / "cold start" are method words, not a temperature warning.)
 export function noteLevel(n) {
   const s = String(n);
-  if (/^PULL NOW/i.test(s)) return 'alarm';
+  if (/^(PULL|CHECK) NOW/i.test(s)) return 'alarm';
   if (/^NOT SAFE|off-center|\bhot(ter)?\b|\bcold(er)?\b(?!\s*(oven|start))/i.test(s)) return 'warn';
   return 'info';
+}
+
+// The pull is due and the roast is still in (VIEW_STATE pull_due), or null.
+export const pullDue = P => (P && P.fitted_params && P.fitted_params.pull_due) || null;
+// The status in words when the roast is well past its pull: how far, not how many minutes behind dinner. A probe that may
+// have moved is no proof of that, so then it goes by the model, or says to check the probe. Else ''.
+export function pastPull(d) {
+  if (!d) return '';
+  if (d.well_past) return `Past the pull by ${d.estimated || d.doubt ? 'about ' : ''}${Math.round(d.past_f)}°F`;
+  return d.doubt ? 'Check the probe' : '';
 }
 
 // Warn notes to show, at most `max`. "NOT SAFE" notes come first and are never dropped by the cap.

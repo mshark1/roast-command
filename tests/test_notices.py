@@ -56,6 +56,18 @@ def test_a_notice_that_is_not_one_is_not_kept(store, bad):
     assert not (store.root / notices.APP_FILE).exists()
 
 
+def test_repeats_of_one_pull_alarm_keep_its_id_and_other_alerts_have_none(store, cid):
+    for i, alarm in ((1, "pull-now-1"), (2, "pull-now-1"), (3, "pull-now-2")):
+        notices.record(store, {**note(i, "alarm", "Pull the roast now", cook=cid), "pull_alarm": alarm})
+    notices.record(store, note(4, cook=cid))
+    got = notices.read_cook(store.path(cid))
+    assert [n.get("pull_alarm") for n in got] == ["pull-now-1", "pull-now-1", "pull-now-2", None]
+    assert "pull_alarm" not in got[3]                         # as in the live notice
+    with open(store.path(cid) / notices.NOTICES_FILE, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({**got[0], "pull_alarm": 7}) + "\n")
+    assert "pull_alarm" not in notices.read_cook(store.path(cid))[4]
+
+
 def test_long_text_is_cut(store, cid):
     notices.record(store, note(1, text="x" * 5000, cook=cid))
     assert len(notices.read_cook(store.path(cid))[0]["text"]) == notices.MAX_TEXT
@@ -174,6 +186,24 @@ def test_the_server_keeps_each_notice_when_it_sends_it(api):
     assert hub._notice_writer.flush()
     assert [n["text"] for n in notices.read_cook(hub.store.path(cid))] == ["PULL NOW"]
     assert [n["text"] for n in notices.read_all(hub.store)["app"]] == ["radio quiet"]
+
+
+def test_a_repeated_pull_alarm_is_kept_with_its_id_and_its_end_is_not_an_alert(api):   # #196
+    c, hub = api
+    cid = hub.store.create(Roast(9, 9, 19, ribs=4), plan_for(), T, "t")
+    for i in (1, 2):
+        with hub._mx:
+            hub._notices.append({**note(i, "alarm", f"Now 16{i} F", cook=cid), "pull_alarm": "pull-now-1"})
+    with hub._mx:
+        hub._notices.append({"type": "alarm_over", "pull_alarm": "pull-now-1", "cook_id": cid})
+    submitted, submit = [], hub._notice_writer.submit
+    hub._notice_writer.submit = lambda n: (submitted.append(n["type"]), submit(n))[1]
+    hub._tick()
+    assert hub._notice_writer.flush() and submitted == ["notice", "notice"]
+    want = [("Now 161 F", "pull-now-1"), ("Now 162 F", "pull-now-1")]
+    assert [(n["text"], n["pull_alarm"]) for n in c.get(f"/api/cooks/{cid}/notices").json()["notices"]] == want
+    assert [n["pull_alarm"] for n in c.get("/api/notices").json()["cooks"]] == ["pull-now-1"] * 2
+    assert [n["pull_alarm"] for n in debrief.debrief(hub.store, cid)["alerts"]] == ["pull-now-1"] * 2
 
 
 def test_a_slow_disk_does_not_delay_the_alarm_going_out(api, monkeypatch):

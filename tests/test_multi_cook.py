@@ -248,6 +248,25 @@ def test_sockets_get_their_own_cooks_readings_and_every_cooks_notices(live):
             n = wait_for(ws, lambda m: m["type"] == "notice" and m["text"] == "PULL NOW test")
             assert n["cook_id"] == b and n["cook_name"] == hub.state(cook_id=b)["cook_name"]
             assert n["id"].startswith(f"{b}/")    # ids stay unique across cooks
+            assert "pull_alarm" not in n
+
+
+def test_silencing_a_pull_alarm_stops_it_for_that_cook(live):
+    c, hub = live
+    a, b = start(c, RIB), start(c, LOIN)
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        ws.receive_json()
+        assert cmd(c, b, "in", {"setpoint_f": 250}).json()["ok"]
+        assert cmd(c, b, "reading", {"probe": "m", "temp_f": 150}).json()["ok"]
+        n = wait_for(ws, lambda m: m["type"] == "notice" and m.get("pull_alarm"))
+    assert n["cook_id"] == b and n["level"] == "alarm"
+    assert cmd(c, b, "silence", {"pull_alarm": n["pull_alarm"]}).json() == {"ok": True, "message": "alarm silenced"}
+    assert hub.find(b).pull_alarms["pull-now"].silenced
+    assert hub.state(cook_id=b)["pull_alarm"] == n["pull_alarm"] and hub.state(cook_id=a)["pull_alarm"] is None
+    cooks = {x["cook_id"]: x for x in c.get("/api/overview").json()["cooks"]}
+    assert cooks[b]["pull_due"]["reading"] is True and cooks[a]["pull_due"] is None
+    assert cooks[b]["attention"]["id"] == n["id"] and cooks[a]["attention"] is None   # and the menu points at it
+    assert not cmd(c, b, "silence").json()["ok"]   # which one?
 
 
 @pytest.mark.scenario(167)

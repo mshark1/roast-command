@@ -1,6 +1,8 @@
 // Sound for cook alerts (#51). The server raises notices; this plays them.
 //   warn  -> the chosen sound set's warning phrase
 //   alarm -> its alarm phrase, repeated, and a banner, until silenced here (or 3 min pass)
+// The server raises a missed pull alarm again every few minutes, with the same `pull_alarm` id (#196). SILENCE stops
+// that: this browser remembers the id, and a page with the control key also tells the server, for every screen.
 // The sets are in soundsets.js; pick one on sounds.html.
 // Browsers only allow sound after a tap on the page, so the SOUND key has to be pressed once
 // per page load; turning it on plays a test chime. The choice is remembered per browser.
@@ -11,7 +13,8 @@ import { keyGroup } from './util.js';
 import { prefs } from './prefs.js';
 import { showBanner, removeBanner } from './banners.js';
 import { play, stopAll } from './soundsets.js';
-import { noticeText } from './state.js';
+import { noticeText, pullAlarmKey, FIXTURE } from './state.js';
+import { silenceAlarm } from './commands.js';
 
 const PREF = 'rc-sound';
 const ALARM_EVERY_MS = 6000;
@@ -22,10 +25,21 @@ let ctx = null;
 let want = true;
 try { want = localStorage.getItem(PREF) !== 'off'; } catch (e) { /* storage blocked */ }
 let alarmTimer = null, alarmUntil = 0;
-const alarmIds = new Set();   // alarm banners up: one per cook, so two roasts due together both show
+const alarmIds = new Map();   // alarm banners up -> their pull alarm (or null): one per cook, so two roasts due together both show
 const heard = new Set();
 const nid = n => n.id + '|' + n.t;   // ids restart with each server session, so id alone can repeat
 let keyEl = null;
+let canControl = () => false;
+
+// Pull alarms silenced in this browser, so its other pages and a reload keep quiet too.
+const SILENCED = 'rc-silenced';
+let silenced = [];
+const readSilenced = () => { try { silenced = JSON.parse(localStorage.getItem(SILENCED)) || silenced; } catch (e) { /* storage blocked: this page's own list */ } return silenced; };
+function silencePull(n) {
+  silenced = [...readSilenced().filter(k => k !== pullAlarmKey(n)), pullAlarmKey(n)].slice(-20);
+  try { localStorage.setItem(SILENCED, JSON.stringify(silenced)); } catch (e) { /* storage blocked */ }
+  if (n.cook_id && canControl() && !FIXTURE) silenceAlarm(n.cook_id, n.pull_alarm);
+}
 let askAt = null;   // where the key shows while sound is wanted but still locked (nowhere else: Settings has the switch)
 
 function audio() {
@@ -43,6 +57,7 @@ function audio() {
 }
 const ready = () => !!ctx && ctx.state === 'running';
 
+export const isSounding = () => alarmTimer !== null;   // an alarm is repeating its phrase
 export function chime() { const a = audio(); if (a) play(a, 'warn'); }
 function alarmBurst() { const a = audio(); if (a) play(a, 'alarm'); }
 
@@ -89,9 +104,10 @@ function setWant(v) {
 }
 
 function startAlarm(n) {
+  if (n.pull_alarm && readSilenced().includes(pullAlarmKey(n))) return;
   const id = 'alarm' + (n.cook_id ? '-' + n.cook_id : '');
-  alarmIds.add(id);
-  showBanner({ id, level: 'alarm', text: noticeText(n), actions: [{ label: 'SILENCE', run: () => silence(id) }] });   // another cook's alarm starts with its name
+  alarmIds.set(id, n.pull_alarm ? pullAlarmKey(n) : null);
+  showBanner({ id, level: 'alarm', text: noticeText(n), actions: [{ label: 'SILENCE', run: () => { silence(id); if (n.pull_alarm) silencePull(n); } }] });   // another cook's alarm starts with its name
   alarmUntil = Date.now() + ALARM_FOR_MS;
   if (prefs.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
   if (want && ready()) alarmBurst();
@@ -112,7 +128,7 @@ export const soundApi = {
 
 // With an id: that alarm only, and the sound goes on while another cook's alarm is still up. Without: all of them.
 export function silence(id) {
-  for (const x of id ? [id] : ['alarm', ...alarmIds]) { removeBanner(x); alarmIds.delete(x); }
+  for (const x of id ? [id] : ['alarm', ...alarmIds.keys()]) { removeBanner(x); alarmIds.delete(x); }
   if (alarmIds.size) return;
   stopAll(ctx);
   clearInterval(alarmTimer);
@@ -157,6 +173,7 @@ export function armUnlock() {
 
 export function initAlerts(store, { mount, askMount = null, keyClass = '', group = false } = {}) {
   askAt = askMount;
+  canControl = () => store.view.canControl;
   window.addEventListener('rc-prefs', render);   // volume or Warning changed in the settings: the key's label follows
   keyEl = document.createElement('button');
   keyEl.type = 'button';
@@ -167,6 +184,7 @@ export function initAlerts(store, { mount, askMount = null, keyClass = '', group
   // notices already on screen when the page loads are not new
   store.subscribe((view, why) => {
     if (why === 'notice') onNotice(view);
+    else if (why === 'over') { for (const [id, key] of [...alarmIds]) if (key && view.over.has(key)) silence(id); }
     else if (why === 'snapshot') view.notices.forEach(n => heard.add(nid(n)));
   });
   render();

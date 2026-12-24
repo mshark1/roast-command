@@ -19,10 +19,10 @@ def pred(left_min, notes=(), at=T0):
 
 
 def run(lefts, phase=Phase.LOW_ROAST):
-    fired, out = set(), []
+    fired, alarms, out = set(), {}, []
     for x in lefts:
         p = pred(*x) if isinstance(x, tuple) else pred(x)
-        out.append(pull_alerts(p, phase, fired))
+        out.append([(level, text) for level, text, _ in pull_alerts(p, phase, fired, alarms, 118.0)])
     return out
 
 
@@ -71,6 +71,192 @@ def test_only_during_the_low_roast(phase):
 
 def test_no_forecast_no_warning():
     assert run([None]) == [[]]
+
+
+def below(m, read):
+    """A prediction at minute m with a fresh reading below the pull."""
+    p = pred(20, at=at(m))
+    p.fitted_params["coolest_f"] = read
+    return p
+
+
+def due(m, read=None, est=None, read_min=0.0, pull=160.0, doubt=False):
+    """A prediction at minute m: "PULL NOW" from a reading, or with only an estimate "CHECK NOW"."""
+    reading = read is not None and read >= pull
+    guess = not reading or read_min > 3
+    notes = [f"PULL NOW: coolest meat probe reads {read:.0f} F (target {pull:.0f} F)"
+             + (", but it jumped 40 F at 15:00 and may have moved. Check it." if doubt else ".")] if reading else ["CHECK NOW: x."]
+    p = pred(0, notes, at(m))
+    est = read if est is None else est
+    p.fitted_params["coolest_f"] = read
+    p.fitted_params["pull_due"] = {"reading": reading, "doubt": doubt,
+                                   "read_at": None if read is None else at(m - read_min).isoformat(), "estimated": guess, "past_f": (est if guess else read) - pull,
+                                   "estimate_f": est, "read_f": read, "read_min": None if read is None else read_min, "since": None}
+    return p
+
+
+class Pull:
+    def __init__(self):
+        self.fired, self.alarms = set(), {}
+
+    def __call__(self, p, pull=160.0, phase=Phase.LOW_ROAST):
+        return [(text, i) for level, text, i in pull_alerts(p, phase, self.fired, self.alarms, pull) if level == "alarm"]
+
+
+@pytest.mark.scenario(173)
+def test_a_missed_pull_alarm_repeats_with_the_reading_now():   # #196
+    go = Pull()
+    got = {m: a[0] for m in range(0, 16) if (a := go(due(m, 161 + m)))}
+    assert list(got) == [0, 5, 10, 15]
+    assert got[15][0].startswith("Pull the roast now. Now 176 F, 16 F past your pull.")
+    assert len({i for _, i in got.values()}) == 1   # one id, so that silencing one silences the rest
+    assert go(due(20, 181), phase=Phase.REST) == []
+
+
+def test_a_silenced_pull_alarm_stays_silent_through_a_wobble_but_not_for_a_new_target():
+    go = Pull()
+    first = go(due(0, 160))[0][1]
+    go.alarms["pull-now"].silenced = True
+    assert not any(go(due(m, 160 + m)) for m in range(1, 30))
+    assert go(pred(1, at=at(30))) == [] and go(due(32, 160)) == []   # the reading fell below the pull and came back
+    go(pred(20, at=at(33)))
+    again = go(due(34, 170, pull=170), pull=170)      # the cook chose a hotter pull, and the roast is there
+    assert len(again) == 1 and again[0][1] != first
+    go.alarms["pull-now"].silenced = True
+    go(pred(20, at=at(35)))                           # well below the pull for a while, then really there
+    assert len(go(due(50, 170, pull=170), pull=170)) == 1
+
+
+@pytest.mark.parametrize("silenced", [False, True])
+def test_a_pull_alarm_keeps_its_id_through_a_short_dip(silenced):
+    """A view-only screen can only remember the id, so a reading that hovers at the pull must not make a new one."""
+    go = Pull()
+    first = go(due(0, 160))[0][1]
+    go.alarms["pull-now"].silenced = silenced
+    got = {m: a[0][1] for m in range(1, 40) if (a := go(below(m, 159) if m % 2 else due(m, 160)))}
+    assert set(got.values()) == (set() if silenced else {first})
+    if not silenced:
+        assert list(got) == list(range(2, 40, 2))   # nobody told the server: it still sounds as soon as the pull is reached again
+
+
+@pytest.mark.parametrize("dip", [[(1, 157.9)], [(m, 159) for m in range(1, 7)]])
+def test_a_pull_alarm_after_a_real_dip_is_a_new_one(dip):
+    """Clearly below the pull, or below it for 5 min: no screen has silenced the alarm that comes next."""
+    go = Pull()
+    first = go(due(0, 160))[0][1]
+    assert not any(go(below(*x)) for x in dip)
+    assert [i != first for _, i in go(due(dip[-1][0] + 1, 160))] == [True]
+
+
+@pytest.mark.parametrize("silenced", [False, True])
+@pytest.mark.parametrize("to", [122.0, 128.0])
+def test_a_changed_pull_starts_a_new_alarm_while_the_old_one_still_holds(to, silenced):
+    go = Pull()
+    first = go(due(0, 131, pull=125), pull=125)[0][1]
+    go.alarms["pull-now"].silenced = silenced
+    assert go(due(1, 131, pull=126), pull=126) == []   # a small change is not a new alarm
+    again = go(due(2, 131, pull=to), pull=to)
+    assert len(again) == 1 and again[0][1] != first and f"reads 131 F (target {to:.0f} F)" in again[0][0]
+
+
+def test_a_check_after_a_newer_reading_has_a_new_id_even_if_the_server_was_not_told_of_a_silence():
+    """Else a view-only screen that silenced the first request would never sound for the later ones."""
+    go = Pull()
+    first = go(due(0, 113, est=119, read_min=5, pull=118), pull=118)[0][1]
+    assert go(due(10, 113, est=120, read_min=15, pull=118), pull=118)[0][1] == first   # the same gap: the same request
+    assert go(below(12, 113), pull=118) == []
+    assert go(due(16, 113, est=119, read_min=4, pull=118), pull=118) == []              # never within 10 min of the last
+    ids = [i for m in range(17, 41) for _, i in go(due(m, 113, est=119, read_min=m - 12, pull=118), pull=118)]
+    assert len(ids) == 3 and len(set(ids)) == 1 and ids[0] != first
+
+
+@pytest.mark.scenario(177)
+@pytest.mark.parametrize("back", [2, 6, 12])
+@pytest.mark.parametrize("silenced_at", [1, 30])
+def test_a_silenced_check_asks_again_when_the_probe_comes_back_and_dies_again(back, silenced_at):
+    """The silence is for the readings that were missing then, not for the rest of the roast."""
+    go, got = Pull(), []
+    for m in range(0, 120):
+        start = silenced_at + 2
+        if start <= m < start + back:
+            got += [(m, x) for x in go(below(m, 113), pull=118)]
+            continue
+        last = -5 if m < start else start + back - 1
+        # the engine calls a probe silent after 3 min
+        p = below(m, 113) if last >= 0 and m - last <= 3 else due(m, 113, est=119 + m / 5, read_min=m - last, pull=118)
+        got += [(m, x) for x in go(p, pull=118)]
+        if m == silenced_at:
+            go.alarms["check"].silenced = True
+            silenced = go.alarms["check"].id
+    after = [(m, i) for m, (_, i) in got if m > silenced_at]
+    first = max(silenced_at + 2 + back + 3, ([m for m, _ in got if m <= silenced_at][-1]) + 10)
+    assert after[0][0] == first and all(b[0] - a[0] == 10 for a, b in zip(after, after[1:])) and after[-1][0] > 105
+    assert silenced not in {i for _, i in after}   # a new id: the browsers remember the silenced one
+
+
+def test_a_silenced_check_stays_silent_while_the_estimate_wobbles_and_no_reading_comes():
+    go = Pull()
+    go(due(0, 113, est=118.1, read_min=5, pull=118), pull=118)
+    go.alarms["check"].silenced = True
+    for m in range(1, 60):
+        assert go(below(m, 113) if m % 7 == 0 else due(m, 113, est=118.1, read_min=5 + m, pull=118), pull=118) == []
+
+
+@pytest.mark.scenario(173)
+def test_a_silenced_pull_alarm_sounds_again_after_a_clearly_lower_reading():
+    """A cooler probe was silent, the cook silenced the early alarm, and that probe came back for a moment."""
+    go = Pull()
+    go(due(0, 161))
+    go.alarms["pull-now"].silenced = True
+    assert go(due(1, 162)) == [] and go(below(2, 159)) == [] and go(due(3, 161)) == []   # a wobble
+    assert go(below(4, 150)) == []
+    assert len(go(due(5, 162))) == 1
+
+
+def test_silencing_a_doubtful_alarm_does_not_silence_the_real_one():
+    go = Pull()
+    text, doubtful = go(due(0, 170, est=100, doubt=True))[0]
+    assert text.startswith("Time to pull?")
+    go.alarms["pull-doubt"].silenced = True
+    assert not any(go(due(m, 170, est=100 + m, doubt=True)) for m in range(1, 60))
+    real = {m: a[0][1] for m in range(60, 71) if (a := go(due(m, 170, est=160 + (m % 2) * -1, doubt=True)))}
+    assert list(real) == [60, 65, 70] and doubtful not in real.values()   # the estimate got there; its wobble changes nothing
+
+
+def test_a_repeated_alarm_keeps_the_doubt_about_a_probe_that_may_have_moved():
+    go = Pull()
+    go(due(0, 161, doubt=True))
+    text = go(due(5, 165, doubt=True))[0][0]
+    assert text.startswith("Time to pull?") and "may have moved" in text and "before you pull" in text
+
+
+def test_an_old_reading_is_never_called_the_reading_now():
+    """A typed reading at the pull, or a probe that died just after it: repeated less often, and as the last reading."""
+    go = Pull()
+    got = {m: a[0][0] for m in range(0, 21) if (a := go(due(m, 161, est=161 + m, read_min=m)))}
+    assert list(got) == [0, 10, 20]
+    assert "last reading was 161 F, 20 min ago" in got[20] and "estimate it is probably at about 181 F" in got[20]
+    assert "Now " not in got[20]
+
+
+@pytest.mark.scenario(174, 177)
+def test_a_check_is_asked_for_as_an_estimate_and_silencing_it_does_not_silence_the_pull():   # #195
+    go = Pull()
+    got = {m: a[0][0] for m in range(0, 21) if (a := go(due(m, 120, est=125 + m / 2, read_min=5 + m, pull=125)))}
+    assert list(got) == [0, 10, 20]
+    assert got[0].startswith("The roast is probably at about 125 F. Check it now") and "no meat reading for 5 min" in got[0]
+    assert "This is an estimate" in got[0] and "safe" not in got[0].lower()
+    go.alarms["check"].silenced = True
+    assert go(due(40, 120, est=140, read_min=45, pull=125)) == []
+    assert go(due(41, 126, pull=125))[0][0].startswith("Pull the roast now. The coolest meat probe reads 126 F")
+
+
+def test_a_probe_that_comes_and_goes_does_not_ask_for_a_check_each_time():
+    go, asked = Pull(), []
+    for m in range(0, 30):
+        # heard for one minute in every five
+        asked += [m] * len(go(pred(2, at=at(m)) if m % 5 == 0 else due(m, 124, est=125.2, read_min=4, pull=125)))
+    assert asked == [1, 11, 21]
 
 
 # ---------------------------------------------------------------- after the pull (step_alerts)
