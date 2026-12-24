@@ -22,8 +22,8 @@ Share caught in time, for faults that put a reading more than 3 F off. Four sets
 - **The planned run alone was a pass by one point** (76% against 75%). I then repeated it on three fresh seed sets, a step the plan did not have, because one point is too
   close to call. The check lost the mean in the pooled result. The 95% range for check minus drift sum is -4.9 to +1.3 points, so they are about level.
   Against today's app it is 18 to 24 points better.
-- **Why the oven change is missed.** It moves the middle of the roast slowly, and the check's forecast already allows for a slow error that all probes share. That
-  allowance was learned from real roasts, and it is also what keeps false alarms down.
+- **Likely reason the oven change is missed** (not tested): it moves the middle of the roast slowly, and the check's forecast already allows for a slow error that all
+  probes share. That allowance was learned from real roasts.
 - **Real roasts only** (one run): stuck 22 of 22, swapped 3 of 3, put back 16 of 16, unlogged oven 1 of 3 (drift sum 2 of 3, today 0 of 3).
 
 ## False alarms before the pull
@@ -36,7 +36,7 @@ Share caught in time, for faults that put a reading more than 3 F off. Four sets
 | Simulated, no oven probe | 0 of 201 | 8 of 201 | 2 of 201 |
 | Simulated, lost packets | 0 of 201 | **13 of 201** | 3 of 201 |
 
-The drift sum's lead on the oven comes with more false alarms: with lost packets it is over the limit of 1 in 20. The two real false alarms without an oven
+The drift sum gives more false alarms: with lost packets it is over the limit of 1 in 20. The two real false alarms without an oven
 probe are the tri-tips, at 69 and 70 min. They were known before the test. Today's stale-probe message also came up in most cooks with
 lost packets, and "probes disagree" in about 4 of 10 simulated cooks. Those are true statements about the cook, not counted here.
 
@@ -101,4 +101,4 @@ PYTHONPATH=. py -3.14 scripts/probe_trust/trial.py <cooks folder> faults --seeds
 py -3.14 scripts/probe_trust/pool.py f0.json f1.json f2.json f3.json
 ```
 
-Each run takes about a minute. The real logs are not in the repo.
+Each run takes 5 to 85 seconds on 16 cores. The real logs are not in the repo.
