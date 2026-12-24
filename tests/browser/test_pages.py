@@ -1724,6 +1724,18 @@ def test_on_a_phone_the_menu_is_a_bottom_bar_that_covers_nothing(browser, site, 
     page.close()
 
 
+def test_on_a_narrow_phone_the_menu_labels_do_not_run_into_each_other(browser, site):
+    page, _ = _open(browser, site, "notifications.html", 320, 640)
+    _rail(page)
+    boxes = page.eval_on_selector_all("nav.rail a .t, nav.rail .cog-t", """els => els.filter(e => e.offsetParent).map(e => {
+        const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return [r.left, r.right]; })""")
+    boxes = sorted(b for b in boxes if b[1] > b[0])
+    assert len(boxes) == 6 and boxes[0][0] >= 0 and boxes[-1][1] <= 320
+    gaps = [b[0] - a[1] for a, b in zip(boxes, boxes[1:])]
+    assert min(gaps) >= 3, gaps
+    page.close()
+
+
 def test_the_menu_follows_cooks_starting_and_closing(browser, site):
     ov = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))
     one = {**ov, "cooks": ov["cooks"][:1]}
