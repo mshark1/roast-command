@@ -583,3 +583,37 @@ def test_damaged_cook_is_an_error_message_not_a_crash(client, store):
     r = client.get(f"/api/cooks/{cid}/debrief")
     assert r.status_code == 400 and "plan.json is missing" in r.json()["message"]
     assert client.get("/api/cooks").json()["cooks"][0]["problem"]
+
+
+# ------------------------------------------------------------------ the live page and the debrief agree (#235)
+
+def both_say(store, readings):
+    """(live safety note at 84.5 min, the debrief's reached_safe) for the cook chicken_temps builds."""
+    events = [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(85, Phase.DONE)]
+    cid = save(store, events=events, plan=plan_for("roast-chicken"), readings=sorted(readings, key=lambda r: r.t),
+               roast=Roast(4.5, 8, 17, bone_in=False, cut="chicken"))
+    notes = store.load_engine(cid).predict(at(84.5)).notes
+    return next(n for n in notes if "SAFE YET" in n or n.startswith("Reached")), db.debrief(store, cid)["temps"]["reached_safe"]
+
+
+@pytest.mark.parametrize("readings", [
+    pytest.param([*radio(60, 84, 158), typed(68, 140)], id="the issue: low check before the pull, safe in the rest"),
+    pytest.param([*radio(60, 84, 155), typed(68, 161), typed(80, 162)], id="low hand check in the rest"),
+    pytest.param([*radio(60, 84, 150), typed(68, 161)], id="other probe stays below in the rest"),
+    pytest.param([*radio(60, 69, 162), typed(68, 161)], id="safe only at the pull, nothing in the rest"),
+    pytest.param([*radio(60, 70, 161), *radio(71, 84, 150), typed(68, 164)], id="other probe safe at the pull, below it in the rest"),
+    pytest.param([*radio(80, 84, 166), typed(68, 164)], id="no probe reading near the check"),
+    pytest.param([*radio(60, 84, 155), typed(68, 161)], id="check in line with the probe"),
+    pytest.param([*radio(60, 84, 155), typed(68, 161), typed(80, 166)], id="check repeated in the rest"),
+    pytest.param([*radio(60, 84, 155), typed(68, 166)], id="check that was safe"),
+    pytest.param([*radio(60, 80, 157), *radio(81, 84, 190), typed(68, 160)], id="jumped only after it was safe"),
+    pytest.param([*radio(60, 74, 153), meat(75, 165), *radio(76, 84, 172), typed(68, 156)], id="slip with a check before"),
+])
+def test_the_live_page_and_the_debrief_say_the_same(store, readings):
+    note, reached = both_say(store, readings)
+    assert note.startswith("Reached") is bool(reached), (note, reached)
+
+
+def test_a_low_check_before_the_pull_asks_for_that_spot_again(store):
+    note, reached = both_say(store, [*radio(60, 84, 158), typed(68, 140)])
+    assert (reached, note.startswith("NOT SAFE YET: peak so far 140 F, needs 165 F")) == (False, True), note
