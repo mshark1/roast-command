@@ -2767,3 +2767,112 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.wait_for_timeout(10500)   # the timer for a slow model must not relabel it
     assert page.inner_text("#tag3d") == "2D STAND-IN · 3D MODULE OFFLINE" and not page.is_visible("#load3d")
     page.close()
+
+
+# --- short windows (#245) ---
+LONG_PULL_NOW = "PULL NOW: coolest meat probe reads 118 F (target 118 F)."   # the engine's wording: two lines in the card
+
+
+def _short_state(name) -> dict:
+    st = _state()
+    if name == "unsafe_alarm":
+        st["prediction"]["notes"] = [LONG_PULL_NOW, "NOT SAFE: pulling at 118 F may never reach 165 F. Raise the pull temp to at least 155 F."]
+    if name == "setup":
+        st.update(phase="setup", events=[])
+    if name in ("alarm", "relink_alarm"):
+        st["prediction"]["notes"] = [PULL_NOW] + st["prediction"]["notes"]
+    if name.startswith("relink"):
+        st["radio"] = {**(st.get("radio") or {}), "relink": [{"model": "Probe", "old_id": "1", "new_id": "2",
+                       "text": "Meat 1 went quiet and a new probe appeared. Same probe after a battery change?"}]}
+    return st
+
+
+# the button's whole box is inside the window and inside every parent that clips
+_WHOLE_JS = """e => { const r = e.getBoundingClientRect(), ok = b => r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && r.left >= b.left - 1 && r.right <= b.right + 1;
+    if (!r.height || !ok({ top: 0, left: 0, bottom: innerHeight, right: innerWidth })) return 'outside the window';
+    for (let p = e.parentElement; p && p !== document.body; p = p.parentElement)
+      if (getComputedStyle(p).overflowY !== 'visible' && !ok(p.getBoundingClientRect())) return 'cut off by ' + p.className;
+    return ''; }"""
+_SCROLLS_JS = "document.documentElement.scrollHeight - innerHeight"
+
+
+def _check_short_window(page, w, h):
+    # The page redraws these cards every second, so each check finds and measures its element in one step.
+    # A click is recorded and goes no further, so that Dismiss does not remove the card under test.
+    page.evaluate("addEventListener('click', e => { window.__hit = e.target.textContent; e.preventDefault(); e.stopImmediatePropagation(); }, true)")
+    names = page.locator(".hero .rec button, .hero .relink button").all_text_contents()
+    assert names
+    for i, name in enumerate(names):
+        # scroll the page only, as a user can: scrollIntoView would also move the content of a card that hides its overflow
+        why, x, y = page.evaluate("""i => { const e = document.querySelectorAll('.hero .rec button, .hero .relink button')[i];
+            scrollTo(0, scrollY + e.getBoundingClientRect().bottom - innerHeight + 20);
+            const r = e.getBoundingClientRect(); return [(%s)(e), r.x + r.width / 2, r.y + r.height / 2]; }""" % _WHOLE_JS, i)
+        assert why == "", f"{name} at {w}x{h}"
+        page.mouse.click(x, y)
+        assert page.evaluate("window.__hit") == name, f"the click on {name} landed on something else"
+    cut = page.evaluate("""() => ['.hero .alarmcard', '#notes', '#tplot', '#eplot', '#tl'].filter(s => { const e = document.querySelector(s); if (!e) return false;
+        return e.getBoundingClientRect().bottom > e.closest('.p').getBoundingClientRect().bottom + 1; })""")
+    assert not cut, f"cut off by their card: {cut}"
+    assert page.evaluate("document.documentElement.scrollWidth") <= w
+    page.evaluate("scrollTo(0, 0)")
+    for sel in ("#count", ".alarmcard b"):
+        why = page.evaluate("s => { const e = document.querySelector(s); return e ? (%s)(e) : ''; }" % _WHOLE_JS, sel)
+        assert why == "", f"{sel} is not in view at the top of the page at {w}x{h}"
+
+
+# (width, height, states that fit without scrolling); one page is resized through them, which keeps CI fast
+SHORT_SIZES = [
+    (1366, 650, ()), (1600, 618, ()), (1280, 600, ()), (1024, 600, ()),
+    (1280, 720, ("low_roast", "setup")),   # an alarm fits too, but not in the wider font of a Linux machine (CI)
+    (1536, 730, ("low_roast", "setup")),
+    (1512, 860, ("low_roast", "alarm", "setup", "relink", "unsafe_alarm")),
+    (1920, 1080, ("low_roast", "alarm", "setup", "relink", "unsafe_alarm")),
+]
+
+
+@pytest.mark.parametrize("state", ["low_roast", "alarm", "unsafe_alarm", "setup", "relink", "relink_alarm"])
+def test_every_button_in_the_main_card_can_be_reached_in_a_short_window(browser, site, state):
+    page = _open_state(browser, site, "index.html", 1366, 650, _short_state(state), ".hero .rec button")
+    for w, h, fits in SHORT_SIZES:
+        page.set_viewport_size({"width": w, "height": h})
+        page.wait_for_timeout(200)
+        _check_short_window(page, w, h)
+        if state in fits:   # no scrollbar, and the countdown keeps its size
+            assert page.evaluate(_SCROLLS_JS) <= 0, f"{w}x{h}"
+            assert page.evaluate("parseFloat(getComputedStyle(document.querySelector('#count')).fontSize)") > 110
+    page.close()
+
+
+@pytest.mark.parametrize("menu", ["wide", "icons"])
+def test_a_short_window_follows_alarms_large_text_and_the_larger_chart(browser, site, menu):
+    w, h = 1366, 650
+    page = _open_state(browser, site, "index.html", w, h, _short_state("low_roast"), ".hero .rec button")
+    page.evaluate("on => document.documentElement.classList.toggle('rail-icons', on)", menu == "icons")
+    page.wait_for_timeout(300)
+    size = "[...document.querySelectorAll('.p')].map(e => Math.round(e.getBoundingClientRect().height))"
+    before = page.evaluate(size)
+    _change(page, f"st.prediction.notes.unshift({PULL_NOW!r})")
+    grown = page.evaluate(size)
+    page.wait_for_timeout(500)
+    assert page.evaluate(size) == grown, "a card keeps growing"
+    # the plan, opened from the top and still open after scrolling, stays beside the alarm and resizes nothing
+    scrolls = page.evaluate(_SCROLLS_JS)
+    page.click("#planLine")
+    assert page.evaluate(size) == grown and page.evaluate(_SCROLLS_JS) == scrolls
+    assert _in_sight(page, ".alarmcard b"), _why_hidden(page, ".alarmcard b")
+    page.evaluate("scrollTo(0, 9999)")
+    assert _in_sight(page, "dialog.plan .planx"), _why_hidden(page, "dialog.plan .planx")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("dialog.plan", state="hidden")
+    _change(page, "st.prediction.notes.shift()")
+    page.wait_for_timeout(300)
+    assert page.evaluate(size) == before
+    page.evaluate("scrollTo(0, 0)")
+    page.click("#bigBtn")
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.querySelector('#tplot').getBoundingClientRect().bottom <= document.querySelector('.chart').getBoundingClientRect().bottom")
+    page.click("#bigBtn")
+    page.add_style_tag(content=".hero .rec p,.hero .rec .a,.hero .pullat{font-size:26px !important}")
+    page.wait_for_timeout(300)
+    _check_short_window(page, w, h)
+    page.close()
