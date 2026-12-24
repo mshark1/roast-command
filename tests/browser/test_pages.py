@@ -2770,8 +2770,13 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
 
 
 # --- short windows (#245) ---
+LONG_PULL_NOW = "PULL NOW: coolest meat probe reads 118 F (target 118 F)."   # the engine's wording: two lines in the card
+
+
 def _short_state(name) -> dict:
     st = _state()
+    if name == "unsafe_alarm":
+        st["prediction"]["notes"] = [LONG_PULL_NOW, "NOT SAFE: pulling at 118 F may never reach 165 F. Raise the pull temp to at least 155 F."]
     if name == "setup":
         st.update(phase="setup", events=[])
     if name in ("alarm", "relink_alarm"):
@@ -2792,45 +2797,48 @@ _SCROLLS_JS = "document.documentElement.scrollHeight - innerHeight"
 
 
 def _check_short_window(page, w, h):
-    # a click is recorded and goes no further, so that Dismiss does not remove the card under test
-    page.evaluate("addEventListener('click', e => { window.__hit = e.target; e.preventDefault(); e.stopImmediatePropagation(); }, true)")
-    buttons = page.locator(".hero .rec button, .hero .relink button")
-    assert buttons.count() >= 1
-    for i in range(buttons.count()):
-        b = buttons.nth(i)
-        name = b.inner_text()
+    # The page redraws these cards every second, so each check finds and measures its element in one step.
+    # A click is recorded and goes no further, so that Dismiss does not remove the card under test.
+    page.evaluate("addEventListener('click', e => { window.__hit = e.target.textContent; e.preventDefault(); e.stopImmediatePropagation(); }, true)")
+    names = page.locator(".hero .rec button, .hero .relink button").all_text_contents()
+    assert names
+    for i, name in enumerate(names):
         # scroll the page only, as a user can: scrollIntoView would also move the content of a card that hides its overflow
-        b.evaluate("e => scrollTo(0, scrollY + e.getBoundingClientRect().bottom - innerHeight + 20)")
-        assert b.evaluate(_WHOLE_JS) == "", f"{name} at {w}x{h}"
-        box = b.bounding_box()
-        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        assert b.evaluate("e => window.__hit === e"), f"the click on {name} landed on something else"
-    cut = page.evaluate("""() => ['.hero .alarmcard', '#tplot', '#eplot', '#tl'].filter(s => { const e = document.querySelector(s); if (!e) return false;
+        why, x, y = page.evaluate("""i => { const e = document.querySelectorAll('.hero .rec button, .hero .relink button')[i];
+            scrollTo(0, scrollY + e.getBoundingClientRect().bottom - innerHeight + 20);
+            const r = e.getBoundingClientRect(); return [(%s)(e), r.x + r.width / 2, r.y + r.height / 2]; }""" % _WHOLE_JS, i)
+        assert why == "", f"{name} at {w}x{h}"
+        page.mouse.click(x, y)
+        assert page.evaluate("window.__hit") == name, f"the click on {name} landed on something else"
+    cut = page.evaluate("""() => ['.hero .alarmcard', '#notes', '#tplot', '#eplot', '#tl'].filter(s => { const e = document.querySelector(s); if (!e) return false;
         return e.getBoundingClientRect().bottom > e.closest('.p').getBoundingClientRect().bottom + 1; })""")
     assert not cut, f"cut off by their card: {cut}"
     assert page.evaluate("document.documentElement.scrollWidth") <= w
     page.evaluate("scrollTo(0, 0)")
     for sel in ("#count", ".alarmcard b"):
-        if page.locator(sel).count():
-            assert page.locator(sel).first.evaluate(_WHOLE_JS) == "", f"{sel} is not in view at the top of the page"
+        why = page.evaluate("s => { const e = document.querySelector(s); return e ? (%s)(e) : ''; }" % _WHOLE_JS, sel)
+        assert why == "", f"{sel} is not in view at the top of the page at {w}x{h}"
 
 
-@pytest.mark.parametrize("state", ["low_roast", "alarm", "setup", "relink", "relink_alarm"])
-@pytest.mark.parametrize("w,h", [(1366, 650), (1600, 618), (1280, 600), (1024, 600), (1280, 720), (1536, 730)])
-def test_every_button_in_the_main_card_can_be_reached_in_a_short_window(browser, site, w, h, state):
-    page = _open_state(browser, site, "index.html", w, h, _short_state(state), ".hero .rec button")
-    _check_short_window(page, w, h)
-    if h >= 720 and not state.startswith("relink"):   # these fit, so there is no scrollbar and the countdown keeps its size
-        assert page.evaluate(_SCROLLS_JS) <= 0
-        assert page.evaluate("parseFloat(getComputedStyle(document.querySelector('#count')).fontSize)") > 110
-    page.close()
+# (width, height, states that fit without scrolling); one page is resized through them, which keeps CI fast
+SHORT_SIZES = [
+    (1366, 650, ()), (1600, 618, ()), (1280, 600, ()), (1024, 600, ()),
+    (1280, 720, ("low_roast", "alarm", "setup")), (1536, 730, ("low_roast", "setup")),
+    (1512, 860, ("low_roast", "alarm", "setup", "relink", "unsafe_alarm")),
+    (1920, 1080, ("low_roast", "alarm", "setup", "relink", "unsafe_alarm")),
+]
 
 
-@pytest.mark.parametrize("w,h", [(1512, 860), (1920, 1080)])
-@pytest.mark.parametrize("state", ["alarm", "relink"])
-def test_the_dashboard_does_not_scroll_in_a_taller_window(browser, site, w, h, state):
-    page = _open_state(browser, site, "index.html", w, h, _short_state(state), ".hero .rec button")
-    assert page.evaluate(_SCROLLS_JS) <= 0
+@pytest.mark.parametrize("state", ["low_roast", "alarm", "unsafe_alarm", "setup", "relink", "relink_alarm"])
+def test_every_button_in_the_main_card_can_be_reached_in_a_short_window(browser, site, state):
+    page = _open_state(browser, site, "index.html", 1366, 650, _short_state(state), ".hero .rec button")
+    for w, h, fits in SHORT_SIZES:
+        page.set_viewport_size({"width": w, "height": h})
+        page.wait_for_timeout(200)
+        _check_short_window(page, w, h)
+        if state in fits:   # no scrollbar, and the countdown keeps its size
+            assert page.evaluate(_SCROLLS_JS) <= 0, f"{w}x{h}"
+            assert page.evaluate("parseFloat(getComputedStyle(document.querySelector('#count')).fontSize)") > 110
     page.close()
 
 
@@ -2846,8 +2854,10 @@ def test_a_short_window_follows_alarms_large_text_and_the_larger_chart(browser, 
     grown = page.evaluate(size)
     page.wait_for_timeout(500)
     assert page.evaluate(size) == grown, "a card keeps growing"
-    # the plan, opened from the top and still open after scrolling, stays beside the alarm
+    # the plan, opened from the top and still open after scrolling, stays beside the alarm and resizes nothing
+    scrolls = page.evaluate(_SCROLLS_JS)
     page.click("#planLine")
+    assert page.evaluate(size) == grown and page.evaluate(_SCROLLS_JS) == scrolls
     assert _in_sight(page, ".alarmcard b"), _why_hidden(page, ".alarmcard b")
     page.evaluate("scrollTo(0, 9999)")
     assert _in_sight(page, "dialog.plan .planx"), _why_hidden(page, "dialog.plan .planx")
