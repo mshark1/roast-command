@@ -103,7 +103,9 @@ export function mountNav(here, mount = document.body) {
       (cooks.length ? `<div class="grp">RUNNING NOW</div>${running}<div class="grp end"></div>` : '') +
       (ov?.can_control ? item('start', 'Start a cook', 'start', 'setup.html', here) : '') +
       item('past', 'Past cooks', 'past', 'debrief.html', here) +
-      `<hr class="soonrule">${item('record', 'Record', 'record', 'record.html', here)}${soon('Probes', 'probes')}${soon('Notifications', 'bell')}<span class="gap"></span>` +
+      item('record', 'Record', 'record', 'record.html', here) +
+      item('notifications', 'Notifications', 'bell', 'notifications.html', here) +
+      `<hr class="soonrule">${soon('Probes', 'probes')}<span class="gap"></span>` +
       '';
     nav.append(tools);                                      // the tools row outlives every redraw: the sound key lives in it
     nav.querySelector('.fold').onclick = () => setFolded(!document.documentElement.classList.contains('rail-icons'));

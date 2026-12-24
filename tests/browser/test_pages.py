@@ -1624,7 +1624,7 @@ def test_the_menu_is_on_every_page_and_marks_where_you_are(browser, site, page_n
     page, problems = _open(browser, site, page_name, 1280, 900)
     links = _rail(page)
     texts = [t for t, _, _ in links]
-    assert texts[0] == "Home" and "Start a cook" in texts and texts[-2:] == ["Past cooks", "Record"]
+    assert texts[0] == "Home" and "Start a cook" in texts and texts[-2:] == ["Record", "Notifications"]
     assert [t for t, _, c in links if c == "page"] == [here]
     assert all("fixture=1" in h for _, h, _ in links)        # the fixture mode rides along, like the key
     page.close()
@@ -1720,7 +1720,26 @@ def test_on_a_phone_the_menu_is_a_bottom_bar_that_covers_nothing(browser, site, 
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
     assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).every(a => a.getBoundingClientRect().height >= 44)")
     assert page.evaluate("getComputedStyle(document.body).paddingBottom") != "0px"   # the page leaves room
-    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 4   # Home, Start, Past cooks, Record
+    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 5   # Home, Start, Past cooks, Record, Notifications
+    page.close()
+
+
+@pytest.mark.parametrize("font", ["", "Verdana, 'DejaVu Sans'"], ids=["own font", "wide font"])
+@pytest.mark.parametrize("width", [320, 360, 390])
+def test_on_a_narrow_phone_the_menu_labels_do_not_run_into_each_other(browser, site, width, font):
+    page, _ = _open(browser, site, "notifications.html", width, 640)
+    _rail(page)
+    if font:                                                 # a phone without the page's first font falls back to a wider one
+        page.add_style_tag(content=f"nav.rail *{{font-family:{font}!important}}")
+    boxes = page.eval_on_selector_all("nav.rail a .t, nav.rail .cog-t", """els => els.filter(e => e.offsetParent).map(e => {
+        const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return [r.left, r.right]; })""")
+    boxes = sorted(b for b in boxes if b[1] > b[0])
+    assert len(boxes) == 6 and boxes[0][0] >= 0 and boxes[-1][1] <= width
+    gaps = [b[0] - a[1] for a, b in zip(boxes, boxes[1:])]
+    assert min(gaps) >= 2, gaps
+    # no label is cut off, by its own box or by the bottom of the bar
+    assert page.evaluate("""[...document.querySelectorAll('nav.rail a .t')].filter(e => e.offsetParent).every(e =>
+        e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().bottom <= innerHeight)""")
     page.close()
 
 
@@ -2058,6 +2077,68 @@ def test_the_menu_links_to_record_and_marks_it_when_there(browser, site):
     page.close()
 
 
+def test_notifications_page_hides_info_until_asked_and_links_each_alert_to_its_cook(browser, site):
+    fx = json.loads((ROOT / "web" / "fixtures" / "notices.json").read_text(encoding="utf-8"))
+    page, problems = _open(browser, site, "notifications.html", 1280, 900)
+    quiet = [n for n in fx["cooks"] + fx["app"] if n["level"] != "info"]
+    assert page.locator(".alerts li").count() == len(quiet)
+    assert all(w in page.inner_text("main") for w in ("Alarm", "Warning"))      # the level is a word, not only a color
+    with_cook = [n for n in quiet if n["cook_id"]]
+    assert page.locator(".alerts li .meta").count() == len(with_cook)
+    href = page.get_attribute(".alerts li .meta a:not(:has-text('Only'))[href*='debrief.html']", "href")
+    assert "fixture=1" in href and "debrief.html?cook=" in href
+    page.check("#showInfo")
+    assert page.locator(".alerts li").count() == len(fx["cooks"]) + len(fx["app"])
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_notifications_page_on_a_phone_does_not_overflow_and_is_marked_in_the_menu(browser, site):
+    page, problems = _open(browser, site, "notifications.html", 390, 844)
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+    assert page.inner_text("nav.rail a[aria-current=page] .t") == "Notifications"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_debrief_lists_the_alerts_that_were_kept_for_the_cook(browser, site):
+    fx = json.loads((ROOT / "web" / "fixtures" / "debrief.json").read_text(encoding="utf-8"))
+    cid, deb = next((k, v) for k, v in fx["debriefs"].items() if v["alerts"])
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{site}/debrief.html?fixture=1&cook={cid}")
+    page.wait_for_selector("#alerts div")
+    assert page.locator("#alerts > div").count() == len(deb["alerts"])
+    assert deb["alerts"][0]["text"] in page.inner_text("#alerts")
+    page.close()
+
+
+def test_an_alert_of_a_running_cook_opens_the_live_screen_and_a_finished_one_the_debrief(browser, site):
+    ov = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))["cooks"]
+    page, _ = _open(browser, site, "notifications.html", 1280, 900)
+    live = page.locator(f".alerts li:has(a[href*='cook={ov[0]['cook_id']}'])").first
+    assert "live" in live.inner_text().lower() and "debrief.html" not in live.locator(".meta a").first.get_attribute("href")
+    old = page.locator(".alerts li:has(a[href*='debrief.html'])").first
+    assert "live" not in old.inner_text().lower()
+    page.close()
+
+
+def test_one_cooks_alerts_can_be_shown_alone_and_the_debrief_links_there(browser, site):
+    fx = json.loads((ROOT / "web" / "fixtures" / "debrief.json").read_text(encoding="utf-8"))
+    cid, deb = next((k, v) for k, v in fx["debriefs"].items() if v["alerts"])
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{site}/debrief.html?fixture=1&cook={cid}")
+    page.wait_for_selector("#alertLink:not([hidden])")
+    page.click("#alertLink")
+    page.wait_for_selector("#scope:not([hidden])")
+    page.wait_for_selector(".alerts li")
+    assert page.locator("#cookList .alerts li").count() == sum(1 for a in deb["alerts"] if a["level"] != "info")
+    assert all(cid in h for h in page.eval_on_selector_all(".alerts li .meta a", "as => as.map(a => a.href)"))
+    assert page.is_hidden("#appSec")                        # the app's own alerts belong to no cook
+    page.click("#scope a:has-text('Show all')")
+    page.wait_for_function("document.querySelectorAll('.alerts li').length > %d" % len(deb["alerts"]))
+    page.close()
+
+
 def test_in_sight_still_fails_for_an_alarm_that_stays_covered(browser):
     """The wait added for #150 must not turn a real covered alarm into a pass."""
     page = browser.new_page(viewport={"width": 400, "height": 300})
@@ -2066,6 +2147,27 @@ def test_in_sight_still_fails_for_an_alarm_that_stays_covered(browser):
     assert not _in_sight(page, "#a", wait_ms=400)
     assert _in_sight(page, "#b", wait_ms=400)
     page.close()
+
+
+def test_one_cooks_alerts_come_from_that_cooks_own_list_and_hidden_info_is_not_asked_for(browser, site):
+    """#213 review: ?cook= must not filter the newest 300 of all cooks, and hidden info messages must not use up the limit."""
+    asked = []
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    body = {"cook_id": "old", "notices": [{"id": "old/n1", "level": "warn", "text": "Probe dropped out", "t": "2026-01-02T18:00:00+00:00",
+                                           "cook_id": "old", "cook_name": "Old roast"}]}
+    page.route("**/api/**", lambda r: (asked.append(r.request.url), r.fulfill(json=body if "/notices" in r.request.url and "cooks/old" in r.request.url
+                                                                              else {"cooks": [], "app": [], "truncated": False}))[1])
+    page.goto(f"{site}/notifications.html?cook=old")
+    page.wait_for_selector("#cookList .alerts li")
+    assert "Probe dropped out" in page.inner_text("#cookList")
+    assert any("/api/cooks/old/notices" in u for u in asked) and not any(u.endswith("/api/notices") or "/api/notices?" in u for u in asked)
+    page.close()
+    asked.clear()
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/api/**", lambda r: (asked.append(r.request.url), r.fulfill(json={"cooks": [], "app": [], "truncated": False}))[1])
+    page.goto(f"{site}/notifications.html")
+    page.wait_for_selector("#cookList .empty-note")
+    assert any("/api/notices?info=0" in u for u in asked)
 
 
 # ---------------------------------------------------------------- custom pull temperature on the setup page (#125)

@@ -24,7 +24,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-from . import planner, profiles
+from . import notices, planner, profiles
 from .engine import CookEngine, _note_kind
 from .models import Phase, PhaseEvent, ProbeRole, Reading
 from .session import HISTORY_EVERY, STALE_AFTER
@@ -410,6 +410,7 @@ def debrief(store: CookStore, cid: str) -> dict[str, Any]:
         "manual_readings": sum(r.source == "manual" for r in eng.readings),
         "door_openings": sum(_is_door(e) for e in eng.events),
         "notes": read_notes(store.path(cid)),
+        "alerts": notices.read_cook(store.path(cid)),
         "problems": problems,
     }
 
