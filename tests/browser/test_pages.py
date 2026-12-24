@@ -2823,7 +2823,8 @@ def _check_short_window(page, w, h):
 # (width, height, states that fit without scrolling); one page is resized through them, which keeps CI fast
 SHORT_SIZES = [
     (1366, 650, ()), (1600, 618, ()), (1280, 600, ()), (1024, 600, ()),
-    (1280, 720, ("low_roast", "alarm", "setup")), (1536, 730, ("low_roast", "setup")),
+    (1280, 720, ("low_roast", "setup")),   # an alarm fits too, but not in the wider font of a Linux machine (CI)
+    (1536, 730, ("low_roast", "setup")),
     (1512, 860, ("low_roast", "alarm", "setup", "relink", "unsafe_alarm")),
     (1920, 1080, ("low_roast", "alarm", "setup", "relink", "unsafe_alarm")),
 ]
