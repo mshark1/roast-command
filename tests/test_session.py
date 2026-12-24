@@ -503,3 +503,73 @@ def test_after_a_restart_the_next_mark_still_takes_the_alert_down(cook):
     r.phase_change(Phase.DONE, at(140))
     r.check_steps()
     assert got == [{"type": "alarm_over", "step_alert": "sear-out"}] and not r.steps_up
+
+
+def test_a_later_preheat_mark_takes_down_a_call_that_went_by_the_planned_preheat(cook):
+    s, clock, go = _stepping(cook)
+    _mark(s, clock, Phase.REST, 100)
+    _mark(s, clock, Phase.SEAR_PREHEAT, 110)
+    assert go(130) == ["+sear-in"]                          # no oven probe: rest and planned preheat are over
+    s.undo()
+    _mark(s, clock, Phase.SEAR_PREHEAT, 131)                # it was really marked now: not hot before 146
+    assert go(131) == ["-sear-in"] and go(140) == [] and not s.steps_up
+    assert go(146) == ["+sear-in"] and go(147) == []
+
+
+def test_a_call_from_a_hot_oven_outlasts_a_late_preheat_mark_and_a_silent_probe(cook):
+    s, clock, go = _stepping(cook)
+    _mark(s, clock, Phase.REST, 100)
+    _hot(s, 129)
+    assert go(130) == ["+sear-in"]
+    _mark(s, clock, Phase.SEAR_PREHEAT, 131)
+    assert go(131) == [] and go(145) == [] and s.steps_up == {"sear-in"}
+    assert go(146) == ["-sear-in", "+sear-in"]              # told again by the clock: the new one replaces the old
+    assert s.steps_up == {"sear-in"} and go(147) == []
+
+
+def test_undoing_the_pull_ends_the_alerts_after_it_and_not_those_before_it(cook):
+    s, clock, go = _stepping(cook)
+    pulls = []
+    s.add_listener(lambda ev: pulls.append(ev) if ev.get("pull_alarm") else None)
+    _mark(s, clock, Phase.REST, 100)
+    assert go(115) == ["+preheat"] and go(130) == ["+preheat-missed"]
+    s.undo()                                                # never pulled: do not heat an oven with the roast in it
+    assert go(131) == ["-preheat", "-preheat-missed"] and go(140) == [] and not s.steps_up
+    s.add_reading("m", 150.0, at(141))
+    clock.t = at(141)
+    s.predict()
+    assert pulls[-1]["type"] == "notice" and pulls[-1]["level"] == "alarm"   # the pull alarm still works
+    s.phase_change(Phase.REST, at(100))                     # pulled at 100 after all
+    assert go(142) == ["+preheat-missed"]
+    s.predict()
+    assert pulls[-1]["type"] == "alarm_over"
+
+
+def test_pull_warnings_still_come_and_go_after_an_undone_pull(cook, monkeypatch):
+    from types import SimpleNamespace
+    s, clock, go = _stepping(cook)
+    monkeypatch.setattr(s.eng, "predict", lambda now: SimpleNamespace(
+        computed_at=now, notes=[], fitted_params={}, pull_time=at(150), pull_time_lo=None, pull_time_hi=None, dinner_ready_time=None))
+    _mark(s, clock, Phase.REST, 100)
+    assert go(130) == ["+preheat-missed"]
+    s.undo()
+    assert go(131) == ["-preheat-missed"]
+    clock.t = at(136)
+    s.predict(log=False)
+    assert go(136) == ["+pull-soon"] and go(137) == [] and s.steps_up == {"pull-soon"}
+    _mark(s, clock, Phase.REST, 149)
+    assert go(149) == ["-pull-soon"]
+
+
+def test_a_late_oven_alarm_in_the_rest_survives_a_restart(cook):
+    store, cid, _ = cook
+    s, clock, go = _stepping(cook)
+    _mark(s, clock, Phase.SEAR_PREHEAT, 95)                 # before the pull, so the phase is "rest"
+    _mark(s, clock, Phase.REST, 100)
+    _hot(s, 134, 300)
+    assert go(135) == ["+oven-late"]
+    clock.t = at(136)
+    r = resume(store, cid, clock)
+    assert "oven-late" in r.steps_up and r.eng.phase_at(at(136)) == Phase.REST
+    r.check_steps()
+    assert "oven-late" in r.steps_up

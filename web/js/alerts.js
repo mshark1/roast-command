@@ -13,7 +13,7 @@ import { keyGroup } from './util.js';
 import { prefs } from './prefs.js';
 import { showBanner, removeBanner } from './banners.js';
 import { play, stopAll } from './soundsets.js';
-import { noticeText, pullAlarmKey, alertKey, FIXTURE } from './state.js';
+import { noticeText, pullAlarmKey, alertKey, store as live, FIXTURE } from './state.js';
 import { silenceAlarm } from './commands.js';
 
 const PREF = 'rc-sound';
@@ -129,6 +129,7 @@ export const soundApi = {
 
 // With an id: that alarm only, and the sound goes on while another cook's alarm is still up. Without: all of them.
 export function silence(id) {
+  if (!id) for (const n of live.view.notices) if (n.level === 'alarm') hushed.add(nid(n));   // bringBack() must not ring them again
   for (const x of id ? [id] : ['alarm', ...alarmIds.keys()]) { removeBanner(x); alarmIds.delete(x); }
   if (alarmIds.size) return;
   stopAll(ctx);

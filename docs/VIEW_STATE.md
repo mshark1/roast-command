@@ -140,13 +140,14 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     not silence the alarm that comes when the model's estimate also reaches the pull. After a silence ends, the next
     alarm has a new `pull_alarm`. A server restart forgets silences.
     An alert about a step has `"step_alert": str` instead, its kind: `pull-soon` (both warnings before the pull), `preheat`,
-    `preheat-missed`, `sear-in`, `oven-late`, `sear-out` or `rest-over`. It is raised once, and is not for `silence`.
+    `preheat-missed`, `sear-in`, `oven-late`, `sear-out` or `rest-over`. If it is raised again while up, an `alarm_over` comes first. It is not for `silence`.
   * `{"type": "alarm_over", "pull_alarm": str, "cook_id": str}`, to every socket: that pull alarm no longer holds
     (a reading answered it, the roast was marked pulled, or another alarm took its place). Pages take down its notices and
     banner and stop its sound, and leave every other alarm alone. State has the one that still holds in `pull_alarm`.
     With `"step_alert": str` in place of `pull_alarm`, it ends that cook's alerts of that kind in the same way: a later
     step was marked (the pull, the preheat, the sear, done), or a changed time made it due later. `sear-in` stays up when only
-    the preheat is marked. An undo back to an earlier step ends nothing. If the mark that ended an alert is undone, the alert
+    the preheat is marked, unless it went by the planned preheat time and that is now later. An undo of the pull ends all alerts
+    for the steps after it; any other undo ends nothing. If the mark that ended an alert is undone, the alert
     is raised again. State has the kinds that still hold in `step_alerts`; for the **other** active cooks, a socket
     gets an `alarm_over` for each kind that is not up right after its snapshot, so a page that was away catches up.
     After a battery change the radio never switches a probe to a new transmitter on its own: it

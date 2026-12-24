@@ -1338,7 +1338,7 @@ def test_the_pull_takes_its_warnings_down_and_no_other(browser, live):   # #244
     page.close()
 
 
-@pytest.mark.parametrize("silenced", [False, True])
+@pytest.mark.parametrize("silenced", ["", "button", "relink"])
 def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live, silenced):
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
@@ -1358,8 +1358,10 @@ def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live,
     banner("preheat was never marked")
     mark("sear", 50)
     banner("Sear time is up")
-    if silenced:
+    if silenced == "button":
         page.locator(".banner-alarm button", has_text="SILENCE").click()
+    elif silenced == "relink":
+        page.evaluate("import('/js/alerts.js').then(a => a.silence())")   # as an answered relink question does (commands.js)
     mark("undo")
     banner("preheat was never marked")                    # one banner per cook: this one takes its place
     mark("sear", 51)                                      # corrected to earlier: the sear time is still up
@@ -1369,7 +1371,7 @@ def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live,
         assert page.locator(".banner-alarm").count() == 0
     else:
         banner("Sear time is up")
-    assert page.evaluate(SOUNDING) is not silenced
+    assert page.evaluate(SOUNDING) is not bool(silenced)
     assert "Sear time is up" in page.inner_text("#alarm") and "never marked" not in page.inner_text("#alarm")
     mark("done")
     page.wait_for_function("!document.querySelector('.banner-alarm') && !document.querySelector('#alarm').textContent", timeout=20000)

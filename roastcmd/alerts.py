@@ -41,9 +41,10 @@ STEP_PHASES = {
     "preheat-missed": (Phase.REST, Phase.REST),
     "rest-over": (Phase.REST, Phase.REST),
     "sear-in": (Phase.REST, Phase.SEAR_PREHEAT),   # a preheat marked late does not put the roast in
-    "oven-late": (Phase.SEAR_PREHEAT, Phase.SEAR_PREHEAT),
+    "oven-late": (Phase.REST, Phase.SEAR_PREHEAT),   # in the rest: the preheat was marked before the pull
     "sear-out": (Phase.SEAR, Phase.SEAR),
 }
+BY_CLOCK = "sear-in by the clock"   # in ``fired`` with "sear-in" when that went by the planned preheat, not by a hot oven
 _ORDER = {p: i for i, p in enumerate(Phase)}
 
 
@@ -218,26 +219,36 @@ def step_dues(eng: CookEngine) -> dict[str, datetime]:
         return due
     rest_end = pull + timedelta(minutes=plan.rest_min)
     first = pull + timedelta(minutes=PREHEAT_GRACE_MIN)
-    due["rest-over"] = due["sear-in"] = rest_end   # with no oven reading, "sear-in" also waits for the planned preheat
+    due["rest-over"] = due["sear-in"] = rest_end   # with no oven reading it waits for "heated"
     due["preheat-missed"] = max(rest_end, first)
     due["preheat"] = max(rest_end - timedelta(minutes=plan.sear_preheat_min), first)
     if pre is not None:
-        due["oven-late"] = max(rest_end, pre + timedelta(minutes=plan.sear_preheat_min)) + timedelta(minutes=OVEN_LATE_MIN)
+        due["heated"] = max(rest_end, pre + timedelta(minutes=plan.sear_preheat_min))   # not an alert: the planned preheat is over too
+        due["oven-late"] = due["heated"] + timedelta(minutes=OVEN_LATE_MIN)
     return due
 
 
 def ended_steps(up: Iterable[str], eng: CookEngine, now: datetime, fired: dict[str, datetime]) -> set[str]:
     """The kinds in ``up`` that no longer hold: a later step is marked, or the due time is now after the alert was raised
-    (it is raised again then). An undo back to an earlier step ends nothing: the mark is usually put back with another
-    time, and an alert that still holds then is not raised a second time."""
+    (it is raised again then). An undo of the pull ends all that came after it: the roast is still in the oven. Any other
+    undo ends nothing: the mark is usually put back with another time, and an alert that still holds then is not raised a
+    second time."""
     phase, due = _ORDER[eng.phase_at(now)], step_dues(eng)
-    return {k for k in up if phase > _ORDER[STEP_PHASES[k][1]] or (k in due and fired.get(k, now) < due[k])}
+    if BY_CLOCK in fired and "heated" in due:   # one raised by a hot oven stays when the preheat is marked late
+        due["sear-in"] = due["heated"]
+    pulled = _ORDER[Phase.REST]
+
+    def over(k: str) -> bool:
+        first, last = (_ORDER[p] for p in STEP_PHASES[k])
+        return phase > last or phase < pulled <= first or (k in due and fired.get(k, now) < due[k])
+    return {k for k in up if over(k)}
 
 
 def possible_steps(eng: CookEngine, now: datetime) -> set[str]:
     """The kinds that may be up on a page now, when what was raised is not known (the app was restarted)."""
-    phase = _ORDER[eng.phase_at(now)]
-    return {k for k, (a, b) in STEP_PHASES.items() if _ORDER[a] <= phase <= _ORDER[b]} - ended_steps(STEP_PHASES, eng, now, {})
+    phase, due = _ORDER[eng.phase_at(now)], step_dues(eng)
+    up = {k for k, (a, b) in STEP_PHASES.items() if _ORDER[a] <= phase <= _ORDER[b] and (k in due or k == PULL_SOON)}
+    return up - ended_steps(up, eng, now, {})
 
 
 def step_alerts(eng: CookEngine, now: datetime, fired: dict[str, datetime],
@@ -278,7 +289,10 @@ def step_alerts(eng: CookEngine, now: datetime, fired: dict[str, datetime],
     sear_now = f"Roast in for the sear now, for about {plan.sear_min:g} min."
     then = "Take the meat probe out first, then mark the sear."
     if oven == "hot":
-        return raise_("sear-in", "alarm", rest_end, f"{sear_now} The rest is over and the oven is hot. {then}")
+        out = raise_("sear-in", "alarm", rest_end, f"{sear_now} The rest is over and the oven is hot. {then}")
+        if out:
+            fired.pop(BY_CLOCK, None)
+        return out
     if pre is None:
         reads = "" if oven_f is None else f" The oven probe reads {oven_f:.0f} F."
         others = "" if not kitchen.roasting else (f" {' and '.join(kitchen.roasting)} may still be in the low roast: "
@@ -290,11 +304,14 @@ def step_alerts(eng: CookEngine, now: datetime, fired: dict[str, datetime],
         return raise_("preheat", "warn", dues["preheat"],
                       f"Start the sear preheat: heat the oven to {target:.0f} F and mark the preheat. It takes about "
                       f"{plan.sear_preheat_min:g} min, and the rest ends at {_hm(rest_end)}.{others}")
-    heated = max(rest_end, pre + timedelta(minutes=plan.sear_preheat_min))
     if oven == "unknown":
-        return raise_("sear-in", "alarm", heated, f"{sear_now} The rest and the planned preheat are over. There is no recent "
-                                                  f"oven probe reading, so first check that the oven is at {target:.0f} F. {then}",
-                      again_after=max(rest_end, pre))
+        out = raise_("sear-in", "alarm", dues["heated"],
+                     f"{sear_now} The rest and the planned preheat are over. There is no recent "
+                     f"oven probe reading, so first check that the oven is at {target:.0f} F. {then}",
+                     again_after=max(rest_end, pre))
+        if out:
+            fired[BY_CLOCK] = now
+        return out
     if "sear-in" in fired and fired["sear-in"] >= rest_end:
         return []   # already told to sear; the probe came back, or the oven has cooled since
     return raise_("oven-late", "alarm", dues["oven-late"],

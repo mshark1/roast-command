@@ -19,8 +19,8 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from .alerts import (PULL_SOON, PULL_WARN_MIN, Kitchen, PullAlarm, active_alarm, ended_steps, moved_alerts, possible_steps,
-                     pull_alerts, step_alerts)
+from .alerts import (BY_CLOCK, PULL_SOON, PULL_WARN_MIN, Kitchen, PullAlarm, active_alarm, ended_steps, moved_alerts,
+                     possible_steps, pull_alerts, step_alerts)
 from .engine import STALE_AFTER, CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
@@ -343,11 +343,15 @@ class CookSession:
             over = ended_steps(self.steps_up, self.eng, now, self.steps_fired)
             for kind in over:   # so that it is raised again if it holds again (the mark is undone)
                 self.steps_fired.pop(kind, None)
+            if "sear-in" in over:
+                self.steps_fired.pop(BY_CLOCK, None)
             if PULL_SOON in over:
                 self.alerts_fired -= {f"pull-{m}" for m in PULL_WARN_MIN}
             waiting = self._steps_from is not None and now < self._steps_from
             due = [] if waiting else step_alerts(self.eng, now, self.steps_fired, self.kitchen())
-            self.steps_up = self.steps_up - over | {kind for *_, kind in due}
+            again = {kind for *_, kind in due}
+            over |= self.steps_up & again   # raised again while up: the new one replaces it
+            self.steps_up = self.steps_up - over | again
         finally:
             self.lock.release()
         for kind in sorted(over):   # before the new ones: the pages take the old alarm down, then ring
