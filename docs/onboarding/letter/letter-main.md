@@ -41,13 +41,11 @@ It runs on your own computer. It shows a live dashboard on a TV or laptop, and a
 
 The forecast is a guess. Early in a cook it can be well off. A probe can sit in the wrong spot, touch bone, or read wrong.
 
-Roast Command never decides that food is safe. Check the final temperature yourself, with a thermometer you trust, in the thickest part and in more than one place, before carving or serving. Follow official food-safety guidance.
-
-This order is not to be overridden by the program, the forecast, or this letter.
+Roast Command never decides that food is safe. Use your judgment, and always check the final temperature yourself, with a thermometer you trust, in the thickest part and in more than one place, before carving or serving. Follow official food-safety guidance.
 
 **RANK**
 
-Ranks and commendations are worked out from finished cooks. Open Record in the menu. The demo does not count. You hold none until you finish a cook.
+Promote through the ranks and earn commendations through successful cooks.
 
 **REPORTING**
 

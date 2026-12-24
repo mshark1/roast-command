@@ -27,8 +27,8 @@ Two paths run through this flow. Path A (no hardware) is the default for everyon
 
 ## 4. Find your way around the demo - WORKS TODAY
 - Person does: uses the side menu: Home, the running cook, Start a cook, Past cooks.
-- App shows: the same menu on every page, with the running cooks listed by name. Record opens the ranks page. Probes and Notifications are grayed with a SOON tag (Notifications until #213 lands).
-- Can go wrong: the grayed entries look broken; on the view link, Start a cook is missing because that link cannot control a cook.
+- App shows: the same menu on every page, with the running cooks listed by name. Record opens the ranks page and Notifications the kept alerts. Probes is grayed with a SOON tag.
+- Can go wrong: the grayed entry looks broken; on the view link, Start a cook is missing because that link cannot control a cook.
 - We send/say: a labeled screenshot on the quick-start card, with "SOON means not built yet".
 
 ## 5. Read the three numbers that matter - WORKS TODAY (explanation is ours to write)
