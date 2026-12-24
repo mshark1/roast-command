@@ -33,7 +33,7 @@ One file draws it, so no page links to a different set of pages. A mock-up is in
   page that would refuse it. **Past cooks**.
 - **Record**: rank and trophies.
 - **Notifications**: every kept alert, newest first, info hidden unless asked (`docs/VIEW_STATE.md` "Alerts").
-- **Probes**, grayed with "SOON": #47 and #114. Under 640 px of height it is hidden to leave room.
+- **Probes** (#114): what the radio hears, health of each transmitter, our probes and the cooks that hold them, and the supported models. Read-only. Home carries a one-line health card that links here.
 - **Settings** (the cog) at the foot, in every page. On the cook pages the sound key is not in the menu:
   sound is switched in the Settings popup, which also has a Full screen button (not on a phone).
 - **Alerts:** a cook with an alarm or warning this browser has not seen shows a "!" in a ring, and Home shows
@@ -78,7 +78,7 @@ overview.
 
 ## Not built
 
-- Probes page (placeholder only).
+- Probes page: read-only first slice (#114). Battery level, once a BLE probe reports one, and editing come later.
 - A count or dot on the Notifications entry for unread alerts. Only that an alert happened is kept, not whether it was seen.
 - Achievements on Home (#35) and the logbook inside Past cooks (#66).
 - Visual design beyond the menu itself, onboarding and the guided start (#50).

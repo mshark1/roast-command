@@ -60,7 +60,8 @@ probe (unchanged); the server says which cook holds each probe:
   says the distance, the oven door or the battery may be the cause, and leaves the battery out for a device that reports
   its own), and from the models table `name`, `tested` and `battery_reported` (null for a model not in it). The reply
   also has `summary`: `{ours, others, connected, weak, lost, worst}` for a dashboard card, `worst` being the one of ours
-  to look at first.
+  to look at first. Each of our devices carries `probes`: `{probe_id, probe, label, role, cook_ids, temp_f, read_at}` for
+  the probes mapped to it, with the cooks that hold them. Other devices carry `[]`. The Probes page and the Home card read this.
 * `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `{transport, model, name, band,
   probes, battery_reported, tested, note}`. `tested` is `real cooks`, `decoder only` or `untested`.
 * `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`

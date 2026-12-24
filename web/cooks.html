@@ -8,6 +8,7 @@
 <title>Roast Command home</title>
 <link rel="stylesheet" href="css/cooks.css">
 <link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/probes.css">
 <link rel="stylesheet" href="css/nav.css">
 <script src="js/rail-boot.js"></script>
 </head>
@@ -32,6 +33,10 @@
     <div class="empty" id="empty" hidden><p>No cook is running.</p><a class="btn pri" id="emptyLink" href="setup.html">Start a cook</a></div>
   </section>
 
+  <section class="probecard" id="probeCard" aria-labelledby="pcH" hidden>
+    <a href="probes.html" id="pcLink"><h2 id="pcH">Probe health</h2><div class="row" id="pcRow"></div><p class="more" id="pcMore"></p></a>
+  </section>
+
   <section aria-labelledby="kitchenH" id="kitchenSec">
     <h2 id="kitchenH">Kitchen so far <small>from the saved cooks</small></h2>
     <div id="kitchen"></div>
@@ -48,6 +53,7 @@
   </section>
 </main>
 <script type="module" src="js/cooks.js"></script>
+<script type="module" src="js/probe-card.js"></script>
 <script type="module" src="js/home.js"></script>
 <script type="module">import { mountNav } from "./js/nav.js"; mountNav("home");</script>
 </body>

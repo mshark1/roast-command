@@ -154,6 +154,15 @@ export async function getOverview() {
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
+// GET /api/radio/heard (fixture: fixtures/heard.json): every device the radio hears, ours first (#114), and
+// GET /api/radio/models (fixture: fixtures/models.json): the probe models the app supports.
+const getJson = async (live, fixture) => {
+  const r = await fetch(FIXTURE ? fixture : live, { headers: KEY ? { 'X-Roast-Key': KEY } : {} });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+};
+export const getHeard = () => getJson('/api/radio/heard', 'fixtures/heard.json');
+export const getModels = () => getJson('/api/radio/models', 'fixtures/models.json');
 // Keep view.overview fresh (for the "all cooks" link and cook names); emits 'cooks'.
 let watching = false;
 export function watchCooks(everyMs = 30000) {

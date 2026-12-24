@@ -110,14 +110,17 @@ def test_the_api_lists_ours_and_a_neighbors_with_the_signal(tmp_path):
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         end = time.monotonic() + 15
         body = c.get("/api/radio/heard").json()
-        while time.monotonic() < end and len(body["devices"]) < 2:
-            time.sleep(0.1)
+        while time.monotonic() < end and not (len(body["devices"]) == 2 and all(p["temp_f"] is not None for p in body["devices"][0]["probes"])):
+            time.sleep(0.1)       # the device is noted a moment before its reading reaches the server
             body = c.get("/api/radio/heard").json()
     assert body["radio"] is True
     ours, other = body["devices"]
     assert (ours["device_id"], ours["ours"], ours["rssi_db"], ours["snr_db"], ours["packets"]) == ("3508", True, -9.5, 24.0, 1)
     assert (other["device_id"], other["ours"], other["rssi_db"], other["rssi_weakest_db"], other["packets"]) == ("777", False, -23.0, -23.0, 2)
     assert other["band"] is None and ours["transport"] == "rtl_433"      # these test args name no band
+    p, = ours["probes"]
+    assert (p["probe_id"], p["role"], p["probe"], p["cook_ids"]) == ("tp07s-1", "ambient", 1, [])
+    assert round(p["temp_f"], 1) == 70.7 and p["read_at"] and other["probes"] == []
 
 
 def test_without_a_radio_the_list_is_empty_and_says_so(tmp_path):

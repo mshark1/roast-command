@@ -529,6 +529,14 @@ class Hub:
         """Every device the radio hears, ours first (#114). Without a radio the list is empty and says so."""
         r = self.radio
         devices = r.heard_devices() if r is not None else []
+        for d in devices:       # the probes each of our transmitters feeds, with what they read and who holds them
+            d["probes"] = [
+                {"probe_id": a.probe_id, "probe": a.probe, "label": a.label, "role": a.role.value,
+                 "cook_ids": self.assignments.holders(a.probe_id),
+                 "temp_f": self.radio_last[a.probe_id].temp_f if a.probe_id in self.radio_last else None,
+                 "read_at": self.radio_last[a.probe_id].t.isoformat() if a.probe_id in self.radio_last else None}
+                for a in (r.probe_map.assignments if d["ours"] and r.probe_map is not None else ())
+                if a.model == d["model"] and (a.id is None or a.id == d["device_id"])]
         ours = [d for d in devices if d["ours"]]
         rank = {"lost": 0, "weak": 1, "connected": 2}
         worst = min(ours, key=lambda d: (rank[d["status"]], -d["seconds_since"]), default=None)

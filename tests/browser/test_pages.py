@@ -77,6 +77,8 @@ CASES = [
     ("debrief.html", 1440, 900),
     ("debrief.html", 390, 844),
     ("sounds.html", 1280, 900),
+    ("probes.html", 1280, 900),
+    ("probes.html", 390, 844),
 ]
 
 
@@ -1853,7 +1855,7 @@ def test_the_menu_is_on_every_page_and_marks_where_you_are(browser, site, page_n
     page, problems = _open(browser, site, page_name, 1280, 900)
     links = _rail(page)
     texts = [t for t, _, _ in links]
-    assert texts[0] == "Home" and "Start a cook" in texts and texts[-2:] == ["Record", "Notifications"]
+    assert texts[0] == "Home" and "Start a cook" in texts and texts[-3:] == ["Record", "Notifications", "Probes"]
     assert [t for t, _, c in links if c == "page"] == [here]
     assert all("fixture=1" in h for _, h, _ in links)        # the fixture mode rides along, like the key
     page.close()
@@ -1949,7 +1951,7 @@ def test_on_a_phone_the_menu_is_a_bottom_bar_that_covers_nothing(browser, site, 
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
     assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).every(a => a.getBoundingClientRect().height >= 44)")
     assert page.evaluate("getComputedStyle(document.body).paddingBottom") != "0px"   # the page leaves room
-    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 5   # Home, Start, Past cooks, Record, Notifications
+    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 6   # Home, Start, Past cooks, Record, Notifications, Probes
     page.close()
 
 
@@ -1963,7 +1965,7 @@ def test_on_a_narrow_phone_the_menu_labels_do_not_run_into_each_other(browser, s
     boxes = page.eval_on_selector_all("nav.rail a .t, nav.rail .cog-t", """els => els.filter(e => e.offsetParent).map(e => {
         const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return [r.left, r.right]; })""")
     boxes = sorted(b for b in boxes if b[1] > b[0])
-    assert len(boxes) == 6 and boxes[0][0] >= 0 and boxes[-1][1] <= width
+    assert len(boxes) == 7 and boxes[0][0] >= 0 and boxes[-1][1] <= width
     gaps = [b[0] - a[1] for a, b in zip(boxes, boxes[1:])]
     assert min(gaps) >= 2, gaps
     # no label is cut off, by its own box or by the bottom of the bar
@@ -2767,3 +2769,40 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.wait_for_timeout(10500)   # the timer for a slow model must not relabel it
     assert page.inner_text("#tag3d") == "2D STAND-IN · 3D MODULE OFFLINE" and not page.is_visible("#load3d")
     page.close()
+
+
+def test_probes_page_says_each_transmitters_health_in_words_and_keeps_neighbors_apart(browser, site):
+    fx = json.loads((ROOT / "web" / "fixtures" / "heard.json").read_text(encoding="utf-8"))
+    page, problems = _open(browser, site, "probes.html", 1280, 900)
+    ours = [d for d in fx["devices"] if d["ours"]]
+    assert page.locator("#ours .tx").count() == len(ours)
+    assert page.locator("#ours .tx.h-weak .st").inner_text().strip().endswith("weak")   # a word, not only a color
+    assert "weaker than its best" in page.inner_text("#ours .tx.h-weak .hint")
+    assert page.locator("#others li").count() == len(fx["devices"]) - len(ours)       # the neighbors are not in our list
+    assert "Our transmitters" in page.inner_text("#oursH") and "Meat 1" in page.inner_text("#ours")
+    assert "Prime rib" in page.inner_text("#ours")                                    # the cook that holds the probe
+    assert "not reported" in page.inner_text("#ours").lower()                         # no battery level is invented
+    assert page.inner_text("nav.rail a[aria-current=page] .t") == "Probes"
+    assert "SOON" not in page.inner_text("nav.rail")
+    assert page.locator("#models tbody tr").count() >= 2
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_probes_page_on_a_phone_does_not_overflow(browser, site):
+    page, problems = _open(browser, site, "probes.html", 390, 844)
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_home_shows_a_one_line_probe_health_card_that_opens_the_probes_page(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 1280, 900)
+    assert page.is_visible("#probeCard")
+    text = page.inner_text("#probeCard")
+    assert "1 connected" in text and "1 weak" in text and "0 lost" in text
+    assert "weak" in page.inner_text("#pcMore") and "Probes page" in page.inner_text("#pcMore")
+    page.click("#pcLink")
+    page.wait_for_url("**/probes.html*")
+    page.close()
+    assert not problems, "\n".join(problems)
