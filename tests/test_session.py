@@ -228,6 +228,31 @@ def test_an_answered_check_is_reported_as_over(cook):
     assert {"type": "alarm_over", "pull_alarm": got[2]["pull_alarm"]} in got
 
 
+def test_pulling_into_a_hot_oven_ends_the_pull_alarm_and_still_calls_for_the_sear(cook):   # #196 with #219
+    from roastcmd.models import PhaseEvent
+    store, cid, clock = cook
+    eng = CookEngine(ROAST, plan_for(None))
+    s = CookSession(store, cid, eng, clock=clock)
+    eng.add_event(PhaseEvent(at(0), Phase.LOW_ROAST, 250.0))
+    got = []
+    s.listeners.append(lambda ev: got.append(ev) if ev["type"] in ("notice", "alarm_over") else None)
+    s.add_reading("m", 150.0, at(200))
+    s.predict(at(200))
+    pull = got[-1]["pull_alarm"]
+    s.add_event(Phase.REST, at(201))
+    s.predict(at(201))
+    assert got[-1] == {"type": "alarm_over", "pull_alarm": pull}
+    end = 201 + eng.plan.rest_min
+    s.ingest_reading(Reading(at(end), "air", ProbeRole.AMBIENT, eng.plan.sear_oven_f, "rtl_433"))
+    n = len(got)
+    s.predict(at(end))
+    sear = [e for e in got[n:] if e["type"] == "notice" and e["level"] == "alarm"]
+    assert len(sear) == 1 and "the oven is hot" in sear[0]["text"] and "pull_alarm" not in sear[0]
+    s.ingest_reading(Reading(at(end + 10), "air", ProbeRole.AMBIENT, eng.plan.sear_oven_f, "rtl_433"))
+    s.predict(at(end + 10))      # the sear alarm sounds once: only a pull alarm repeats
+    assert len([e for e in got[n:] if e["type"] == "notice" and e["level"] == "alarm"]) == 1
+
+
 @pytest.mark.scenario(177)
 def test_a_probe_that_goes_quiet_is_warned_about_once(cook):
     """#177: the probe dies before the roast is done; the cook is told it has gone quiet, once, and the others are not."""

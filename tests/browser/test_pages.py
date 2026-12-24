@@ -1213,6 +1213,52 @@ def test_a_check_replaced_by_the_real_alarm_and_silence_reach_the_server(browser
     page.close()
 
 
+def test_an_answered_check_leaves_the_same_cooks_other_alarm_sounding(browser, live):
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
+    page.wait_for_function("document.querySelector('#mission').textContent.includes(',')")   # connected
+    page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
+    _overdue(post, a)
+    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('probably at about')", timeout=20000)
+    hub.notice("Roast in for the sear now", "alarm", a)
+    page.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Roast in for the sear now')", timeout=10000)
+    assert post(f"/api/cooks/{a}/command", {"cmd": "reading", "args": {"probe": "m", "temp_f": 60}})["ok"]
+    page.wait_for_function("!document.querySelector('#alarm').textContent.includes('probably at about')", timeout=20000)
+    assert "Roast in for the sear now" in page.inner_text(".banner-alarm")
+    assert page.evaluate("import('/js/alerts.js').then(a => a.isSounding())") is True
+    assert not problems, problems
+    page.close()
+
+
+def test_a_view_only_screen_silences_only_itself(browser, live):
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    pages = []
+    for _ in range(2):                                    # two screens, each with its own storage and no control key
+        page, problems = _live_page(browser)
+        page.goto(f"{base}/phone.html?cook={a}")
+        page.wait_for_function("document.querySelector('#cookName').textContent !== ''")   # connected
+        pages.append((page, problems))
+    (one, _), (two, _) = pages
+    sent = []
+    one.on("request", lambda r: sent.append(r.url) if r.method == "POST" else None)
+    _overdue(post, a)
+    for page, _ in pages:
+        page.wait_for_selector(".banner-alarm", timeout=20000)
+    one.locator(".banner-alarm button", has_text="SILENCE").click()
+    s = hub.find(a)
+    s.notice("Is the roast still in?", "alarm", pull_alarm=s.pull_alarms["check"].id)   # as the server repeats it
+    two.wait_for_function("document.querySelector('.banner-alarm')?.textContent.includes('Is the roast still in?')", timeout=10000)
+    one.wait_for_function("document.querySelector('#alarm').textContent.includes('Is the roast still in?')", timeout=10000)
+    assert one.locator(".banner-alarm").count() == 0
+    assert not s.pull_alarms["check"].silenced and not sent
+    for page, problems in pages:
+        assert not problems, problems
+        page.close()
+
+
 def test_the_overview_says_that_a_pull_is_due(browser, live):   # #195
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
