@@ -294,7 +294,9 @@ def test_reading_from_partway_through_a_slip_does_not_confirm(store):
     # 160 at 74, then 165 and 172 as it slips out: the jump only shows at 172
     slip = [*radio(60, 74, 153), meat(75, 165), *radio(76, 84, 172)]
     t = chicken_temps(store, [*slip, typed(68, 156)])
-    assert (t["reached_safe"], t["safe_skipped_f"]) == (False, [])
+    # the probe is found to have moved, so 165 F does not count and nothing says the meat is safe (#239)
+    assert (t["reached_safe"], t["safe_skipped_f"]) == (None, [])
+    assert "may have moved" in t["safe_why"]
 
 
 def test_probe_that_jumped_only_after_it_reached_safe_still_confirms(store):

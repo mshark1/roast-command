@@ -188,3 +188,81 @@ def test_a_probe_pulled_out_after_145_f_does_not_take_the_result_back(tmp_path, 
     rs = [rd(m, 40 + m) for m in range(102)] + [rd(102 + i, 141 + i) for i in range(7)] + [rd(112, 190), rd(113, 230)]
     note, reached, why = outcome(tmp_path, rs, 102, slip=False, sear=sear)
     assert note.startswith("Reached 145 F") and reached is True and why is None
+
+
+# ------------------------------------------------------------------ slips in small steps (#239)
+
+def run(steps, every, start=60.0, pid="tp08s-1"):
+    """Readings `every` minutes apart: one hour near `start`, then `steps`."""
+    base = [start] * 5
+    return [rd(i * every, f, pid) for i, f in enumerate(base + list(steps))], 5 * every
+
+
+@pytest.mark.parametrize("steps,every", [
+    ([160, 165, 168, 176], 1), ([160, 165, 170, 178], 1), ([160, 165, 169, 180], .5),
+    ([160, 165, 168, 174], .2), ([160, 163, 165.5, 168, 171, 180], 1),
+    ([150 + 4.5 * i for i in range(6)], .2),
+])
+def test_a_slip_in_small_steps_is_found_and_dates_from_before_it(steps, every):
+    rs, t_first = run(steps, every, start=steps[0])
+    m, = moves(*rs).values()
+    assert m.began == T0 + timedelta(minutes=t_first)          # the first of the steps, not the last before the jump
+    trusted = moved_probes(rs)[0]
+    assert max(r.temp_f for r in trusted) == steps[0]            # no reading partway through counts
+
+
+def test_a_slip_over_uneven_packets_is_found():
+    rs = [rd(0, 160), rd(.3, 165), rd(2.2, 172)]
+    m, = moves(*rs).values()
+    assert m.began == T0
+
+
+def test_the_slip_in_the_issue_is_found():
+    temps = [150.0] * 50 + [154.5, 159.0, 163.5, 168.0, 172.0] + [172.0] * 10
+    rs = [Reading(T0 + timedelta(seconds=12 * i), "p", ProbeRole.MEAT, f, "rtl_433") for i, f in enumerate(temps)]
+    m, = moved_probes(rs)[1].values()
+    assert m.began == T0 + timedelta(seconds=12 * 49)
+
+
+@pytest.mark.parametrize("rs", [
+    [rd(m, 150 + 1.5 * m) for m in range(40)],                                   # warming steadily
+    [rd(0, 140), rd(1, 80), rd(2, 72), rd(3, 141), rd(4, 143), rd(5, 146)],      # put back where it was, then warms
+    [rd(m, 150 + (2.4 * m if m < 10 else 24)) for m in range(30)],               # warms, then levels off
+])
+def test_slow_warming_is_not_a_slip(rs):
+    assert moves(*rs) == {}
+
+
+def test_a_reading_partway_through_a_slip_does_not_count_as_safe():
+    from roastcmd.spikes import safe_peaks
+    rs = [rd(0, 160), rd(1, 165), rd(2, 168), rd(3, 176)]
+    trusted, mv = moved_probes(rs)
+    peaks, doubt = safe_peaks(rs[:3], mv, 165.0)        # even if 165 and 168 were handed in
+    assert peaks == {} and doubt is not None and doubt.to_f == 176
+    # a probe that had really reached it before it moved keeps that
+    rs = [rd(0, 160), rd(1, 165), rd(2, 165), rd(3, 165), rd(4, 165), rd(5, 190)]
+    trusted, mv = moved_probes(rs)
+    assert safe_peaks(trusted, mv, 165.0)[0] == {"tp08s-1": 165.0}
+
+
+@pytest.mark.parametrize("steps,every", [
+    ([160, 165, 168, 176], 1), ([160, 165, 170, 178], 1), ([160, 165, 169, 180], .5),
+    ([160, 165, 168, 174], .2), ([160, 163, 165.5, 168, 171, 180], 1),
+])
+def test_a_low_check_before_the_pull_and_a_slip_in_the_rest_is_not_safe(tmp_path, steps, every):
+    store = CookStore(tmp_path / "cooks")
+    plan = plan_for("roast-chicken", pull_temp_f=160.0)
+    roast = Roast(4.0, 10, 13, start_temp_f=40, bone_in=True, cut="chicken")
+    cid = store.create(roast, plan, T0)
+    s = CookSession(store, cid, CookEngine(roast, plan))
+    s.add_event(Phase.LOW_ROAST, T0, 400.0)
+    for m in range(0, 60):
+        s.ingest_reading(rd(m, 40 + m * 120 / 59))
+    s.add_reading("m", 158, T0 + timedelta(minutes=60.5))
+    s.add_event(Phase.REST, T0 + timedelta(minutes=61))
+    for i, f in enumerate(steps):
+        s.ingest_reading(rd(61.5 + i * every, f))
+    end = (61.5 + (len(steps) - 1) * every) + .1
+    note = next(n for n in s.predict(T0 + timedelta(minutes=end)).notes if "NOT SAFE" in n or n.startswith("Reached"))
+    assert note.startswith("NOT SAFE YET"), note
+    assert db.debrief(store, cid)["temps"]["reached_safe"] is not True
