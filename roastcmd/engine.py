@@ -128,11 +128,12 @@ class CookEngine:
         return moved_probes(self._readings_in_cook(now))
 
     def first_jumps(self, now: datetime | None = None) -> dict[str, datetime]:
-        """When each meat probe first jumped as `probe_moves` finds it, also if a hand check has cleared it since."""
+        """The last reading before each meat probe's first jump, as `probe_moves` finds it, also if a hand check has
+        cleared it since. Readings after this may be from partway through the slip."""
         rs = self._readings_in_cook(now)
         # one probe at a time: only another line's hand check can clear a jump
         moves = [moved_probes(r for r in rs if r.probe_id == pid)[1] for pid in {r.probe_id for r in rs}]
-        return {pid: m.t for found in moves for pid, m in found.items()}
+        return {pid: m.t - timedelta(minutes=m.minutes) for found in moves for pid, m in found.items()}
 
     def _readings_in_cook(self, now: datetime | None) -> list[Reading]:
         t_in = self.t_in

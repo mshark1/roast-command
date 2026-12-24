@@ -290,6 +290,13 @@ def test_probe_that_jumped_after_a_hand_check_does_not_confirm_its_spot(store):
     assert (t["reached_safe"], t["safe_skipped_f"]) == (False, [])
 
 
+def test_reading_from_partway_through_a_slip_does_not_confirm(store):
+    # 160 at 74, then 165 and 172 as it slips out: the jump only shows at 172
+    slip = [*radio(60, 74, 153), meat(75, 165), *radio(76, 84, 172)]
+    t = chicken_temps(store, [*slip, typed(68, 156)])
+    assert (t["reached_safe"], t["safe_skipped_f"]) == (False, [])
+
+
 def test_probe_that_jumped_only_after_it_reached_safe_still_confirms(store):
     t = chicken_temps(store, [*radio(60, 80, 157), *radio(81, 84, 190), typed(68, 160)])   # 167 at 80
     assert (t["reached_safe"], t["safe_skipped_f"]) == (True, [160])
