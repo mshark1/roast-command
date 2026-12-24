@@ -46,10 +46,14 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+class _Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 128   # the default 5 is too short: Windows then refuses some of the page's files (#237)
+
+
 @pytest.fixture(scope="module")
 def site():
     handler = partial(_Handler, directory=str(ROOT / "web"))
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    srv = _Server(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}"
     srv.shutdown()
@@ -715,6 +719,25 @@ def test_settings_panel_is_a_dialog_that_traps_tab_and_labels_rows(browser, site
     page.close()
 
 
+def _chart_settled(page, problems=(), failed=()):
+    """Wait until the temperature chart is drawn and has stayed the same for half a second and five frames.
+
+    A fixed wait is too short on a busy machine (#237). Frames count too: a page that is too busy to draw has not settled.
+    `problems` and `failed` (script errors, files that did not load) go in the message if the chart never appears.
+    """
+    page.evaluate("window.__chart = null")
+    try:
+        page.wait_for_function("""() => {
+            const svg = document.getElementById('tsvg'), now = performance.now(), was = window.__chart;
+            if (![...svg.querySelectorAll('text[text-anchor=end]')].some(e => /^\\d+°$/.test(e.textContent))) return false;
+            const looks = svg.clientWidth + 'x' + svg.clientHeight + svg.innerHTML;
+            if (was?.looks !== looks) { window.__chart = { looks, since: now, frames: 0 }; return false; }
+            return ++was.frames >= 5 && now - was.since >= 500;
+        }""", polling="raf", timeout=15000)
+    except PWTimeout:
+        pytest.fail(f"the chart was not drawn, or kept changing, for 15 s; page errors: {list(problems)}; files that failed: {list(failed)}")
+
+
 def _fixture_cook(browser, site, w, h, mutate):
     """The dashboard on a fixture cook that `mutate(state)` has changed before the page reads it."""
     page = browser.new_page(viewport={"width": w, "height": h})
@@ -726,8 +749,10 @@ def _fixture_cook(browser, site, w, h, mutate):
         mutate(st)
         route.fulfill(json=st)
     page.route("**/fixtures/state.json", serve)
+    failed: list[str] = []
+    page.on("requestfailed", lambda r: failed.append(f"{r.url} ({r.failure})"))
     page.goto(f"{site}/index.html?fixture=1")
-    page.wait_for_timeout(2000)
+    _chart_settled(page, problems, failed)
     return page, problems
 
 
@@ -2565,13 +2590,13 @@ def test_chart_gives_the_meat_more_room_and_a_larger_view(browser, site, w, h):
     assert small["pull"] and small["dots"] == 3 and not small["hit"] and min(small["gaps"]) >= 14, small
     page.focus("#bigBtn")
     page.keyboard.press("Enter")
-    page.wait_for_timeout(200)
+    _chart_settled(page)
     big = page.evaluate(_CHART_JS)
     assert big["lo"] <= 38 and big["perDeg"] > 3 and not big["hit"], big      # the whole cook, and still larger
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
     assert page.inner_text("#bigBtn") == "SMALLER" and page.is_visible("#count")
     page.keyboard.press("Escape")
-    page.wait_for_timeout(200)
+    _chart_settled(page)
     assert page.inner_text("#bigBtn") == "LARGER" and page.evaluate("document.activeElement.id") == "bigBtn"
     assert page.evaluate(_CHART_JS)["perDeg"] == pytest.approx(small["perDeg"])
     page.close()
@@ -2652,7 +2677,7 @@ def test_chart_keeps_the_dot_of_a_reading_that_jumped_and_clips_lines(browser, s
     assert c["dots"] == 3 and c["hi"] == 120, c
     assert page.locator("#tsvg .meatline[clip-path]").count() == 2 and page.locator("#earlier").count() == 1
     page.click("#bigBtn")
-    page.wait_for_timeout(200)
+    _chart_settled(page)
     assert page.locator("#earlier").count() == 0
     page.close()
 
@@ -2666,7 +2691,7 @@ def test_no_earlier_note_for_one_bad_packet(browser, site):
     for _ in range(2):
         assert page.locator("#earlier").count() == 0
         page.click("#bigBtn")
-        page.wait_for_timeout(200)
+        _chart_settled(page)
     page.close()
 
 
