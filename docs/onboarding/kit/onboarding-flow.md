@@ -8,15 +8,15 @@ Two paths run through this flow. Path A (no hardware) is the default for everyon
 ## 1. The invitation arrives - PARTLY
 - Person does: opens the envelope or message, reads the letter, scans the QR to the repo.
 - App shows: the GitHub README. It leads with "Try it (no hardware needed)" and a screenshot, which is a good landing.
-- Can go wrong: the README assumes the reader knows git and Python. A non-programmer stops here.
+- Can go wrong: the README assumes the reader knows git and Python, and does not mention the ZIP. A non-programmer stops here.
 - We send/say: the letter (see welcome-kit.md), the one-page quick start, and a named person to ask. The letter must say plainly that a laptop is needed for the first try.
-- Gap: no download that skips git. NOT BUILT: a zip or installer. The only supported install is clone plus pip.
+- Without git: GitHub's Code > Download ZIP works. NOT BUILT: an installer. Python and pip are needed either way.
 
 ## 2. Install the prerequisites - PARTLY
-- Person does: installs Python (README says developed and tested on 3.14) and git, then runs `git clone https://github.com/mshark1/roast-command.git`, `cd roast-command`, `python -m pip install -r requirements.txt`.
+- Person does: installs Python (README says developed and tested on 3.14) and git, then runs `git clone https://github.com/mshark1/roast-command.git`, `cd roast-command`, `python -m pip install -r requirements.txt`. Without git: downloads and unzips the ZIP, opens a terminal in the folder that holds `README.md` (`roast-command-master`), and runs only the `pip` command.
 - App shows: nothing yet; this is a terminal step.
-- Can go wrong: wrong Python version; `python` not on the path; a Mac or Linux user following Windows steps (the demo runs on macOS and should run on Linux); no terminal experience.
-- We send/say: the quick-start card lists the four commands exactly as the README does. Offer a 15-minute call or a "sit with me" visit for the first install.
+- Can go wrong: wrong Python version; `python` not on the path; a Mac or Linux user following Windows steps (the demo runs on macOS and should run on Linux); no terminal experience; Windows can unzip into a folder inside a folder of the same name.
+- We send/say: the quick-start card lists the three install commands and the demo command exactly as the README does, and the ZIP way beside them. Offer a 15-minute call or a "sit with me" visit for the first install.
 - Gap: NOT BUILT: a guided installer or a check that tells you what is missing.
 
 ## 3. Start the demo - WORKS TODAY
@@ -27,7 +27,7 @@ Two paths run through this flow. Path A (no hardware) is the default for everyon
 
 ## 4. Find your way around the demo - WORKS TODAY
 - Person does: uses the side menu: Home, the running cook, Start a cook, Past cooks.
-- App shows: the same menu on every page, with the running cooks listed by name. Record, Probes and Notifications are grayed with a SOON tag.
+- App shows: the same menu on every page, with the running cooks listed by name. Record opens the ranks page. Probes and Notifications are grayed with a SOON tag (Notifications until #213 lands).
 - Can go wrong: the grayed entries look broken; on the view link, Start a cook is missing because that link cannot control a cook.
 - We send/say: a labeled screenshot on the quick-start card, with "SOON means not built yet".
 
@@ -37,11 +37,11 @@ Two paths run through this flow. Path A (no hardware) is the default for everyon
 - Can go wrong: trusting an early forecast. The README's "How it works" section has the current accuracy figures; link to it instead of copying them.
 - We send/say: "Early forecasts are rough by design; they tighten as the cook goes." Never present the number as precise.
 
-## 6. Decide how to feed it readings - WORKS TODAY
-- Person does: chooses Path A2 (typed-in readings) or Path B (radio).
+## 6. Stop the demo, then decide how to feed it readings - WORKS TODAY
+- Person does: stops the demo first (Ctrl+C in its terminal), then chooses Path A2 (typed-in readings) or Path B (radio).
 - A2 typed readings: `python -m roastcmd.server --open` for the dashboard, or `python -m roastcmd.cli new` for terminal only. Needs only a thermometer they trust and a clock. This is the recommended first real cook.
-- Can go wrong: forgetting to enter readings often enough; typing the wrong unit (the app is Fahrenheit-facing, so it should match a US thermometer).
-- We send/say: a "mission log" card (see welcome-kit.md) to write readings on when away from the screen.
+- Can go wrong: starting the real cook while the demo is still running. The app accepts it, but the clock runs at 60x and the cook is saved in a temporary folder. Also: forgetting to enter readings often enough; typing the wrong unit (the app is Fahrenheit-facing, so it should match a US thermometer).
+- We send/say: "Stop the demo before your real cook." Also a "mission log" card (see welcome-kit.md) to write readings on when away from the screen.
 
 ## 7. Build a plan and start a real cook - WORKS TODAY
 - Person does: opens Start a cook with the control link, picks a profile, enters the roast and the dinner time, starts the cook.
@@ -72,12 +72,13 @@ Two paths run through this flow. Path A (no hardware) is the default for everyon
 ## 11. Debrief - WORKS TODAY
 - Person does: opens Past cooks in the side menu, or `/debrief.html` on the server's address, reads how the forecasts compared with what happened, adds notes (needs the control link).
 - App shows: every finished cook and its debrief.
-- Can go wrong: expecting a rank. Ranks are in review (#211), so for now the debrief ends with no recognition.
+- Ranks and trophies are on the Record page (#211), not in the debrief.
+- Can go wrong: expecting a rank after a cook that does not count. The Record page says how a cook counts.
 - We send/say: a thank-you note with one question: "How far off was the pull-time forecast, and what would have helped?" Ask them to open an issue or reply.
-- Once #211 lands: see ranks-idea.md.
+- For a patch that goes with the ranks: see ranks-idea.md.
 
 ## 12. Send the cook back to us - PARTLY
 - Person does: optionally runs `python -m roastcmd.archive export COOK_ID` and sends the zip to their contact.
 - App shows: a command-line tool only; there is no button. Leave off `--raw`, which adds nearby thermometers. The zip includes any notes typed on the past cooks page.
 - The app sends no cook data to any online service. Keep it that way: no upload feature just for this.
-- We send/say: ask, never assume. Say who will see the file.
+- We send/say: ask, never assume. Say who will see the file: only the two maintainers. It is used only to improve the app, never published without asking, and deleted on request.

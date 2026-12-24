@@ -1,6 +1,6 @@
 # Patch and ranks idea
 
-Ranks and trophies (#35) are built in #211, which is in review and not on master yet. #211 decides the rules and the rank names: Cadet, Cook, Senior Cook, Roast Officer, Lieutenant, Commander, Fleet Commander. This file is only about how a patch could go with them. Print nothing with a rank name on it, and promise nothing, before #211 is merged.
+Ranks and trophies (#35) are on the Record page, built in #211. The app decides the rules (`docs/VIEW_STATE.md`, "Awards") and the rank names: Cadet, Cook, Senior Cook, Roast Officer, Lieutenant, Commander, Fleet Commander. This file is only about how a patch could go with them. The rules can still change, so do not print a rank name or promise a rank on anything we hand out yet.
 
 ## Principle
 
@@ -28,8 +28,8 @@ D. A "commendation" tab: a tiny tab sewn under the main patch for a named accura
 
 Do not mail bars automatically. The app stores data locally and does not send cook data anywhere (README). Recipients would have to claim a bar by their own choice, for example by opening an issue or emailing a screenshot, which is a new process we would have to design.
 
-## Before #211 is merged
+## For now
 
 - Print nothing with rank names on it.
 - If a patch is ordered, order one base patch with no tier marks.
-- #211 works ranks out from the saved cooks, so cooks finished before it lands can count.
+- Ranks are worked out from the saved cooks each time, so cooks finished before #211 can count.

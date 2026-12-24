@@ -2,7 +2,7 @@
 
 Straight-faced command style: formal, calm, no jokes on the patch. All artwork is original and made from plain geometric shapes. Do not trace, adapt or echo any real military insignia, real unit patch, brand mascot or existing logo. If a shape later looks familiar to anyone, change it.
 
-The app's own mark is a blue ring with a red roast shape and a white dot. Use it as the base idea in concepts 1 and 3; concept 2 stands apart so there is a choice.
+The app's own mark is a blue ring with a red roast shape and a white dot. It may be used on patches we make ourselves. Use it as the base idea in concepts 1 and 3; concept 2 stands apart so there is a choice.
 
 ## Shared rules for all concepts
 

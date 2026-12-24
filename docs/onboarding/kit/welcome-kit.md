@@ -5,7 +5,7 @@ Everything here is a draft idea. Nothing has been ordered, priced with a vendor,
 ## Contents (envelope or small box)
 
 1. Letter, one page, printed on heavier paper (the draft letter is a separate piece of work).
-2. Quick-start card, one page, front and back. Front: the four install commands, the demo command `python -m roastcmd.server --demo --open`, and "no hardware needed". Back: the safety box from the README in full sentences, plus the two numbers to understand (pull-time window; early forecasts are loose).
+2. Quick-start card, one page, front and back. Front: the three install commands (and the ZIP way for guests without git), the demo command `python -m roastcmd.server --demo --open`, "stop the demo before your real cook", and "no hardware needed". Back: the safety box from the README in full sentences, plus the two numbers to understand (pull-time window; early forecasts are loose).
 3. Later, once a few people have finished a cook: a patch, 3 in to 3.5 in, original design (see patch-brief.md). One only; a rank bar would be a later add-on (ranks-idea.md).
 4. Probe-tip card: a stiff card, credit-card size, printed with a reminder: probe into the thickest part, away from bone and fat pockets, tip centered. Uses plain words, no brand names. This is cheaper and safer than shipping hardware.
 5. Optional: two reusable probe-wire clips or silicone ties. Only if the kit is for someone who already has probes; do not imply they fit a particular brand.
