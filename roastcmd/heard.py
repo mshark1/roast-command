@@ -1,7 +1,7 @@
-"""Every device the receivers hear, ours or not (#114).
+"""Every device that sends a temperature to a receiver, ours or not (#114).
 
 A radio program prints each packet it decodes, but only the packets of mapped probes reach a cook. This keeps the
-rest: one entry per device with when it was first and last heard, how often, and how strong. It does not know
+rest (a packet with no temperature is skipped by `parse_message`, so a device that sends none is not listed): one entry per device with when it was first and last heard, how often, and how strong. It does not know
 what kind of receiver heard a device, so a Bluetooth reader can feed it the same way: `transport` says which
 (`rtl_433` now), and `device_id` is a radio id or, later, a Bluetooth address.
 
@@ -24,7 +24,10 @@ WEAK_GAP_S = 90.0          # silent this long: weak
 LOST_GAP_S = 180.0         # silent this long: lost
 WEAK_SNR_DB = 10.0         # a signal-to-noise ratio under this (rtl_433's scale) is weak
 # A guess, not yet from data: a signal this much weaker than its own best over five minutes is worth a hint. The best
-# is only from this run of the server. Distance, a closed oven door or a tired battery can all cause it.
+# is only from this run of the server. Distance, a closed oven door or a tired battery can all cause it. Limits of the
+# guess: in 4,795 packets from our logs (Dec 20 to 23) nothing was weaker than -12.1 dB, which looks like rtl_433's
+# detection floor, and our best five-minute averages are -2.3 to +1.4 dB, so a 10 dB drop can only show up when a probe
+# is almost out of range. The logs hold no battery change, so they cannot say whether signal follows a dying battery.
 DROP_HINT_DB = 10.0
 BEST_NEEDS = 8             # packets in the window before an average counts
 
@@ -120,6 +123,7 @@ class HeardRegistry:
                 spec = device_models.lookup(d.transport, d.model)
                 status = ("lost" if gap >= LOST_GAP_S else "weak" if gap >= WEAK_GAP_S
                           or (d.scale == "dbfs" and d.snr is not None and d.snr < WEAK_SNR_DB) else "connected")
+                ours_here = bool(ours(d.transport, d.model, d.device_id))   # a neighbor's TP12 decode may be another model
                 rows.append({
                     "transport": d.transport, "model": d.model, "device_id": d.device_id, "band": d.band,
                     "ours": bool(ours(d.transport, d.model, d.device_id)),
@@ -129,7 +133,7 @@ class HeardRegistry:
                     "rssi_db": d.rssi, "rssi_weakest_db": min(weakest, default=None), "snr_db": d.snr,
                     "signal_scale": d.scale, "battery_pct": d.battery, "status": status,
                     "rssi_avg_db": avg, "signal_drop_db": drop, "hint": _hint(drop, spec),
-                    "name": spec.name if spec else None, "tested": spec.tested if spec else None,
+                    "name": (spec.name if ours_here else f"{spec.name} or a similar model") if spec else None, "tested": spec.tested if spec else None,
                     "battery_reported": spec.battery_reported if spec else None})
         rows.sort(key=lambda r: (not r["ours"], r["seconds_since"]))
         return rows

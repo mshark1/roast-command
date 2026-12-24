@@ -525,26 +525,43 @@ class Hub:
                 if ev.get("reason") in ("event", "plan", "undo"):
                     sl.predict_now = True
 
-    def heard(self) -> dict[str, Any]:
-        """Every device the radio hears, ours first (#114). Without a radio the list is empty and says so."""
+    def heard(self, full: bool = False) -> dict[str, Any]:
+        """The devices the radio hears that send a temperature, ours first (#114). Without the control key only our own
+        are listed, with a count of the others, because their ids are the neighbors' (as in the raw log export).
+        Without a radio the list is empty and says so."""
         r = self.radio
-        devices = r.heard_devices() if r is not None else []
-        for d in devices:       # the probes each of our transmitters feeds, with what they read and who holds them
+        rows = r.heard_devices() if r is not None else []
+        ours = [d for d in rows if d["ours"]]
+        missing = r.not_heard(ours) if r is not None else []
+
+        def with_probes(d: dict) -> dict:
+            """The probes each of our transmitters feeds, with what they read and who holds them."""
             d["probes"] = [
                 {"probe_id": a.probe_id, "probe": a.probe, "label": a.label, "role": a.role.value,
                  "cook_ids": self.assignments.holders(a.probe_id),
                  "temp_f": self.radio_last[a.probe_id].temp_f if a.probe_id in self.radio_last else None,
                  "read_at": self.radio_last[a.probe_id].t.isoformat() if a.probe_id in self.radio_last else None}
                 for a in (r.probe_map.assignments if d["ours"] and r.probe_map is not None else ())
-                if a.model == d["model"] and (a.id is None or a.id == d["device_id"])]
-        ours = [d for d in devices if d["ours"]]
-        rank = {"lost": 0, "weak": 1, "connected": 2}
-        worst = min(ours, key=lambda d: (rank[d["status"]], -d["seconds_since"]), default=None)
-        return {"radio": r is not None, "running": bool(r and r.running), "devices": devices,
-                # for the dashboard card: how many of ours are in each state, the one to look at first, and how many others
-                "summary": {"ours": len(ours), "others": len(devices) - len(ours),
-                            **{k: sum(1 for d in ours if d["status"] == k) for k in rank},
-                            "worst": None if worst is None else {k: worst[k] for k in ("transport", "model", "device_id", "name", "status", "hint")}}}
+                if a.model == d["model"] and (a.id is None or str(a.id) == d["device_id"])]
+            return d
+        for d in rows:
+            d["probes"] = []
+        for d in (*ours, *missing):
+            with_probes(d)
+        # worst first: a mapped transmitter never heard, then lost, weak, connected; among equals one with a hint
+        rank = {"not_heard": 0, "lost": 1, "weak": 2, "connected": 3}
+        cands = [*missing, *ours]
+        worst = min(cands, key=lambda d: (rank[d["status"]], d["hint"] is None, -d["seconds_since"]), default=None)
+        return {"radio": r is not None, "running": bool(r and r.running), "full": full,
+                "devices": rows if full else [*ours],
+                # for the dashboard card. `ours` counts the transmitters in the probe map, heard or not; "connected" means the
+                # transmitter is heard, not that a probe is plugged in. `radio_silent`: rtl_433 itself has printed nothing.
+                "summary": {"ours": len(cands), "others": len(rows) - len(ours),
+                            **{k: sum(1 for d in cands if d["status"] == k) for k in rank},
+                            "radio_silent": bool(r and r.silent_since),
+                            "worst": None if worst is None else {k: worst[k] for k in ("transport", "model", "device_id", "name", "status", "hint")}},
+                "unheard": missing,
+                "others": len(rows) - len(ours)}
 
     def answer_relink(self, body: dict) -> str:
         """Answer the radio's question after a battery change: {model, old_id, new_id, accept}.
@@ -1180,8 +1197,8 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
                   "cook_id": cid, "probe_notes": notes})
 
     @app.get("/api/radio/heard")
-    async def get_heard():
-        return j(await asyncio.to_thread(hub.heard))
+    async def get_heard(request: Request):
+        return j(await asyncio.to_thread(hub.heard, has_key(key_of(request))))
 
     @app.get("/api/radio/models")
     async def get_radio_models():

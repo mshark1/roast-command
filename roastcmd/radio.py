@@ -254,6 +254,30 @@ class RadioService:
     def heard_devices(self) -> list[dict[str, Any]]:
         return self.heard.snapshot(self.now(), self.is_ours)
 
+    def not_heard(self, heard_ours: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Transmitters in the probe map that nothing has been heard from since the server started, shaped like a heard
+        device with status `not_heard`. (A flat battery at the start looks like this, and the heard list alone can't say it.)
+        `heard_ours`: the rows of `heard_devices()` that are ours."""
+        from . import device_models
+        pm = self.probe_map
+        if pm is None:
+            return []
+        seen = {(d["model"], d["device_id"]) for d in heard_ours}
+        models = {m for m, _ in seen}
+        out, done = [], set()
+        for a in pm.assignments:
+            dev = None if a.id is None else str(a.id)
+            if (a.model, dev) in done:
+                continue
+            done.add((a.model, dev))
+            if (a.model, dev) in seen or (dev is None and a.model in models):
+                continue
+            spec = device_models.lookup("rtl_433", a.model)
+            out.append({"transport": "rtl_433", "model": a.model, "device_id": dev or "", "ours": True,
+                        "name": spec.name if spec else None, "status": "not_heard", "seconds_since": 1e9,
+                        "hint": "Not heard since the server started. Check its battery and that it is in range."})
+        return out
+
     def roles(self) -> dict[str, str]:
         """probe_id -> role, in probe-map order ({} when the map can't be loaded)."""
         try:

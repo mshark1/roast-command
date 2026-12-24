@@ -2806,3 +2806,46 @@ def test_home_shows_a_one_line_probe_health_card_that_opens_the_probes_page(brow
     page.wait_for_url("**/probes.html*")
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def _heard_variant(browser, site, page_name, change):
+    """Open a page in fixture mode with `heard.json` changed by `change(dict)`."""
+    fx = json.loads((ROOT / "web" / "fixtures" / "heard.json").read_text(encoding="utf-8"))
+    change(fx)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.route("**/fixtures/heard.json", lambda r: r.fulfill(json=fx))
+    page.goto(f"{site}/{page_name}?fixture=1")
+    page.wait_for_timeout(2500)
+    return page, problems
+
+
+def test_probes_page_says_a_mapped_transmitter_was_never_heard_and_counts_neighbors_without_the_key(browser, site):
+    def view_only(fx):
+        ours = [d for d in fx["devices"] if d["ours"]]
+        fx.update(full=False, others=2, devices=ours)
+        fx["unheard"] = [{"transport": "rtl_433", "model": "Thermopro-TP12", "device_id": "56", "ours": True, "name": "ThermoPro TP-08S",
+                          "status": "not_heard", "hint": "Not heard since the server started. Check its battery and that it is in range.",
+                          "seconds_since": 1e9, "probes": []}]
+        fx["summary"].update(not_heard=1, ours=3)
+    page, problems = _heard_variant(browser, site, "probes.html", view_only)
+    assert "not heard" in page.inner_text("#ours .tx.h-not_heard .st") and "Not heard since the server started" in page.inner_text("#ours .tx.h-not_heard")
+    assert "1 not heard" in page.inner_text("#oursSum")
+    others = page.inner_text("#others")
+    assert "2 other transmitters heard nearby" in others and "control link" in others   # a count, no ids
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", lambda fx: fx["summary"].update(not_heard=1))
+    assert "1 not heard" in page.inner_text("#pcRow")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_probe_pages_say_the_radio_is_silent_instead_of_calling_everything_lost(browser, site):
+    page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["summary"].update(radio_silent=True))
+    assert "radio is silent" in page.inner_text("#oursSum") and "not really lost" in page.inner_text("#ours")
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", lambda fx: fx["summary"].update(radio_silent=True))
+    assert "radio is silent" in page.inner_text("#pcRow").lower() and "printed nothing" in page.inner_text("#pcMore")
+    page.close()
+    assert not problems, "\n".join(problems)
