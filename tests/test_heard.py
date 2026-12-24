@@ -88,6 +88,9 @@ def test_the_list_stays_bounded_and_drops_the_one_heard_longest_ago():
 
 # ------------------------------------------------------------------ through the radio and the API
 
+KEY = {"x-roast-key": "k"}
+
+
 def run_hub(tmp_path, lines):
     probes = json.loads((FIX / "probes.json").read_text(encoding="utf-8"))
     (tmp_path / "probes.json").write_text(json.dumps(probes), encoding="utf-8")
@@ -107,11 +110,15 @@ def test_the_api_lists_ours_and_a_neighbors_with_the_signal(tmp_path):
                              line("Thermopro-TP11", 777, rssi=-23.0, snr=6.0, noise=-29.0), "not json at all"])
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         end = time.monotonic() + 15
-        body = c.get("/api/radio/heard").json()
+        body = c.get("/api/radio/heard", headers=KEY).json()
         while time.monotonic() < end and len(body["devices"]) < 2:
             time.sleep(0.1)
-            body = c.get("/api/radio/heard").json()
-    assert body["radio"] is True
+            body = c.get("/api/radio/heard", headers=KEY).json()
+        view_only = c.get("/api/radio/heard").json()
+    assert body["radio"] is True and body["full"] is True and body["others"] == 1
+    # without the control key: our own devices and how many others, never the neighbors' ids
+    assert view_only["full"] is False and view_only["others"] == 1
+    assert [d["device_id"] for d in view_only["devices"]] == ["3508"] and "777" not in json.dumps(view_only)
     ours, other = body["devices"]
     assert (ours["device_id"], ours["ours"], ours["rssi_db"], ours["snr_db"], ours["packets"]) == ("3508", True, -9.5, 24.0, 1)
     assert (other["device_id"], other["ours"], other["rssi_db"], other["rssi_weakest_db"], other["packets"]) == ("777", False, -23.0, -23.0, 2)
@@ -121,4 +128,41 @@ def test_the_api_lists_ours_and_a_neighbors_with_the_signal(tmp_path):
 def test_without_a_radio_the_list_is_empty_and_says_so(tmp_path):
     hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key="k")
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
-        assert c.get("/api/radio/heard").json() == {"radio": False, "running": False, "devices": []}
+        assert c.get("/api/radio/heard").json() == {"radio": False, "running": False, "full": False, "others": 0,
+                                                    "devices": []}
+
+
+def test_the_two_cook_demo_answers_instead_of_failing(tmp_path):
+    """The simulated radio of `--demo --cooks 2` hears nothing, but the route must not be a 500."""
+    from roastcmd.server.demo import SimRadio
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key="k")
+    hub.radio = SimRadio({}, {})
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        r = c.get("/api/radio/heard", headers=KEY)
+        assert r.status_code == 200 and r.json()["devices"] == [] and r.json()["radio"] is True
+
+
+def test_ours_moves_to_the_new_id_after_a_battery_change(tmp_path):
+    import io
+    from types import SimpleNamespace
+
+    from roastcmd.ingest.rtl433 import AutoRelinker, ProbeMap, Rtl433Source
+    from roastcmd.radio import RadioService
+    pm = ProbeMap.from_dict({"version": 1, "probes": [
+        {"model": "Thermopro-TP12", "id": 53, "probe": 1, "probe_id": "tp08s-1", "role": "meat"},
+        {"model": "Thermopro-TP12", "id": 53, "probe": 2, "probe_id": "tp08s-2", "role": "meat"}]})
+    ours = lambda dev: RadioService.is_ours(SimpleNamespace(probe_map=pm), "rtl_433", "Thermopro-TP12", dev)  # noqa: E731
+    assert ours("53") and not ours("118")
+
+    def tp12(t, dev, a, b):
+        return json.dumps({"time": t.strftime("%Y-%m-%dT%H:%M:%S.000000"), "model": "Thermopro-TP12", "id": dev,
+                           "temperature_1_C": a, "temperature_2_C": b, "mic": "CRC"})
+    t0 = datetime(2026, 12, 13, 14, 0, 0)
+    lines = [tp12(t0 + timedelta(seconds=12 * i), 53, 40.0, 41.0) for i in range(5)]
+    lines += [tp12(t0 + timedelta(minutes=4, seconds=12 * i), 118, 40.5, 41.5) for i in range(60)]
+
+    def propose(m, o, n, detail):
+        rl.accept(m, o, n)
+    rl = AutoRelinker(pm, save_path=tmp_path / "probes.json", on_propose=propose)
+    list(Rtl433Source(pm, input_stream=io.StringIO("\n".join(lines) + "\n"), relinker=rl))
+    assert ours("118") and not ours("53")
