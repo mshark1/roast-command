@@ -53,6 +53,16 @@ probe (unchanged); the server says which cook holds each probe:
   rtl_433's own scale (`dbfs`), so compare devices, not units from another receiver. `battery_pct` is null for a
   device that does not report one (the ThermoPro radio probes do not). Without a radio: `{radio: false, ...,
   devices: []}`. Only devices the decoders in the rtl_433 command can decode are heard at all. No control key needed.
+  Each device also has `status` (`connected`, `weak` or `lost`, by the same limits as the pages' probe words: silent
+  90 s is weak, 180 s lost, and a signal-to-noise ratio under 10 dB on rtl_433's scale is weak; `heard.py` and
+  `LINK` in `web/js/util.js` are kept equal by a test), `rssi_avg_db`, `signal_drop_db` (how much weaker the last five
+  minutes are than the best five minutes this run) and a `hint` when that drop is 10 dB or more (a guess for now: it
+  says the distance, the oven door or the battery may be the cause, and leaves the battery out for a device that reports
+  its own), and from the models table `name`, `tested` and `battery_reported` (null for a model not in it). The reply
+  also has `summary`: `{ours, others, connected, weak, lost, worst}` for a dashboard card, `worst` being the one of ours
+  to look at first.
+* `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `{transport, model, name, band,
+  probes, battery_reported, tested, note}`. `tested` is `real cooks`, `decoder only` or `untested`.
 * `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`
   changes one during a cook. Readings already logged stay with the cook that had the probe then: they
   stay in its fit and chart, but from the move on its pull no longer waits for that probe, and it gives

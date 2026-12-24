@@ -20,7 +20,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from .. import notices as notices_mod
+from .. import device_models, notices as notices_mod
 from .. import planner, profiles
 from ..alerts import Kitchen, active_alarm
 from ..archive import own_cooks
@@ -528,8 +528,15 @@ class Hub:
     def heard(self) -> dict[str, Any]:
         """Every device the radio hears, ours first (#114). Without a radio the list is empty and says so."""
         r = self.radio
-        return {"radio": r is not None, "running": bool(r and r.running),
-                "devices": r.heard_devices() if r is not None else []}
+        devices = r.heard_devices() if r is not None else []
+        ours = [d for d in devices if d["ours"]]
+        rank = {"lost": 0, "weak": 1, "connected": 2}
+        worst = min(ours, key=lambda d: (rank[d["status"]], -d["seconds_since"]), default=None)
+        return {"radio": r is not None, "running": bool(r and r.running), "devices": devices,
+                # for the dashboard card: how many of ours are in each state, the one to look at first, and how many others
+                "summary": {"ours": len(ours), "others": len(devices) - len(ours),
+                            **{k: sum(1 for d in ours if d["status"] == k) for k in rank},
+                            "worst": None if worst is None else {k: worst[k] for k in ("transport", "model", "device_id", "name", "status", "hint")}}}
 
     def answer_relink(self, body: dict) -> str:
         """Answer the radio's question after a battery change: {model, old_id, new_id, accept}.
@@ -1167,6 +1174,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
     @app.get("/api/radio/heard")
     async def get_heard():
         return j(await asyncio.to_thread(hub.heard))
+
+    @app.get("/api/radio/models")
+    async def get_radio_models():
+        return j(device_models.catalog())
 
     @app.post("/api/radio/relink")
     async def post_relink(request: Request):
