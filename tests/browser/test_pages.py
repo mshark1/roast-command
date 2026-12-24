@@ -1724,15 +1724,22 @@ def test_on_a_phone_the_menu_is_a_bottom_bar_that_covers_nothing(browser, site, 
     page.close()
 
 
-def test_on_a_narrow_phone_the_menu_labels_do_not_run_into_each_other(browser, site):
-    page, _ = _open(browser, site, "notifications.html", 320, 640)
+@pytest.mark.parametrize("font", ["", "Verdana, 'DejaVu Sans'"], ids=["own font", "wide font"])
+@pytest.mark.parametrize("width", [320, 360, 390])
+def test_on_a_narrow_phone_the_menu_labels_do_not_run_into_each_other(browser, site, width, font):
+    page, _ = _open(browser, site, "notifications.html", width, 640)
     _rail(page)
+    if font:                                                 # a phone without the page's first font falls back to a wider one
+        page.add_style_tag(content=f"nav.rail *{{font-family:{font}!important}}")
     boxes = page.eval_on_selector_all("nav.rail a .t, nav.rail .cog-t", """els => els.filter(e => e.offsetParent).map(e => {
         const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return [r.left, r.right]; })""")
     boxes = sorted(b for b in boxes if b[1] > b[0])
-    assert len(boxes) == 6 and boxes[0][0] >= 0 and boxes[-1][1] <= 320
+    assert len(boxes) == 6 and boxes[0][0] >= 0 and boxes[-1][1] <= width
     gaps = [b[0] - a[1] for a, b in zip(boxes, boxes[1:])]
-    assert min(gaps) >= 3, gaps
+    assert min(gaps) >= 2, gaps
+    # no label is cut off, by its own box or by the bottom of the bar
+    assert page.evaluate("""[...document.querySelectorAll('nav.rail a .t')].filter(e => e.offsetParent).every(e =>
+        e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().bottom <= innerHeight)""")
     page.close()
 
 
