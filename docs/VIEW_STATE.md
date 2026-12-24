@@ -385,7 +385,7 @@ missing or can't be read is a 400 (and listed with a `problem`).
 | `temps` | For each meat probe `at_pull_f`, the highest reading in the rest `peak_f`, and `carryover_f` between them. `still_rising`: the rest ended before it peaked. `forecast_peak_f` is a prediction, not a reading. `reached_safe`: every probe that counts reached `safe_temp_f`; null when that is not known. `safe_why`: set when a probe that may have moved, with no hand check, is the reason |
 | `oven` | Set point against the middle (median) probe reading for each `periods` entry, once settled; `offset_f` over all of them; `heatup_min` for a cold start; the hottest reading for the sear |
 | `gaps` | Radio probes silent for longer than the stale limit, until the sear (meat) or done (oven); a cook never marked done ends at its last reading or button press |
-| `alerts` | The notices the server raised during the cook, oldest first: `[{id, level, text, t, cook_id, cook_name}]` (see "Alerts"). A cook from before alerts were kept has `[]` |
+| `alerts` | The notices the server raised during the cook, oldest first: `[{id, level, text, t, cook_id, cook_name, pull_alarm?}]` (see "Alerts"). A cook from before alerts were kept has `[]` |
 | `notes`, `problems`, `can_control` | The free-text note; files that could not be read; whether this request had the control key |
 
   `error_min` is forecast minus actual: + means the forecast was too late. `late_min` is actual minus
@@ -400,10 +400,12 @@ missing or can't be read is a 400 (and listed with a `problem`).
 Every notice the server sends (`notice` messages, above) is also kept, so a page opened later can list it (#203).
 A cook's notices are appended to `notices.jsonl` in its folder; notices that belong to no cook (the radio
 stopped, a question about a probe id) go to `app-notices.jsonl` in the cooks folder. One JSON object per line:
-`{id, level: "info"|"warn"|"alarm", text, t, cook_id, cook_name}` (`text` cut to 500 characters). It is the
+`{id, level: "info"|"warn"|"alarm", text, t, cook_id, cook_name}` (`text` cut to 500 characters). A pull alarm also has
+`pull_alarm`: each repeat is kept as its own alert with the same `pull_alarm`, so a page can group them by `cook_id`
+and `pull_alarm` (no page does yet). It is the
 notice as it was sent; nothing is added to `models.py`.
 
-Only that a notice **happened** is kept. Silencing or dismissing one happens in the browser and is not recorded.
+Only that a notice **happened** is kept. Silencing or dismissing one is not recorded, and neither is `alarm_over`.
 Nothing is deleted: the files stay with the cook. The server hands each notice to one background writer with a
 bounded queue, so a slow disk never delays the alarm that is being sent; a write that fails is logged once and
 dropped, never raised into the cook. A cook's own file is kept whole (a 20 MB ceiling stops a runaway, and logs it).

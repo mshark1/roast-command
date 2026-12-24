@@ -777,7 +777,8 @@ class Hub:
         for n in notices:
             m = dumps(n)
             self.broadcast({False: m, True: m}, everyone=True)
-            self._notice_writer.submit(n)   # kept for the debrief and the Notifications page, off this loop: a slow disk must not delay an alarm
+            if n["type"] == "notice":   # not `alarm_over`: that takes an alert down, it is not one
+                self._notice_writer.submit(n)   # kept for the debrief and the Notifications page, off this loop: a slow disk must not delay an alarm
         if roster:
             self._settle_roster()
         if not slots and time.monotonic() - self._empty_state >= STATE_HEARTBEAT_S:

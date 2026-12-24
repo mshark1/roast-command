@@ -30,7 +30,8 @@
    "text": "PULL NOW: the coolest probe has reached 120 F.",
    "t": "2026-11-26T17:20:00-08:00",
    "cook_id": "20261126-1410-simulated-roast",
-   "cook_name": "Simulated roast"
+   "cook_name": "Simulated roast",
+   "pull_alarm": "pull-now-2026-11-26T17:20:00-08:00"
   },
   {
    "id": "20261126-1410-simulated-roast/n2",
