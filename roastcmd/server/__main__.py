@@ -3,15 +3,20 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+import shlex
 import socket
 import sys
 import tempfile
+from pathlib import Path
 
 from ..cli import DEFAULT_RTL433_EXE
 from ..ingest.rtl433 import setup_logging
 from ..store import CookStore
 from .app import Hub, create_app
 from .launch import keep_awake, open_when_ready, port_in_use, unfinished_cooks
+from .sim_rtl433 import SCENARIOS as SIM_SCENARIOS
+from .sim_rtl433 import main as sim_main
 
 
 def lan_ip() -> str:
@@ -23,12 +28,26 @@ def lan_ip() -> str:
         return socket.gethostbyname(socket.gethostname())
 
 
+def sim_radio(scenario: str, speed: float, probes: str | None) -> dict:
+    """The `radio` setting for a simulated rtl_433. Its own probe map (in a temp folder) unless `probes` is given."""
+    if probes is None:
+        probes = str(Path(tempfile.mkdtemp(prefix="roastcmd-sim-")) / "probes.json")
+        sim_main(["--write-probes", probes])
+    return {"exe": sys.executable, "probes": probes, "gain": None,
+            "args": [str(Path(__file__).with_name("sim_rtl433.py")), "--scenario", scenario, "--speed", f"{speed:g}"]}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m roastcmd.server", description="Roast Command web server")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8433)
     ap.add_argument("--radio", action="store_true", help="read the ThermoPro probes via rtl_433")
     ap.add_argument("--exe", default=DEFAULT_RTL433_EXE)
+    ap.add_argument("--radio-args", metavar="ARGS",
+                    help="run the --exe with exactly these arguments, in place of the usual rtl_433 ones (a stand-in program)")
+    ap.add_argument("--radio-sim", metavar="SCENARIO", choices=SIM_SCENARIOS,
+                    help="a simulated radio, no dongle: " + ", ".join(SIM_SCENARIOS) + " (see roastcmd/server/sim_rtl433.py)")
+    ap.add_argument("--sim-speed", type=float, default=1.0, help="--radio-sim: packets this many times as often")
     ap.add_argument("--probes", default="data/probes.json")
     ap.add_argument("--gain", type=float)
     ap.add_argument("--demo", action="store_true", help="synthetic cook on a virtual clock")
@@ -54,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--cooks is for --demo")
     if a.shared_oven and a.cooks < 2:
         ap.error("--shared-oven needs --demo --cooks 2")
+    if a.radio_sim and (a.demo or a.replay or a.radio):
+        ap.error("--radio-sim is a radio of its own: not with --radio, --demo or --replay")
     try:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
     except Exception:
@@ -88,6 +109,11 @@ def main(argv: list[str] | None = None) -> int:
                                   "(y/n) [y]: ").strip().lower().startswith("n"):
                 a.resume = cids
         radio = {"exe": a.exe, "probes": a.probes, "gain": a.gain} if a.radio else None
+        if a.radio_args and radio:
+            radio["args"] = shlex.split(a.radio_args, posix=os.name != "nt")
+        if a.radio_sim:
+            radio = sim_radio(a.radio_sim, a.sim_speed, a.probes if a.probes != "data/probes.json" else None)
+            print(f"  simulated radio: {a.radio_sim}, probes {radio['probes']}")
         hub = Hub(store, mode="live", key=a.key, radio=radio)
         if a.resume is not None:
             try:
