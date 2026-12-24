@@ -21,12 +21,14 @@ Files under `data/radio/` (gitignored):
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from collections.abc import Callable, Iterator
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, TextIO
 
+from .heard import HeardRegistry, Sighting
 from .models import Reading
 from .store import CookStore, _dt
 
@@ -214,6 +216,7 @@ class RadioService:
         self._args, self._max_restarts = args, max_restarts
         self.gain = gain
         self.probe_map = None
+        self.heard = HeardRegistry()   # every device heard, ours or not (#114)
         self.source = None
         self.relinker = None  # ingest.rtl433.AutoRelinker while the radio runs
         self.running = False
@@ -242,6 +245,14 @@ class RadioService:
             raise RadioError(f"{self.probes_path} has no probes; run discover first")
         self.probe_map = pm
         return pm
+
+    def is_ours(self, transport: str, model: str, device_id: str) -> bool:
+        """Is this heard device in the probe map?"""
+        pm = self.probe_map
+        return pm is not None and any(a.model == model and (a.id is None or a.id == device_id) for a in pm.assignments)
+
+    def heard_devices(self) -> list[dict[str, Any]]:
+        return self.heard.snapshot(self.now(), self.is_ours)
 
     def roles(self) -> dict[str, str]:
         """probe_id -> role, in probe-map order ({} when the map can't be loaded)."""
@@ -334,6 +345,7 @@ class RadioService:
                 args[args.index("-g") + 1] = f"{self.gain:g}"
             self.gain = float(args[args.index("-g") + 1])
         raw = _RawByDay(self.folder) if self.folder is not None else None
+        band = args[args.index("-f") + 1] if "-f" in args and args.index("-f") + 1 < len(args) else None
 
         service = self
 
@@ -345,6 +357,7 @@ class RadioService:
                         service._wd_at_heard = getattr(service.source, "watchdog_restarts", 0)
                         if raw is not None:
                             raw.write(line, received)
+                        service._heard(line, received, band)
                         yield line, received
                 finally:
                     if raw is not None:
@@ -373,6 +386,19 @@ class RadioService:
                     on_watch()
                 except Exception:  # a dropout check must not stop the watch
                     pass
+
+    def _heard(self, line: str, received: datetime, band: str | None) -> None:
+        """Note the device a line came from, also when it is not one of ours."""
+        from .ingest.rtl433 import parse_message
+        try:
+            msg = parse_message(line)
+            if msg is None:
+                return
+            sig = msg.signal
+            self.heard.observe(Sighting("rtl_433", msg.model, msg.id, received, sig.rssi_db if sig else None,
+                                        sig.snr_db if sig else None, sig.scale if sig else None, band))
+        except Exception:   # noting what was heard must never stop the radio
+            logging.getLogger("roastcmd.radio").debug("heard: could not note a line", exc_info=True)
 
     def check_silence(self, waiting_since: datetime | None) -> None:
         """Say once when rtl_433 has printed nothing at all for SILENT_AFTER_S, and once when it prints again.

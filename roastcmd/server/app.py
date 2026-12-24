@@ -525,6 +525,12 @@ class Hub:
                 if ev.get("reason") in ("event", "plan", "undo"):
                     sl.predict_now = True
 
+    def heard(self) -> dict[str, Any]:
+        """Every device the radio hears, ours first (#114). Without a radio the list is empty and says so."""
+        r = self.radio
+        return {"radio": r is not None, "running": bool(r and r.running),
+                "devices": r.heard_devices() if r is not None else []}
+
     def answer_relink(self, body: dict) -> str:
         """Answer the radio's question after a battery change: {model, old_id, new_id, accept}.
         ValueError for a bad body; LookupError when the radio is off or the question is not open."""
@@ -1157,6 +1163,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
             return j({"ok": False, "message": f"cook could not be loaded: {e}"}, 400)
         return j({"ok": True, "message": " ".join([f"resumed {cid}.", *notes]) if notes else f"resumed {cid}",
                   "cook_id": cid, "probe_notes": notes})
+
+    @app.get("/api/radio/heard")
+    async def get_heard():
+        return j(await asyncio.to_thread(hub.heard))
 
     @app.post("/api/radio/relink")
     async def post_relink(request: Request):
