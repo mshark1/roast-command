@@ -462,6 +462,7 @@
  },
  "peak_temp_f": null,
  "pull_alarm": null,
+ "step_alerts": [],
  "readings": [
   {
    "t": "2026-12-24T13:40:00-08:00",

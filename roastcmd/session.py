@@ -19,7 +19,8 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from .alerts import Kitchen, PullAlarm, active_alarm, moved_alerts, pull_alerts, step_alerts
+from .alerts import (PULL_SOON, PULL_WARN_MIN, Kitchen, PullAlarm, active_alarm, ended_steps, moved_alerts, possible_steps,
+                     pull_alerts, step_alerts)
 from .engine import STALE_AFTER, CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
@@ -97,6 +98,7 @@ class CookSession:
         self.alerts_fired: set[str] = set()  # pull alerts already raised (alerts.pull_alerts)
         self.pull_alarms: dict[str, PullAlarm] = {}  # the pull alarms that repeat until silenced
         self.steps_fired: dict[str, datetime] = {}  # alerts after the pull, and when raised (alerts.step_alerts)
+        self.steps_up: frozenset[str] = frozenset()  # kinds of step alert (alerts.STEP_PHASES) raised and still holding
         self.kitchen: Callable[[], Kitchen] = Kitchen  # what the other active cooks are doing; the server sets it
         self._last_alive: datetime | None = None    # when the app last ran this cook, from its logs
         self._steps_from: datetime | None = None    # no step alerts before this (just after a resume)
@@ -314,11 +316,13 @@ class CookSession:
                 if ready:
                     due.append(("warn", ready))
             over = ringing if active_alarm(self.pull_alarms) != ringing else None
+            if any(alarm is None for *_, alarm in pull_due):
+                self.steps_up |= {PULL_SOON}
         self.changed("prediction")
         if over is not None:   # answered, or replaced by another: the pages take it down
             self.emit({"type": "alarm_over", "pull_alarm": over})
         for level, text, alarm in pull_due:
-            self.notice(text, level, **({"pull_alarm": alarm} if alarm else {}))
+            self.notice(text, level, **({"pull_alarm": alarm} if alarm else {"step_alert": PULL_SOON}))
         for level, text in due:
             self.notice(text, level)
         self.check_steps(now)
@@ -326,7 +330,8 @@ class CookSession:
 
     # ------------------------------------------------------------------ alerts after the pull
     def check_steps(self, now: datetime | None = None, wait: bool = True) -> None:
-        """Raise the alerts for the steps after the pull that are due (preheat, sear in, sear out, rest over).
+        """Raise the alerts for the steps after the pull that are due (preheat, sear in, sear out, rest over), and
+        take down those that a new mark or a changed time has answered, with the warnings before the pull.
 
         Cheap, and apart from predict(), so that the server can call it on every tick: a sear is a few minutes
         and a forecast comes every 30 s. Needs no new readings. wait=False skips the check while something
@@ -335,19 +340,27 @@ class CookSession:
             return
         try:
             now = now or self.now()
-            if self._steps_from is not None and now < self._steps_from:
-                return
-            due = step_alerts(self.eng, now, self.steps_fired, self.kitchen())
+            over = ended_steps(self.steps_up, self.eng, now, self.steps_fired)
+            for kind in over:   # so that it is raised again if it holds again (the mark is undone)
+                self.steps_fired.pop(kind, None)
+            if PULL_SOON in over:
+                self.alerts_fired -= {f"pull-{m}" for m in PULL_WARN_MIN}
+            waiting = self._steps_from is not None and now < self._steps_from
+            due = [] if waiting else step_alerts(self.eng, now, self.steps_fired, self.kitchen())
+            self.steps_up = self.steps_up - over | {kind for *_, kind in due}
         finally:
             self.lock.release()
-        for level, text in due:
-            self.notice(text, level)
+        for kind in sorted(over):   # before the new ones: the pages take the old alarm down, then ring
+            self.emit({"type": "alarm_over", "step_alert": kind})
+        for level, text, kind in due:
+            self.notice(text, level, step_alert=kind)
 
     def _skip_old_steps(self) -> None:
         """For a resumed cook: count the alerts that were due when the app last ran as raised already, so that
         they are not replayed. One that came due while the app was down was never heard: it is still raised,
         unless that was so long ago that it is no news."""
         now = self.now()
+        self.steps_up = frozenset(possible_steps(self.eng, now))   # a page may still show one from before the restart
         seen = [t for t in (self._last_alive, *(r.t for r in self.eng.readings), *(e.t for e in self.eng.events))
                 if t is not None and t <= now]
         if not seen:

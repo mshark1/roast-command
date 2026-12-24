@@ -11,6 +11,7 @@ Probe and radio problems are already raised as notices by the session's radio wa
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -31,6 +32,19 @@ CLEAR_F = 2.0            # but not once the coolest reading was this far below t
 REARM_MIN = 10           # a warning fires again if the forecast moves this far past its threshold
 PREHEAT_GRACE_MIN = 2    # after the pull, before saying the preheat is not marked: time to put the roast down
 OVEN_LATE_MIN = 5        # rest and planned preheat both over for this long, and the oven probe still reads low
+
+PULL_SOON = "pull-soon"  # the kind of both "min to the pull" warnings
+# Kind of step alert -> the first and last phase it can be about. Marking a later phase answers it.
+STEP_PHASES = {
+    PULL_SOON: (Phase.LOW_ROAST, Phase.LOW_ROAST),
+    "preheat": (Phase.REST, Phase.REST),
+    "preheat-missed": (Phase.REST, Phase.REST),
+    "rest-over": (Phase.REST, Phase.REST),
+    "sear-in": (Phase.REST, Phase.SEAR_PREHEAT),   # a preheat marked late does not put the roast in
+    "oven-late": (Phase.SEAR_PREHEAT, Phase.SEAR_PREHEAT),
+    "sear-out": (Phase.SEAR, Phase.SEAR),
+}
+_ORDER = {p: i for i, p in enumerate(Phase)}
 
 
 def _hm(t: datetime) -> str:
@@ -192,36 +206,70 @@ class Kitchen:
     roasting: tuple[str, ...] = ()   # other cooks still in the low roast, maybe in this oven
 
 
+def step_dues(eng: CookEngine) -> dict[str, datetime]:
+    """Kind -> the earliest time it can be due, for the steps whose phases are marked."""
+    plan, due = eng.plan, {}
+    sear = eng.phase_start(Phase.SEAR)
+    if sear is not None:
+        due["sear-out"] = sear + timedelta(minutes=plan.sear_min)
+    pre = eng.phase_start(Phase.SEAR_PREHEAT)
+    pull = eng.phase_start(Phase.REST) or pre
+    if pull is None:
+        return due
+    rest_end = pull + timedelta(minutes=plan.rest_min)
+    first = pull + timedelta(minutes=PREHEAT_GRACE_MIN)
+    due["rest-over"] = due["sear-in"] = rest_end   # with no oven reading, "sear-in" also waits for the planned preheat
+    due["preheat-missed"] = max(rest_end, first)
+    due["preheat"] = max(rest_end - timedelta(minutes=plan.sear_preheat_min), first)
+    if pre is not None:
+        due["oven-late"] = max(rest_end, pre + timedelta(minutes=plan.sear_preheat_min)) + timedelta(minutes=OVEN_LATE_MIN)
+    return due
+
+
+def ended_steps(up: Iterable[str], eng: CookEngine, now: datetime, fired: dict[str, datetime]) -> set[str]:
+    """The kinds in ``up`` that no longer hold: a later step is marked, or the due time is now after the alert was raised
+    (it is raised again then). An undo back to an earlier step ends nothing: the mark is usually put back with another
+    time, and an alert that still holds then is not raised a second time."""
+    phase, due = _ORDER[eng.phase_at(now)], step_dues(eng)
+    return {k for k in up if phase > _ORDER[STEP_PHASES[k][1]] or (k in due and fired.get(k, now) < due[k])}
+
+
+def possible_steps(eng: CookEngine, now: datetime) -> set[str]:
+    """The kinds that may be up on a page now, when what was raised is not known (the app was restarted)."""
+    phase = _ORDER[eng.phase_at(now)]
+    return {k for k, (a, b) in STEP_PHASES.items() if _ORDER[a] <= phase <= _ORDER[b]} - ended_steps(STEP_PHASES, eng, now, {})
+
+
 def step_alerts(eng: CookEngine, now: datetime, fired: dict[str, datetime],
-                kitchen: Kitchen = Kitchen()) -> list[tuple[str, str]]:
-    """(level, text) for each alert due now after the pull. ``fired`` (alert -> when it was raised) is updated in place.
+                kitchen: Kitchen = Kitchen()) -> list[tuple[str, str, str]]:
+    """(level, text, kind) for each alert due now after the pull. ``fired`` (kind -> when it was raised) is updated in place.
 
     Each alert has a due time worked out from the marked phases and the plan. It is raised once for that due
     time, and again only if a change (an undo and a new mark, a corrected time, a longer rest) moves the due
-    time to after it was last raised. So a correction into the past does not repeat it.
+    time to after it was last raised. So a correction into the past does not repeat it. The session drops an alert
+    from ``fired`` when it takes it down (`ended_steps`): if the mark that ended it is undone, it is raised again.
     """
-    plan, phase = eng.plan, eng.phase_at(now)
+    plan, phase, dues = eng.plan, eng.phase_at(now), step_dues(eng)
     if phase not in (Phase.REST, Phase.SEAR_PREHEAT, Phase.SEAR):
         return []
 
-    def raise_(key: str, level: str, due: datetime, text: str, again_after: datetime | None = None) -> list[tuple[str, str]]:
+    def raise_(key: str, level: str, due: datetime, text: str, again_after: datetime | None = None) -> list[tuple[str, str, str]]:
         last = fired.get(key)
         if now < due or (last is not None and last >= (again_after or due)):
             return []
         fired[key] = now
-        return [(level, f"{kitchen.roast}: {text}" if kitchen.roast else text)]
+        return [(level, f"{kitchen.roast}: {text}" if kitchen.roast else text, key)]
 
     safe = safe_temp_f(eng.roast.cut)
     check = "" if safe is None else f" Before carving, check that {safe_spot(eng.roast.cut)} reads {safe:.0f} F."
 
     if phase == Phase.SEAR:
-        out_at = eng.phase_start(Phase.SEAR) + timedelta(minutes=plan.sear_min)
+        out_at = dues["sear-out"]
         return raise_("sear-out", "alarm", out_at, f"Sear time is up: take the roast out now. The planned {plan.sear_min:g} min "
                                                    f"ended at {_hm(out_at)}.{check}")
 
     pre = eng.phase_start(Phase.SEAR_PREHEAT)
-    pull = eng.phase_start(Phase.REST) or pre
-    rest_end = pull + timedelta(minutes=plan.rest_min)
+    rest_end = dues["rest-over"]
     if not has_sear(plan):
         return raise_("rest-over", "warn", rest_end, f"The rest is over: the planned {plan.rest_min:g} min ended at "
                                                      f"{_hm(rest_end)}.{check or ' Carve when you are ready.'}")
@@ -235,12 +283,11 @@ def step_alerts(eng: CookEngine, now: datetime, fired: dict[str, datetime],
         reads = "" if oven_f is None else f" The oven probe reads {oven_f:.0f} F."
         others = "" if not kitchen.roasting else (f" {' and '.join(kitchen.roasting)} may still be in the low roast: "
                                                   "don't turn up an oven that has another roast in it.")
-        first = pull + timedelta(minutes=PREHEAT_GRACE_MIN)
-        if now >= max(rest_end, first):
-            return raise_("preheat-missed", "alarm", max(rest_end, first),
+        if now >= dues["preheat-missed"]:
+            return raise_("preheat-missed", "alarm", dues["preheat-missed"],
                           f"The rest is over, but the sear preheat was never marked.{reads} If the oven is at {target:.0f} F, "
                           f"the roast can go in for the sear now. If not, heat it now and mark the preheat.{others}")
-        return raise_("preheat", "warn", max(rest_end - timedelta(minutes=plan.sear_preheat_min), first),
+        return raise_("preheat", "warn", dues["preheat"],
                       f"Start the sear preheat: heat the oven to {target:.0f} F and mark the preheat. It takes about "
                       f"{plan.sear_preheat_min:g} min, and the rest ends at {_hm(rest_end)}.{others}")
     heated = max(rest_end, pre + timedelta(minutes=plan.sear_preheat_min))
@@ -250,6 +297,6 @@ def step_alerts(eng: CookEngine, now: datetime, fired: dict[str, datetime],
                       again_after=max(rest_end, pre))
     if "sear-in" in fired and fired["sear-in"] >= rest_end:
         return []   # already told to sear; the probe came back, or the oven has cooled since
-    return raise_("oven-late", "alarm", heated + timedelta(minutes=OVEN_LATE_MIN),
+    return raise_("oven-late", "alarm", dues["oven-late"],
                   f"The rest and the planned preheat are over, but the oven probe reads only {oven_f:.0f} F of {target:.0f} F. "
                   "Check the oven. Sear now if it is as hot as it gets, or wait for the alarm at sear temperature.")
