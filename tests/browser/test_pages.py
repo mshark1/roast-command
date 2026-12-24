@@ -45,10 +45,14 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+class _Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 128   # the default 5 is too short: Windows then refuses some of the page's files (#237)
+
+
 @pytest.fixture(scope="module")
 def site():
     handler = partial(_Handler, directory=str(ROOT / "web"))
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    srv = _Server(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}"
     srv.shutdown()
@@ -648,19 +652,23 @@ def test_settings_panel_is_a_dialog_that_traps_tab_and_labels_rows(browser, site
     page.close()
 
 
-def _chart_settled(page):
+def _chart_settled(page, problems=(), failed=()):
     """Wait until the temperature chart is drawn and has stayed the same for half a second and five frames.
 
     A fixed wait is too short on a busy machine (#237). Frames count too: a page that is too busy to draw has not settled.
+    `problems` and `failed` (script errors, files that did not load) go in the message if the chart never appears.
     """
     page.evaluate("window.__chart = null")
-    page.wait_for_function("""() => {
-        const svg = document.getElementById('tsvg'), now = performance.now(), was = window.__chart;
-        if (![...svg.querySelectorAll('text[text-anchor=end]')].some(e => /^\\d+°$/.test(e.textContent))) return false;
-        const looks = svg.clientWidth + 'x' + svg.clientHeight + svg.innerHTML;
-        if (was?.looks !== looks) { window.__chart = { looks, since: now, frames: 0 }; return false; }
-        return ++was.frames >= 5 && now - was.since >= 500;
-    }""", polling="raf")
+    try:
+        page.wait_for_function("""() => {
+            const svg = document.getElementById('tsvg'), now = performance.now(), was = window.__chart;
+            if (![...svg.querySelectorAll('text[text-anchor=end]')].some(e => /^\\d+°$/.test(e.textContent))) return false;
+            const looks = svg.clientWidth + 'x' + svg.clientHeight + svg.innerHTML;
+            if (was?.looks !== looks) { window.__chart = { looks, since: now, frames: 0 }; return false; }
+            return ++was.frames >= 5 && now - was.since >= 500;
+        }""", polling="raf", timeout=15000)
+    except PWTimeout:
+        pytest.fail(f"the chart was not drawn, or kept changing, for 15 s; page errors: {list(problems)}; files that failed: {list(failed)}")
 
 
 def _fixture_cook(browser, site, w, h, mutate):
@@ -674,8 +682,10 @@ def _fixture_cook(browser, site, w, h, mutate):
         mutate(st)
         route.fulfill(json=st)
     page.route("**/fixtures/state.json", serve)
+    failed: list[str] = []
+    page.on("requestfailed", lambda r: failed.append(f"{r.url} ({r.failure})"))
     page.goto(f"{site}/index.html?fixture=1")
-    _chart_settled(page)
+    _chart_settled(page, problems, failed)
     return page, problems
 
 
