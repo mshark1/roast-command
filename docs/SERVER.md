@@ -163,8 +163,12 @@ loin uses `seed + 500`.
 and a TP-07S (id 3508), at their real intervals, with signal strength, and the server reads them as it reads the real
 thing, so `GET /api/radio/heard`, the probe map, relinks and the silence checks all run. It writes its own probe map
 (`tp08s-1`, `tp08s-2`, `tp07s-1`) unless `--probes` names one. Scenarios: `basic`, `neighbors` (a neighbor's TP-08S and
-TP-07S too), `fading` (our TP-08S gets weak, loses packets, comes back), `dropout` (our TP-07S silent for 3 minutes) and
-`battery-change` (our TP-08S stops and a new id appears). `--sim-speed 10` makes packets come ten times as often. The
+TP-07S too), `fading` (our TP-08S gets weak, loses packets, comes back), `dropout` (our TP-07S silent for 5 minutes) and
+`battery-change` (our TP-08S stops and a new id appears). `--sim-speed 10` makes packets come ten times as often, but the app's own time limits stay in real time: at speed 10 the
+`dropout` silence lasts about 30 seconds, which is too short for a probe to go stale, and `battery-change` still takes 10
+real minutes to ask its question. Use speed 1 for those two. The server keeps the simulated cooks and radio log in a new
+temp folder (it prints where), never in `data/`, unless you give `--data`. `--sim-speed` and `--radio-args` are refused
+when they would do nothing. The
 temperatures mean nothing, and the timing and signal are not a model of a real transmitter: it is for trying the
 screens and the radio code. Start a cook with those probes as in step 1 above to see readings reach it.
 
