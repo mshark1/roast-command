@@ -28,7 +28,7 @@ from . import notices, planner, profiles
 from .engine import CookEngine, _note_kind
 from .models import Phase, PhaseEvent, ProbeRole, Reading
 from .session import HISTORY_EVERY, STALE_AFTER
-from .spikes import AGREE_F, CHECK_FOR, safe_peaks
+from .spikes import AGREE_F, CHECK_FOR, SAME_SPOT_FOR, safe_peaks
 from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict
 
 CHECKPOINTS = (0.0, 0.25, 0.5, 0.75, 1.0)   # fractions of the time from roast in to pull
@@ -242,9 +242,12 @@ def _temps(eng: CookEngine, fs: list[Forecast], pull: datetime | None) -> dict[s
     if safe_f is not None:
         # A hand check need not be repeated in the rest if it was in line with a probe that did reach the safe
         # temperature there (#224). One that read lower may have found a colder spot, and a later check that was
-        # in line does not undo that, so then the last one counts.
+        # in line does not undo that, so then the last one counts. A probe that jumped before it got there may be
+        # in another spot than it was at the check, even if a hand check agreed with it since.
         # safe_peaks still counts one that disagreed with a probe that may have moved.
-        confirmed = {r.probe_id for r in trusted if id(r) in in_rest and r.temp_f >= safe_f}
+        jumps = eng.first_jumps(end)
+        confirmed = {r.probe_id for r in trusted if id(r) in in_rest and r.temp_f >= safe_f
+                     and not (r.probe_id in jumps and jumps[r.probe_id] <= r.t)}
         sure = [r for r in trusted if r.probe_id in confirmed]
         skipped = [cs[-1] for cs in early if cs[-1].temp_f < safe_f and all(_in_line(c, sure) for c in cs)]
         counted -= {id(c) for c in skipped}
@@ -263,12 +266,15 @@ def _in_line(check: Reading, readings: list[Reading]) -> bool:
     """Did a hand check read no lower than one of these probes at that time?
 
     The probe's readings on both sides of the check are compared: one that was silent around it may have risen
-    since its last reading. No reading near then: not known, so no.
+    since its last reading. So is its warmest reading in the half hour before: one that slipped partly out for a
+    few minutes reads low. No reading near then: not known, so no.
     """
     for pid in {r.probe_id for r in readings}:
         rs = [r for r in readings if r.probe_id == pid]
         sides = [*[r for r in rs if r.t <= check.t][-1:], *[r for r in rs if r.t >= check.t][:1]]
-        if min(abs(r.t - check.t) for r in sides) <= CHECK_FOR and check.temp_f >= max(r.temp_f for r in sides) - AGREE_F:
+        same_spot = [r for r in rs if r.t <= check.t and check.t - r.t <= SAME_SPOT_FOR]
+        if (min(abs(r.t - check.t) for r in sides) <= CHECK_FOR
+                and check.temp_f >= max(r.temp_f for r in (*sides, *same_spot)) - AGREE_F):
             return True
     return False
 

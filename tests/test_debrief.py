@@ -271,6 +271,35 @@ def test_hand_check_in_line_with_one_of_two_probes_is_enough(store):
     assert (t["reached_safe"], t["safe_skipped_f"]) == (True, [161])
 
 
+@pytest.mark.parametrize("f,safe", [(145, False), (156, True)])
+def test_hand_check_while_the_probe_was_partly_out_is_compared_with_what_it_read_before(store, f, safe):
+    # 154.5 at 61, 137 for three minutes, then back: a check during the dip that is only in line with the dip counts
+    dip = [meat(m, 137) for m in (62, 63, 64)]
+    t = chicken_temps(store, [*radio(40, 61, 144), *dip, *radio(65, 84, 156.5), typed(63, f)])
+    assert (t["reached_safe"], t["safe_skipped_f"]) == (safe, [f] if safe else [])
+
+
+@pytest.mark.parametrize("m,safe", [(37, True), (38, False)])
+def test_what_the_probe_read_over_half_an_hour_before_the_check_does_not_matter(store, m, safe):
+    assert chicken_temps(store, [meat(m, 168), *radio(50, 84, 150), typed(68, 161)])["reached_safe"] is safe
+
+
+def test_probe_that_jumped_after_a_hand_check_does_not_confirm_its_spot(store):
+    # 155 at the check, 170 a minute later; another thermometer agrees with where the probe is now
+    t = chicken_temps(store, [*radio(60, 68, 151), *radio(69, 84, 170), typed(68, 156), meat(71, 171, "manual-meat-2", "manual")])
+    assert (t["reached_safe"], t["safe_skipped_f"]) == (False, [])
+
+
+def test_probe_that_jumped_only_after_it_reached_safe_still_confirms(store):
+    t = chicken_temps(store, [*radio(60, 80, 157), *radio(81, 84, 190), typed(68, 160)])   # 167 at 80
+    assert (t["reached_safe"], t["safe_skipped_f"]) == (True, [160])
+
+
+@pytest.mark.parametrize("m,safe", [(59, True), (60, False)])
+def test_only_hand_checks_in_the_ten_minutes_before_the_pull_matter(store, m, safe):
+    assert chicken_temps(store, [*radio(50, 84, 150), typed(m, 140), typed(68, 161)])["reached_safe"] is safe
+
+
 def test_nothing_is_said_about_a_check_that_was_safe_repeated_or_absent(store):
     assert chicken_temps(store, [*radio(60, 84, 155), typed(68, 166)])["safe_skipped_f"] == []
     assert chicken_temps(store, radio(60, 84, 155))["safe_skipped_f"] == []
