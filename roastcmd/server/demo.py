@@ -221,6 +221,9 @@ class SimRadio:
     def check_silence(self, waiting_since) -> None:
         pass
 
+    def heard_devices(self) -> list[dict]:
+        return []   # nothing is received, so nothing is heard
+
     def roles(self) -> dict[str, str]:
         return dict(self._roles)
 

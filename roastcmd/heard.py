@@ -1,7 +1,7 @@
-"""Every device the receivers hear, ours or not (#114).
+"""Every device that sends a temperature to a receiver, ours or not (#114).
 
 A radio program prints each packet it decodes, but only the packets of mapped probes reach a cook. This keeps the
-rest: one entry per device with when it was first and last heard, how often, and how strong. It does not know
+rest (a packet with no temperature is skipped by `parse_message`, so a device that sends none is not listed): one entry per device with when it was first and last heard, how often, and how strong. It does not know
 what kind of receiver heard a device, so a Bluetooth reader can feed it the same way: `transport` says which
 (`rtl_433` now), and `device_id` is a radio id or, later, a Bluetooth address.
 
