@@ -34,7 +34,7 @@ nav.rail .soon{margin-left:auto;font-size:11px;letter-spacing:.06em}
 nav.rail .grp{font-size:11px;letter-spacing:.08em;color:var(--ink3);padding:10px 14px 2px;height:26px;white-space:nowrap;overflow:hidden}
 nav.rail .grp.end{height:6px;padding:0}
 html.rail-icons nav.rail .grp{height:1px;padding:0;margin:8px 10px;background:var(--line);font-size:0}
-nav.rail .badge{position:absolute;left:30px;top:5px;min-width:17px;height:17px;border-radius:9px;background:var(--p1);color:#fff;font-size:11px;display:grid;place-items:center;padding:0 4px;font-weight:700}
+nav.rail .badge{position:absolute;left:30px;top:5px;min-width:17px;height:17px;border-radius:9px;background:var(--rc-accent-solid);color:var(--rc-text-on-accent);font-size:11px;display:grid;place-items:center;padding:0 4px;font-weight:700}
 html:not(.rail-icons) nav.rail .badge{left:auto;right:12px;top:13px}
 nav.rail .dot{position:absolute;left:30px;bottom:7px;width:9px;height:9px;border-radius:50%;border:2px solid var(--panel);background:var(--ink3)}
 html:not(.rail-icons) nav.rail .dot{left:auto;right:14px;bottom:auto;top:17px}
@@ -64,9 +64,9 @@ html:fullscreen nav.rail{display:none}
 
 /* A cook with an unseen alarm or warning: a "!" in a ring, so it is not told by color alone */
 nav.rail .attn{position:absolute;right:11px;top:11px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font:800 13px/1 var(--font);
-  color:#10151b;background:var(--warn);box-shadow:0 0 0 2px var(--panel)}
-nav.rail .attn.alarm{background:var(--crit,#ff4d4d);color:#fff}
-nav.rail .badge.alert{background:var(--warn);color:#10151b}
+  color:var(--rc-text-on-warn);background:var(--warn);box-shadow:0 0 0 2px var(--panel)}
+nav.rail .attn.alarm{background:var(--rc-status-crit-solid);color:#fff}
+nav.rail .badge.alert{background:var(--warn);color:var(--rc-text-on-warn)}
 nav.rail .dot:has(~ .attn){display:none}
 html.rail-icons nav.rail .attn{right:3px;top:3px;width:16px;height:16px;font-size:11px}
 @media (prefers-reduced-motion:no-preference){nav.rail .attn.alarm{animation:rc-pulse 1.4s ease-in-out infinite}}

@@ -26,10 +26,10 @@ function target(d) {
   return { setup: ['Not in the oven yet', null], low_roast: [pullDue(d.P)?.since ? 'Pull is due · check the meat' : 'Pull from oven in', d.pull], rest: ['Rest ends in', restEnd(d.st, d.pt)], sear_preheat: ['Back in for the sear in', t.sear], sear: ['Out of the oven in', t.done], done: ['Served', null] }[d.phase] || ['--', null];
 }
 const STI = {
-  behind: ['Behind', '#ffb020', '#2a1f0a', '#6b4a0e', '<path d="M12 3 2 21h20L12 3z" fill="none" stroke="#ffb020" stroke-width="2"/><path d="M12 10v5M12 17.5v.5" stroke="#ffb020" stroke-width="2.2" stroke-linecap="round"/>'],
-  on_track: ['On track', '#35d07f', '#0f2419', '#1f5a3a', '<circle cx="12" cy="12" r="10" fill="none" stroke="#35d07f" stroke-width="2"/><path d="m7 12 3.5 3.5L17 9" fill="none" stroke="#35d07f" stroke-width="2.2"/>'],
-  ahead: ['Ahead', '#35d07f', '#0f2419', '#1f5a3a', '<circle cx="12" cy="12" r="10" fill="none" stroke="#35d07f" stroke-width="2"/><path d="M12 7v10M7 12l5-5 5 5" fill="none" stroke="#35d07f" stroke-width="2.2"/>'],
-  insufficient_data: ['Learning', '#a3afbd', '#171c22', '#252c35', '<circle cx="12" cy="12" r="10" fill="none" stroke="#a3afbd" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="#a3afbd" stroke-width="2.2"/>'],
+  behind: ['Behind', 'var(--rc-status-warn)', 'var(--rc-tint-warn)', 'var(--rc-edge-warn)', '<path d="M12 3 2 21h20L12 3z" fill="none" style="stroke:var(--rc-status-warn)" stroke-width="2"/><path d="M12 10v5M12 17.5v.5" style="stroke:var(--rc-status-warn)" stroke-width="2.2" stroke-linecap="round"/>'],
+  on_track: ['On track', 'var(--rc-status-good)', 'var(--rc-tint-good)', 'var(--rc-edge-good)', '<circle cx="12" cy="12" r="10" fill="none" style="stroke:var(--rc-status-good)" stroke-width="2"/><path d="m7 12 3.5 3.5L17 9" fill="none" style="stroke:var(--rc-status-good)" stroke-width="2.2"/>'],
+  ahead: ['Ahead', 'var(--rc-status-good)', 'var(--rc-tint-good)', 'var(--rc-edge-good)', '<circle cx="12" cy="12" r="10" fill="none" style="stroke:var(--rc-status-good)" stroke-width="2"/><path d="M12 7v10M7 12l5-5 5 5" fill="none" style="stroke:var(--rc-status-good)" stroke-width="2.2"/>'],
+  insufficient_data: ['Learning', 'var(--ink2)', 'var(--rc-bg-raised)', 'var(--line)', '<circle cx="12" cy="12" r="10" fill="none" style="stroke:var(--ink2)" stroke-width="2"/><path d="M12 7v6M12 16v.5" style="stroke:var(--ink2)" stroke-width="2.2"/>'],
 };
 const NEXT = { setup: ['in', 'Roast is in · oven on'], low_roast: ['pull', 'Pulled the roast'], rest: ['preheat', 'Oven on for the sear'], sear_preheat: ['sear', 'Roast in for the sear'], sear: ['done', 'Out · served'] };
 
@@ -81,7 +81,7 @@ function render() {
     return `<div class="pr${ln.state === 'lost' || ln.state === 'none' || ln.state === 'radio' ? ' stale' : ''}${out ? ' dim' : ''}"><div class="n"><i style="background:${col[p.probe_id] || C('--oven')}"></i>${esc(p.label || p.probe_id)}</div><div class="t">${f1(d.lastOf(p.probe_id))}°</div><div class="x"${sig}><b class="lk ${ln.state}">${esc(ln.text.toUpperCase())}</b> ${ln.state === 'none' || ln.age == null ? '' : ageText(ln.age)}${ln.state === 'out' || ln.state === 'old' ? '' : snr}</div></div>`;
   }).join('');
   const notes = warnNotes(P.notes, 2);
-  $('notes').innerHTML = notes.map(n => `<div class="note"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="#ffb020" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="#ffb020" stroke-width="2.4" stroke-linecap="round"/></svg><span>${esc(n)}</span></div>`).join('');
+  $('notes').innerHTML = notes.map(n => `<div class="note"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" style="stroke:var(--rc-status-warn)" stroke-width="2"/><path d="M12 7v6M12 16v.5" style="stroke:var(--rc-status-warn)" stroke-width="2.4" stroke-linecap="round"/></svg><span>${esc(n)}</span></div>`).join('');
   // steps
   const t = d.pt.t, order = ['setup', 'low_roast', 'rest', 'sear_preheat', 'sear', 'done'], cur = order.indexOf(d.phase);
   const steps = [['setup', t.setup, 'Setup', esc(st.profile?.name || 'Measured and planned')], ['low_roast', t.low_roast ?? d.now, roastName(plan), `Oven ${f0(st.phase === 'low_roast' ? st.oven_setpoint_f : plan.low_oven_f)}°F · until ${f0(plan.pull_temp_f)}°F core`], ['rest', t.rest, 'Pull and rest', `${f0(plan.rest_min)} min, ${restStyle(plan)}`], ['sear_preheat', t.sear_preheat, 'Sear preheat', `Oven to ${f0(plan.sear_oven_f)}°F`], ['sear', t.sear, 'Sear', `${f0(plan.sear_min)} min`], ['done', t.done, 'Serve', d.dinner != null ? 'Target ' + ampm(d.dinner) : 'Target not set']]

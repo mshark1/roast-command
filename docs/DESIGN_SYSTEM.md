@@ -1,0 +1,73 @@
+# Design system
+
+The look of the dashboard, phone page and setup pages comes from one token file. Change a value there, run one
+command, and every page follows. A designer can take the same file into Figma, Penpot or Tokens Studio.
+
+## Where things are
+
+| What | Where |
+|---|---|
+| The tokens (the one place to edit) | `web/tokens/tokens.json`, W3C Design Tokens format |
+| The CSS the pages use | `web/css/tokens.css`, generated; do not edit by hand |
+| The file for Tokens Studio, Penpot and Figma | `web/tokens/tokens.studio.json`, generated |
+| Shared effects (scanlines, brackets, tags) | `web/css/look.css` |
+| Fonts (B612 Mono, Share Tech Mono, both OFL 1.1) | `web/fonts/` |
+| The live style guide | `/styleguide.html` on a running server |
+| How to hand the tokens to a designer | `web/tokens/README.md` |
+
+After editing `tokens.json`, run `python scripts/build_tokens.py`. `python scripts/build_tokens.py --check` exits 1 when
+the generated files are out of date, and a test runs it.
+
+## Two tiers
+
+* **Core** tokens are raw values: the phosphor greens, the sage greys, the red, the amber. Pages never use them.
+* **Semantic** tokens say what a value is for: `bg.page`, `text.secondary`, `status.crit`, `tint.warn`. Pages use only these,
+  as `--rc-*` custom properties. Day mode changes the semantic tokens and nothing else (`themes.day` in the file).
+
+The old names (`--bg`, `--panel`, `--ink`, `--p1`, `--warn` and so on) are still defined as aliases of the new ones, so
+older CSS keeps working. New CSS should use the `--rc-*` names.
+
+## Night and Day
+
+`<html data-theme="day">` switches the palette and `<html data-fx="off">` turns off scanlines and glow. Settings has
+a Look section: match this device, Night, or Day, and a Scanlines and glow checkbox. The choice is saved in this
+browser (`rc-theme`, `rc-fx`). `js/theme-boot.js` applies it before the page paints, so there is no flash. The 3D roast
+keeps its own colors in both themes.
+
+A color is never the only signal: alarm states keep their words and icons in both themes.
+
+## Contrast
+
+`tests/test_tokens.py` checks every text and background pair the pages use, in both themes, against WCAG AA 4.5:1.
+The style guide shows the same table with the measured ratios. A new pair goes in `TEXT_PAIRS` in that test.
+
+## Relation to Material 3
+
+The system has the same shape as Material 3: two tiers, surface steps, and a color paired with the "on" color that
+sits on it. It keeps its own names, because the look is its own. For a designer working in M3, the roles line up like this:
+
+| Roast Command token | Material 3 role |
+|---|---|
+| `bg.page` | surface |
+| `bg.card` | surface-container |
+| `bg.raised` | surface-container-high |
+| `line` | outline-variant |
+| `text.primary` | on-surface |
+| `text.secondary`, `text.muted` | on-surface-variant |
+| `accent`, `accent-solid` | primary |
+| `text.on-accent` | on-primary |
+| `status.crit`, `status.crit-solid` | error |
+| `text.on-crit` | on-error |
+| `tint.crit` | error-container |
+| `status.warn`, `status.info` | no M3 role; kept as status colors |
+
+## Adding a theme
+
+Add a block under `themes` in `tokens.json` that overrides semantic tokens only, then run the build. The contrast test
+runs on it with no change. Unlockable themes are proposed in #258.
+
+## Not covered yet
+
+* Some drawing code in `web/js` (charts, the 3D roast) still has its own colors.
+* The Figma, Penpot and Tokens Studio import has not been tried with the real tools; the steps are in `web/tokens/README.md`.
+* Checked in Chromium only, not on a real phone, Safari, Firefox or a TV.

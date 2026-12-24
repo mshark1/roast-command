@@ -1016,7 +1016,7 @@ def test_overview_in_fixture_mode(browser, site, w, h):
     dialogs = _no_dialogs(page)
     cards = page.locator("article.card")
     assert cards.count() == 2
-    assert [cards.nth(i).locator("h3").inner_text() for i in range(2)] == ["Prime rib, medium-rare", "Top loin, low and slow"]
+    assert [cards.nth(i).locator("h3").text_content() for i in range(2)] == ["Prime rib, medium-rare", "Top loin, low and slow"]
     first = cards.nth(0).inner_text()
     assert "85.7°F" in first and "245°F" in first and "On track" in first and "pull at 118°F" in first
     assert cards.nth(0).locator("a", has_text="Dashboard").get_attribute("href") == "/?cook=2026-12-24_1340_xmas&fixture=1"
@@ -1146,8 +1146,8 @@ def test_two_live_cooks_each_page_shows_its_own(browser, live):
     # the overview, with control
     page.goto(f"{base}/cooks.html?key={LIVE_KEY}")
     page.wait_for_function("document.querySelectorAll('article.card').length === 2")
-    assert page.locator("article.card h3").all_inner_texts() == ["Prime rib, medium-rare", "Top loin, low and slow"]
-    assert page.inner_text("#ctlChip") == "Control"
+    assert page.locator("article.card h3").all_text_contents() == ["Prime rib, medium-rare", "Top loin, low and slow"]
+    assert page.text_content("#ctlChip") == "Control"
     assert "?key=" not in page.url    # the key moved to sessionStorage
     # each dashboard follows its own cook
     for cid, mine, other in ((a, "Prime rib, medium-rare", "Top loin"), (b, "Top loin, low and slow", "Prime rib")):
@@ -1418,7 +1418,7 @@ def test_a_page_without_a_cook_id_moves_to_the_overview_when_a_second_cook_start
     post("/api/cook", {**LOIN, "probes": ["loin-1", "air-b"]})
     page.wait_for_url("**/cooks.html", timeout=10000)
     page.wait_for_function("document.querySelectorAll('article.card').length === 2")
-    assert page.inner_text("#ctlChip") == "Control"    # the key came along
+    assert page.text_content("#ctlChip") == "Control"    # the key came along
     assert not problems, problems
     page.close()
 
@@ -2290,11 +2290,11 @@ def test_the_menu_width_is_on_the_page_before_scripts_run(browser, site):
 def test_record_page_shows_rank_trophies_and_how_a_cook_counts(browser, site):
     page, problems = _open(browser, site, "record.html", 1440, 900)
     fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
-    assert fx["rank"]["name"] in page.inner_text("main")
+    assert fx["rank"]["name"] in page.text_content("main")
     assert page.locator(".trophy").count() == len(fx["trophies"]) + len(fx["recurring"]) + len(fx["seasonal"])
     assert page.locator(".trophy.locked").count() >= sum(1 for t in fx["trophies"] if not t["earned"])
-    assert "How a cook counts" in page.inner_text("main")
-    assert "Seasons and limited editions" in page.inner_text("main") and "limited edition" in page.inner_text("main").lower()
+    assert "How a cook counts" in page.text_content("main")
+    assert "Seasons and limited editions" in page.text_content("main") and "limited edition" in page.inner_text("main").lower()
     assert page.locator(".hiddenone").count() == sum(1 for t in fx["trophies"] if t["hidden"] and not t["earned"])
     assert page.evaluate("document.documentElement.scrollWidth") <= 1440 + 1
     # meaning is never by color alone: every locked trophy says so in words
