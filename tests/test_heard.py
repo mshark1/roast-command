@@ -90,6 +90,9 @@ def test_the_list_stays_bounded_and_drops_the_one_heard_longest_ago():
 
 # ------------------------------------------------------------------ through the radio and the API
 
+KEY = {"x-roast-key": "k"}
+
+
 def run_hub(tmp_path, lines):
     probes = json.loads((FIX / "probes.json").read_text(encoding="utf-8"))
     (tmp_path / "probes.json").write_text(json.dumps(probes), encoding="utf-8")
@@ -109,11 +112,15 @@ def test_the_api_lists_ours_and_a_neighbors_with_the_signal(tmp_path):
                              line("Thermopro-TP11", 777, rssi=-23.0, snr=6.0, noise=-29.0), "not json at all"])
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         end = time.monotonic() + 15
-        body = c.get("/api/radio/heard").json()
+        body = c.get("/api/radio/heard", headers=KEY).json()
         while time.monotonic() < end and len(body["devices"]) < 2:
             time.sleep(0.1)
-            body = c.get("/api/radio/heard").json()
-    assert body["radio"] is True
+            body = c.get("/api/radio/heard", headers=KEY).json()
+        view_only = c.get("/api/radio/heard").json()
+    assert body["radio"] is True and body["full"] is True and body["others"] == 1
+    # without the control key: our own devices and how many others, never the neighbors' ids
+    assert view_only["full"] is False and view_only["others"] == 1
+    assert [d["device_id"] for d in view_only["devices"]] == ["3508"] and "777" not in json.dumps(view_only)
     ours, other = body["devices"]
     assert (ours["device_id"], ours["ours"], ours["rssi_db"], ours["snr_db"], ours["packets"]) == ("3508", True, -9.5, 24.0, 1)
     assert (other["device_id"], other["ours"], other["rssi_db"], other["rssi_weakest_db"], other["packets"]) == ("777", False, -23.0, -23.0, 2)
@@ -124,8 +131,45 @@ def test_without_a_radio_the_list_is_empty_and_says_so(tmp_path):
     hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key="k")
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         assert c.get("/api/radio/heard").json() == {
-            "radio": False, "running": False, "devices": [],
-            "summary": {"ours": 0, "others": 0, "lost": 0, "weak": 0, "connected": 0, "worst": None}}
+            "radio": False, "running": False, "full": False, "others": 0, "devices": [],
+            "summary": {"ours": 0, "others": 0, "lost": 0, "weak": 0, "connected": 0, "not_heard": 0,
+                        "radio_silent": False, "worst": None}}
+
+
+def test_the_two_cook_demo_answers_instead_of_failing(tmp_path):
+    """The simulated radio of `--demo --cooks 2` hears nothing, but the route must not be a 500."""
+    from roastcmd.server.demo import SimRadio
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key="k")
+    hub.radio = SimRadio({}, {})
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        r = c.get("/api/radio/heard", headers=KEY)
+        assert r.status_code == 200 and r.json()["devices"] == [] and r.json()["radio"] is True
+
+
+def test_ours_moves_to_the_new_id_after_a_battery_change(tmp_path):
+    import io
+    from types import SimpleNamespace
+
+    from roastcmd.ingest.rtl433 import AutoRelinker, ProbeMap, Rtl433Source
+    from roastcmd.radio import RadioService
+    pm = ProbeMap.from_dict({"version": 1, "probes": [
+        {"model": "Thermopro-TP12", "id": 53, "probe": 1, "probe_id": "tp08s-1", "role": "meat"},
+        {"model": "Thermopro-TP12", "id": 53, "probe": 2, "probe_id": "tp08s-2", "role": "meat"}]})
+    ours = lambda dev: RadioService.is_ours(SimpleNamespace(probe_map=pm), "rtl_433", "Thermopro-TP12", dev)  # noqa: E731
+    assert ours("53") and not ours("118")
+
+    def tp12(t, dev, a, b):
+        return json.dumps({"time": t.strftime("%Y-%m-%dT%H:%M:%S.000000"), "model": "Thermopro-TP12", "id": dev,
+                           "temperature_1_C": a, "temperature_2_C": b, "mic": "CRC"})
+    t0 = datetime(2026, 12, 13, 14, 0, 0)
+    lines = [tp12(t0 + timedelta(seconds=12 * i), 53, 40.0, 41.0) for i in range(5)]
+    lines += [tp12(t0 + timedelta(minutes=4, seconds=12 * i), 118, 40.5, 41.5) for i in range(60)]
+
+    def propose(m, o, n, detail):
+        rl.accept(m, o, n)
+    rl = AutoRelinker(pm, save_path=tmp_path / "probes.json", on_propose=propose)
+    list(Rtl433Source(pm, input_stream=io.StringIO("\n".join(lines) + "\n"), relinker=rl))
+    assert ours("118") and not ours("53")
 
 
 # ------------------------------------------------------------------ health words and hints
@@ -189,7 +233,13 @@ def test_the_models_table_says_what_each_is_and_how_well_it_has_been_tried():
     reg.observe(Sighting("rtl_433", "Acurite-Tower", "9", T0, -20.0, 15.0, "dbfs"))
     reg.observe(Sighting("rtl_433", "Thermopro-TP12", "56", T0, -12.0, 15.0, "dbfs"))
     other, tp = sorted(reg.snapshot(T0), key=lambda r: r["model"])
-    assert (other["name"], other["tested"]) == (None, None) and (tp["name"], tp["tested"]) == ("ThermoPro TP-08S", "real cooks")
+    assert (other["name"], other["tested"]) == (None, None) and (tp["name"], tp["tested"]) == ("ThermoPro TP-08S or a similar model", "real cooks")
+    assert next(r for r in reg.snapshot(T0, lambda *_: True) if r["model"] == "Thermopro-TP12")["name"] == "ThermoPro TP-08S"
+
+
+def test_the_decoders_list_of_probe_counts_comes_from_the_models_table():
+    from roastcmd.ingest import rtl433
+    assert rtl433.THERMOPRO_MODELS == {m.model: m.probes for m in device_models.MODELS if m.transport == "rtl_433"}
 
 
 def test_the_api_gives_the_card_its_counts_and_the_worst_probe_and_serves_the_table(tmp_path):
@@ -198,11 +248,33 @@ def test_the_api_gives_the_card_its_counts_and_the_worst_probe_and_serves_the_ta
         end, body = time.monotonic() + 15, {"devices": []}
         while time.monotonic() < end and len(body["devices"]) < 2:
             time.sleep(0.1)
-            body = c.get("/api/radio/heard").json()
+            body = c.get("/api/radio/heard", headers=KEY).json()
         models = c.get("/api/radio/models").json()
     sm = body["summary"]
-    assert (sm["ours"], sm["others"], sm["connected"], sm["weak"], sm["lost"]) == (1, 1, 1, 0, 0)
-    assert sm["worst"]["device_id"] == "3508" and sm["worst"]["name"] == "ThermoPro TP-07S" and sm["worst"]["status"] == "connected"
+    # the map holds a TP-08S (never heard here) and a TP-07S: the summary starts from the map, so the TP-08S counts
+    assert (sm["ours"], sm["others"], sm["connected"], sm["weak"], sm["lost"], sm["not_heard"]) == (2, 1, 1, 0, 0, 1)
+    assert sm["worst"]["status"] == "not_heard" and sm["worst"]["device_id"] == "56" and "Not heard" in sm["worst"]["hint"]
+    assert sm["radio_silent"] is False
     other = next(d for d in body["devices"] if not d["ours"])
     assert other["status"] == "weak"                       # an SNR of 8 is under the limit
     assert [m["model"] for m in models] == ["Thermopro-TP12", "Thermopro-TP11"]
+
+
+def test_the_worst_probe_among_equals_is_the_one_with_a_hint():
+    from types import SimpleNamespace
+
+    from roastcmd.server.app import Hub
+    reg = HeardRegistry()
+    for i in range(80):      # a TP-08S that is fading, and a TP-07S that is fine; both heard now
+        t = T0 + timedelta(seconds=12 * i)
+        reg.observe(Sighting("rtl_433", "Thermopro-TP11", "3508", t, -10.0, 25.0, "dbfs"))
+        reg.observe(Sighting("rtl_433", "Thermopro-TP12", "56", t, -10.0 if i < 40 else -25.0, 25.0, "dbfs"))
+    now = T0 + timedelta(seconds=12 * 80)
+    radio = SimpleNamespace(heard_devices=lambda: reg.snapshot(now, lambda *_: True), running=True, silent_since=None,
+                            not_heard=lambda ours: [])
+    hub = Hub.__new__(Hub)
+    hub.radio = radio
+    w = hub.heard()["summary"]["worst"]
+    assert (w["device_id"], w["status"]) == ("56", "connected") and "weaker than its best" in w["hint"]
+    radio.silent_since = now
+    assert hub.heard()["summary"]["radio_silent"] is True

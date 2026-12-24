@@ -54,7 +54,7 @@ def test_scenarios_do_what_they_say():
     worst = [t for t in fade if 600 <= t < 840]
     assert len(worst) < len(early) * 0.7                                  # packets are lost when it is weak
     quiet = ids("dropout", 600.0)[("Thermopro-TP11", 3508)]
-    assert not [t for t in quiet if 120 <= t < 300] and [t for t in quiet if t >= 300]
+    assert not [t for t in quiet if 120 <= t < 420] and [t for t in quiet if t >= 420]
     ch = ids("battery-change", 600.0)
     assert max(ch[("Thermopro-TP12", 56)]) < 180 and min(ch[("Thermopro-TP12", 142)]) >= 200
 
@@ -87,8 +87,40 @@ def test_a_whole_radio_runs_on_it_and_the_heard_list_fills_in(tmp_path):
         end, body = time.monotonic() + 30, {"devices": []}
         while time.monotonic() < end and len(body["devices"]) < 4:
             time.sleep(0.2)
-            body = c.get("/api/radio/heard").json()
+            body = c.get("/api/radio/heard", headers={"x-roast-key": "k"}).json()
     got = {(d["model"], d["device_id"]): d for d in body["devices"]}
     assert set(got) == {("Thermopro-TP12", "56"), ("Thermopro-TP11", "3508"), ("Thermopro-TP12", "201"), ("Thermopro-TP11", "777")}
     assert [d["ours"] for d in body["devices"]][:2] == [True, True] and not got[("Thermopro-TP12", "201")]["ours"]
     assert got[("Thermopro-TP11", "777")]["rssi_db"] < got[("Thermopro-TP11", "3508")]["rssi_db"]
+
+
+def run_main(argv, tmp_path, monkeypatch):
+    """Run the server's `main` far enough to read its options and make the hub, without serving."""
+    import uvicorn
+    seen = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(app=app))
+    monkeypatch.setattr(srv, "port_in_use", lambda p: False)
+    monkeypatch.chdir(tmp_path)
+    return srv.main(argv), seen
+
+
+def test_a_simulated_radio_keeps_its_cooks_and_log_out_of_the_real_data_folder(tmp_path, monkeypatch, capsys):
+    rc, _ = run_main(["--radio-sim", "basic", "--allow-sleep", "--port", "8999", "--host", "127.0.0.1", "--key", "k"], tmp_path, monkeypatch)
+    out = capsys.readouterr().out
+    assert rc == 0 and not (tmp_path / "data").exists()
+    where = Path(next(x for x in out.splitlines() if "cooks and radio log go in" in x).split(" go in ")[1].split(",")[0])
+    assert (where / "cooks").is_dir() and where != tmp_path and "roastcmd-radio-sim-" in where.name
+
+
+@pytest.mark.parametrize("argv", [["--sim-speed", "5"], ["--radio-sim", "basic", "--sim-speed", "0"],
+                                  ["--radio-sim", "basic", "--sim-speed", "nan"], ["--radio-args", "-x"],
+                                  ["--radio-sim", "basic", "--radio-args", "-x"]])
+def test_options_that_would_do_nothing_are_refused(argv, capsys):
+    with pytest.raises(SystemExit):
+        srv.main(argv)
+    assert "error" in capsys.readouterr().err
+
+
+def test_quoted_radio_args_lose_their_quotes_on_windows(monkeypatch):
+    monkeypatch.setattr(srv.os, "name", "nt")
+    assert srv.split_args(r'-c "C:\Program Files\x.py" -f 433.92M') == ["-c", r"C:\Program Files\x.py", "-f", "433.92M"]

@@ -10,10 +10,11 @@ strength. Temperatures rise slowly and mean nothing. Scenarios:
   basic           our two transmitters only
   neighbors       also a neighbor's TP-08S and TP-07S, weaker and less often
   fading          our TP-08S gets weaker, loses packets, then comes back (a failing battery looks like this)
-  dropout         our TP-07S is silent for 3 minutes
+  dropout         our TP-07S is silent for 5 minutes (long enough for the app to call it stale at speed 1)
   battery-change  our TP-08S stops and a new id appears (a battery change gives a new id)
 
-`--speed N` shortens the waits N times, so packets come N times as often. Nothing here is a model of a real
+`--speed N` shortens the waits N times, so packets come N times as often. The app's own time limits (when a probe
+goes stale, the 10 minutes before a new id is asked about) stay in real time, so use speed 1 to see those. Nothing here is a model of a real
 transmitter's timing or signal; it is for trying the screens and the radio code.
 """
 from __future__ import annotations
@@ -73,7 +74,7 @@ def scenario(name: str) -> list[Dev]:
     if name == "fading":
         return [Dev(TP12, 56, 12.0, _fade), ours[1]]
     if name == "dropout":
-        return [ours[0], Dev(TP11, 3508, 13.0, _flat(-9.5), heard=lambda t: not 120.0 <= t < 300.0, start=3.0)]
+        return [ours[0], Dev(TP11, 3508, 13.0, _flat(-9.5), heard=lambda t: not 120.0 <= t < 420.0, start=3.0)]
     if name == "battery-change":
         return [Dev(TP12, 56, 12.0, _flat(-12.0), heard=lambda t: t < 180.0), ours[1],
                 Dev(TP12, 142, 12.0, _flat(-12.0), start=200.0)]

@@ -46,21 +46,31 @@ probe (unchanged); the server says which cook holds each probe:
   With another cook running it must name them (`[]` for none).
 * A probe another running cook holds is refused (409) unless the request says `"move": [id]`, or,
   for an oven air probe in an oven both cooks share, `"share": [id]`. A meat probe is in one cook only.
-* `GET /api/radio/heard` lists every device the radio has heard since the server started, ours or not (#114):
-  `{radio, running, devices: [{transport, model, device_id, band, ours, first_heard, last_heard, seconds_since,
+* `GET /api/radio/heard` lists the devices the radio has heard since the server started that send a temperature (#114). With the control
+  key it lists ours and the neighbors'; without it only ours, and `others` counts the rest (their ids are the
+  neighbors', as in the raw log export): `{radio, running, full, others, devices: [{transport, model, device_id, band, ours, first_heard, last_heard, seconds_since,
   packets, packets_per_min, rssi_db, rssi_weakest_db, snr_db, signal_scale, battery_pct}]}`, ours first, then the
   most recently heard. `packets_per_min` is over the last 5 minutes and `rssi_weakest_db` over the last 10. Signal is
   rtl_433's own scale (`dbfs`), so compare devices, not units from another receiver. `battery_pct` is null for a
   device that does not report one (the ThermoPro radio probes do not). Without a radio: `{radio: false, ...,
-  devices: []}`. Only devices the decoders in the rtl_433 command can decode are heard at all. No control key needed.
+  devices: []}`. Only devices the decoders in the rtl_433 command can decode, and that send a temperature, are heard at all.
   Each device also has `status` (`connected`, `weak` or `lost`, by the same limits as the pages' probe words: silent
   90 s is weak, 180 s lost, and a signal-to-noise ratio under 10 dB on rtl_433's scale is weak; `heard.py` and
   `LINK` in `web/js/util.js` are kept equal by a test), `rssi_avg_db`, `signal_drop_db` (how much weaker the last five
   minutes are than the best five minutes this run) and a `hint` when that drop is 10 dB or more (a guess for now: it
   says the distance, the oven door or the battery may be the cause, and leaves the battery out for a device that reports
   its own), and from the models table `name`, `tested` and `battery_reported` (null for a model not in it). The reply
-  also has `summary`: `{ours, others, connected, weak, lost, worst}` for a dashboard card, `worst` being the one of ours
-  to look at first.
+  also has `summary`: `{ours, others, connected, weak, lost, not_heard, radio_silent, worst}` for a dashboard card. It starts
+  from the probe map: `ours` counts the map's transmitters, and `not_heard` is those nothing has been heard from since the
+  server started (a flat battery at the start looks like this), which `worst` ranks first, then lost, weak and connected;
+  among equals `worst` is one with a hint. "Connected" means the transmitter is heard, not that a probe is plugged in
+  (an unplugged jack still counts). When rtl_433 itself prints nothing, every transmitter turns "lost", so the card should
+  check `radio_silent` first and say the radio is silent, as the pages do. A device that is not ours is named with "or a
+  similar model", because the TP12 decoder also covers other ThermoPro models.
+  The 10 dB hint is a guess. In 4,795 packets from our logs (Dec 20 to 23) nothing was weaker than -12.1 dB, which looks like
+  rtl_433's detection floor, and our best five-minute averages are -2.3 to +1.4 dB, so the hint can only fire when a probe is
+  almost out of range. The logs hold no battery change, so they cannot say whether signal follows a dying battery. The
+  simulated `fading` scenario goes to -34 dB, well past what can be received, so it makes the hint look more useful than it is.
 * `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `{transport, model, name, band,
   probes, battery_reported, tested, note}`. `tested` is `real cooks`, `decoder only` or `untested`.
 * `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`
@@ -172,8 +182,12 @@ loin uses `seed + 500`.
 and a TP-07S (id 3508), at their real intervals, with signal strength, and the server reads them as it reads the real
 thing, so `GET /api/radio/heard`, the probe map, relinks and the silence checks all run. It writes its own probe map
 (`tp08s-1`, `tp08s-2`, `tp07s-1`) unless `--probes` names one. Scenarios: `basic`, `neighbors` (a neighbor's TP-08S and
-TP-07S too), `fading` (our TP-08S gets weak, loses packets, comes back), `dropout` (our TP-07S silent for 3 minutes) and
-`battery-change` (our TP-08S stops and a new id appears). `--sim-speed 10` makes packets come ten times as often. The
+TP-07S too), `fading` (our TP-08S gets weak, loses packets, comes back), `dropout` (our TP-07S silent for 5 minutes) and
+`battery-change` (our TP-08S stops and a new id appears). `--sim-speed 10` makes packets come ten times as often, but the app's own time limits stay in real time: at speed 10 the
+`dropout` silence lasts about 30 seconds, which is too short for a probe to go stale, and `battery-change` still takes 10
+real minutes to ask its question. Use speed 1 for those two. The server keeps the simulated cooks and radio log in a new
+temp folder (it prints where), never in `data/`, unless you give `--data`. `--sim-speed` and `--radio-args` are refused
+when they would do nothing. The
 temperatures mean nothing, and the timing and signal are not a model of a real transmitter: it is for trying the
 screens and the radio code. Start a cook with those probes as in step 1 above to see readings reach it.
 

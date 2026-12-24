@@ -525,18 +525,27 @@ class Hub:
                 if ev.get("reason") in ("event", "plan", "undo"):
                     sl.predict_now = True
 
-    def heard(self) -> dict[str, Any]:
-        """Every device the radio hears, ours first (#114). Without a radio the list is empty and says so."""
+    def heard(self, full: bool = False) -> dict[str, Any]:
+        """The devices the radio hears that send a temperature, ours first (#114). Without the control key only our own
+        are listed, with a count of the others, because their ids are the neighbors' (as in the raw log export).
+        Without a radio the list is empty and says so."""
         r = self.radio
-        devices = r.heard_devices() if r is not None else []
-        ours = [d for d in devices if d["ours"]]
-        rank = {"lost": 0, "weak": 1, "connected": 2}
-        worst = min(ours, key=lambda d: (rank[d["status"]], -d["seconds_since"]), default=None)
-        return {"radio": r is not None, "running": bool(r and r.running), "devices": devices,
-                # for the dashboard card: how many of ours are in each state, the one to look at first, and how many others
-                "summary": {"ours": len(ours), "others": len(devices) - len(ours),
-                            **{k: sum(1 for d in ours if d["status"] == k) for k in rank},
-                            "worst": None if worst is None else {k: worst[k] for k in ("transport", "model", "device_id", "name", "status", "hint")}}}
+        rows = r.heard_devices() if r is not None else []
+        ours = [d for d in rows if d["ours"]]
+        missing = r.not_heard(ours) if r is not None else []
+        # worst first: a mapped transmitter never heard, then lost, weak, connected; among equals one with a hint
+        rank = {"not_heard": 0, "lost": 1, "weak": 2, "connected": 3}
+        cands = [*missing, *ours]
+        worst = min(cands, key=lambda d: (rank[d["status"]], d["hint"] is None, -d["seconds_since"]), default=None)
+        return {"radio": r is not None, "running": bool(r and r.running), "full": full,
+                "devices": rows if full else ours,
+                # for the dashboard card. `ours` counts the transmitters in the probe map, heard or not; "connected" means the
+                # transmitter is heard, not that a probe is plugged in. `radio_silent`: rtl_433 itself has printed nothing.
+                "summary": {"ours": len(cands), "others": len(rows) - len(ours),
+                            **{k: sum(1 for d in cands if d["status"] == k) for k in rank},
+                            "radio_silent": bool(r and r.silent_since),
+                            "worst": None if worst is None else {k: worst[k] for k in ("transport", "model", "device_id", "name", "status", "hint")}},
+                "others": len(rows) - len(ours)}
 
     def answer_relink(self, body: dict) -> str:
         """Answer the radio's question after a battery change: {model, old_id, new_id, accept}.
@@ -1172,8 +1181,8 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
                   "cook_id": cid, "probe_notes": notes})
 
     @app.get("/api/radio/heard")
-    async def get_heard():
-        return j(await asyncio.to_thread(hub.heard))
+    async def get_heard(request: Request):
+        return j(await asyncio.to_thread(hub.heard, has_key(key_of(request))))
 
     @app.get("/api/radio/models")
     async def get_radio_models():
