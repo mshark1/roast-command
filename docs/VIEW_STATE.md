@@ -261,7 +261,8 @@ Notes for page builders:
   says so once. "PULL NOW" still appears, with what to check. After the pull the note stays "NOT SAFE YET"
   until a typed-in reading from another thermometer: if it agrees with the probe (within 2 F), the probe counts
   again; if not, the typed-in readings and the other probes decide. Putting the probe back does not clear it by
-  itself. A probe that had already reached the safe temperature after the pull keeps that.
+  itself. A probe that had already reached the safe temperature after the pull keeps that. A slip in small steps is
+  found too, and the readings from where the rise began do not count (`ProbeMove.began`, #239).
 * `peak_temp_f` is a prediction for one probe, the coolest meat probe (after the pull: the coolest at the
   pull; the others don't change it), in every phase: label it "expected", not "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   never below what that probe has read in the rest; sear readings do not count. Once the probe has

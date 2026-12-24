@@ -141,7 +141,7 @@ class CookEngine:
         rs = self._readings_in_cook(now)
         # one probe at a time: only another line's hand check can clear a jump
         moves = [moved_probes(r for r in rs if r.probe_id == pid)[1] for pid in {r.probe_id for r in rs}]
-        return {pid: m.t - timedelta(minutes=m.minutes) for found in moves for pid, m in found.items()}
+        return {pid: m.began for found in moves for pid, m in found.items()}
 
     def _readings_in_cook(self, now: datetime | None) -> list[Reading]:
         t_in = self.t_in
