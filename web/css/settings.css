@@ -34,7 +34,7 @@ header.top .tbtn,header.top .cog,header.top .snd{flex-shrink:0}
   @media (max-width:1360px){header.top:has(.ann .w,.ann .a){flex-wrap:wrap}header.top:has(.ann .w,.ann .a) .mission{order:5;width:100%;flex:none}
     /* the key that asks for a tap shares that line: in the first row a wide font pushed it onto a third, and the chart shrank */
     header.top:has(.ann .w,.ann .a):has(.snd-ask) .mission{width:calc(100% - 34px - var(--u)*2)}
-    header.top:has(.ann .w,.ann .a) .snd-ask{order:6;min-height:0;height:20px;margin:-2px 0}
+    header.top:has(.ann .w,.ann .a) .snd-ask{order:6;min-height:24px;height:24px;margin:-4px 0}   /* 24px: the smallest touch target WCAG 2.2 allows */
     header.top:has(.ann .w,.ann .a) .snd-ask svg{width:16px;height:16px}}
   header.top .ann span{white-space:nowrap;flex-shrink:0}
 }

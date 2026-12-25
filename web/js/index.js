@@ -77,10 +77,10 @@ function renderAnn() {
 
 // ------------------------------------------------------------------ hero
 const ST = {
-  behind: ['Behind', 'var(--warn)', '#2a1f0a', '#6b4a0e', '<path d="M12 3 2 21h20L12 3z" fill="none" stroke="#ffb020" stroke-width="2"/><path d="M12 10v5M12 17.5v.5" stroke="#ffb020" stroke-width="2.2" stroke-linecap="round"/>'],
-  on_track: ['On track', 'var(--good)', '#0f2419', '#1f5a3a', '<circle cx="12" cy="12" r="10" fill="none" stroke="#35d07f" stroke-width="2"/><path d="m7 12 3.5 3.5L17 9" fill="none" stroke="#35d07f" stroke-width="2.2"/>'],
-  ahead: ['Ahead', 'var(--good)', '#0f2419', '#1f5a3a', '<circle cx="12" cy="12" r="10" fill="none" stroke="#35d07f" stroke-width="2"/><path d="M12 7v10M7 12l5-5 5 5" fill="none" stroke="#35d07f" stroke-width="2.2"/>'],
-  insufficient_data: ['Learning', 'var(--ink2)', '#171c22', '#252c35', '<circle cx="12" cy="12" r="10" fill="none" stroke="#a3afbd" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="#a3afbd" stroke-width="2.2"/>'],
+  behind: ['Behind', 'var(--warn)', 'var(--rc-tint-warn)', 'var(--rc-edge-warn)', '<path d="M12 3 2 21h20L12 3z" fill="none" stroke="var(--rc-status-warn)" stroke-width="2"/><path d="M12 10v5M12 17.5v.5" stroke="var(--rc-status-warn)" stroke-width="2.2" stroke-linecap="round"/>'],
+  on_track: ['On track', 'var(--good)', 'var(--rc-tint-good)', 'var(--rc-edge-good)', '<circle cx="12" cy="12" r="10" fill="none" stroke="var(--rc-status-good)" stroke-width="2"/><path d="m7 12 3.5 3.5L17 9" fill="none" stroke="var(--rc-status-good)" stroke-width="2.2"/>'],
+  ahead: ['Ahead', 'var(--good)', 'var(--rc-tint-good)', 'var(--rc-edge-good)', '<circle cx="12" cy="12" r="10" fill="none" stroke="var(--rc-status-good)" stroke-width="2"/><path d="M12 7v10M7 12l5-5 5 5" fill="none" stroke="var(--rc-status-good)" stroke-width="2.2"/>'],
+  insufficient_data: ['Learning', 'var(--ink2)', 'var(--rc-bg-raised)', 'var(--line)', '<circle cx="12" cy="12" r="10" fill="none" stroke="var(--ink2)" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="var(--ink2)" stroke-width="2.2"/>'],
 };
 // a prediction for the coolest meat probe if the roast keeps resting (VIEW_STATE peak_temp_f): "expected", never "peaked at"
 // While the readings are under a safe minimum the safe temperature stays next to it (`said`: the text already has it).
@@ -123,9 +123,9 @@ function renderHero(d) {
 
 // ------------------------------------------------------------------ side: alarm, rec, probes, notes, fit
 const ICON = {
-  warn: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="#ffb020" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="#ffb020" stroke-width="2.4" stroke-linecap="round"/></svg>',
-  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="#6f7c8b" stroke-width="2"/><path d="M12 11v6M12 7.5v.5" stroke="#a3afbd" stroke-width="2.4" stroke-linecap="round"/></svg>',
-  alarm: '<svg viewBox="0 0 24 24"><path d="M12 3 2 21h20L12 3z" fill="#ff4d4d"/><path d="M12 10v5M12 17.5v.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>',
+  warn: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="var(--rc-status-warn)" stroke-width="2"/><path d="M12 7v6M12 16v.5" stroke="var(--rc-status-warn)" stroke-width="2.4" stroke-linecap="round"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="var(--ink3)" stroke-width="2"/><path d="M12 11v6M12 7.5v.5" stroke="var(--ink2)" stroke-width="2.4" stroke-linecap="round"/></svg>',
+  alarm: '<svg viewBox="0 0 24 24"><path d="M12 3 2 21h20L12 3z" fill="var(--rc-status-crit)"/><path d="M12 10v5M12 17.5v.5" stroke="var(--rc-text-on-crit)" stroke-width="2.4" stroke-linecap="round"/></svg>',
 };
 function recentNotices() { return V.notices.filter(n => Date.now() - n.rx < 15 * 60000); }
 // countdown card, below the band: alarms, the recommendation (or the status when there is none)
@@ -148,7 +148,7 @@ function renderAdvice(d) {
       btn += `<button data-act="dismiss">Dismiss</button>`;
     }
     const rec = $('rec'); rec.hidden = false; rec.className = 'rec' + (keep ? ' info' : '');
-    rec.innerHTML = `<div class="a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z" fill="${keep ? '#9cc7f5' : '#ffb020'}"/><path d="M12 10v5M12 17.5v.5" stroke="#1b1300" stroke-width="2.4" stroke-linecap="round"/></svg>${esc(r.action)}</div><p title="${esc(r.reason)}">${esc(r.reason)}</p>${r.gray_band_note ? `<p class="gb" title="${esc(r.gray_band_note)}">Trade-off: ${esc(r.gray_band_note)}</p>` : ''}${btn ? `<div class="btns">${btn}</div>` : ''}`;
+    rec.innerHTML = `<div class="a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z" fill="${keep ? 'var(--rc-status-info)' : 'var(--rc-status-warn)'}"/><path d="M12 10v5M12 17.5v.5" stroke="var(--rc-text-on-warn)" stroke-width="2.4" stroke-linecap="round"/></svg>${esc(r.action)}</div><p title="${esc(r.reason)}">${esc(r.reason)}</p>${r.gray_band_note ? `<p class="gb" title="${esc(r.gray_band_note)}">Trade-off: ${esc(r.gray_band_note)}</p>` : ''}${btn ? `<div class="btns">${btn}</div>` : ''}`;
   } else { $('rec').hidden = true; $('rec').innerHTML = ''; }
   $('status').hidden = showRec;
   const warn = warnNotes(P.notes, 3);
@@ -162,7 +162,7 @@ function renderRoast2D(d, prof) {
   const cx = 248, cy = 258, N = 34, DX = 232, DY = -74;
   let s = `<defs><linearGradient id="ext" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a5673d"/><stop offset=".55" stop-color="#7a4425"/><stop offset="1" stop-color="#4c2814"/></linearGradient>
   <radialGradient id="bone" cx=".4" cy=".35"><stop offset="0" stop-color="#f4ead6"/><stop offset="1" stop-color="#c9b48f"/></radialGradient></defs>
-  <ellipse cx="370" cy="352" rx="270" ry="40" fill="#000" opacity=".35"/><path d="M90 352 L560 352 L640 300" stroke="#3a4450" stroke-width="3" fill="none" opacity=".6"/>`;
+  <ellipse cx="370" cy="352" rx="270" ry="40" fill="#000" opacity=".35"/><path d="M90 352 L560 352 L640 300" stroke="var(--line)" stroke-width="3" fill="none" opacity=".6"/>`;
   const ribs = d.roast.ribs || 4, bonesAt = Array.from({ length: ribs }, (_, i) => Math.round(30 - i * 24 / Math.max(1, ribs - 1)));
   for (let i = N; i >= 0; i--) {
     const f = i / N;
@@ -177,7 +177,7 @@ function renderRoast2D(d, prof) {
   const tips = [[cx, cy, cx - 70], [cx + 46, cy - 40, cx + 86], [cx - 50, cy + 20, cx - 150]];
   d.meat.slice(0, 3).forEach((p, i) => {
     const [x, y, lx] = tips[i];
-    s += `<line x1="${lx}" y1="44" x2="${x}" y2="${y}" stroke="#cfd6de" stroke-width="3" stroke-linecap="round"/><circle cx="${x}" cy="${y}" r="7" fill="${d.col[p.probe_id]}" stroke="#0b0e12" stroke-width="2.5"/><text x="${lx}" y="34" text-anchor="middle" font-size="24" font-weight="600" fill="#eef2f6">${esc(p.label || p.probe_id)} ${f1(d.lastOf(p.probe_id))}°</text>`;
+    s += `<line x1="${lx}" y1="44" x2="${x}" y2="${y}" stroke="var(--ink2)" stroke-width="3" stroke-linecap="round"/><circle cx="${x}" cy="${y}" r="7" fill="${d.col[p.probe_id]}" stroke="var(--rc-bg-page)" stroke-width="2.5"/><text x="${lx}" y="34" text-anchor="middle" font-size="24" font-weight="600" fill="var(--rc-text-hi)">${esc(p.label || p.probe_id)} ${f1(d.lastOf(p.probe_id))}°</text>`;
   });
   $('roastSvg').innerHTML = s;
 }
@@ -312,12 +312,12 @@ function drawT() {
   // post-pull phases (shaded): actual or planned
   const rEnd = restEnd(d.st, pt), pre0 = pt.t.sear_preheat != null && rEnd != null ? Math.max(pt.t.sear_preheat, rEnd) : pt.t.sear_preheat;
   const ph = [['Rest', pt.t.rest, rEnd], ['Preheat', pre0, pt.t.sear], ['Sear', pt.t.sear, pt.t.done]].filter(p => p[1] != null && p[2] != null && p[2] > p[1]);
-  ph.forEach(([, a, b], i) => { s += `<rect x="${x(a)}" y="${mTop}" width="${Math.max(0, x(b) - x(a) - 1)}" height="${mH}" fill="#ffffff" opacity="${.025 + i * .02}"/>`; });
+  ph.forEach(([, a, b], i) => { s += `<rect x="${x(a)}" y="${mTop}" width="${Math.max(0, x(b) - x(a) - 1)}" height="${mH}" fill="var(--rc-text-hi)" opacity="${.025 + i * .02}"/>`; });
   const pT = plan.pull_temp_f;
   // pull-temp label under the line at the left edge (early times: the curves are still low there)
   // (over the line when the axis ends close below it, late in a rest)
   const pullY = y(pT) + (mTop + mH - y(pT) < fs * 2.8 ? -fs * .45 : fs * 1.25);
-  if (pT != null) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(pT)}" y2="${y(pT)}" stroke="#c42a3a" stroke-width="2"/><text x="${L + 6}" y="${pullY}" fill="${C('--ink')}" font-size="${fs}" font-weight="600" class="lb">Pull ${f0(pT)}°F</text>`;
+  if (pT != null) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(pT)}" y2="${y(pT)}" stroke="var(--rc-status-crit-solid)" stroke-width="2"/><text x="${L + 6}" y="${pullY}" fill="${C('--ink')}" font-size="${fs}" font-weight="600" class="lb">Pull ${f0(pT)}°F</text>`;
   // forecast + pull-time range cone (median curve time-scaled to pull_time_lo / hi)
   const fc = (P.core_forecast || []).map(([t, v]) => [T(t), v]);
   if (d.phase === 'low_roast' && fc.length > 1 && pull != null && lo != null && hi != null && pull > fc[0][0]) {
@@ -325,7 +325,7 @@ function drawT() {
     const cone = sc((lo - n0) / (pull - n0)).concat(sc((hi - n0) / (pull - n0)).reverse());
     s += `<path clip-path="url(#meatClip)" d="${line(cone, x, y)}Z" fill="${C('--ink')}" opacity=".14"/>`;
     s += `<path clip-path="url(#meatClip)" d="${line(fc, x, y)}" fill="none" stroke="${C('--ink')}" stroke-width="2" stroke-dasharray="6 5"/>`;
-    s += `<rect x="${x(lo)}" y="${y(pT) - 5}" width="${Math.max(2, x(hi) - x(lo))}" height="10" rx="3" fill="#c42a3a" opacity=".45"/>`;
+    s += `<rect x="${x(lo)}" y="${y(pT) - 5}" width="${Math.max(2, x(hi) - x(lo))}" height="10" rx="3" fill="var(--rc-status-crit-solid)" opacity=".45"/>`;
   }
   // oven: set-point steps + air trace
   const sps = (d.st.events || []).filter(e => e.oven_setpoint_f != null || ['rest', 'done'].includes(e.phase)).map(e => [T(e.t), e.oven_setpoint_f]);
@@ -553,6 +553,7 @@ setInterval(() => { if (V.state && (V.state.speed || 1) > 1) schedule(false); el
 setInterval(() => { if (V.state && (V.state.speed || 1) > 1) tick(); }, 200);
 setInterval(() => schedule(false), 10000); // ages, stale flags
 new ResizeObserver(() => { drawT(); drawE(); }).observe($('tplot'));
+window.addEventListener('rc-theme', () => { try { drawT(); drawE(); render(true); } catch (e) { /* nothing drawn yet */ } });   // charts and the roast take the new theme's colors at once
 new ResizeObserver(() => drawE()).observe($('eplot'));
 
 // ------------------------------------------------------------------ controls

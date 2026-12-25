@@ -5,23 +5,30 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alert sounds</title>
 <link rel="icon" href="data:,">
+<script src="js/theme-boot.js"></script>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/look.css">
 <link rel="stylesheet" href="css/command.css">
 <style>
   body{padding:2em;max-width:52em;margin:0 auto;overflow:auto}
-  h1{font-size:1.6em;margin:0 0 .3em} p{color:var(--ink2);margin:.2em 0 1.4em}
-  .set{border:1px solid #2a323c;border-radius:6px;padding:1em 1.2em;margin:0 0 1em;display:flex;flex-wrap:wrap;gap:.8em;align-items:center}
-  .set.on{border-color:var(--accent,#338ced);background:#0f1822}
+  a{color:var(--rc-accent)}
+  h1{font-size:1.6em;margin:0 0 .3em;text-transform:uppercase;letter-spacing:.08em} p{color:var(--ink2);margin:.2em 0 1.4em}
+  .set{border:1px solid var(--line);border-radius:2px;padding:1em 1.2em;margin:0 0 1em;display:flex;flex-wrap:wrap;gap:.8em;align-items:center}
+  .set.on{border-color:var(--rc-accent);background:var(--rc-tint-info)}
   .set h2{flex:1 0 100%;font-size:1.15em;margin:0}
   .set h2 small{color:var(--ink3);font-weight:400;margin-left:.6em}
-  button{font:inherit;padding:.55em 1.1em;border-radius:4px;border:1px solid #3a4450;background:#151b22;color:var(--ink);cursor:pointer}
+  button{font:inherit;padding:.55em 1.1em;border-radius:4px;border:1px solid var(--line);background:var(--rc-bg-raised);color:var(--ink);cursor:pointer}
   button.use{margin-left:auto}
-  .set.on button.use{background:var(--accent,#338ced);border-color:transparent;color:#fff}
+  .set.on button.use{background:var(--rc-accent-solid);border-color:transparent;color:var(--rc-text-on-accent)}
 </style>
 </head>
 <body>
+<main>
 <h1>Alert sounds</h1>
 <p>Play each sound, then pick a set. This browser uses the set you pick for live alerts, on the dashboard and the phone. <a href="./">Back to the dashboard</a>.</p>
 <div id="sets"></div>
+</main>
 <script type="module">
 import { SETS, play, currentSet, chooseSet } from './js/soundsets.js';
 let ctx = null;
