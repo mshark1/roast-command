@@ -48,3 +48,7 @@ h1.brand{font-size:inherit;font-weight:inherit}
 /* Scanlines and glow off means all of it off: the overlay, the Day dot pattern and the glow on text and panels */
 :root[data-fx="off"]{--rc-fx-glow:none;--rc-fx-glow-text:none}
 :root[data-theme="day"]{color-scheme:light}   /* native controls and scrollbars follow the theme */
+
+/* The big countdown is the one figure set in the narrower mono: B612 Mono is 0.65em wide per digit and cannot be large
+   and fit its card; Share Tech Mono is 0.54em. Every other figure keeps B612 Mono. */
+html .count{font-family:var(--rc-font-mono)}

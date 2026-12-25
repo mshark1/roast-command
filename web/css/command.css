@@ -30,7 +30,7 @@ h2 small{font-weight:400;color:var(--ink3);font-size:1em}
 /* hero */
 .hero{grid-area:hero;justify-content:flex-start;gap:calc(var(--u)*.55)}
 .lbl{color:var(--ink2);font-size:max(14px,calc(var(--u)*1.15));font-weight:600}
-.count{font-family:var(--rc-font-display);font-size:max(44px,calc(var(--u)*7.5));font-weight:700;line-height:.95;letter-spacing:-.04em;color:var(--rc-text-hi);text-shadow:var(--rc-fx-glow-text);white-space:nowrap;margin:calc(var(--u)*.2) 0 0}
+.count{font-family:var(--rc-font-display);font-size:max(44px,calc(var(--u)*8));font-weight:700;line-height:.95;letter-spacing:-.04em;color:var(--rc-text-hi);text-shadow:var(--rc-fx-glow-text);white-space:nowrap;margin:calc(var(--u)*.2) 0 0}
 .count small{font-size:.38em;color:var(--ink2);font-weight:600;letter-spacing:0;margin-left:.2em}
 .pullat{font-size:max(18px,calc(var(--u)*2));font-weight:600;margin-top:calc(var(--u)*.2)}
 .pullat span{color:var(--ink2);font-weight:400}
@@ -125,7 +125,7 @@ svg text.lb{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linej
    and no button, alarm, note or time axis is cut off. Below about 700 px the countdown is also smaller. */
 @media (min-width:901px){
   .app{position:relative;grid-template-rows:auto minmax(min-content,1.3fr) minmax(min-content,1fr) max-content max-content}
-  .count{font-size:max(56px,min(calc(var(--u)*10.6),calc(100vh - 569px)))}   /* 569: at 625 px high it reaches its 56 px minimum */
+  .count{font-size:max(56px,min(calc(var(--u)*8),calc(100vh - 569px)))}   /* 569: at 625 px high it reaches its 56 px minimum */
   .app>dialog.plan{position:absolute;inset:0 0 auto auto}   /* still placed in its grid area, but opening it does not resize the rows */
 }
 
