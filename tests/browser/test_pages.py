@@ -2902,6 +2902,83 @@ def test_no_earlier_note_for_one_bad_packet(browser, site):
     page.close()
 
 
+# ---- phase-change clips (web/roast3d/transitions.js)
+def _viewer(browser, site, query="", **context):
+    """The viewer's demo page, with step(phase, more) to move the cook on; returns the clip that then plays, or null."""
+    page = browser.new_page(viewport={"width": 480, "height": 320}, **context)
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    page.on("console", lambda m: problems.append(m.text) if m.type == "error" and "favicon" not in m.location.get("url", "") else None)
+    page.goto(f"{site}/roast3d/demo.html?bare=1&quality=low&phase=setup{query}")
+    page.wait_for_function("window.viewer && document.getElementById('hud').textContent")
+    page.evaluate("window.step = (phase, more) => { viewer.update({ phase, ...more }); return viewer.transition; }; null")   # null: a function here would be called
+    return page, problems
+
+
+def test_each_phase_change_plays_its_clip(browser, site):
+    page, problems = _viewer(browser, site)
+    step = lambda ph, more=None: page.evaluate("([p, m]) => step(p, m)", [ph, more or {}])   # noqa: E731
+    assert page.evaluate("viewer.transition") is None, "a clip played on load"
+    assert [step(p) for p in ("low_roast", "rest", "sear_preheat", "sear", "done")] == ["oven_entry", "pull", "preheat", "sear", "served"]
+    # going back (undo) stops the clip and plays none; no sear goes straight from the rest to served
+    assert [step(p) for p in ("sear", "rest", "done")] == [None, None, "served_no_sear"]
+    # another cook on the same view, and a cook that is not in an oven
+    assert step("setup", {"cookId": "b"}) is None
+    assert step("low_roast", {"cookId": "c"}) is None
+    assert step("rest", {"cookId": "c", "ovenCook": False}) is None
+    # a tap skips it
+    assert step("sear_preheat", {"ovenCook": True}) == "preheat"
+    assert page.evaluate("viewer.inspect()") is False and page.evaluate("viewer.transition") is None
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_clip_ends_by_itself(browser, site):
+    page, problems = _viewer(browser, site)
+    assert page.evaluate("step('low_roast')") == "oven_entry"
+    page.wait_for_function("viewer.transition === null", timeout=25000)
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_no_clip_under_reduced_motion(browser, site):
+    page, _ = _viewer(browser, site, reduced_motion="reduce")
+    assert page.evaluate("step('low_roast')") is None
+    page.close()
+
+
+@pytest.mark.parametrize("look", ["rib_roast", "top_loin", "tri_tip", "pork_rack", "pork_loin", "chicken"])
+def test_every_roast_fits_the_pan_and_the_oven(browser, site, look):
+    page, problems = _viewer(browser, site, f"&look={look}")
+    size = page.evaluate("""async () => {
+      const THREE = await import('/vendor/three/build/three.module.js');
+      viewer.update({ roast: { length_in: 30, girth_in: 40 } });   // the largest the viewer draws
+      viewer._internals.holdClip("oven_entry", 180); viewer._internals.clip.view.seek(180);   // on the rack
+      const scene = viewer._internals.clip.view.scene; scene.updateMatrixWorld(true);
+      const b = new THREE.Box3();
+      scene.traverse(n => { if (n.isMesh && n.material.isMeshLambertMaterial) b.expandByObject(n, true); });
+      return [b.min.toArray(), b.max.toArray()]; }""")
+    page.close()
+    (x0, y0, z0), (x1, y1, z1) = size   # Y up; the rack is at 0.155 and the upper coils at 0.41
+    assert x0 > -0.125 and x1 < 0.125 and z1 - z0 < 0.215
+    assert 0.155 < y0 and y1 < 0.36
+    assert not problems, "\n".join(problems)
+
+
+def test_dashboard_tells_the_viewer_about_the_cook_and_says_a_tap_skips(browser, site):
+    fake = """export async function createRoastViewer(el, opts) { window.__opts = opts;
+      return { update(s) { if (s.phase) window.__sent = s; }, resize() {}, setPadding() {}, dispose() {} }; }"""
+    page = _roast_view(browser, site, lambda route: route.fulfill(content_type="text/javascript", body=fake))
+    page.wait_for_function("window.__sent")
+    sent = page.evaluate("({ ...window.__sent, state: undefined })")
+    assert sent["cookId"] and sent["ovenCook"] is True and sent["phaseNames"]["done"] == "Served"
+    page.evaluate("window.__opts.onTransition(true)")
+    assert page.inner_text("#tag3d") == "PHASE CHANGE · TAP TO SKIP"
+    page.evaluate("window.__opts.onTransition(false)")
+    assert page.inner_text("#tag3d") == "3D THERMAL CUTAWAY · TAP TO INSPECT"
+    page.close()
+
+
 def _roast_view(browser, site, serve):
     """The dashboard with `serve` answering for the 3D module; window.__saw2d says whether the 2D roast was ever on screen."""
     page = browser.new_page(viewport={"width": 1280, "height": 720})

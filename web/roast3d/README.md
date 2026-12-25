@@ -14,12 +14,16 @@ const v = await createRoastViewer(containerEl, {
   autoScan: true,       // play the scan sweep on the first profile and on phase changes
   autoInspect: 0,       // minutes between automatic inspect moves (0 = off); also once per phase change
   stops: undefined,     // false-color scale [{ f, color }], coolest first (default: the beef scale below)
+  transitions: true,    // play a six-second clip when the cook moves on to the next phase (see Phase changes)
+  onTransition: null,   // called with true when a clip starts and false when it ends
   padding: null,        // {top,right,bottom,left} px the fit keeps clear for page overlays
 });
 v.update({ roast: { length_in, girth_in }, profile: [[depthFrac, tempF], ...], pullTempF, phase,
+           cookId, ovenCook, phaseNames: { low_roast: 'Roast' },
            probes: [{ probe_id, role, label, temp_f, stale, color? }] });  // any field optional; cheap, call often
 v.scan(); v.setTwine('tube'); v.setAutoRotate(false); v.resize(); v.dispose();
 await v.inspect();     // orbit + dolly to the cut face, hold ~5 s, return (~13 s); resolves false under reduced motion
+v.playTransition('pull'); v.skipTransition(); v.transition   // a clip by name; end it; the one playing, or null
 v.setAutoInspect(3); v.setPadding({ top: 40 });
 v.colorScale   // { minF: 35, maxF: 160, bandF: 10, stops: [{ f, color: '#rrggbb' }], colorAt(f) -> '#rrggbb' }
 v.twineColor   // '#ff3cf0'
@@ -51,7 +55,10 @@ the container, so `resize()` is only needed in unusual cases. The viewer renders
   `view` sets the probe positions. Format and limits: "What the viewer needs" in `assets/ROAST_MODEL.md`.
 * `phase`: `sear` and `sear_preheat` heat the exterior and the wireframe, `rest` slows the turntable,
   `done` stops the turntable and turns the wire green, and `setup` dims the cut face. Each phase
-  change replays the scan.
+  change replays the scan, after its clip if it has one.
+* `cookId`, `ovenCook`, `phaseNames`: used by the clips only. A new `cookId` means the phase is another cook's, so
+  nothing plays. `ovenCook: false` turns the clips off for a cook on a smoker or grill, because they show an oven.
+  `phaseNames` sets the words on the oven's display.
 
 ## Look and motion
 
@@ -82,6 +89,28 @@ far end to the cut, and the ghost then slides back. The idle effects are a grid 
 label flicker. Under `prefers-reduced-motion` there is no turntable, sweep, shimmer, flicker or
 tweening.
 
+## Phase changes
+
+`transitions.js` draws a six-second clip for each step of the cook, live in the same canvas, then returns to the cutaway
+with the usual scan sweep. It is built the first time one plays. The geometry, key frames, colors and camera moves are ported
+from Blender clips (`assets/poc` on the branch `worktree-oven-entry-visual`).
+
+| Clip | Step |
+|---|---|
+| `oven_entry` | `setup` to `low_roast` |
+| `pull` | `low_roast` to `rest` |
+| `preheat` | `rest` to `sear_preheat` |
+| `sear` | `sear_preheat` to `sear` |
+| `served` | `sear` to `done` |
+| `served_no_sear` | `rest` to `done` |
+
+Rules for the look: no probes, foil, slicing or temperatures, since those differ per cook and could be read as advice.
+Embers mean the meat is hot. Coils pulse about once a second at searing heat and are steady at roasting heat. The surface
+colors are not a forecast; every cut gets the same colors on its own scale. A roast too big for the pan is drawn smaller.
+
+A tap (`inspect()`) skips the clip. Nothing plays on page load, on a step back (undo) or a skipped phase, under reduced
+motion, or while the tab is hidden or the view is off screen.
+
 ## Performance
 
 The meshes total about 10k triangles. Tier 0 uses bloom, a HalfFloat target with 4x MSAA and a
@@ -102,7 +131,7 @@ cd roast-command && python -m http.server 8765
 The demo URLs (`../../assets/...`) also work when the real server serves the page at `/roast3d/demo.html`.
 The demo accepts these query parameters: `look=` (a name in `../js/looks.js`), `t=0..1` (cook time), `phase=`, `twine=`, `quality=`,
 `still` (no turntable), `noscan`, `inspect[=delayMs]` (start an inspect move), `bare` (hides the panel),
-`stale2` and `hide=cap,...` (debug).
+`stale2`, `clip=<name>` (play a clip; with `frame=1..180` it stays on that frame) and `hide=cap,...` (debug).
 
 Screenshots are produced by `node tools/shoot.mjs <demo-url> <outDir> name=query ...`. The script drives
 headless Edge or Chrome over CDP and needs Node 22+ for the built-in WebSocket. Env options: `W`/`H`
