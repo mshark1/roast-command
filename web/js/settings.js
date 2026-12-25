@@ -40,8 +40,8 @@ let soundOn = null;   // the Sound on box now showing, so a tap that unlocks the
 
 // A theme's colors in a small sample (`data-preview` is defined in css/tokens.css): Match this device shows Night and Day side by side.
 function swatch(k) {
-  const one = t => el('span', { className: 'set-sw-one' }, el('b', { textContent: 'Aa 129\u00b0' }), el('i', { className: 'g' }), el('i', { className: 'w' }), el('i', { className: 'c' }));
-  const mk = t => { const x = one(t); x.setAttribute('data-preview', t); return x; };
+  const one = () => el('span', { className: 'set-sw-one' }, el('b', { textContent: 'Aa 129\u00b0' }), el('i', { className: 'g' }), el('i', { className: 'w' }), el('i', { className: 'c' }));
+  const mk = t => { const x = one(); x.setAttribute('data-preview', t); return x; };
   const w = el('span', { className: 'set-sw' }, ...(k === 'auto' ? [mk('night'), mk('day')] : [mk(k)]));
   w.setAttribute('aria-hidden', 'true');
   return w;
@@ -101,12 +101,12 @@ export function fillSettings(box, { sound, close = () => {}, page = false } = {}
   }
 
   if (document.documentElement.requestFullscreen && matchMedia('(min-width: 601px)').matches) {
-    const full = document.fullscreenElement;
     box.append(el(H, { textContent: 'Display' }));
-    const go = Object.assign(el('button', { type: 'button', textContent: full ? 'Leave full screen' : 'Full screen' }), {
-      onclick: () => { close(); (full ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); } });
+    // read the state when it is clicked: on the page the button stays on screen, so a value read at draw time goes stale
+    const go = Object.assign(el('button', { type: 'button', textContent: document.fullscreenElement ? 'Leave full screen' : 'Full screen' }), {
+      onclick: () => { close(); (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); } });
     if (page) document.addEventListener('fullscreenchange', () => { go.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });   // Esc leaves it too; the page is drawn once, so this is added once
-  box.append(row('Full screen', 'For a TV. The menu hides while it is on; Esc leaves. Not remembered between visits.', go, go));
+    box.append(row('Full screen', 'For a TV. The menu hides while it is on; Esc leaves. Not remembered between visits.', go, go));
   }
 
   if (navigator.vibrate) {

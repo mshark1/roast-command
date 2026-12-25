@@ -3149,6 +3149,37 @@ def test_settings_page_has_the_same_choices_as_the_dialog_and_they_share_one_sav
     assert not problems, "\n".join(problems)
 
 
+def test_the_cog_on_the_settings_page_scrolls_to_the_top_and_is_marked_as_the_current_page(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 420)
+    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+    assert page.evaluate("scrollY") > 0                                    # there is somewhere to scroll from
+    cog = page.locator("nav.rail .cog")
+    assert cog.get_attribute("aria-current") == "page" and cog.get_attribute("aria-haspopup") is None
+    assert page.evaluate("getComputedStyle(document.querySelector('nav.rail .cog')).boxShadow") != "none"   # a visible marker, not only for a screen reader
+    cog.click()                                                            # on the page itself the cog does not open the dialog
+    page.wait_for_function("scrollY === 0", timeout=3000)
+    assert page.is_hidden(".set-wrap")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_full_screen_button_on_the_settings_page_leaves_full_screen_when_it_is_on(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    page.evaluate("""() => {
+        window.__fs = null; window.__calls = [];
+        Object.defineProperty(document, 'fullscreenElement', { get: () => window.__fs, configurable: true });
+        document.documentElement.requestFullscreen = () => { __calls.push('enter'); __fs = document.documentElement; document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+        document.exitFullscreen = () => { __calls.push('exit'); __fs = null; document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+    }""")
+    page.locator("#settings button:text-is('Full screen')").click()
+    assert page.evaluate("__calls") == ["enter"]
+    page.locator("#settings button:text-is('Leave full screen')").click()   # the button on the page is the same one: it must now leave
+    assert page.evaluate("__calls") == ["enter", "exit"]
+    assert page.locator("#settings button:text-is('Full screen')").count() == 1
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_the_dialog_links_to_the_settings_page(browser, site):
     page, problems = _open(browser, site, "cooks.html", 1280, 800)
     page.click(".cog")
