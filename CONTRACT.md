@@ -20,7 +20,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
 | `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
-| `roastcmd/session.py`, `roastcmd/radio.py`, `roastcmd/heard.py`, `roastcmd/radio_survey.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session and radio (CLI + server), cook export and import, local web server, demo mode |
+| `roastcmd/session.py`, `roastcmd/radio.py`, `roastcmd/heard.py`, `roastcmd/radio_survey.py`, `roastcmd/ble_survey.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session and radio (CLI + server), cook export and import, local web server, demo mode |
 | `roastcmd/debrief.py`, `roastcmd/server/debrief_routes.py` | server agent | Past cooks: list, debrief computed from a saved cook, notes |
 | `roastcmd/notices.py`, `roastcmd/server/notices_routes.py` | server agent | Kept alerts: `notices.jsonl` per cook, `app-notices.jsonl`, `GET /api/notices` (`docs/VIEW_STATE.md` "Alerts") |
 | `roastcmd/awards.py`, `roastcmd/server/awards_routes.py` | server agent | Rank and trophies (`GET /api/awards`), computed from finished cooks; rules in `docs/VIEW_STATE.md` "Awards" |
