@@ -31,9 +31,9 @@ load.location, load.rotation_euler[2] = k.ON_BOARD, k.BOARD_TURN
 z = k.ON_BOARD[2]
 k.keys(load, "location", [(1, z), (LIFT0, z), (LIFT1, z + 0.035), (DOWN, z), (k.END, z)], index=2)
 
-# waves start before frame 1 and run past the end, so they are already rising when the clip is cut in
-k.heat_waves(load, -72, 110)
-k.heat_waves(load, 80, k.END + 72, strength=0.5)
+# embers start before frame 1 and run past the end, so they are already rising when the clip is cut in
+k.embers(load, -40, 110)
+k.embers(load, 80, k.END + 40, n=14)
 
 scan_roast(board)
 k.wire_color([(1, k.CYAN), (HALF - 6, k.CYAN), (SCAN1 + 4, k.GREEN_DONE), (k.END, k.GREEN_DONE)])

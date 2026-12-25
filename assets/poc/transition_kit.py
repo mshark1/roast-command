@@ -8,6 +8,7 @@ import bpy
 import bmesh
 import math
 import os
+import random
 import sys
 from mathutils import Matrix, Vector
 
@@ -339,14 +340,39 @@ def door_keys(pairs):
     keys(door, "rotation_euler", [(f, math.radians(90) * v) for f, v in pairs], index=0)
 
 
-def oven_heat(pairs):
-    """Key the oven's glow at (frame, level) pairs: 0 = off, 1 = roasting, 2 = searing."""
+def ramp_at(pairs, f):
+    """The value at frame f of eased (frame, value) pairs."""
+    if f <= pairs[0][0]:
+        return pairs[0][1]
+    for (f0, a), (f1, b) in zip(pairs, pairs[1:]):
+        if f < f1:
+            t = (f - f0) / (f1 - f0)
+            return a + (b - a) * t * t * (3 - 2 * t)
+    return pairs[-1][1]
+
+
+PULSE = 30                      # frames per pulse of the coils; a clip is a whole number of them, so pulses carry on across cuts
+
+
+def oven_heat(pairs, pulse=None):
+    """Key the oven's glow at (frame, level) pairs: 0 = off, 1 = roasting, 2 = searing.
+
+    pulse: (frame, amount) pairs, 0 to 1: how strongly the coils throb between deep orange and bright yellow (searing heat)."""
     def at(level, off, roast, sear):
         return off + (roast - off) * level if level < 1 else roast + (sear - roast) * (level - 1)
-    keys(strength_of(M_COIL), "default_value", [(f, at(v, 0.12, 9.0, 16.0)) for f, v in pairs])
-    keys(strength_of(M_WALL), "default_value", [(f, at(v, 0.07, 1.0, 2.1)) for f, v in pairs])
-    keys(strength_of(M_HEATWIRE), "default_value", [(f, at(v, 0.10, 0.35, 0.7)) for f, v in pairs])
-    keys(lamp.data, "energy", [(f, at(v, 0.0, 1.2, 2.4)) for f, v in pairs])
+
+    interp = "BEZIER"
+    beat = {f: 0.0 for f, _ in pairs}
+    if pulse:
+        interp = "LINEAR"
+        frames = list(range(1, END + 1, 2)) + [END]
+        pairs = [(f, ramp_at(pairs, f)) for f in frames]
+        beat = {f: ramp_at(pulse, f) * (1.15 * math.sin(2 * math.pi * (f - 1) / PULSE) - 0.55) for f in frames}
+    keys(strength_of(M_COIL), "default_value", [(f, at(v, 0.12, 9.0, 16.0) * math.exp(beat[f])) for f, v in pairs], interp)
+    # the walls and the light on the roast follow the coils, but less
+    keys(strength_of(M_WALL), "default_value", [(f, at(v, 0.07, 1.0, 2.1) * math.exp(0.45 * beat[f])) for f, v in pairs], interp)
+    keys(strength_of(M_HEATWIRE), "default_value", [(f, at(v, 0.10, 0.35, 0.7) * math.exp(0.45 * beat[f])) for f, v in pairs], interp)
+    keys(lamp.data, "energy", [(f, at(v, 0.0, 1.2, 2.4) * math.exp(0.6 * beat[f])) for f, v in pairs], interp)
 
 
 # ---------------------------------------------------------------- roast on its pan
@@ -406,22 +432,33 @@ def board():
     return b
 
 
-def heat_waves(parent, f0, f1, rgb=AMBER, n=7, width=0.15, z=0.135, rise=0.10, strength=1.6):
-    """Wavy lines that rise from parent between frames f0 and f1, one after another."""
+def embers(parent, f0, f1, n=40, area=(0.08, 0.075), z=(0.10, 0.155), rise=0.18, size=0.0031, strength=5.0, life=40):
+    """Glowing specks that lift off parent between frames f0 and f1, shrinking and cooling to red as they rise."""
+    rnd = random.Random(7)
+    m = emission("Ember", (1.0, 0.30, 0.04), strength)
+    me = bpy.data.meshes.new("Ember")
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=1, radius=size)
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(m)
     for i in range(n):
-        x, y = -width / 2 + width * i / (n - 1), 0.05 * math.sin(i * 2.4)
-        pts = [(x + 0.007 * math.sin(j * 0.75 + i), y, 0.065 * j / 15) for j in range(16)]
-        m = emission("Heat_%d" % i, rgb, 0.0, alpha=0.99)   # additive: an unlit wave is invisible, not black
-        ob = tubes("Heat_%d" % i, [pts], 0.0011, m, parent)
-        period, start = 36, f0 + (i * 13) % 36
-        zs, ss = [], [(f0, 0.0)]
-        while start + period <= f1:
-            zs += [(start, z), (start + period - 1, z + rise)]
-            ss += [(start, 0.0), (start + period // 2, strength), (start + period - 1, 0.0)]
-            start += period
-        if zs:
-            keys(ob, "location", zs, "LINEAR", index=2)
-        keys(strength_of(m), "default_value", ss)
+        ob = link(bpy.data.objects.new("Ember_%d" % i, me), parent)
+        start = f0 + life * i // n
+        pos, scale = [], [(f0 - 1, 0.0)]
+        while start + life <= f1:
+            x, y = rnd.uniform(-1, 1), rnd.uniform(-1, 1)
+            z0 = z[1] - (z[1] - z[0]) * max(abs(x), abs(y)) ** 2      # follows the rounded top of the roast
+            x, y = x * area[0], y * area[1]
+            dx, dy, up = rnd.uniform(-0.015, 0.015), rnd.uniform(-0.015, 0.015), rise * rnd.uniform(0.6, 1.0)
+            pos += [(start, (x, y, z0)), (start + life - 1, (x + dx, y + dy, z0 + up))]
+            scale += [(start, 0.0), (start + 5, rnd.uniform(0.6, 1.2)), (start + life - 1, 0.0)]
+            start += life
+        if pos:
+            for a in range(3):
+                keys(ob, "location", [(f, p[a]) for f, p in pos], "LINEAR", index=a)
+        for a in range(3):
+            keys(ob, "scale", scale, "LINEAR", index=a)
 
 
 def wire_color(pairs, mats=(M_WIRE, M_EDGE_STILL)):

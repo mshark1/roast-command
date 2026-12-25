@@ -15,21 +15,15 @@ PUSH0, PUSH1, BACK0, BACK1 = 14, 82, 112, 168   # camera moves in on the oven an
 
 # each step overshoots and flickers before it holds
 k.oven_heat([(1, 0), (WARM0, 0), (WARM1, 1.25), (WARM1 + 5, 0.8), (WARM1 + 10, 1.08), (WARM1 + 16, 1), (SEAR0, 1),
-             (SEAR1, 2.5), (SEAR1 + 5, 1.75), (SEAR1 + 10, 2.2), (SEAR1 + 16, 1.95), (SEAR1 + 24, 2), (k.END, 2)])
+             (SEAR1, 2.5), (SEAR1 + 5, 1.75), (SEAR1 + 10, 2.2), (SEAR1 + 16, 1.95), (SEAR1 + 24, 2), (k.END, 2)],
+            pulse=[(SEAR1 + 6, 0), (SEAR1 + 24, 1)])         # and throbs from there on: searing heat
 
 k.board()
 load = k.roast([(1, *k.ROASTED), (8, *k.ROASTED), (172, *k.RESTED), (k.END, *k.RESTED)])
 load.location, load.rotation_euler[2] = k.ON_BOARD, k.BOARD_TURN
-# the roast's waves are already rising at frame 1 and fade to a faint few; the oven's take over
-k.heat_waves(load, -40, 84)
-k.heat_waves(load, 70, k.END + 40, n=3, width=0.09, strength=0.35)
-# in the oven: waves off the coils, seen through the window, then stronger and also off the top; gone before the clip ends
-cavity = k.empty("Cavity_Heat", (0, -0.06, k.RACK_Z))
-k.heat_waves(cavity, WARM1 - 10, SEAR1 + 20, n=6, width=0.32, z=0.0, rise=0.15, strength=2.0)
-k.heat_waves(cavity, SEAR1 - 14, 172, n=9, width=0.36, z=0.0, rise=0.17, strength=6.0)
-top = k.empty("Top_Heat", (0, -0.10, k.TOP))
-top.scale = (1, 1, 0.55)        # low, to stay inside the frame
-k.heat_waves(top, SEAR1 - 10, 172, k.HOT, n=8, width=0.46, z=0.01, rise=0.03, strength=5.0)
+# the roast's embers are already rising at frame 1 and die down as the oven takes over
+k.embers(load, -40, 84)
+k.embers(load, 70, 172, n=8, rise=0.10)
 
 k.roast_brackets(load, [(LEAVE0, 1.0), (LEAVE1, 0.0)])
 k.scan_oven(SCAN0, SCAN1)

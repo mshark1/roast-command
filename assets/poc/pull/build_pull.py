@@ -23,8 +23,8 @@ k.keys(load, "location", [(1, y0), (OUT0, y0), (OUT1, y1)], index=1)
 k.keys(load, "location", [(1, z0), (OUT0 - 6, z0), (OUT0 + 8, CARRY_Z), (OUT1 - 6, CARRY_Z), (LAND, z1)], index=2)
 k.keys(load, "rotation_euler", [(1, 0.0), (OUT0 + 20, 0.0), (OUT1, k.BOARD_TURN)], index=2)
 
-# runs past the end so the waves are still rising on the last frame
-k.heat_waves(load, OUT1, k.END + 60)
+# runs past the end so the embers are still rising on the last frame
+k.embers(load, OUT1, k.END + 60)
 marks = k.roast_brackets(load, [(MARK0, 1.6), (MARK1, 1.0)])
 k.show(marks, [(1, False), (MARK0, True)])
 k.display([(1, "LOW ROAST", k.AMBER), (LAND, "REST", k.CYAN)])

@@ -20,7 +20,7 @@ k.board()
 # the door bounces once when it lands and once when it slams
 k.door_keys([(1, 0), (OPEN0, 0), (OPEN1, 1), (OPEN1 + 4, 0.96), (OPEN1 + 8, 1), (SHUT0, 1), (SHUT1, 0), (SHUT1 + 3, 0.035),
              (SHUT1 + 6, 0), (k.END, 0)])
-k.oven_heat([(1, 2), (OPEN0, 2), (OPEN1, 2.6), (SHUT1, 2), (FLIP, 2), (LOCK - 8, 2.4), (LOCK, 7), (LOCK + 8, 3.5), (SETTLED, 2), (k.END, 2)])
+k.oven_heat([(1, 2), (OPEN0, 2), (OPEN1, 2.6), (SHUT1, 2), (FLIP, 2), (LOCK - 8, 2.4), (LOCK, 7), (LOCK + 8, 3.5), (SETTLED, 2), (k.END, 2)], pulse=[(1, 1)])
 
 load = k.roast([(1, *k.RESTED), (FLIP, *k.RESTED), (FLIP + 22, 114, 30), (LOCK, *k.SEARED), (k.END, *k.SEARED)])
 (_, y0, z0), (_, y1, z1) = k.ON_BOARD, k.ON_RACK
@@ -31,7 +31,7 @@ k.keys(load, "rotation_euler", [(1, k.BOARD_TURN), (LIFT0 + 6, k.BOARD_TURN), (I
 # the wire turns hot with the meat, so the reds are not washed out by cyan; `served` starts with it amber too
 k.wire_color([(1, k.CYAN), (FLIP, k.CYAN), (LOCK - 20, k.AMBER), (LOCK, k.HOT), (LOCK + 6, k.HOT), (SETTLED, k.AMBER)], mats=(k.M_WIRE,))
 
-k.heat_waves(load, SCAN1 - 16, SETTLED, rgb=k.HOT, z=0.13, rise=0.045, strength=3.0)     # low rise: stays under the roof
+k.embers(load, SCAN1 - 16, k.END + 40, rise=0.10)      # low rise: stays under the roof
 
 k.oven_brackets(LOCK - 12, LOCK)
 k.scan_oven(SCAN0, SCAN1)
