@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from roastcmd import planner, profiles
-from roastcmd.cli import Session, create_interactive, format_prediction, parse_clock, split_when
+from roastcmd.cli import Session, create_interactive, fmt_hm, format_prediction, parse_clock, split_when
 from roastcmd.engine import CookEngine
 from roastcmd.models import CookPlan, Phase, PhaseEvent, ProbeRole, Reading, Roast, Status
 from roastcmd.oven import OvenSchedule, ambient_offset, nominal_air
@@ -649,6 +649,57 @@ def test_status_classification():
     assert planner.classify(3, 100, True) == Status.ON_TRACK
     assert planner.classify(40, 100, True) == Status.AHEAD
     assert planner.classify(-40, 100, True) == Status.BEHIND
+
+
+def test_setup_range_is_narrower_and_counts_on_oven_advice():
+    plan = plan_for("prime-rib-cold-start")
+
+    def widths(oven, roast=ROAST, plan=plan):
+        q = planner.prior_cook_minutes(roast, plan, oven)
+        out = [q[2] - q[0]]
+        for steered in (False, True):
+            lo, hi = planner.setup_range_minutes(roast, plan, oven, q, steered)
+            assert lo <= q[1] <= hi
+            out.append(hi - lo)
+        return out
+    cautious, alone, steered = widths(250.0)
+    assert steered < alone < 0.7 * cautious
+    # no advice to count on: the oven can move less than `recommend` ever advises, or too little time is left
+    for limits in ((250.0, 250.0), (245.0, 255.0)):
+        _, alone, stuck = widths(250.0, plan=replace(plan, oven_min_f=limits[0], oven_max_f=limits[1]))
+        assert stuck == alone
+    _, alone, short = widths(450.0, CHICKEN, plan_for("roast-chicken"))    # as hot as the plan allows
+    assert short == alone
+    # no logged bird, so chicken keeps the cautious range
+    cautious, alone, _ = widths(425.0, CHICKEN, plan_for("roast-chicken"))
+    assert alone == pytest.approx(cautious)
+    assert not Cut("new", "new cut").timing_checked       # a new cut has to opt in
+
+
+def test_range_before_the_roast_is_in_counts_on_advice_only_while_there_is_time():
+    def predict(hours):
+        plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=hours) if hours else None)
+        p = CookEngine(ROAST, plan).predict(T0)
+        return (p.pull_time_hi - p.pull_time_lo).total_seconds() / 60, p
+    no_dinner, p = predict(None)
+    assert "oven advice" not in p.notes[0]
+    early, p = predict(8)
+    assert early < no_dinner and "if you follow the oven advice" in p.notes[0]
+    assert "allowing" in p.recommendation.reason
+    late, p = predict(3)                                  # past the put-in time
+    assert "Running late" in p.recommendation.action
+    assert late == no_dinner and "oven advice" not in p.notes[0]
+
+
+def test_cli_plan_shows_the_same_range_as_the_setup_page(tmp_path, capsys):
+    plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=8))
+    st = CookStore(tmp_path)
+    Session(st, st.create(ROAST, plan, T0, ""), CookEngine(ROAST, plan)).show_plan(T0)
+    out = capsys.readouterr().out
+    q = planner.prior_cook_minutes(ROAST, plan, 250.0)
+    lo, hi = planner.setup_range_minutes(ROAST, plan, 250.0, q, True)
+    assert f"250 F: {fmt_hm(q[1])} (80%: {fmt_hm(lo)}-{fmt_hm(hi)})" in out
+    assert "assume you follow the oven advice" in out
 
 
 @pytest.mark.scenario(163)

@@ -16,10 +16,12 @@ you meant, and the dashboard lost its way around.
 | `phone.html?cook=<id>` | The cook's phone page | the same entry, at 600 px or less |
 | `setup.html` | Start or resume a cook | Start a cook (control link only) |
 | `debrief.html` | Past cooks and each cook's debrief | Past cooks |
+| `settings.html` | **Settings**: every option of this browser (look, comfort, sound, alerts, sound set, display) | the cog at the foot of the menu, then "Settings page" in the popup |
 | `sounds.html` | Linked from nowhere; sound sets are chosen in Settings | none |
 
-Settings is a popup (`web/js/settings.js`), not a page. It is saved per browser, so it belongs to the menu
-and not to a cook.
+Settings is both: the cog opens a popup for a quick change (sound, the alert levels, the look), and the popup links to
+the full page, `settings.html`. Both are drawn by `fillSettings` in `web/js/settings.js`, so they cannot differ. It is
+saved per browser, so it belongs to the menu and not to a cook. On the page itself the cog just scrolls to the top.
 
 ## The menu (`web/js/nav.js`, `web/css/nav.css`)
 

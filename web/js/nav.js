@@ -84,7 +84,9 @@ export function mountNav(here, mount = document.body) {
   armUnlock();                                             // a page with no alerts of its own still unlocks sound on the first tap
   const settings = initSettings({ sound: soundApi });      // Settings are saved in this browser, so they belong to the menu, not to a cook
   tools.innerHTML = `<button type="button" class="item cog" title="Settings" aria-label="Settings" aria-haspopup="dialog">${svg('gear')}<span class="t cog-t">Settings</span></button>`;
-  tools.querySelector('.cog').onclick = () => settings.open();
+  const cog = tools.querySelector('.cog');
+  if (here === 'settings') { cog.removeAttribute('aria-haspopup'); cog.setAttribute('aria-current', 'page'); cog.onclick = () => scrollTo({ top: 0 }); }   // already on the page
+  else cog.onclick = () => settings.open();
   const nav = document.createElement('nav');
   nav.className = 'rail'; nav.setAttribute('aria-label', 'Sections');
   const draw = ov => {
