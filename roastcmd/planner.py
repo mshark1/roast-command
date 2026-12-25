@@ -26,12 +26,17 @@ from .fit import PRIOR_SD_LOG_H, PRIOR_SD_LOG_R, structural_sd_min
 from .physics import with_fit
 from .oven import OvenSchedule, nominal_air
 from .limits import PULL_TEMP_F
-from .profiles import fixed_carryover_f, safe_temp_f, serve_min_pull_f, serve_rise_share
+from .profiles import fixed_carryover_f, safe_temp_f, serve_min_pull_f, serve_rise_share, timing_checked
 
 GRAY_BAND_THRESHOLD_F = 145.0
 MIN_CHANGE_F = 10.0
 HYSTERESIS_F = 10.0
 MIN_REMAINING_FOR_CHANGE_MIN = 40.0
+AHEAD_SLACK_MIN = 10.0      # finishing early is cheap: the roast can rest/hold longer
+# The range shown before the cook (setup_range_minutes). With the fitter's priors at full size, a range that says 80%
+# held 90-98% of simulated prime ribs. At this share it holds about 80%, and all five roasts logged so far.
+SETUP_SD_SHARE = 0.55
+ADVICE_AT = 0.4             # share of the roast gone at the first oven change; median 0.39 in those simulations
 PRIOR_STEPS = 16 * 60       # minutes the uncalibrated model runs
 
 
@@ -128,7 +133,7 @@ def recommend(plan: CookPlan, now: datetime, current_sp: float, pull_median: dat
     catch_up = ("start the sear preheat as soon as you pull and shorten the rest" if sear
                 else "dinner will be a little late; the pull is about due, so go by the thermometer" if pull_due
                 else "dinner will be a little late; don't pull early")
-    ahead_tol = tol + 10.0  # finishing early is cheap: the roast can rest/hold longer
+    ahead_tol = tol + AHEAD_SLACK_MIN
     if -tol <= diff <= ahead_tol:
         return hold
     if remaining_min < MIN_REMAINING_FOR_CHANGE_MIN:
@@ -251,27 +256,76 @@ def prior_pull_temp_f(roast: Roast, plan: CookPlan, oven_f: float, start_f: floa
     return pull_step(p, simulate(p, start, air), 0.0, plan, roast.cut)[1]
 
 
+def _prior_draws(roast: Roast, plan: CookPlan, oven_f: float, start_f: float | None, k: int, seed: int,
+                 sd_share: float = 1.0):
+    """k possible roasts from the prior, the first one the model's best guess: (their thermal params, minutes to
+    the pull with the oven left at oven_f, a standard normal for each to scale the model-form error with)."""
+    base, start, air = _prior_inputs(roast, plan, oven_f, start_f, PRIOR_STEPS)
+    rng = np.random.default_rng(seed)
+    params, times = [], []
+    for i in range(k):
+        zr, zh = (0.0, 0.0) if i == 0 else rng.standard_normal(2) * sd_share
+        p = with_fit(base, float(np.exp(zr * PRIOR_SD_LOG_R)), float(np.exp(zh * PRIOR_SD_LOG_H)))
+        tc, _ = pull_step(p, simulate(p, start, air), 0.0, plan, roast.cut)
+        params.append(p)
+        times.append(tc if tc is not None else PRIOR_STEPS)
+    return params, np.array(times, float), rng.standard_normal(k)
+
+
 def prior_cook_minutes(roast: Roast, plan: CookPlan, oven_f: float, start_f: float | None = None,
                        k: int = 60, seed: int = 3) -> tuple[float, float, float] | None:
     """(p10, p50, p90) minutes from roast-in to pull, from the prior.
 
     Preheated oven by default; plan.cold_start = roast in a cold oven that is then turned on
-    (time counted from switching the oven on).
+    (time counted from switching the oven on). The range is cautious (see SETUP_SD_SHARE): the put-in time is
+    planned from it.
     """
-    steps = PRIOR_STEPS
-    base, start, air = _prior_inputs(roast, plan, oven_f, start_f, steps)
-    rng = np.random.default_rng(seed)
-    times = []
-    for i in range(k):
-        zr, zh = (0.0, 0.0) if i == 0 else rng.standard_normal(2)
-        p = with_fit(base, float(np.exp(zr * PRIOR_SD_LOG_R)), float(np.exp(zh * PRIOR_SD_LOG_H)))
-        tc, _ = pull_step(p, simulate(p, start, air), 0.0, plan, roast.cut)
-        times.append(tc if tc is not None else steps)
-    t = np.array(times)
-    med = float(np.median(t))
-    t = t + rng.standard_normal(len(t)) * structural_sd_min(med)
+    _, t, z = _prior_draws(roast, plan, oven_f, start_f, k, seed)
+    t = t + z * structural_sd_min(float(np.median(t)))
     p10, p50, p90 = np.percentile(t, [10, 50, 90])
     return float(p10), float(p50), float(p90)
+
+
+def slow_side_minutes(p50: float, p90: float) -> float:
+    """Minutes to allow for the roast: on the slow side (p75-ish), so we finish early rather than late."""
+    return p50 + 0.5 * (p90 - p50)
+
+
+def setup_range_minutes(roast: Roast, plan: CookPlan, oven_f: float, prior: tuple[float, float, float],
+                        steered: bool, start_f: float | None = None, k: int = 60, seed: int = 3) -> tuple[float, float]:
+    """(p10, p90) minutes from roast-in to pull to show before the cook. ``prior`` is prior_cook_minutes for the same
+    cook; the put-in time is planned from it, not from this.
+
+    steered: the roast goes in at the planned time and the cook follows the oven advice. Once the probes have shown
+    how fast this roast cooks, one that would miss the planned pull by more than `recommend` tolerates gets one oven
+    change, as far as the plan's oven limits allow. False = the oven is left at oven_f. Pass whether the plan has a
+    dinner time: without one there is no oven advice.
+    """
+    _, p50, p90 = prior
+    share = SETUP_SD_SHARE if timing_checked(roast.cut) else 1.0
+    params, t, z = _prior_draws(roast, plan, oven_f, start_f, k, seed, share)
+    left = float(np.median(t))
+    if steered:
+        change = round(ADVICE_AT * p50)
+        left = max(0.0, p50 - change)
+        target, tol = slow_side_minutes(p50, p90), status_tolerance_min(left)
+        _, start, _ = _prior_inputs(roast, plan, oven_f, start_f, 1)
+        t0 = datetime(2000, 1, 1)
+
+        def air_to(sp: float) -> np.ndarray:
+            sched = OvenSchedule(t_in=t0, setpoints=[(t0, oven_f), (t0 + timedelta(minutes=change), sp)],
+                                 preheated=not plan.cold_start)
+            return f2c(nominal_air(sched, PRIOR_STEPS, walls=True))
+        hot, cool = air_to(max(oven_f, plan.oven_max_f)), air_to(min(oven_f, plan.oven_min_f))
+        for i, p in enumerate(params):
+            late = t[i] > target + tol
+            if t[i] <= change or not (late or t[i] < target - tol - AHEAD_SLACK_MIN):
+                continue
+            tc, _ = pull_step(p, simulate(p, start, hot if late else cool), 0.0, plan, roast.cut)
+            limit = tc if tc is not None else PRIOR_STEPS   # the pull with the oven at its limit from now on
+            t[i] = max(target, limit) if late else min(target, limit)
+    lo, hi = np.percentile(t + z * structural_sd_min(left), [10, 90])
+    return min(float(lo), p50), max(float(hi), p50)
 
 
 def put_in_time(roast: Roast, plan: CookPlan, oven_f: float | None = None) -> dict | None:
@@ -282,8 +336,7 @@ def put_in_time(roast: Roast, plan: CookPlan, oven_f: float | None = None) -> di
     if tgt is None or q is None:
         return None
     p10, p50, p90 = q
-    # plan on the slow side (p75-ish) so we finish early rather than late
-    plan_min = p50 + 0.5 * (p90 - p50)
+    plan_min = slow_side_minutes(p50, p90)
     return {"oven_f": oven_f, "cook_min_p10": p10, "cook_min_p50": p50, "cook_min_p90": p90,
             "put_in_at": tgt - timedelta(minutes=plan_min), "target_pull": tgt}
 
@@ -299,7 +352,7 @@ def oven_for_start(roast: Roast, plan: CookPlan, start: datetime) -> dict | None
         q = prior_cook_minutes(roast, plan, float(s), k=24)
         if q is None:
             continue
-        plan_min = q[1] + 0.5 * (q[2] - q[1])
+        plan_min = slow_side_minutes(q[1], q[2])
         err = abs(plan_min - avail)
         if best is None or err < best[0]:
             best = (err, float(s), q, plan_min)

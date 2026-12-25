@@ -220,9 +220,10 @@ class CookEngine:
         if serve is not None:
             plan.pull_temp_f = round(planner.prior_pull_temp_f(roast, plan, plan.low_oven_f, start_f), 1)
         q = planner.prior_cook_minutes(roast, plan, plan.low_oven_f, start_f)
+        lo, hi = planner.setup_range_minutes(roast, plan, plan.low_oven_f, q, plan.dinner_time is not None, start_f)
         notes = [f"Not in the oven yet. Uncalibrated estimate at {plan.low_oven_f:.0f} F "
                  f"({planner.oven_start_text(plan)}): "
-                 f"{_hm(q[1])} (80% range {_hm(q[0])}-{_hm(q[2])}) from start temp "
+                 f"{_hm(q[1])} (80% range {_hm(lo)}-{_hm(hi)}) from start temp "
                  f"{(start_f if start_f is not None else 38):.0f} F.",
                  oven_check(plan, self.readings, now)[1]]
         if serve is not None:
@@ -258,7 +259,7 @@ class CookEngine:
                             if o["oven_f"] > plan.low_oven_f and planner.shows_gray_band(plan, self.roast.cut) else "")
         return Prediction(
             computed_at=now, status=status, pull_time=pull,
-            pull_time_lo=now + timedelta(minutes=q[0]), pull_time_hi=now + timedelta(minutes=q[2]),
+            pull_time_lo=now + timedelta(minutes=lo), pull_time_hi=now + timedelta(minutes=hi),
             dinner_ready_time=planner.dinner_ready_from_pull(plan, pull),
             minutes_vs_target=mvt, recommendation=rec, core_forecast=[],
             profile=[(d, float(start_f if start_f is not None else 38.0)) for d in np.linspace(0, 1, 11).round(2).tolist()],

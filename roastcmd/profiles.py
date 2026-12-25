@@ -29,6 +29,9 @@ class Cut:
     carryover_f: float | None = None
     # Starting surface heat (W/m2K) in a conventional oven, instead of physics.H_CONVENTIONAL.
     surface_h: float | None = None
+    # False = no logged or simulated cook backs the roast times, so the range shown before the cook stays cautious
+    # and wide (planner.setup_range_minutes).
+    timing_checked: bool = True
     # Planning from a serving temperature (CookPlan.serve_temp_f): the share of the model's rise in the rest to
     # count on, or carryover_f if that is more, but never more than the model's rise. None = this cut can't have a
     # serving temperature, so a new cut has to opt in. PROVISIONAL for pork: on the one hot-oven rest logged
@@ -75,7 +78,7 @@ CUTS = {c.id: c for c in (
     Cut("prime_rib", "prime rib", has_ribs=True, serve_rise_share=1.0),
     Cut("chicken", "whole chicken", safe_temp_f=165.0, carryover_f=5.0,
         # H_CONVENTIONAL comes from beef and pork at 220-375 F. No bird is logged, and 14 fits the published times.
-        surface_h=14.0, safe_spot="the thickest breast and thigh",
+        surface_h=14.0, timing_checked=False, safe_spot="the thickest breast and thigh",
         length_hint="the body only, neck to tail, without the legs",
         probe_hint="deep in the thickest part of the breast, not touching bone",
         probe2_hint="in the inner thigh, close to the body, not touching bone", example=(4.5, 8.0, 17.0)),
@@ -278,6 +281,11 @@ def fixed_carryover_f(cut: str) -> float | None:
 def serve_rise_share(cut: str) -> float | None:
     c = CUTS.get(cut)
     return c.serve_rise_share if c else None
+
+
+def timing_checked(cut: str) -> bool:
+    c = CUTS.get(cut)
+    return c.timing_checked if c else False
 
 
 def serve_min_pull_f(cut: str) -> float | None:

@@ -370,8 +370,10 @@ Other endpoints:
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:
   `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}],
-  notes: [str]}`. `notes` has the engine's "NOT SAFE" warning when the pull temperature may never reach the cut's
-  safe minimum, in the same words as `prediction.notes` once the cook runs; otherwise, and with a
+  notes: [str]}`. `p10` to `p90` is the 80% range to show. With a dinner time it assumes the cook follows the app's oven
+  advice within the plan's oven limits; without one, that the oven is left alone. `put_in_by` is planned from a wider,
+  more cautious range, so it can't be worked out from these. `notes` has the engine's "NOT SAFE" warning when the
+  pull temperature may never reach the cut's safe minimum, in the same words as `prediction.notes` once the cook runs; otherwise, and with a
   `serve_temp_f` (refused if it is unsafe), it is empty.
 
 ## Past cooks

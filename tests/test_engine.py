@@ -610,6 +610,27 @@ def test_status_classification():
     assert planner.classify(-40, 100, True) == Status.BEHIND
 
 
+def test_setup_range_is_narrower_and_counts_on_oven_advice():
+    plan = plan_for("prime-rib-cold-start")
+
+    def widths(oven, roast=ROAST, plan=plan):
+        q = planner.prior_cook_minutes(roast, plan, oven)
+        out = [q[2] - q[0]]
+        for steered in (False, True):
+            lo, hi = planner.setup_range_minutes(roast, plan, oven, q, steered)
+            assert lo <= q[1] <= hi
+            out.append(hi - lo)
+        return out
+    cautious, alone, steered = widths(250.0)
+    assert steered < alone < 0.7 * cautious
+    # a plan that allows no other temperature leaves the advice nothing to do but the smaller error late in the cook
+    _, alone, stuck = widths(250.0, plan=replace(plan, oven_min_f=250.0, oven_max_f=250.0))
+    assert steered < stuck <= alone
+    # no logged bird, so chicken keeps the cautious range
+    cautious, alone, _ = widths(425.0, CHICKEN, plan_for("roast-chicken"))
+    assert alone == pytest.approx(cautious)
+
+
 @pytest.mark.scenario(163)
 def test_precook_put_in_time_and_oven_for_start():
     plan = CookPlan(dinner_time=T0 + timedelta(hours=8))

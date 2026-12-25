@@ -315,9 +315,10 @@ class Session:
         print(f"   Uncalibrated (prior) cook time ({start_txt}):")
         for sp in range(int(plan.oven_min_f), int(plan.oven_max_f) + 1, 10):
             q = planner.prior_cook_minutes(roast, plan, float(sp))
-            line = f"     {sp} F: {fmt_hm(q[1])} (80%: {fmt_hm(q[0])}-{fmt_hm(q[2])})"
+            lo, hi = planner.setup_range_minutes(roast, plan, float(sp), q, tgt is not None)
+            line = f"     {sp} F: {fmt_hm(q[1])} (80%: {fmt_hm(lo)}-{fmt_hm(hi)})"
             if tgt:
-                put = tgt - timedelta(minutes=q[1] + 0.5 * (q[2] - q[1]))
+                put = tgt - timedelta(minutes=planner.slow_side_minutes(q[1], q[2]))
                 line += f"   {'roast in + oven on' if plan.cold_start else 'put in'} by {fmt_t(put)}"
             print(line)
 

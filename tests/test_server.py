@@ -238,6 +238,25 @@ def test_plan_preview(live):
     assert c.get("/api/plan_preview", params={"weight_lb": 9}).status_code == 400
 
 
+def test_plan_preview_range_counts_on_oven_advice_but_the_put_in_time_does_not(live):
+    c, _ = live
+    q = dict(weight_lb=9.6, length_in=9.5, girth_in=23, ribs=4, start_temp_f=38, profile="prime-rib-cold-start")
+    dinner = datetime.fromisoformat("2030-01-01T18:30:00-08:00")
+    alone = c.get("/api/plan_preview", params=q).json()
+    out = c.get("/api/plan_preview", params={**q, "dinner_time": dinner.isoformat()}).json()
+    a, b = alone["prior_minutes"], out["prior_minutes"]
+    assert a["p50"] == b["p50"] and b["p90"] - b["p10"] < a["p90"] - a["p10"]
+    plan = plan_for("prime-rib-cold-start", dinner_time=dinner)
+    roast = Roast(9.6, 9.5, 23, ribs=4, start_temp_f=38)
+    want = planner.put_in_time(roast, plan)
+    assert abs((datetime.fromisoformat(out["put_in_by"]) - want["put_in_at"]).total_seconds()) < 1
+    # the live page shows the same range before the roast is in
+    now = dinner - timedelta(hours=8)
+    p = CookEngine(roast, plan).predict(now)
+    for k, t in (("p10", p.pull_time_lo), ("p90", p.pull_time_hi)):
+        assert (t - now).total_seconds() / 60 == pytest.approx(b[k], abs=0.1)
+
+
 @pytest.mark.parametrize("profile, pull_f, safe", [
     ("roast-chicken", 159, 165), ("roast-chicken", 160, None), ("pork-rib-roast", 139, 145),
     ("pork-loin", 139, 145), ("pork-loin", 140, None), ("prime-rib-cold-start", 122, None)])
