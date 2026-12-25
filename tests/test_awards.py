@@ -21,7 +21,7 @@ def cook(i: int, day: str = "2026-12-01", **kw) -> dict:
     f = {"id": f"c{i:03d}", "label": f"cook {i}", "cut": "prime_rib", "start": start, "done": start + timedelta(hours=6),
          "done_on": day, "counted": True, "full_method": True, "why_not": None, "safe_cut": False, "reached_safe": None,
          "error_min": 4.0, "in_window": True, "window_min": 40.0, "pull_after_reached_min": 2.0, "cp25_err": 9.0, "cp75_err": 3.0,
-         "dinner_late_min": 3.0, "cold_start": True, "start_hour": 11, "start_on": day, "weight_lb": 8.0, "roast_min": 300.0,
+         "dinner_late_min": 3.0, "cold_start": True, "start_hour": 11, "start_on": day, "weight_lb": 8.0, "roast_min": 300.0, "rest_min": 25.0,
          "n_probes": 2, "all_probes_safe": False, "rest_safe_all": None, "notes_len": 0, "complete_record": True}
     f.update(kw)
     return f
@@ -511,3 +511,79 @@ def test_a_new_note_or_a_corrected_reading_shows_without_a_restart(store):
     assert awards.facts_for(store, cid) is before                                  # unchanged files: the same facts
     store.append_reading(cid, Reading(_at(205), "tp08s-1", ProbeRole.MEAT, 140.0, "manual"))
     assert awards.facts_for(store, cid) is not before                              # the readings file changed
+
+
+# ------------------------------------------------------------------ stats and personal records (#268)
+
+def records(res: dict) -> dict:
+    return {r["id"]: r for r in res["stats"]["records"]}
+
+
+def test_no_cooks_has_empty_stats_and_no_records():
+    st = awards.evaluate([], TODAY)["stats"]
+    assert st == {"totals": {"cooks": 0, "hours": 0.0, "pounds": 0.0}, "by_cut": [], "by_month": [], "records": []}
+
+
+def test_stats_total_only_counted_cooks():
+    facts = [cook(1, weight_lb=10.0, roast_min=180.0), cook(2, "2026-12-02", weight_lb=6.0, roast_min=120.0),
+             cook(3, "2026-12-03", counted=False, why_not="Simulated readings only.", weight_lb=50.0, roast_min=900.0)]
+    st = awards.evaluate(facts, TODAY)["stats"]
+    assert st["totals"] == {"cooks": 2, "hours": 5.0, "pounds": 16.0}
+
+
+def test_stats_by_cut_and_month():
+    facts = [cook(1, "2026-10-05", weight_lb=8.0), cook(2, "2026-11-05", cut="chicken", weight_lb=4.5),
+             cook(3, "2026-11-20", weight_lb=9.0), cook(4, "2026-12-01", weight_lb=7.0)]
+    st = awards.evaluate(facts, TODAY)["stats"]
+    assert [(c["cut"], c["name"], c["cooks"], c["pounds"]) for c in st["by_cut"]] == [
+        ("prime_rib", "Prime rib", 3, 24.0), ("chicken", "Whole chicken", 1, 4.5)]
+    assert [(m["key"], m["label"], m["cooks"]) for m in st["by_month"]] == [
+        ("2026-10", "October 2026", 1), ("2026-11", "November 2026", 2), ("2026-12", "December 2026", 1)]
+
+
+def test_by_month_shows_only_the_latest_twelve():
+    facts = [cook(i, f"{2025 + (i - 1) // 12}-{(i - 1) % 12 + 1:02d}-10") for i in range(1, 17)]
+    months = awards.evaluate(facts, TODAY)["stats"]["by_month"]
+    assert len(months) == 12 and months[0]["key"] == "2025-05" and months[-1]["key"] == "2026-04"
+
+
+def test_records_point_at_the_cook_and_its_date():
+    facts = [cook(1, "2026-10-05", weight_lb=8.0, rest_min=20.0, roast_min=250.0, error_min=-6.0),
+             cook(2, "2026-11-05", weight_lb=12.5, rest_min=45.0, roast_min=400.0, error_min=1.0),
+             cook(3, "2026-11-20", weight_lb=9.0, rest_min=30.0, roast_min=300.0, error_min=-3.0)]
+    r = records(awards.evaluate(facts, TODAY))
+    assert (r["heaviest-roast"]["cook_id"], r["heaviest-roast"]["value"], r["heaviest-roast"]["text"]) == ("c002", 12.5, "12.5 lb")
+    assert (r["closest-forecast"]["cook_id"], r["closest-forecast"]["text"]) == ("c002", "1 min off the forecast")
+    assert (r["longest-rest"]["cook_id"], r["longest-rest"]["text"]) == ("c002", "45 min")
+    assert (r["longest-cook"]["cook_id"], r["longest-cook"]["text"]) == ("c002", "6 h 40 min from roast in to pull")
+    assert r["heaviest-roast"]["earned_on"] == "2026-11-05"
+    assert r["busiest-month"]["text"] == "2 cooks in November 2026" and r["busiest-month"]["cook_id"] == "c002"
+
+
+def test_a_tie_goes_to_the_earlier_cook():
+    facts = [cook(1, "2026-10-05", weight_lb=10.0), cook(2, "2026-11-05", weight_lb=10.0)]
+    assert records(awards.evaluate(facts, TODAY))["heaviest-roast"]["cook_id"] == "c001"
+
+
+def test_the_forecast_record_needs_a_full_method_cook():
+    facts = [cook(1, "2026-10-05", error_min=0.2, full_method=False), cook(2, "2026-11-05", error_min=-5.0)]
+    r = records(awards.evaluate(facts, TODAY))["closest-forecast"]
+    assert r["cook_id"] == "c002" and r["value"] == 5.0
+    assert "closest-forecast" not in records(awards.evaluate([cook(1, error_min=0.2, full_method=False)], TODAY))
+
+
+def test_a_cook_with_no_rest_or_weight_leaves_those_records_out():
+    r = records(awards.evaluate([cook(1, rest_min=None, weight_lb=None, error_min=None)], TODAY))
+    assert set(r) == {"longest-cook", "busiest-month"}
+
+
+def test_spot_on_forecast_is_worded_without_a_zero():
+    r = records(awards.evaluate([cook(1, error_min=0.1)], TODAY))["closest-forecast"]
+    assert r["text"] == "Spot on"
+
+
+def test_records_never_use_loss_words():
+    facts = [cook(i, f"2026-{i:02d}-05", error_min=float(i)) for i in range(1, 9)]
+    text = json.dumps(awards.evaluate(facts, TODAY)["stats"]).lower()
+    for bad in ("missed", "lost", "broken", "worst", "fell behind", "fail"):
+        assert bad not in text

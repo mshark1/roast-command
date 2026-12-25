@@ -2483,6 +2483,24 @@ def test_record_page_shows_rank_trophies_and_how_a_cook_counts(browser, site):
     assert not problems, "\n".join(problems)
 
 
+def test_record_page_shows_totals_by_cut_and_month_and_personal_records(browser, site):
+    page, problems = _open(browser, site, "record.html", 1440, 900)
+    st = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))["stats"]
+    tiles = page.eval_on_selector_all("#tiles div", "els => els.map(e => [e.querySelector('dt').innerText, e.querySelector('dd').innerText])")
+    assert [v for _, v in tiles][0] == str(st["totals"]["cooks"]) and [k for k, _ in tiles] == [
+        "counted cooks", "hours from roast in to pull", "pounds roasted"]
+    assert page.locator("#byCut li").count() == len(st["by_cut"]) and page.locator("#byMonth li").count() == len(st["by_month"])
+    assert page.locator("#byMonth li b").first.inner_text() == st["by_month"][-1]["label"]      # newest month first
+    assert page.locator("#bests li").count() == len(st["records"])
+    heaviest = page.locator("#bests li", has_text="Heaviest roast")
+    assert "lb" in heaviest.inner_text() and "debrief.html?cook=" in heaviest.locator("a").get_attribute("href")
+    # nothing here reads as a loss
+    text = page.inner_text("#numSec").lower() + page.inner_text("#bestSec").lower()
+    assert not any(w in text for w in ("missed", "worst", "lost", "broken"))
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_record_page_on_a_phone_does_not_overflow(browser, site):
     page, problems = _open(browser, site, "record.html", 390, 844)
     assert page.locator(".trophy").count() > 5

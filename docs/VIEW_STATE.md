@@ -486,8 +486,16 @@ The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, 
              editions: [{label, year, earned_on, cook_id}]}],                          // every edition earned, kept
  recurring: [{id, name, group, period: {kind: "month"|"quarter"|"year", key, label}, rule_text, top,
               this_period: {level, earned, detail}, history: [{key, label, level, earned_on, cook_id}], periods_earned}],
- in_progress: [trophy, ...]}                                                       // closest to the next level, at most 3
+ in_progress: [trophy, ...],                                                       // closest to the next level, at most 3
+ stats: {totals: {cooks, hours, pounds},                                           // counted cooks only; hours = roast in to pull
+         by_cut: [{cut, name, cooks, pounds}],                                     // most cooks first
+         by_month: [{key: "YYYY-MM", label, cooks}],                               // oldest first, the latest 12 months
+         records: [{id, name, value, unit, text, earned_on, cook_id, label}]}}     // a record is left out when there is no data
 ```
+
+`stats.records` are personal bests, each with the cook that set it (the earlier cook when two tie): `heaviest-roast`,
+`closest-forecast` (a full-method cook only, like the accuracy trophies), `longest-rest`, `longest-cook` (roast in to pull) and
+`busiest-month` (`earned_on` is the first of that month). They are never a miss, a low or a broken run.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
 `completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.

@@ -67,9 +67,28 @@ function seasonCard(c) {
     `<span class="period">${state}</span><span class="rule">${esc(c.rule_text)}</span></div><span class="hist">${years}</span></div>`;
 }
 
+const num = n => Number(n).toLocaleString(undefined, { maximumFractionDigits: 1 });
+const plural = (n, one, many = one + 's') => `${num(n)} ${n === 1 ? one : many}`;
+
+// Totals, cooks by cut and by month, and personal records. Only bests: nothing here says a cook fell short.
+function renderStats(s) {
+  const st = s || { totals: { cooks: 0, hours: 0, pounds: 0 }, by_cut: [], by_month: [], records: [] };
+  const t = st.totals;
+  $('tiles').innerHTML = [[num(t.cooks), 'counted cooks'], [num(t.hours), 'hours from roast in to pull'], [num(t.pounds), 'pounds roasted']]
+    .map(([v, l]) => `<div><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join('');
+  $('byCut').innerHTML = st.by_cut.length ? st.by_cut.map(c => `<li><b>${esc(c.name)}</b><span>${plural(c.cooks, 'cook')} · ${num(c.pounds)} lb</span></li>`).join('')
+    : '<li class="empty-note">No counted cooks yet.</li>';
+  $('byMonth').innerHTML = st.by_month.length ? [...st.by_month].reverse().map(m => `<li><b>${esc(m.label)}</b><span>${plural(m.cooks, 'cook')}</span></li>`).join('')
+    : '<li class="empty-note">No counted cooks yet.</li>';
+  $('bests').innerHTML = st.records.length ? st.records.map(r => {
+    const link = r.cook_id ? ` <a href="${esc(withKey('debrief.html?cook=' + encodeURIComponent(r.cook_id)))}">${esc(r.label || 'See the cook')}</a>` : '';
+    return `<li><b>${esc(r.name)}</b><em>${esc(r.text)}${link}</em><span>${esc(r.id === 'busiest-month' ? '' : day(r.earned_on))}</span></li>`;
+  }).join('') : '<li class="empty-note">Records appear after your first counted cook.</li>';
+}
+
 export function render(a) {
   $('msg').textContent = '';
-  for (const id of ['rankSec', 'latestSec', 'progSec', 'permSec', 'recSec', 'seaSec', 'whySec']) $(id).hidden = false;
+  for (const id of ['rankSec', 'numSec', 'bestSec', 'latestSec', 'progSec', 'permSec', 'recSec', 'seaSec', 'whySec']) $(id).hidden = false;
   const r = a.rank;
   const nxt = r.next;
   const pct = nxt ? Math.min(100, Math.round(100 * (a.counted_cooks - (previous(r, a))) / Math.max(1, nxt.need - previous(r, a)))) : 100;
@@ -77,6 +96,7 @@ export function render(a) {
     `<p>${a.counted_cooks} counted cook${a.counted_cooks === 1 ? '' : 's'}. ${r.insignia.count} ${r.insignia.kind === 'bars' ? 'bar' : 'diamond'}${r.insignia.count === 1 ? '' : 's'}.</p>` +
     (nxt ? `<p>${nxt.left} more counted cook${nxt.left === 1 ? '' : 's'} to ${esc(nxt.name)}.</p><div class="meter" role="img" aria-label="${pct}% of the way to ${esc(nxt.name)}"><i style="width:${pct}%"></i></div>` : '<p>Highest rank.</p>') +
     '</div></div>' + (a.counted_cooks ? '' : '<p class="empty-note">No counted cooks yet. A cook counts when it is finished, real (not a simulation or an import), at least 30 minutes from roast in to pull, and, for chicken and pork, every meat probe read the safe temperature in the rest. See "How a cook counts" below.</p>');
+  renderStats(a.stats);
   $('latest').innerHTML = a.latest.length ? a.latest.map(e =>
     `<li><b>${esc(e.name)}</b><em>${e.levels > 1 ? 'Level ' + e.level + ' of ' + e.levels : 'Earned'}${e.period ? ' · ' + esc(e.period) : ''}</em><span>${esc(day(e.earned_on))}</span></li>`).join('')
     : '<li class="empty-note">Nothing earned yet.</li>';

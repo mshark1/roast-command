@@ -355,6 +355,80 @@ LIMITED: tuple[Limited, ...] = (
 )
 
 
+# ------------------------------------------------------------------ stats and personal records (#268)
+
+MONTHS_SHOWN = 12          # the by-month list shows this many months, the latest ones
+
+
+def _cut_name(cut: str | None) -> str:
+    c = profiles.CUTS.get(cut or "")
+    return (c.name if c else str(cut or "other")).capitalize()
+
+
+def _month_label(key: str) -> str:
+    return date(int(key[:4]), int(key[5:7]), 1).strftime("%B %Y")
+
+
+def _record(rid: str, name: str, pick: Facts, value: float, unit: str, text: str) -> dict:
+    return {"id": rid, "name": name, "value": value, "unit": unit, "text": text, "earned_on": pick["done_on"],
+            "cook_id": pick["id"], "label": pick.get("label")}
+
+
+def _best(cooks: list[Facts], key: Callable[[Facts], float | None], high: bool = True) -> tuple[Facts, float] | None:
+    """The cook with the highest (or lowest) value; the earliest one when several tie."""
+    best: tuple[Facts, float] | None = None
+    for f in cooks:
+        v = key(f)
+        if v is None:
+            continue
+        if best is None or (v > best[1] if high else v < best[1]):
+            best = (f, v)
+    return best
+
+
+def _hm(minutes: float) -> str:
+    h, m = divmod(int(round(minutes)), 60)
+    return f"{h} h {m} min" if h else f"{m} min"
+
+
+def stats(counted: list[Facts]) -> dict:
+    """Numbers behind the Record page, from counted cooks only, and personal records. A record is only ever a best:
+    nothing here is a miss, a low or a streak that ended. The forecast record needs a full-method cook, like the
+    accuracy trophies, so a cook pulled early or with the rest cut short can never hold it."""
+    by_month: dict[str, int] = {}
+    by_cut: dict[str, dict] = {}
+    for f in counted:
+        by_month[f["done_on"][:7]] = by_month.get(f["done_on"][:7], 0) + 1
+        c = by_cut.setdefault(f["cut"] or "other", {"cut": f["cut"] or "other", "name": _cut_name(f["cut"]), "cooks": 0, "pounds": 0.0})
+        c["cooks"] += 1
+        c["pounds"] += f.get("weight_lb") or 0.0
+    months = sorted(by_month)
+    out: dict[str, Any] = {
+        "totals": {"cooks": len(counted), "hours": round(sum(f.get("roast_min") or 0.0 for f in counted) / 60.0, 1),
+                   "pounds": round(sum(f.get("weight_lb") or 0.0 for f in counted), 1)},
+        "by_cut": sorted(({**c, "pounds": round(c["pounds"], 1)} for c in by_cut.values()), key=lambda c: (-c["cooks"], c["name"])),
+        "by_month": [{"key": k, "label": _month_label(k), "cooks": by_month[k]} for k in months[-MONTHS_SHOWN:]],
+        "records": [],
+    }
+    recs = out["records"]
+    if (b := _best(counted, lambda f: f.get("weight_lb"))) and b[1] > 0:
+        recs.append(_record("heaviest-roast", "Heaviest roast", b[0], b[1], "lb", f"{b[1]:g} lb"))
+    if b := _best([f for f in counted if _full(f)], lambda f: None if f["error_min"] is None else abs(f["error_min"]), high=False):
+        recs.append(_record("closest-forecast", "Closest forecast", b[0], round(b[1], 1), "min",
+                            "Spot on" if b[1] < 0.5 else f"{b[1]:.0f} min off the forecast"))
+    if b := _best(counted, lambda f: f.get("rest_min")):
+        recs.append(_record("longest-rest", "Longest rest held", b[0], round(b[1], 1), "min", _hm(b[1])))
+    if b := _best(counted, lambda f: f.get("roast_min")):
+        recs.append(_record("longest-cook", "Longest cook", b[0], round(b[1], 1), "min", _hm(b[1]) + " from roast in to pull"))
+    if months:
+        top = max(months, key=lambda k: (by_month[k], k))       # the later month wins a tie
+        first = next(f for f in counted if f["done_on"][:7] == top)
+        recs.append({"id": "busiest-month", "name": "Busiest month", "value": by_month[top], "unit": "cooks",
+                     "text": f"{by_month[top]} cook{'s' if by_month[top] != 1 else ''} in {_month_label(top)}", "earned_on": top + "-01",
+                     "cook_id": first["id"], "label": first.get("label")})
+    return out
+
+
 # ------------------------------------------------------------------ facts (reads a cook folder)
 
 _cache: dict[tuple[str, str, bool], tuple[Any, dict]] = {}
@@ -411,6 +485,7 @@ def _facts(store: CookStore, cid: str, allow_sim: bool) -> dict:
     f["start_on"] = start.date().isoformat() if start else None
     f["weight_lb"] = d["roast"].get("weight_lb")
     f["roast_min"] = _mins(start, pull)
+    f["rest_min"] = d["rest"].get("minutes")
     notes = d.get("notes") or ""
     f["notes_len"] = len(notes.strip())
     probes = temps.get("probes") or []
@@ -626,7 +701,7 @@ def evaluate(facts: list[Facts], today: date) -> dict:
                   key=lambda t: t["progress"]["need"] - t["progress"]["have"])
     return {"rules_version": RULES_VERSION, "counted_cooks": len(counted), "skipped": skipped, "rank": _rank(len(counted)),
             "latest": earned_rows[:5], "trophies": trophies, "recurring": recurring, "seasonal": seasonal,
-            "in_progress": near[:3]}
+            "in_progress": near[:3], "stats": stats(counted)}
 
 
 def awards(store: CookStore, allow_sim: bool = False, today: date | None = None) -> dict:

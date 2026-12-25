@@ -42,3 +42,16 @@ main h2 small{color:var(--ink3);font-weight:400;font-size:14px;margin-left:8px}
 .keylist{margin:8px 0 0;padding-left:20px;color:var(--ink2)}
 .keylist li{margin:3px 0}
 #key{margin-top:10px;color:var(--ink2)}
+
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:0}
+.tiles div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.tiles dt{color:var(--ink2);font-size:13px;order:2}
+.tiles dd{order:1;margin:0;font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
+.tiles div{display:flex;flex-direction:column}
+.numcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:4px 24px}
+.sub{font-size:16px;color:var(--ink2);font-weight:600;margin:18px 0 8px}
+.tally{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.tally li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 12px}
+.tally li span{color:var(--ink2);font-variant-numeric:tabular-nums;text-align:right}
+.bests li{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 9em}
+@media (max-width:560px){.latestlist li,.bests li{grid-template-columns:minmax(0,1fr)}.latestlist li>span{text-align:left}}

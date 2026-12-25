@@ -1639,5 +1639,137 @@
    "provisional": false,
    "hidden": true
   }
- ]
+ ],
+ "stats": {
+  "totals": {
+   "cooks": 13,
+   "hours": 63.2,
+   "pounds": 114.5
+  },
+  "by_cut": [
+   {
+    "cut": "prime_rib",
+    "name": "Prime rib",
+    "cooks": 10,
+    "pounds": 98.6
+   },
+   {
+    "cut": "pork_rib_roast",
+    "name": "Bone-in pork rib roast",
+    "cooks": 1,
+    "pounds": 6.5
+   },
+   {
+    "cut": "pork_loin",
+    "name": "Boneless pork loin roast",
+    "cooks": 1,
+    "pounds": 4.0
+   },
+   {
+    "cut": "chicken",
+    "name": "Whole chicken",
+    "cooks": 1,
+    "pounds": 5.5
+   }
+  ],
+  "by_month": [
+   {
+    "key": "2026-02",
+    "label": "February 2026",
+    "cooks": 1
+   },
+   {
+    "key": "2026-03",
+    "label": "March 2026",
+    "cooks": 1
+   },
+   {
+    "key": "2026-04",
+    "label": "April 2026",
+    "cooks": 1
+   },
+   {
+    "key": "2026-05",
+    "label": "May 2026",
+    "cooks": 1
+   },
+   {
+    "key": "2026-07",
+    "label": "July 2026",
+    "cooks": 1
+   },
+   {
+    "key": "2026-09",
+    "label": "September 2026",
+    "cooks": 1
+   },
+   {
+    "key": "2026-10",
+    "label": "October 2026",
+    "cooks": 2
+   },
+   {
+    "key": "2026-11",
+    "label": "November 2026",
+    "cooks": 2
+   },
+   {
+    "key": "2026-12",
+    "label": "December 2026",
+    "cooks": 3
+   }
+  ],
+  "records": [
+   {
+    "id": "heaviest-roast",
+    "name": "Heaviest roast",
+    "value": 12.0,
+    "unit": "lb",
+    "text": "12 lb",
+    "earned_on": "2026-09-05",
+    "cook_id": "20260905-0400-prime_rib-6",
+    "label": "prime rib-6"
+   },
+   {
+    "id": "closest-forecast",
+    "name": "Closest forecast",
+    "value": 0.8,
+    "unit": "min",
+    "text": "1 min off the forecast",
+    "earned_on": "2026-12-12",
+    "cook_id": "20261212-1000-prime_rib-12",
+    "label": "prime rib-12"
+   },
+   {
+    "id": "longest-rest",
+    "name": "Longest rest held",
+    "value": 40.0,
+    "unit": "min",
+    "text": "40 min",
+    "earned_on": "2026-11-26",
+    "cook_id": "20261126-1100-prime_rib-10",
+    "label": "prime rib-10"
+   },
+   {
+    "id": "longest-cook",
+    "name": "Longest cook",
+    "value": 420.0,
+    "unit": "min",
+    "text": "7 h 0 min from roast in to pull",
+    "earned_on": "2026-09-05",
+    "cook_id": "20260905-0400-prime_rib-6",
+    "label": "prime rib-6"
+   },
+   {
+    "id": "busiest-month",
+    "name": "Busiest month",
+    "value": 3,
+    "unit": "cooks",
+    "text": "3 cooks in December 2026",
+    "earned_on": "2026-12-01",
+    "cook_id": "20261205-0900-prime_rib-11",
+    "label": "prime rib-11"
+   }
+  ]
+ }
 }
