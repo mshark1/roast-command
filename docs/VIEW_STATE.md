@@ -486,6 +486,7 @@ The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, 
              editions: [{label, year, earned_on, cook_id}]}],                          // every edition earned, kept
  recurring: [{id, name, group, period: {kind: "month"|"quarter"|"year", key, label}, rule_text, top,
               this_period: {level, earned, detail}, history: [{key, label, level, earned_on, cook_id}], periods_earned}],
+ themes: [{id, name, unlocked, rank_id, rank_name, need, left, how}],   // looks the Record unlocks (Mission Ops at Roast Officer)
  in_progress: [trophy, ...],                                                       // closest to the next level, at most 3
  stats: {totals: {cooks, hours, pounds},                                           // counted cooks only; hours = roast in to pull
          by_cut: [{cut, name, cooks, pounds}],                                     // most cooks first
@@ -501,6 +502,12 @@ The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, 
 `stats.streak` counts weeks in a row (Monday to Sunday) with at least one counted cook. One missing week in each calendar quarter is
 forgiven by itself: it does not break the run and does not count as a week. `best` is the longest run (kept); `current` is the run
 that is still going (its last week is this week or the one before), else 0, and the page then shows only the best with no warning.
+
+`themes` lists the looks a rank unlocks (#258). Night, Day and High contrast are never in it: readability is not a reward. A look changes the
+palette only; every text pair passes 4.5:1 (`tests/test_tokens.py`), and alarm words, shapes and sounds are the same in every look. It is unlocked
+when `counted_cooks` reaches the rank's `need`, so it stays unlocked. Settings lists every look, shows a locked one with `how` and how many are
+left, and cannot pick it. The browser only keeps which look is chosen (`rc-theme`: auto, night, day, contrast or mission). A saved look that
+the server says is locked is put back to Match this device when Settings opens.
 
 `GET /api/awards?reveal=hidden` returns the name, rule and progress of hidden trophies that are not earned yet (`veiled` is false, `hidden` stays
 true). Anything else for `reveal` is ignored. The Record page asks for it only when the Settings option "Reveal hidden trophies"

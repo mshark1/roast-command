@@ -47,6 +47,10 @@ PORK_MIN_REST_MIN = 3.0    # the USDA rest for pork
 HOLIDAY_DAY_STARTS = 3     # hour: a dinner done before it counts as the day before for a holiday
 BEST_AFTER = 5             # a personal best needs this many earlier scored cooks to beat
 
+# Looks the Record unlocks (#258): (theme id as in tokens.json, name, rank that unlocks it). Night, Day and High contrast are
+# never here: readability is not a reward. A look changes the palette only, and once a rank is reached it stays reached.
+THEME_UNLOCKS = (("mission", "Mission Ops", "roast-officer"),)
+
 # (id, name, cooks needed, kind of mark, how many marks). Bars for the first four, diamonds for the last three.
 RANKS = (
     ("cadet", "Cadet", 0, "bars", 1),
@@ -727,6 +731,17 @@ def _period_label(period: str, key: str) -> str:
     return key.replace("-Q", " quarter ") if period == "quarter" else key
 
 
+def _themes(n: int) -> list[dict]:
+    need = {r[0]: (r[1], r[2]) for r in RANKS}
+    out = []
+    for tid, name, rank_id in THEME_UNLOCKS:
+        rank_name, cooks = need[rank_id]
+        out.append({"id": tid, "name": name, "unlocked": n >= cooks, "rank_id": rank_id, "rank_name": rank_name, "need": cooks,
+                    "left": max(0, cooks - n),
+                    "how": f"Reach the rank of {rank_name}: {cooks} counted cooks."})
+    return out
+
+
 def evaluate(facts: list[Facts], today: date, reveal: bool = False) -> dict:
     counted = sorted((f for f in facts if f["counted"]), key=lambda f: (f["done"], f["id"]))
     by_id = {f["id"]: f for f in counted}
@@ -812,7 +827,7 @@ def evaluate(facts: list[Facts], today: date, reveal: bool = False) -> dict:
                   key=lambda t: t["progress"]["need"] - t["progress"]["have"])
     return {"rules_version": RULES_VERSION, "counted_cooks": len(counted), "skipped": skipped, "rank": _rank(len(counted)),
             "latest": earned_rows[:5], "trophies": trophies, "recurring": recurring, "seasonal": seasonal,
-            "in_progress": near[:3], "stats": stats(counted, today)}
+            "in_progress": near[:3], "stats": stats(counted, today), "themes": _themes(len(counted))}
 
 
 def awards(store: CookStore, allow_sim: bool = False, today: date | None = None, reveal: bool = False) -> dict:

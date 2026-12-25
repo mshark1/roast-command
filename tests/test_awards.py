@@ -739,3 +739,34 @@ def test_the_awards_endpoint_reveals_only_when_asked(tmp_path):
     assert plain["operation-whole-hog"]["name"] == "Hidden trophy" and shown["operation-whole-hog"]["name"] == "Operation Whole Hog"
     assert c.get("/api/awards?reveal=yes").json()["trophies"][0]["id"] and \
         {t["id"]: t for t in c.get("/api/awards?reveal=yes").json()["trophies"]}["operation-whole-hog"]["veiled"]
+
+
+# ------------------------------------------------------------------ looks the Record unlocks (#258)
+
+def themes(res: dict) -> dict:
+    return {t["id"]: t for t in res["themes"]}
+
+
+def test_mission_ops_unlocks_at_roast_officer_and_stays_unlocked():
+    need = next(r[2] for r in awards.RANKS if r[0] == "roast-officer")
+    below = awards.evaluate([cook(i, f"2026-01-{i:02d}") for i in range(1, need)], TODAY)
+    t = themes(below)["mission"]
+    assert not t["unlocked"] and t["left"] == 1 and t["rank_name"] == "Roast Officer" and "Roast Officer" in t["how"]
+    at = awards.evaluate([cook(i, f"2026-01-{i:02d}") for i in range(1, need + 1)], TODAY)
+    assert themes(at)["mission"]["unlocked"] and themes(at)["mission"]["left"] == 0
+    more = awards.evaluate([cook(i, f"2026-02-{i:02d}") for i in range(1, need + 6)], TODAY)    # a later rank keeps it open
+    assert themes(more)["mission"]["unlocked"]
+
+
+def test_cooks_that_do_not_count_do_not_unlock_a_look():
+    facts = [cook(i, f"2026-01-{i:02d}", counted=False, why_not="x") for i in range(1, 30)]
+    assert not themes(awards.evaluate(facts, TODAY))["mission"]["unlocked"]
+
+
+def test_the_core_looks_are_never_locked_and_every_unlock_names_a_real_look_and_rank():
+    import json
+    from pathlib import Path
+    tokens = json.loads((Path(__file__).resolve().parents[1] / "web" / "tokens" / "tokens.json").read_text(encoding="utf-8"))["themes"]
+    ids = {r[0] for r in awards.RANKS}
+    for tid, _name, rank in awards.THEME_UNLOCKS:
+        assert tid in tokens and tid not in ("night", "day", "contrast") and rank in ids

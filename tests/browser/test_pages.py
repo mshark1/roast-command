@@ -3095,7 +3095,7 @@ CONTRAST_CASES = {
 }
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 @pytest.mark.parametrize("page_name", sorted(CONTRAST_CASES))
 def test_alarm_and_status_text_is_readable_in_every_theme(browser, site, page_name, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
@@ -3465,7 +3465,7 @@ def test_settings_page_has_the_same_choices_as_the_dialog_and_they_share_one_sav
     assert sections[:3] == ["look", "comfort", "sound"] and "sound set" in sections
     for label in ("Match this device", "Night", "Day", "High contrast"):
         assert page.locator(f"input[aria-label='{label}']").count() == 1
-    assert page.locator(".set-sw-one").count() == 5   # a sample for Night and Day under Match this device, then each theme
+    assert page.locator(".set-sw-one").count() == 6   # a sample for Night and Day under Match this device, then each theme, Mission Ops included
     page.locator("input[aria-label='High contrast']").check()
     page.locator("input[aria-label='Reduce motion']").check()
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
@@ -3529,7 +3529,7 @@ def test_the_dialog_links_to_the_settings_page(browser, site):
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 @pytest.mark.parametrize("w,h", [(1280, 900), (390, 844)])
 def test_settings_page_text_and_theme_samples_are_readable_and_fit(browser, site, theme, w, h):
     ctx = browser.new_context(viewport={"width": w, "height": h})
@@ -3634,3 +3634,52 @@ def test_the_record_page_names_hidden_trophies_only_after_reveal_is_on(browser, 
     assert "Operation Whole Hog" in text and "50 lb" in text and "hidden" in text.lower()
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def _unlock_mission(page, unlocked: bool):
+    """Answer the page's awards request with Mission Ops unlocked (or not), as a server with more counted cooks would."""
+    def answer(route):
+        fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
+        for t in fx["themes"]:
+            t["unlocked"] = unlocked
+        route.fulfill(json=fx)
+    page.route("**/fixtures/awards.json", answer)
+
+
+def test_a_locked_look_is_listed_with_how_to_earn_it_and_cannot_be_picked(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))["themes"][0]
+    radio = page.get_by_label("Mission Ops", exact=True)
+    assert radio.is_disabled() and not radio.is_checked()
+    text = page.inner_text("main")
+    assert "Locked." in text and fx["rank_name"] in text and f"{fx['left']} to go" in text
+    # Night, Day and High contrast are never locked
+    assert all(page.get_by_label(n, exact=True).is_enabled() for n in ("Night", "Day", "High contrast"))
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_an_unlocked_look_can_be_picked_and_is_kept(browser, site):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    _unlock_mission(page, True)
+    page.goto(f"{site}/settings.html?fixture=1")
+    radio = page.get_by_label("Mission Ops", exact=True)
+    page.wait_for_function("!document.querySelector('input[aria-label=\"Mission Ops\"]').disabled")
+    assert "Unlocked." in page.inner_text("main")
+    radio.check()
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "mission"
+    assert page.evaluate("localStorage.getItem('rc-theme')") == "mission"
+    page.goto(f"{site}/index.html?fixture=1")                        # the choice is applied before the next page paints
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "mission"
+    ctx.close()
+
+
+def test_a_look_that_is_locked_here_is_not_used_here(browser, site):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    ctx.add_init_script("localStorage.setItem('rc-theme', 'mission')")
+    page = ctx.new_page()
+    page.goto(f"{site}/settings.html?fixture=1")                      # the fixture has Mission Ops locked
+    page.wait_for_function("document.documentElement.getAttribute('data-theme') !== 'mission'")
+    assert page.evaluate("localStorage.getItem('rc-theme')") == "auto"
+    ctx.close()

@@ -67,3 +67,4 @@ header.top .tbtn,header.top .cog,header.top .snd{flex-shrink:0}
 .set-ask[hidden]{display:none}
 .set-ask p{margin:0 0 8px;font-size:14px}
 .set-ask .set-ctl{gap:10px;flex-wrap:wrap}
+.set-how{display:block;color:var(--ink3)}

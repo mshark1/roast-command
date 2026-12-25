@@ -42,7 +42,8 @@ The Settings page (`settings.html`) shows a sample of each theme's colors. A sam
 theme can be shown inside a page that is in another theme. A new theme gets its sample from the same generator.
 
 Night, Day and High contrast are never locked. A theme changes colors only: alarm and warning words, shapes and
-meanings are the same in every theme (see #258 for the unlockable themes). Text size is left to the browser zoom,
+meanings are the same in every theme. Mission Ops (cyan on blue-black) is the first unlockable theme (#258): the Record unlocks it
+at the rank of Roast Officer, once reached it stays, and Settings shows it locked, with how to earn it, until then. Text size is left to the browser zoom,
 because the dashboard is laid out to fit the screen.
 
 A color is never the only signal: alarm states keep their words and icons in both themes.
@@ -78,7 +79,9 @@ sits on it. It keeps its own names, because the look is its own. For a designer 
 ## Adding a theme
 
 Add a block under `themes` in `tokens.json` that overrides semantic tokens only, then run the build. The contrast test
-runs on it with no change, because it reads the theme names from the file. Unlockable themes are proposed in #258.
+runs on it with no change, because it reads the theme names from the file. To make it unlockable, add it to `UNLOCKABLE` in
+`js/theme.js` and to `THEME_UNLOCKS` in `roastcmd/awards.py`, and to the allowed looks in `js/theme-boot.js`. A theme that is not in
+`THEME_UNLOCKS` is not offered.
 
 ## Not covered yet
 
