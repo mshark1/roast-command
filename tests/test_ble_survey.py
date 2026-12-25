@@ -11,6 +11,7 @@ from roastcmd import ble_survey as bs
 
 FFF0 = "1086fff0-3343-4817-8bb2-b32206336ce8"
 FFF1, FFF2 = "1086fff1-3343-4817-8bb2-b32206336ce8", "1086fff2-3343-4817-8bb2-b32206336ce8"
+FFF3 = "1086fff3-3343-4817-8bb2-b32206336ce8"
 UPDATE, UPDATE_CHAR = "0000fe59-0000-1000-8000-00805f9b34fb", "8ec90003-f315-4f60-9fb8-838830daea50"
 ADDR = "AA:BB:CC:DD:EE:FF"
 
@@ -25,9 +26,16 @@ class FakeClient:
     """Stands in for bleak.BleakClient. `log` records what the program did, in order."""
     log: list = []
     frames: list = []
+    refuse: set = set()      # characteristic UUIDs that refuse notifications
+    drop_after_frames = False   # the link drops once the frames were sent
+    fail_on_exit: Exception | None = None   # the link fails while closing
+    extra_notify = False     # one more characteristic that notifies
 
-    def __init__(self, dev, timeout=None):
+    def __init__(self, dev, timeout=None, disconnected_callback=None):
         self.services = services()
+        self.on_drop = disconnected_callback
+        if FakeClient.extra_notify:
+            self.services[1].characteristics.append(NS(uuid=FFF3, properties=["read", "notify"]))
 
     async def __aenter__(self):
         FakeClient.log.append("connect")
@@ -35,11 +43,19 @@ class FakeClient:
 
     async def __aexit__(self, *a):
         FakeClient.log.append("disconnect")
+        if FakeClient.fail_on_exit:
+            raise FakeClient.fail_on_exit
 
     async def start_notify(self, c, cb):
         FakeClient.log.append(("subscribe", c.uuid))
+        if c.uuid in FakeClient.refuse:
+            raise OSError(f"refused {ADDR}")
+        if c.uuid != FFF2 and FakeClient.extra_notify:
+            return
         for data in FakeClient.frames:
             cb(c, bytearray(data))
+        if FakeClient.drop_after_frames and self.on_drop:
+            self.on_drop(self)
 
     async def write_gatt_char(self, c, data, response=True):
         FakeClient.log.append(("write", c.uuid, bytes(data)))
@@ -71,6 +87,7 @@ class FakeScanner:
 @pytest.fixture
 def fake():
     FakeClient.log, FakeClient.frames = [], [bytes.fromhex("300f5d0f00020702070196020400")]
+    FakeClient.refuse, FakeClient.drop_after_frames, FakeClient.fail_on_exit, FakeClient.extra_notify = set(), False, None, False
     return NS(BleakScanner=FakeScanner, BleakClient=FakeClient)
 
 
@@ -242,3 +259,51 @@ def test_a_name_the_console_cannot_show_is_replaced_not_a_crash():
     bs.say_safely("Kitchen \u2603 probe", buf)
     buf.flush()
     assert buf.buffer.getvalue().decode("cp1252").strip() == "Kitchen ? probe"
+
+
+# ------------------------------------------------------------------ review of #267 by the maintainer: keep the log
+
+def test_a_characteristic_that_refuses_notifications_is_skipped_and_the_others_are_heard(fake):
+    FakeClient.extra_notify, FakeClient.refuse = True, {FFF3}
+    said = []
+    recs = asyncio.run(bs.watch("TP930", 0, bs.Labels(), bleak=fake, say=said.append))
+    assert [r["hex"] for r in recs if r["kind"] == "notify"] == ["300f5d0f00020702070196020400"]
+    assert any("skipped" in x and FFF3 in x and "OSError" in x for x in said)
+
+
+def test_the_log_is_saved_when_the_link_fails_while_closing(fake, monkeypatch, tmp_path, capsys):
+    FakeClient.fail_on_exit = OSError(f"could not close {ADDR}")
+    monkeypatch.setattr(bs, "_bleak", lambda: fake)
+    out = tmp_path / "w.jsonl"
+    assert bs.main(["watch", "TP930", "--seconds", "0.05", "--out", str(out)]) == 1
+    saved = [json.loads(line) for line in out.read_text().splitlines()]
+    assert [r["hex"] for r in saved if r["kind"] == "notify"] == ["300f5d0f00020702070196020400"]
+    cap = capsys.readouterr()
+    assert "OSError" in cap.err and "saved" in cap.err and ADDR not in cap.err + cap.out + out.read_text()
+
+
+def test_the_log_is_saved_when_every_subscription_is_refused(fake, monkeypatch, tmp_path):
+    FakeClient.refuse = {FFF2}
+    monkeypatch.setattr(bs, "_bleak", lambda: fake)
+    out = tmp_path / "w.jsonl"
+    assert bs.main(["watch", "TP930", "--seconds", "0.05", "--out", str(out)]) == 1   # nothing heard
+    assert out.exists() and out.read_text() == ""
+
+
+def test_a_dropped_link_is_logged_with_its_time_and_ends_the_wait(fake):
+    FakeClient.drop_after_frames = True
+    said = []
+
+    async def go():
+        return await asyncio.wait_for(bs.watch("TP930", 60, bs.Labels(), bleak=fake, say=said.append), 5)   # not the full 60 s
+    recs = asyncio.run(go())
+    (drop,) = [r for r in recs if r["kind"] == "disconnect"]
+    assert drop["t"] >= 0 and drop["device"].startswith("dev-") and any("disconnected after" in x for x in said)
+
+
+def test_a_disconnect_record_does_not_break_the_summary_or_the_count(fake, monkeypatch, tmp_path, capsys):
+    FakeClient.drop_after_frames = True
+    monkeypatch.setattr(bs, "_bleak", lambda: fake)
+    assert bs.main(["watch", "TP930", "--seconds", "30", "--out", str(tmp_path / "w.jsonl")]) == 0
+    out = capsys.readouterr().out
+    assert "1 notification(s)" in out and "1 notifications" in out

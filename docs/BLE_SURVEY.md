@@ -33,6 +33,10 @@ notifications on in the device, so it is not strictly nothing.) It skips the fir
 subscribes to it. Some thermometers send
 nothing until they get a handshake. The tool then says so, and exits 1.
 
+If a characteristic refuses notifications, the tool skips it and says so. If the link drops, a `disconnect` record with
+the time (seconds since connecting) goes in the log, and the listening ends there. If the connection fails, or fails
+while closing, what was heard so far is still saved to `--out`, and the exit code is 1.
+
 ## Handshake (writes once)
 
 A write is a command to the device, so the tool only does it when you name both the characteristic and the bytes:
