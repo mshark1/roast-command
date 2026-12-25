@@ -8,7 +8,18 @@ const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38 };
 const METHOD = { bone: 'bone_in', pull: 'pull_temp_f', cold: 'cold_start', oven: 'low_oven_f', rest: 'rest_min', uncovered: 'rest_uncovered', searF: 'sear_oven_f', pre: 'sear_preheat_min', sear: 'sear_min', buffer: 'buffer_min', conv: 'convection' };
 const SIZE = ['weight', 'length', 'girth'], typed = new Set();   // typed: measurements the cook has entered
 const NUM = ['weight', 'length', 'girth', 'start', 'oven', 'rest', 'searF', 'pre', 'sear', 'buffer'];
-NUM.forEach(k => { $(k).value = st[k] ?? ''; $(k).addEventListener('input', () => { const v = parseFloat($(k).value); if (!isNaN(v)) { st[k] = v; typed.add(k); changed(); } }); });
+NUM.forEach(k => { $(k).value = st[k] ?? ''; if (k !== 'weight') $(k).addEventListener('input', () => { const v = parseFloat($(k).value); if (!isNaN(v)) { st[k] = v; typed.add(k); changed(); } }); });
+// Weight is pounds plus ounces: 4 lb 12 oz, or 76 oz with the pounds left empty. The rest of the app gets pounds.
+function readWeight() {
+  const lb = parseFloat($('weight').value) || 0, oz = parseFloat($('weightOz').value) || 0, total = lb + oz / 16;
+  if (total > 0) { st.weight = oz ? Math.round(total * 100) / 100 : total; typed.add('weight'); changed(); }
+  $('weightHint').textContent = oz ? `${st.weight} lb in all` : 'Or in ounces only: leave lb empty';
+}
+$('weight').addEventListener('input', readWeight);
+$('weightOz').addEventListener('input', () => {
+  if (!typed.has('weight')) $('weight').value = '';   // the pounds shown are still the example's: don't add ounces to them
+  readWeight();
+});
 $('dinner').addEventListener('input', changed);
 // button groups: the element id is also the st key
 const press = id => $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', parseFloat(b.dataset.v) === st[id]));

@@ -1832,6 +1832,42 @@ def test_setup_checks_the_girth_against_weight_and_length(browser, site, profile
     page.close()
 
 
+@pytest.mark.parametrize("lb,oz,total", [
+    ("4", "12", "4.75"),     # pounds and ounces
+    ("", "76", "4.75"),      # a scale that only shows ounces
+    ("9", "5", "9.31"),      # rounded to 0.01 lb
+    ("4.8", "", "4.8"),      # pounds alone, as before
+])
+def test_setup_takes_the_weight_in_pounds_and_ounces(browser, live_one_oven, lb, oz, total):
+    """The planner is asked about, and the drawing shows, the weight of both boxes together, in pounds."""
+    base = live_one_oven[0]
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#profile:not([disabled])")
+    with page.expect_request(lambda r: "/api/plan_preview" in r.url and f"weight_lb={total}&" in r.url):
+        page.fill("#weight", lb)
+        page.fill("#weightOz", oz)
+    assert f"{total} lb" in page.locator("#pic").text_content()
+    assert (f"{total} lb in all" in page.inner_text("#weightHint")) == bool(oz)
+    page.close()
+
+
+def test_setup_ounces_are_not_added_to_the_example_weight(browser, site):
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    assert page.input_value("#weight") == "9.6"
+    page.fill("#weightOz", "76")          # the 9.6 lb is the cut's example, not the cook's
+    assert page.input_value("#weight") == ""
+    assert page.inner_text("#weightHint") == "4.75 lb in all"
+    page.select_option("#profile", "pork-loin")          # another cut keeps the typed weight
+    assert (page.input_value("#weight"), page.input_value("#weightOz")) == ("", "76")
+    page.fill("#weight", "2")
+    page.fill("#weightOz", "8")           # typed pounds stay
+    assert page.input_value("#weight") == "2"
+    assert page.inner_text("#weightHint") == "2.5 lb in all"
+    assert not problems, problems
+    page.close()
+
+
 def test_setup_girth_warning_waits_for_the_girth(browser, site):
     """Typing only the weight leaves the example girth in the box: no warning yet (#145 review)."""
     page, problems = _open(browser, site, "setup.html", 1280, 900)
