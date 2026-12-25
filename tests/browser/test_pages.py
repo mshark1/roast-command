@@ -1569,6 +1569,18 @@ def test_setup_plans_without_a_buffer_unless_one_is_set(browser, site):   # #243
     assert not problems, problems
 
 
+def test_setup_says_what_a_buffer_of_0_means_on_a_phone(browser, site):   # #243
+    page, problems = _open(browser, site, "setup.html", 390, 844)
+    page.click("details summary")
+    hint = page.locator("label:has(#buffer) .hint")
+    assert "0 means aim for dinner on time" in hint.inner_text()
+    box = hint.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    page.close()
+    assert not problems, problems
+
+
 def _dashboard_after_start(browser, site, state, flag):
     """The dashboard as the setup page opens it, with the flag the setup page leaves for the started cook."""
     page = browser.new_page(viewport={"width": 1512, "height": 860}, timezone_id="America/Los_Angeles")
