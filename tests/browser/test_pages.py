@@ -2489,6 +2489,7 @@ def test_record_page_shows_totals_by_cut_and_month_and_personal_records(browser,
     tiles = page.eval_on_selector_all("#tiles div", "els => els.map(e => [e.querySelector('dt').innerText, e.querySelector('dd').innerText])")
     assert [v for _, v in tiles][0] == str(st["totals"]["cooks"]) and [k for k, _ in tiles] == [
         "counted cooks", "hours from roast in to pull", "pounds roasted"]
+    assert "on average" in page.locator("#byCut li").first.inner_text()       # the forecast's average miss for the cut (#66)
     assert page.locator("#byCut li").count() == len(st["by_cut"]) and page.locator("#byMonth li").count() == len(st["by_month"])
     assert page.locator("#byMonth li b").first.inner_text() == st["by_month"][-1]["label"]      # newest month first
     assert page.locator("#bests li").count() == len(st["records"])

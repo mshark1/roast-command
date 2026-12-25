@@ -770,3 +770,12 @@ def test_the_core_looks_are_never_locked_and_every_unlock_names_a_real_look_and_
     ids = {r[0] for r in awards.RANKS}
     for tid, _name, rank in awards.THEME_UNLOCKS:
         assert tid in tokens and tid not in ("night", "day", "contrast") and rank in ids
+
+
+def test_by_cut_has_the_average_forecast_error_of_full_method_cooks_only():
+    facts = [cook(1, "2026-10-05", error_min=-6.0), cook(2, "2026-11-05", error_min=2.0),
+             cook(3, "2026-11-20", error_min=0.1, full_method=False),            # pulled early or rest cut short: not a forecast result
+             cook(4, "2026-12-01", cut="chicken", error_min=None)]
+    cuts = {c["cut"]: c for c in awards.evaluate(facts, TODAY)["stats"]["by_cut"]}
+    assert (cuts["prime_rib"]["avg_error_min"], cuts["prime_rib"]["forecast_cooks"], cuts["prime_rib"]["cooks"]) == (4.0, 2, 3)
+    assert (cuts["chicken"]["avg_error_min"], cuts["chicken"]["forecast_cooks"]) == (None, 0)

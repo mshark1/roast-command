@@ -489,7 +489,7 @@ The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, 
  themes: [{id, name, unlocked, rank_id, rank_name, need, left, how}],   // looks the Record unlocks (Mission Ops at Roast Officer)
  in_progress: [trophy, ...],                                                       // closest to the next level, at most 3
  stats: {totals: {cooks, hours, pounds},                                           // counted cooks only; hours = roast in to pull
-         by_cut: [{cut, name, cooks, pounds}],                                     // most cooks first
+         by_cut: [{cut, name, cooks, pounds, avg_error_min, forecast_cooks}],      // most cooks first; the average miss is full-method cooks only, null with none
          by_month: [{key: "YYYY-MM", label, cooks}],                               // oldest first, the latest 12 months
          records: [{id, name, value, unit, text, earned_on, cook_id, label}],
          streak: {best, current}}}                                                 // weeks in a row; current is 0 when none is going     // a record is left out when there is no data
