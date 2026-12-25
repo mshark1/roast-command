@@ -77,6 +77,8 @@ CASES = [
     ("debrief.html", 1440, 900),
     ("debrief.html", 390, 844),
     ("sounds.html", 1280, 900),
+    ("settings.html", 1280, 900),
+    ("settings.html", 390, 844),
 ]
 
 
@@ -3182,6 +3184,100 @@ def test_the_countdown_fits_inside_its_card_at_common_screen_sizes(browser, site
     assert box[2] <= box[3] + 1, f"the countdown sticks out of its card at {w}x{h}: {box}"
     page.close()
     assert not problems, "\n".join(problems)
+
+
+# ---------------------------------------------------------------- the Settings page (#264)
+DAY_PAGE = "b6c0a1"   # color.sage.300 in tokens.json, the Day page color
+
+
+def test_settings_page_has_the_same_choices_as_the_dialog_and_they_share_one_saved_state(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    assert page.text_content("h1") == "Settings" and page.locator("main").count() == 1
+    sections = [t.lower() for t in page.locator(".setpage h2").all_inner_texts()]
+    assert sections[:3] == ["look", "comfort", "sound"] and "sound set" in sections
+    for label in ("Match this device", "Night", "Day", "High contrast"):
+        assert page.locator(f"input[aria-label='{label}']").count() == 1
+    assert page.locator(".set-sw-one").count() == 5   # a sample for Night and Day under Match this device, then each theme
+    page.locator("input[aria-label='High contrast']").check()
+    page.locator("input[aria-label='Reduce motion']").check()
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
+    page.click("nav.rail .cog")   # on the page itself the cog does not open the dialog
+    assert page.is_hidden(".set-wrap")
+    page.goto(f"{site}/cooks.html?fixture=1")   # another page, same browser: the dialog shows what the page saved
+    page.wait_for_timeout(1500)
+    page.click(".cog")
+    assert page.locator("input[aria-label='High contrast']").is_checked() and page.locator("input[aria-label='Reduce motion']").is_checked()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_cog_on_the_settings_page_scrolls_to_the_top_and_is_marked_as_the_current_page(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 420)
+    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+    assert page.evaluate("scrollY") > 0                                    # there is somewhere to scroll from
+    cog = page.locator("nav.rail .cog")
+    assert cog.get_attribute("aria-current") == "page" and cog.get_attribute("aria-haspopup") is None
+    assert page.evaluate("getComputedStyle(document.querySelector('nav.rail .cog')).boxShadow") != "none"   # a visible marker, not only for a screen reader
+    cog.click()                                                            # on the page itself the cog does not open the dialog
+    page.wait_for_function("scrollY === 0", timeout=3000)
+    assert page.is_hidden(".set-wrap")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_settings_page_only_promises_that_look_and_comfort_leave_alarms_alone(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    lede = page.inner_text(".lede")
+    assert "Look and Comfort never change alarm words, shapes or sounds." in lede
+    assert "do not change with any of these" not in lede      # Sound off, on the same page, does silence alarms
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_full_screen_button_on_the_settings_page_leaves_full_screen_when_it_is_on(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    page.evaluate("""() => {
+        window.__fs = null; window.__calls = [];
+        Object.defineProperty(document, 'fullscreenElement', { get: () => window.__fs, configurable: true });
+        document.documentElement.requestFullscreen = () => { __calls.push('enter'); __fs = document.documentElement; document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+        document.exitFullscreen = () => { __calls.push('exit'); __fs = null; document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+    }""")
+    page.locator("#settings button:text-is('Full screen')").click()
+    assert page.evaluate("__calls") == ["enter"]
+    page.locator("#settings button:text-is('Leave full screen')").click()   # the button on the page is the same one: it must now leave
+    assert page.evaluate("__calls") == ["enter", "exit"]
+    assert page.locator("#settings button:text-is('Full screen')").count() == 1
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_dialog_links_to_the_settings_page(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 1280, 800)
+    page.click(".cog")
+    page.get_by_role("link", name="Settings page").click()
+    page.wait_for_url("**/settings.html*")
+    assert page.text_content("h1") == "Settings" and "fixture=1" in page.url   # the link keeps fixture and key like the menu does
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("w,h", [(1280, 900), (390, 844)])
+def test_settings_page_text_and_theme_samples_are_readable_and_fit(browser, site, theme, w, h):
+    ctx = browser.new_context(viewport={"width": w, "height": h})
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.goto(f"{site}/settings.html?fixture=1")
+    page.wait_for_timeout(1200)
+    found = page.evaluate(CONTRAST_JS, "main")
+    found += page.evaluate(CONTRAST_JS, ".set-sw-one")   # the samples show other themes' colors, each against its own page color
+    assert len(found) >= 10, found
+    bad = [f"{t} '{x}' {r}:1" for t, x, r in found if r < 4.5]
+    assert not bad, f"settings in {theme} at {w}: " + "; ".join(bad)
+    assert page.evaluate("document.documentElement.scrollWidth") <= w
+    # the sample really is that theme's: Day's page color in the Day sample while the page itself is in another theme
+    bg = page.evaluate("getComputedStyle(document.querySelector('.set-sw-one[data-preview=day]')).backgroundColor")
+    assert bg == "rgb(%s)" % ", ".join(str(int(v, 16)) for v in (DAY_PAGE[0:2], DAY_PAGE[2:4], DAY_PAGE[4:6])), bg
 
 
 # Every element that animates on the dashboard, by the selector and markup that make it appear: they blink, spin, scroll or pulse

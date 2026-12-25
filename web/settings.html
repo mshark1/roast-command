@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e12">
+<title>Roast Command settings</title>
+<script src="js/theme-boot.js"></script>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/look.css">
+<link rel="stylesheet" href="css/cooks.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/nav.css">
+<script src="js/rail-boot.js"></script>
+</head>
+<body>
+<header>
+  <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" class="lg-ring" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" class="lg-flame"/><circle cx="12" cy="12" r="2" class="lg-core"/></svg>Roast Command</div>
+  <span class="hdr">Settings</span>
+</header>
+<main>
+  <h1 class="pageh">Settings</h1>
+  <p class="lede">Saved in this browser only, so each screen (the TV, a phone, a laptop) keeps its own. Look and Comfort never change alarm words, shapes or sounds.</p>
+  <div class="setpage" id="settings"></div>
+</main>
+<script type="module" src="js/settingspage.js"></script>
+<script type="module">import { mountNav } from "./js/nav.js"; mountNav("settings");</script>
+</body>
+</html>
