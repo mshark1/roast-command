@@ -1142,8 +1142,9 @@ class Rtl433Source:
                 return
             # it ended by itself, soon, without a word: it could not use the receiver (a quiet run that ran for a while is not)
             if not printed and not watch.fired and time.monotonic() - began < FAILED_START_S:
-                self.failed_starts += 1
+                # the error first, then the count: the radio's watch thread reads the count and then the error
                 self.error_kind, self.last_error = receiver_error_of(stderr_tail, proc.returncode)
+                self.failed_starts += 1
             if watch.fired:
                 self.watchdog_restarts += 1
                 log.warning("rtl_433 printed nothing for %.0f s after its last line; killed it to restart; last stderr: %s",

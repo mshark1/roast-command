@@ -202,8 +202,8 @@ class _RawByDay:
 # Less than a probe's own 3 min stale limit (engine.STALE_AFTER), so this notice comes before the per-probe ones.
 SILENT_AFTER_S = 150.0
 RECEIVER_WORDS = {   # kind -> (the notice, the hint on a transmitter nothing was heard from)
-    "busy": ("The USB receiver could not be opened. Another program may be using it, for example an rtl_433 left running from an earlier start.",
-             "The USB receiver could not be opened, so nothing can be heard. Another program may be using it."),
+    "busy": ("The USB receiver could not be opened. Another program may be using it (for example an rtl_433 left running from an earlier start), or its driver or permissions are wrong.",
+             "The USB receiver could not be opened, so nothing can be heard. Another program may be using it, or its driver or permissions are wrong."),
     "missing": ("No USB receiver was found. Is it plugged in?", "No USB receiver was found, so nothing can be heard. Is it plugged in?"),
     "other": ("rtl_433 keeps stopping right after it starts.", "rtl_433 keeps stopping right after it starts, so nothing can be heard."),
 }
