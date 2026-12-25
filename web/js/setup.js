@@ -1,6 +1,7 @@
 // Setup page: new-cook form, live plan preview (GET /api/plan_preview), start / resume.
 import { store, KEY, FIXTURE, getOverview } from './state.js';
 import { startCook, resumeCook, planPreview, getProfiles } from './commands.js';
+import { mountPractice } from './practice.js';
 import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
 
 // Example measurements, replaced by the chosen cut's until the cook enters their own. The method fields (METHOD) are filled in from the chosen cook profile.
@@ -129,17 +130,24 @@ function localPreview(din) {
 
 let timer = 0, seq = 0;
 function changed() {
+  practice.reset();
   clearTimeout(timer);
   if (pullOk()) timer = setTimeout(fetchPreview, 350); else { seq++; lastPreview = null; }   // drop a preview on its way too
   waitForCheck();
   render(lastPreview, true); gate();
 }
 let lastPreview = null, offline = false;
+// same fields as Start cook, so the estimate is for the cook you'd get
+function previewParams() {
+  const b = body(), din = dinnerMs();
+  return { ...b.roast, ...b.plan, dinner_time: din != null ? isoLocal(din) : '' };
+}
+// practice cooks run on the server, so not from fixtures; null = the form is not ready for them
+const practice = mountPractice($('practice'), { off: FIXTURE, params: () => (prof && pullOk() ? previewParams() : null) });
 async function fetchPreview() {
   if (!prof || !pullOk()) return;
   const my = ++seq, din = dinnerMs(), key = pullKey();
-  const b = body();  // same fields as Start cook, so the estimate is for the cook you'd get
-  const params = { ...b.roast, ...b.plan, dinner_time: din != null ? isoLocal(din) : '' };
+  const params = previewParams();
   let pv;
   try { if (FIXTURE) throw new Error('fixture'); pv = await planPreview(params); offline = false; }
   catch (e) { pv = localPreview(din); offline = true; }

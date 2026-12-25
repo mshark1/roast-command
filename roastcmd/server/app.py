@@ -14,14 +14,14 @@ from datetime import datetime, timedelta
 from enum import Enum
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import notices as notices_mod
-from .. import planner, profiles
+from .. import planner, presim, profiles
 from ..alerts import STEP_PHASES, Kitchen, active_alarm
 from ..archive import own_cooks
 from ..cli import PHASE_CMDS, parse_clock
@@ -995,8 +995,8 @@ def _flag(v: str) -> bool:
     return v.strip().lower() in ("1", "true", "yes", "y", "on")
 
 
-def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
-    """Setup-page numbers. Takes any Roast / CookPlan field, with the same defaults as POST /api/cook."""
+def _preview_inputs(q: dict[str, str], now: datetime) -> tuple[Roast, CookPlan]:
+    """The cook a setup page describes: any Roast / CookPlan field, with the same defaults as POST /api/cook."""
     q = {k: v for k, v in q.items() if v != ""}
 
     def num(k, default=None):
@@ -1018,6 +1018,27 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
                            for f in fields(CookPlan) if f.name in q}, now)
     if plan.serve_temp_f is not None:
         check_serve_temp(roast.cut, plan.serve_temp_f)
+    return roast, plan
+
+
+def practice_cooks(q: dict[str, str], now: datetime) -> tuple[dict[str, Any], Iterator[dict]]:
+    """(the plan the practice cooks share, the cooks as they finish) for the setup page. See roastcmd/presim.py."""
+    n = int(q.get("n") or 30)
+    if not 1 <= n <= presim.MAX_COOKS:
+        raise ValueError(f"n must be 1 to {presim.MAX_COOKS}")
+    roast, plan = _preview_inputs(q, now)
+    if plan.serve_temp_f is not None:
+        raise ValueError("practice cooks need a pull temperature, not a serving temperature")
+    put = planner.put_in_time(roast, plan)
+    t_in = max(now, put["put_in_at"]) if put else now
+    head = {"n": n, "t_in": t_in, "starts_now": bool(put and put["put_in_at"] < now), "dinner": plan.dinner_time,
+            "post_pull_min": planner.post_pull_minutes(plan), "pull_temp_f": plan.pull_temp_f}
+    return head, presim.run(roast, plan, t_in, n)
+
+
+def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
+    """Setup-page numbers for `_preview_inputs`."""
+    roast, plan = _preview_inputs(q, now)
     rk = tuple(sorted(asdict(roast).items()))
     pk = tuple(sorted((k, v) for k, v in asdict(plan).items() if k != "dinner_time"))
     tgt = planner.target_pull_time(plan)
@@ -1206,6 +1227,28 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
         except (ValueError, TypeError) as e:
             return j({"ok": False, "message": str(e)}, 400)
         return j(out)
+
+    practice_slots = threading.BoundedSemaphore(2)   # each run keeps several processor cores busy for seconds
+
+    @app.get("/api/practice_cooks")
+    async def get_practice_cooks(request: Request):
+        try:
+            head, cooks = await asyncio.to_thread(practice_cooks, dict(request.query_params), hub.now())
+        except (ValueError, TypeError) as e:
+            return j({"ok": False, "message": str(e)}, 400)
+        if not practice_slots.acquire(blocking=False):
+            return j({"ok": False, "message": "practice cooks are already running, try again in a moment"}, 429)
+
+        async def lines():
+            try:
+                yield json.dumps(jsonable(head)) + "\n"
+                while (cook := await asyncio.to_thread(next, cooks, None)) is not None:
+                    yield json.dumps(cook) + "\n"
+            except Exception as e:      # the status line has gone out already, so the page is told in the stream
+                yield json.dumps({"error": str(e) or type(e).__name__}) + "\n"
+            finally:
+                practice_slots.release()
+        return StreamingResponse(lines(), media_type="application/x-ndjson")
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket):

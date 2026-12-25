@@ -1,0 +1,26 @@
+/* Practice cooks on the setup page (js/practice.js) */
+#practice figure{margin:20px 0 0}
+#practice figcaption{color:var(--ink2);font-size:15px;font-weight:600;margin-bottom:4px}
+#practice figcaption span,#practice .hint{color:var(--ink3);font-weight:400}
+#practice svg{display:block;width:100%;height:auto}
+#practice .stats b{font-size:20px}
+#practice .g{stroke:var(--grid);stroke-width:1}
+#practice .t{fill:var(--ink3);font-size:12px}
+#practice .n{fill:var(--ink2);font-size:13px}
+#practice .din{stroke:var(--warn);stroke-width:2}
+#practice .pull{stroke:var(--meat);stroke-width:1.5;stroke-dasharray:5 4}
+#practice circle,#practice polyline{cursor:pointer}
+#practice .d.steered{fill:var(--p1)}
+#practice .d.fixed{fill:var(--ink3)}
+#practice .d.late{fill:var(--warn)}
+#practice .d.on{stroke:var(--ink);stroke-width:3}
+#practice polyline{fill:none;stroke-width:1.5;opacity:.35;stroke-linejoin:round}
+#practice .m{stroke:var(--p1)}
+#practice .o{stroke:var(--oven)}
+#practice polyline:hover{opacity:.8}
+#practice polyline.on{opacity:1;stroke-width:3.5}
+.pcpick{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:12px;align-items:center;margin-top:16px;padding:10px;background:var(--panel2);border:1px solid var(--line);border-radius:5px}
+.pcpick p{margin:0;min-height:6em;color:var(--ink);font-size:15px}
+.pcpick button{min-height:44px;font:600 22px var(--font);color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:5px;cursor:pointer}
+.pcscroll{overflow-x:auto}
+#practice .hint{margin:14px 0 0}

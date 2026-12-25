@@ -273,3 +273,14 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
   rest may still be rising (`CookEngine.rest_rising`: up to `rest_min` + 45 min after the pull). Pages keep
   the safe temperature next to the peak while a "NOT SAFE" note is out (`notYetSafe` in `web/js/util.js`).
 * Example of real demo output mid-cook: `docs/examples/state_demo.json`.
+
+## Practice cooks (proof of concept)
+
+`GET /api/practice_cooks?n=30&...` (proof of concept) takes the plan and runs `n` (1 to 60) simulated cooks
+of that plan (`roastcmd/presim.py`). It streams one JSON object a line: first `{n, t_in, starts_now, dinner,
+post_pull_min, pull_temp_f}`, then each cook as it finishes: `{seed, oven_off_f, door_min, fixed, steered}`. `fixed`
+is the oven left alone and `steered` follows the app's oven advice (null without a dinner time). Both are
+`{pull_min, early_min, sets: [[min, set point]], curve: [[min, temp]]}`, with minutes from the roast going in;
+`early_min` is how long before dinner it is ready, negative = late. A failure mid-stream is a last line `{error}`.
+
+The fields are those of `GET /api/plan_preview`. Two runs at once at most; a third gets a 429.

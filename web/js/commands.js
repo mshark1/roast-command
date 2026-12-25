@@ -88,6 +88,26 @@ export async function planPreview(params) {
   return r.json();
 }
 
+// Practice cooks (GET /api/practice_cooks): calls onLine for the shared plan, then for each cook as it finishes.
+export async function practiceCooks(params, onLine, signal) {
+  const u = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v != null && v !== '') u.set(k, v);
+  const r = await fetch('/api/practice_cooks?' + u, { signal, headers: KEY ? { 'X-Roast-Key': KEY } : {} });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || 'HTTP ' + r.status);
+  const rd = r.body.pipeThrough(new TextDecoderStream()).getReader();
+  for (let buf = ''; ;) {
+    const { done, value } = await rd.read();
+    if (done) return;
+    const parts = (buf + value).split('\n');
+    buf = parts.pop();
+    for (const p of parts) {
+      const x = JSON.parse(p);
+      if (x.error) throw new Error(x.error);
+      onLine(x);
+    }
+  }
+}
+
 // Show/enable elements marked [data-control] only when the server grants control.
 export function bindControlVisibility(root = document) {
   const apply = v => {
