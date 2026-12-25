@@ -2962,6 +2962,32 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.close()
 
 
+@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+def test_roast_figures_are_readable_over_the_2d_and_the_3d_view(browser, site, theme):
+    """#285: the 3D view is black in every theme, while the 2D roast has the card's color behind it."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 720})
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.route("**/roast3d/roast3d.js", lambda route: route.abort())
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("#roastSvg text", state="visible")
+    page.wait_for_function("/1 IN/.test(document.querySelector('#figs').textContent)")
+    # the panel behind the figures does not cover the probe labels of the 2D roast (their capitals start near y = 16)
+    assert page.evaluate("""() => { const m = document.querySelector('#roastSvg text').getScreenCTM();
+      return document.querySelector('#figs').getBoundingClientRect().bottom <= m.f + m.d * 16; }""")
+    assert page.evaluate("getComputedStyle(document.querySelector('#figs')).textShadow") == "none"   # it blurred dark text
+    found = {}
+    for view, ground in (("2D", ""), ("3D", "#000")):   # black stands in for the 3D view, which needs WebGL
+        page.evaluate("c => { document.querySelector('.stage').style.background = c; }", ground)
+        found[view] = page.evaluate(CONTRAST_JS, "#figs")
+    page.evaluate("() => { document.querySelector('#figs').innerHTML = '<span>NO TEMPERATURE PROFILE YET</span>'; }")
+    found["no profile"] = page.evaluate(CONTRAST_JS, "#figs")
+    ctx.close()
+    assert len(found["2D"]) >= 6 and len(found["3D"]) >= 6 and len(found["no profile"]) == 1, found   # labels and values
+    bad = [f"{view}: {t} '{x}' {r}:1" for view, rows in found.items() for t, x, r in rows if r < 4.5]
+    assert not bad, f"{theme}: " + "; ".join(bad)
+
+
 def test_probes_page_says_each_transmitters_health_in_words_and_keeps_neighbors_apart(browser, site):
     fx = json.loads((ROOT / "web" / "fixtures" / "heard.json").read_text(encoding="utf-8"))
     page, problems = _open(browser, site, "probes.html", 1280, 900)
