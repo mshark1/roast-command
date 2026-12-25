@@ -46,6 +46,14 @@ probe (unchanged); the server says which cook holds each probe:
   With another cook running it must name them (`[]` for none).
 * A probe another running cook holds is refused (409) unless the request says `"move": [id]`, or,
   for an oven air probe in an oven both cooks share, `"share": [id]`. A meat probe is in one cook only.
+* `GET /api/radio/heard` lists the devices the radio has heard since the server started that send a temperature (#114). With the control
+  key it lists ours and the neighbors'; without it only ours, and `others` counts the rest (their ids are the
+  neighbors', as in the raw log export): `{radio, running, full, others, devices: [{transport, model, device_id, band, ours, first_heard, last_heard, seconds_since,
+  packets, packets_per_min, rssi_db, rssi_weakest_db, snr_db, signal_scale, battery_pct}]}`, ours first, then the
+  most recently heard. `packets_per_min` is over the last 5 minutes and `rssi_weakest_db` over the last 10. Signal is
+  rtl_433's own scale (`dbfs`), so compare devices, not units from another receiver. `battery_pct` is null for a
+  device that does not report one (the ThermoPro radio probes do not). Without a radio: `{radio: false, ...,
+  devices: []}`. Only devices the decoders in the rtl_433 command can decode, and that send a temperature, are heard at all.
 * `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`
   changes one during a cook. Readings already logged stay with the cook that had the probe then: they
   stay in its fit and chart, but from the move on its pull no longer waits for that probe, and it gives
@@ -148,6 +156,24 @@ roast's oven the whole time, so it does not show the loin's own sear.
 
 `--loop` starts both cooks over 10 minutes after the last item. `--seed` picks the rib roast; the
 loin uses `seed + 500`.
+
+### Simulated radio
+
+`python -m roastcmd.server --radio-sim SCENARIO [--sim-speed N]` runs the live server on a made-up radio: no dongle, no
+`rtl_433`. A small stand-in (`roastcmd/server/sim_rtl433.py`) prints the JSON lines `rtl_433` would for a TP-08S (id 56)
+and a TP-07S (id 3508), at their real intervals, with signal strength, and the server reads them as it reads the real
+thing, so `GET /api/radio/heard`, the probe map, relinks and the silence checks all run. It writes its own probe map
+(`tp08s-1`, `tp08s-2`, `tp07s-1`) unless `--probes` names one. Scenarios: `basic`, `neighbors` (a neighbor's TP-08S and
+TP-07S too), `fading` (our TP-08S gets weak, loses packets, comes back), `dropout` (our TP-07S silent for 5 minutes) and
+`battery-change` (our TP-08S stops and a new id appears). `--sim-speed 10` makes packets come ten times as often, but the app's own time limits stay in real time: at speed 10 the
+`dropout` silence lasts about 30 seconds, which is too short for a probe to go stale, and `battery-change` still takes 10
+real minutes to ask its question. Use speed 1 for those two. The server keeps the simulated cooks and radio log in a new
+temp folder (it prints where), never in `data/`, unless you give `--data`. `--sim-speed` and `--radio-args` are refused
+when they would do nothing. The
+temperatures mean nothing, and the timing and signal are not a model of a real transmitter: it is for trying the
+screens and the radio code. Start a cook with those probes as in step 1 above to see readings reach it.
+
+`--exe PROGRAM --radio-args "ARGS"` runs any other stand-in program in place of `rtl_433`, with exactly those arguments.
 
 ### Replay check
 

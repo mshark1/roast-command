@@ -3163,6 +3163,15 @@ def test_the_cog_on_the_settings_page_scrolls_to_the_top_and_is_marked_as_the_cu
     assert not problems, "\n".join(problems)
 
 
+def test_the_settings_page_only_promises_that_look_and_comfort_leave_alarms_alone(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    lede = page.inner_text(".lede")
+    assert "Look and Comfort never change alarm words, shapes or sounds." in lede
+    assert "do not change with any of these" not in lede      # Sound off, on the same page, does silence alarms
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_the_full_screen_button_on_the_settings_page_leaves_full_screen_when_it_is_on(browser, site):
     page, problems = _open(browser, site, "settings.html", 1280, 900)
     page.evaluate("""() => {
@@ -3207,4 +3216,52 @@ def test_settings_page_text_and_theme_samples_are_readable_and_fit(browser, site
     # the sample really is that theme's: Day's page color in the Day sample while the page itself is in another theme
     bg = page.evaluate("getComputedStyle(document.querySelector('.set-sw-one[data-preview=day]')).backgroundColor")
     assert bg == "rgb(%s)" % ", ".join(str(int(v, 16)) for v in (DAY_PAGE[0:2], DAY_PAGE[2:4], DAY_PAGE[4:6])), bg
+
+
+# Every element that animates on the dashboard, by the selector and markup that make it appear: they blink, spin, scroll or pulse
+ANIMATED = {
+    "alarm card": ("alarmcard", '<div class="alarmcard" id="mo1">alarm</div>'),
+    "connection bar": ("lost", '<div class="lost" id="mo2">lost</div>'),
+    "alarm word": ("ann", '<div class="ann" id="mo3"><span class="a">ALARM</span></div>'),
+    "3D loading ring": ("load3d", '<div class="load3d" id="mo4"><i></i></div>'),
+    "log ticker": ("log", '<div class="log" id="mo5"><span class="run">ticker</span></div>'),
+}
+
+
+def _animating(page):
+    """Every element on the page that has an animation or a non-zero transition right now."""
+    return page.evaluate("""() => [...document.querySelectorAll('*')].filter(e => {
+        const c = getComputedStyle(e);
+        return c.animationName !== 'none' || c.transitionDuration.split(',').some(t => parseFloat(t) > 0);
+    }).map(e => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && e.className.baseVal === undefined ? '.' + String(e.className).trim().split(' ').join('.') : ''))""")
+
+
+def test_the_device_reduced_motion_setting_stops_every_animation_with_the_setting_off(browser, site):
+    """Settings says Reduce motion 'Off follows your device setting', so a device set to less motion must stop the alarm card,
+    the connection bar and everything else, as the checkbox does (#263)."""
+    markup = "".join(m for _, m in ANIMATED.values())
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
+    page = ctx.new_page()
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(2000)
+    assert page.evaluate("document.documentElement.getAttribute('data-motion')") is None     # the setting is Off: only the device asks
+    page.evaluate("m => document.body.insertAdjacentHTML('beforeend', m)", markup)
+    assert _animating(page) == [], "still moving with the device set to reduced motion"
+    ctx.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_same_elements_do_animate_when_the_device_has_no_preference(browser, site):
+    """The check above means something only if these elements do move otherwise."""
+    markup = "".join(m for _, m in ANIMATED.values())
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="no-preference")
+    page = ctx.new_page()
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(2000)
+    page.evaluate("m => document.body.insertAdjacentHTML('beforeend', m)", markup)
+    moving = _animating(page)
+    missing = [what for what, (cls, _) in ANIMATED.items() if not any(cls in m for m in moving)]
+    assert not missing, f"{missing} should animate by default; moving: {moving}"
     ctx.close()

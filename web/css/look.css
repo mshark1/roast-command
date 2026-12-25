@@ -53,8 +53,10 @@ h1.brand{font-size:inherit;font-weight:inherit}
 :root[data-theme="contrast"]{color-scheme:dark}
 :root[data-theme="contrast"] :where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline-width:3px}
 
-/* Reduce motion (Settings > Comfort): the same as the device setting, chosen here. No animation, no transitions. */
+/* Reduce motion (Settings > Comfort): no animation, no transitions. The checkbox and the device setting (Off follows it)
+   are the same rule, so the alarm card, the connection bar and everything else stop either way. */
 html[data-motion="reduce"] *,html[data-motion="reduce"] *::before,html[data-motion="reduce"] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+@media (prefers-reduced-motion:reduce){html *,html *::before,html *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 /* The big countdown is the one figure set in the narrower mono: B612 Mono is 0.65em wide per digit and cannot be large
    and fit its card; Share Tech Mono is 0.54em. Every other figure keeps B612 Mono. */
