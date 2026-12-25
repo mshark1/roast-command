@@ -37,6 +37,10 @@ and High contrast when it asks for more contrast. The choices are saved in this 
 `rc-motion`). `js/theme-boot.js` applies them before the page paints, so there is no flash. The 3D roast keeps its own
 colors in every theme and follows Reduce motion.
 
+The Settings page (`settings.html`) shows a sample of each theme's colors. A sample is any element with
+`data-preview="night|day|contrast"`: `css/tokens.css` defines every semantic token again under that attribute, so a
+theme can be shown inside a page that is in another theme. A new theme gets its sample from the same generator.
+
 Night, Day and High contrast are never locked. A theme changes colors only: alarm and warning words, shapes and
 meanings are the same in every theme (see #258 for the unlockable themes). Text size is left to the browser zoom,
 because the dashboard is laid out to fit the screen.
