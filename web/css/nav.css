@@ -10,7 +10,7 @@ html.has-rail.rail-icons{--rail-w:60px}
 html.has-rail body{padding-left:var(--rail-w)}
 html.rail-anim body{transition:padding-left .18s ease}
 /* the menu's column is painted from the first frame, before nav.js fills it in */
-html.has-rail::before{content:"";position:fixed;left:0;top:0;bottom:0;width:var(--rail-w);background:var(--panel,#10151b);border-right:1px solid var(--line,#222b36);z-index:19}
+html.has-rail::before{content:"";position:fixed;left:0;top:0;bottom:0;width:var(--rail-w);background:var(--panel);border-right:1px solid var(--line);z-index:19}
 nav.rail{position:fixed;left:0;top:0;bottom:0;width:var(--rail-w);z-index:20;background:var(--panel);border-right:1px solid var(--line);
   display:flex;flex-direction:column;gap:2px;padding:8px 6px;overflow:hidden auto}
 html.rail-anim nav.rail{transition:width .18s ease}
@@ -29,15 +29,18 @@ nav.rail .tools .cog{flex:none;width:var(--row);padding:0;justify-content:center
 html.rail-icons nav.rail .tools{flex-direction:column;align-items:stretch;padding-left:0}
 nav.rail hr{flex:none;height:0;border:0;border-top:1px solid var(--line);margin:6px 8px;width:calc(100% - 16px)}   /* folded or not: left alone, a flex child shrinks to a dot */
 html:not(.rail-icons) nav.rail a[data-section^="cook:"]{padding-right:32px}   /* a long cook name ends before its status dot */
+nav.rail .item.off{cursor:default}
+nav.rail .item.off .t,nav.rail .item.off .soon{color:var(--rc-text-muted)}   /* a coming-soon entry still has to be readable */
+nav.rail .soon{margin-left:auto;font-size:11px;letter-spacing:.06em}
 nav.rail .grp{font-size:11px;letter-spacing:.08em;color:var(--ink3);padding:10px 14px 2px;height:26px;white-space:nowrap;overflow:hidden}
 nav.rail .grp.end{height:6px;padding:0}
 html.rail-icons nav.rail .grp{height:1px;padding:0;margin:8px 10px;background:var(--line);font-size:0}
-nav.rail .badge{position:absolute;left:30px;top:5px;min-width:17px;height:17px;border-radius:9px;background:var(--p1);color:#fff;font-size:11px;display:grid;place-items:center;padding:0 4px;font-weight:700}
+nav.rail .badge{position:absolute;left:30px;top:5px;min-width:17px;height:17px;border-radius:9px;background:var(--rc-accent-solid);color:var(--rc-text-on-accent);font-size:11px;display:grid;place-items:center;padding:0 4px;font-weight:700}
 html:not(.rail-icons) nav.rail .badge{left:auto;right:12px;top:13px}
 nav.rail .dot{position:absolute;left:30px;bottom:7px;width:9px;height:9px;border-radius:50%;border:2px solid var(--panel);background:var(--ink3)}
 html:not(.rail-icons) nav.rail .dot{left:auto;right:14px;bottom:auto;top:17px}
-nav.rail .dot.ok{background:var(--good,#35d07f)}
-nav.rail .dot.late{background:var(--warn,#ffb020)}
+nav.rail .dot.ok{background:var(--good)}
+nav.rail .dot.late{background:var(--warn)}
 @media (max-width:600px){
   html.has-rail,html.has-rail.rail-icons{--rail-w:0px}
   html.has-rail body{padding-bottom:68px}
@@ -62,9 +65,9 @@ html:fullscreen nav.rail{display:none}
 
 /* A cook with an unseen alarm or warning: a "!" in a ring, so it is not told by color alone */
 nav.rail .attn{position:absolute;right:11px;top:11px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font:800 13px/1 var(--font);
-  color:#10151b;background:var(--warn);box-shadow:0 0 0 2px var(--panel)}
-nav.rail .attn.alarm{background:var(--crit,#ff4d4d);color:#fff}
-nav.rail .badge.alert{background:var(--warn);color:#10151b}
+  color:var(--rc-text-on-warn);background:var(--warn);box-shadow:0 0 0 2px var(--panel)}
+nav.rail .attn.alarm{background:var(--rc-status-crit-solid);color:var(--rc-text-on-crit)}
+nav.rail .badge.alert{background:var(--warn);color:var(--rc-text-on-warn)}
 nav.rail .dot:has(~ .attn){display:none}
 html.rail-icons nav.rail .attn{right:3px;top:3px;width:16px;height:16px;font-size:11px}
 @media (prefers-reduced-motion:no-preference){nav.rail .attn.alarm{animation:rc-pulse 1.4s ease-in-out infinite}}

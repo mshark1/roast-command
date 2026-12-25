@@ -230,6 +230,25 @@ def _why_hidden(page, selector: str) -> str:
     })""", selector))
 
 
+@pytest.mark.parametrize("buffer,said", [(20, "20 min ahead of the latest pull"), (0, "the latest pull for dinner on time")])
+def test_debrief_planned_pull_with_and_without_a_buffer(browser, site, buffer, said):   # #243
+    page, problems = _open(browser, site, "debrief.html", 1440, 900)
+
+    def planned(fixture):
+        for d in fixture["debriefs"].values():
+            d["plan"]["buffer_min"] = buffer
+            d["pull"].update(t=d["start"], target=d["start"], why=None)
+        return fixture
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=planned(r.fetch().json())))
+    page.reload()
+    page.locator("#list a").first.click()
+    page.wait_for_selector("#debrief:not([hidden])")
+    text = page.inner_text("#times")
+    assert "Planned for" in text and said in text and "0 min ahead" not in text.replace("20 min ahead", "")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_debrief_says_why_a_moved_probe_does_not_count(browser, site):
     page, problems = _open(browser, site, "debrief.html", 1440, 900)
     page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=_moved_probe(r.fetch().json())))
@@ -1018,7 +1037,7 @@ def test_overview_in_fixture_mode(browser, site, w, h):
     dialogs = _no_dialogs(page)
     cards = page.locator("article.card")
     assert cards.count() == 2
-    assert [cards.nth(i).locator("h3").inner_text() for i in range(2)] == ["Prime rib, medium-rare", "Top loin, low and slow"]
+    assert [cards.nth(i).locator("h3").text_content() for i in range(2)] == ["Prime rib, medium-rare", "Top loin, low and slow"]
     first = cards.nth(0).inner_text()
     assert "85.7°F" in first and "245°F" in first and "On track" in first and "pull at 118°F" in first
     assert cards.nth(0).locator("a", has_text="Dashboard").get_attribute("href") == "/?cook=2026-12-24_1340_xmas&fixture=1"
@@ -1148,8 +1167,8 @@ def test_two_live_cooks_each_page_shows_its_own(browser, live):
     # the overview, with control
     page.goto(f"{base}/cooks.html?key={LIVE_KEY}")
     page.wait_for_function("document.querySelectorAll('article.card').length === 2")
-    assert page.locator("article.card h3").all_inner_texts() == ["Prime rib, medium-rare", "Top loin, low and slow"]
-    assert page.inner_text("#ctlChip") == "Control"
+    assert page.locator("article.card h3").all_text_contents() == ["Prime rib, medium-rare", "Top loin, low and slow"]
+    assert page.text_content("#ctlChip") == "Control"
     assert "?key=" not in page.url    # the key moved to sessionStorage
     # each dashboard follows its own cook
     for cid, mine, other in ((a, "Prime rib, medium-rare", "Top loin"), (b, "Top loin, low and slow", "Prime rib")):
@@ -1547,7 +1566,7 @@ def test_a_page_without_a_cook_id_moves_to_the_overview_when_a_second_cook_start
     post("/api/cook", {**LOIN, "probes": ["loin-1", "air-b"]})
     page.wait_for_url("**/cooks.html", timeout=10000)
     page.wait_for_function("document.querySelectorAll('article.card').length === 2")
-    assert page.inner_text("#ctlChip") == "Control"    # the key came along
+    assert page.text_content("#ctlChip") == "Control"    # the key came along
     assert not problems, problems
     page.close()
 
@@ -1657,6 +1676,36 @@ def test_setup_dinner_time_starts_blank(browser, site):
     page, problems = _open(browser, site, "setup.html", 1280, 900)
     assert page.input_value("#dinner") == ""
     assert "Set a dinner time" in page.inner_text("#sched")
+    page.close()
+    assert not problems, problems
+
+
+def test_setup_plans_without_a_buffer_unless_one_is_set(browser, site):   # #243
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    assert page.input_value("#buffer") == "0"
+    page.fill("#dinner", "18:00")                      # rest 30, sear 10: the latest pull is 5:20
+    page.wait_for_function("document.querySelector('#ansP').textContent.includes('the pull lands by')")
+    assert "the pull lands by 5:20 PM, the latest pull for dinner on time." in page.inner_text("#ansP")
+    page.locator("#buffer").evaluate("e => { e.value = 15; e.dispatchEvent(new Event('input')); }")   # under Advanced
+    page.wait_for_function("document.querySelector('#ansP').textContent.includes('5:05 PM, 15 min ahead of the latest pull.')")
+    page.locator("#buffer").evaluate("e => { e.value = 0; e.dispatchEvent(new Event('input')); }")
+    page.wait_for_function("document.querySelector('#ansP').textContent.includes('5:20 PM, the latest pull')")
+    page.select_option("#profile", "tri-tip")
+    assert page.input_value("#buffer") == "10"
+    page.select_option("#profile", "pork-loin")
+    assert page.input_value("#buffer") == "0"
+    page.close()
+    assert not problems, problems
+
+
+def test_setup_says_what_a_buffer_of_0_means_on_a_phone(browser, site):   # #243
+    page, problems = _open(browser, site, "setup.html", 390, 844)
+    page.click("details summary")
+    hint = page.locator("label:has(#buffer) .hint")
+    assert "0 means aim for dinner on time" in hint.inner_text()
+    box = hint.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
     page.close()
     assert not problems, problems
 
@@ -2419,11 +2468,11 @@ def test_the_menu_width_is_on_the_page_before_scripts_run(browser, site):
 def test_record_page_shows_rank_trophies_and_how_a_cook_counts(browser, site):
     page, problems = _open(browser, site, "record.html", 1440, 900)
     fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
-    assert fx["rank"]["name"] in page.inner_text("main")
+    assert fx["rank"]["name"] in page.text_content("main")
     assert page.locator(".trophy").count() == len(fx["trophies"]) + len(fx["recurring"]) + len(fx["seasonal"])
     assert page.locator(".trophy.locked").count() >= sum(1 for t in fx["trophies"] if not t["earned"])
-    assert "How a cook counts" in page.inner_text("main")
-    assert "Seasons and limited editions" in page.inner_text("main") and "limited edition" in page.inner_text("main").lower()
+    assert "How a cook counts" in page.text_content("main")
+    assert "Seasons and limited editions" in page.text_content("main") and "limited edition" in page.inner_text("main").lower()
     assert page.locator(".hiddenone").count() == sum(1 for t in fx["trophies"] if t["hidden"] and not t["earned"])
     assert page.evaluate("document.documentElement.scrollWidth") <= 1440 + 1
     # meaning is never by color alone: every locked trophy says so in words
@@ -2977,6 +3026,61 @@ def test_the_probe_pages_say_the_radio_is_silent_instead_of_calling_everything_l
     page.close()
     assert not problems, "\n".join(problems)
 
+# ---------------------------------------------------------------- readable text in both themes (#259)
+# axe and the token test cannot see states that are not on screen (an alarm, a battery-change question, a tooltip), so
+# these put the real markup for each into the page and measure the text against what is actually behind it.
+
+CONTRAST_JS = """(css) => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
+  const rgba = c => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const over = (top, under) => { const a = top[3] + under[3] * (1 - top[3]); return a ? [0, 1, 2].map(i => (top[i] * top[3] + under[i] * under[3] * (1 - top[3])) / a).concat(a) : [0, 0, 0, 0]; };
+  const lum = c => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
+  const behind = el => { let c = [0, 0, 0, 0]; for (let e = el; e; e = e.parentElement) { c = over(c, rgba(getComputedStyle(e).backgroundColor)); if (c[3] >= .999) return c; } return over(c, rgba(getComputedStyle(document.documentElement).backgroundColor || '#fff')); };
+  const out = [];
+  for (const el of document.querySelectorAll(css + ', ' + css + ' *')) {
+    if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+    const s = getComputedStyle(el); if (s.visibility === 'hidden' || s.display === 'none') continue;
+    const fg = over(rgba(el instanceof SVGElement ? s.fill : s.color), behind(el)), bg = behind(el), a = lum(fg), b = lum(bg), r = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    out.push([el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''), el.textContent.trim().slice(0, 24), Math.round(r * 100) / 100]);
+  }
+  return out;
+}"""
+
+ALARM_BTNS = '<button class="relink-btn" data-ok="1">Yes</button><button class="relink-btn" data-ok="0">No</button>'
+CONTRAST_CASES = {
+    "index.html": '<div class="alarmcard"><b>PULL NOW</b><span>Take it out</span>' + ALARM_BTNS + '</div>'
+                  '<div class="notes"><div class="note alarm"><span>Alarm note</span></div><div class="note warn"><span>Warn note</span></div></div>'
+                  '<button class="danger">Close cook</button><div class="rec info"><span class="k">Info</span><span class="g">text</span></div>'
+                  '<div class="ann"><span class="a">ALARM</span><span class="w">WARN</span><span class="ok">OK</span></div><div class="tip">tip text</div>'
+                  '<div class="lost">CONNECTION LOST</div>'
+                  '<div class="banners"><div class="banner banner-alarm"><span class="banner-tag">ALARM</span> message <button>Silence</button></div>'
+                  '<div class="banner banner-info"><span class="banner-tag">INFO</span> message</div><div class="banner banner-warn"><span class="banner-tag">WARN</span> message</div></div>',
+    "cooks.html": '<div class="ask">Is this your new probe? ' + ALARM_BTNS + '</div><button class="danger">Undo</button><div class="lost">LOST</div>',
+    "phone.html": '<div class="alarm">Pull now ' + ALARM_BTNS + '</div><div class="lost">LOST</div><button class="rec">x</button>',
+    "debrief.html": '<div class="tip">tooltip text</div>',
+}
+
+
+@pytest.mark.parametrize("theme", ["night", "day"])
+@pytest.mark.parametrize("page_name", sorted(CONTRAST_CASES))
+def test_alarm_and_status_text_is_readable_in_both_themes(browser, site, page_name, theme):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.goto(f"{site}/{page_name}?fixture=1")
+    page.wait_for_timeout(1500)
+    page.evaluate("html => { const d = document.createElement('div'); d.id = 'rc-probe'; d.innerHTML = html; document.body.append(d); }", CONTRAST_CASES[page_name])
+    found = page.evaluate(CONTRAST_JS, "#rc-probe")
+    if page_name in ("index.html", "phone.html"):   # the status chip the page draws itself, Behind / On track / Ahead / Learning
+        found += page.evaluate(CONTRAST_JS, "#status" if page_name == "index.html" else "#st")
+    if page_name != "debrief.html":   # the drawings' own labels (chart axes, the setup diagram, the roast), measured as drawn
+        found += page.evaluate(CONTRAST_JS, "svg:not(.bi)")
+    ctx.close()
+    assert len(found) >= (1 if page_name == "debrief.html" else 3), found
+    bad = [f"{t} '{x}' {r}:1" for t, x, r in found if r < 4.5]
+    assert not bad, f"{page_name} in {theme}: " + "; ".join(bad)
+
+
 # --- short windows (#245) ---
 LONG_PULL_NOW = "PULL NOW: coolest meat probe reads 118 F (target 118 F)."   # the engine's wording: two lines in the card
 
@@ -3047,7 +3151,7 @@ def test_every_button_in_the_main_card_can_be_reached_in_a_short_window(browser,
         _check_short_window(page, w, h)
         if state in fits:   # no scrollbar, and the countdown keeps its size
             assert page.evaluate(_SCROLLS_JS) <= 0, f"{w}x{h}"
-            assert page.evaluate("parseFloat(getComputedStyle(document.querySelector('#count')).fontSize)") > 110
+            assert page.evaluate("parseFloat(getComputedStyle(document.querySelector('#count')).fontSize)") > 80
     page.close()
 
 
@@ -3249,5 +3353,18 @@ def test_a_probe_without_its_own_timestamp_takes_the_age_of_its_transmitter(brow
 def test_the_models_table_region_has_a_short_name(browser, site):
     page, problems = _open(browser, site, "probes.html", 1280, 900)
     assert page.get_attribute(".tablewrap", "aria-label") == "Supported models"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+
+@pytest.mark.parametrize("w,h", [(1100, 700), (1280, 720), (1280, 800), (1366, 768), (1512, 860), (1920, 1080), (390, 844)])
+def test_the_countdown_fits_inside_its_card_at_common_screen_sizes(browser, site, w, h):
+    """The figures are in a monospace font, which is wider than the old one: the countdown must not run out of its card."""
+    page, problems = _open(browser, site, "index.html" if w > 600 else "phone.html", w, h)
+    sel = ".count"
+    box = page.evaluate("s => { const e = document.querySelector(s); return [e.scrollWidth, e.clientWidth, e.getBoundingClientRect().right, e.closest('.p, .hero, .ph, body').getBoundingClientRect().right]; }", sel)
+    assert box[0] <= box[1] + 1, f"the countdown is {box[0]}px wide in a {box[1]}px box at {w}x{h}"
+    assert box[2] <= box[3] + 1, f"the countdown sticks out of its card at {w}x{h}: {box}"
     page.close()
     assert not problems, "\n".join(problems)

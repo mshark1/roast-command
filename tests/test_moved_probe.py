@@ -125,7 +125,7 @@ def test_not_safe_until_checked(tmp_path):
     # the same after a resume
     assert safety(CookSession(store, cid, store.load_engine(cid)), 94).startswith("NOT SAFE YET: tp08s-1 jumped")
     s.add_reading("m", 128, T0 + timedelta(minutes=95))
-    assert "peak so far 128 F" in safety(s, 96)
+    assert "your hand check read 128 F" in safety(s, 96)
     s.add_reading("m", 146, T0 + timedelta(minutes=110))
     assert safety(s, 111) == "Reached 145 F at the probe."
 
@@ -173,14 +173,14 @@ def test_a_probe_out_of_place_never_makes_it_safe(tmp_path, fell):
 def test_a_check_before_the_pull_still_counts_after_it(tmp_path):
     second = [rd(m, 142, "tp08s-2") for m in (91, 91.8)] + [rd(94, 144, "tp08s-2"), rd(97, 146, "tp08s-2")]
     note, reached, _ = outcome(tmp_path, [typed(91.5, 128), *second], 92)
-    assert "peak so far 128 F" in note and reached is False
+    assert "your hand check read 128 F" in note and reached is False
     note, reached, _ = outcome(tmp_path / "b", [typed(91.5, 128), *second, typed(110, 146), rd(110.2, 146, "tp08s-2")], 92)
     assert note.startswith("Reached 145 F") and reached is True
 
 
 def test_a_check_under_the_safe_temperature_does_not_clear_a_probe_over_it(tmp_path):
     note, reached, _ = outcome(tmp_path, [typed(91.5, 141), rd(93, 146)], 92)
-    assert "peak so far 141 F" in note and reached is False
+    assert "your hand check read 141 F" in note and reached is False
 
 
 @pytest.mark.parametrize("sear", [None, 110])

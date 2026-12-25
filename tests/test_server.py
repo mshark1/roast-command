@@ -85,6 +85,32 @@ def test_empty_state_and_key(live):
     assert c.post("/api/cook", json=COOK, headers={"X-Roast-Key": "wrong"}).status_code == 403
 
 
+def test_a_new_cook_gets_the_profiles_buffer_and_a_saved_one_keeps_its_own(live):   # #243
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+
+    def start(**plan):
+        hub.set_session(None)
+        return c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], **plan}}, headers=h).json()["cook_id"]
+    start()
+    assert hub.session.eng.plan.buffer_min == 0
+    start(profile="tri-tip")
+    assert hub.session.eng.plan.buffer_min == 10
+    start(profile="tri-tip", buffer_min=0)                      # 0 is a choice, not a missing value
+    assert hub.session.eng.plan.buffer_min == 0
+    for buffer in (20, 0):
+        cid = start(buffer_min=buffer)
+        hub.set_session(None)
+        assert c.post("/api/cook/resume", json={"cook_id": cid}, headers=h).json()["ok"]
+        assert hub.session.eng.plan.buffer_min == buffer
+    saved = hub.store.path(cid) / "plan.json"                   # a plan from before the buffer was saved
+    saved.write_text(json.dumps({k: v for k, v in json.loads(saved.read_text(encoding="utf-8")).items() if k != "buffer_min"}),
+                     encoding="utf-8")
+    hub.set_session(None)
+    assert c.post("/api/cook/resume", json={"cook_id": cid}, headers=h).json()["ok"]
+    assert hub.session.eng.plan.buffer_min == 20
+
+
 def test_resume_only_loads_cooks_inside_the_store(live, tmp_path_factory):
     c, hub = live
     h = {"X-Roast-Key": KEY}
@@ -264,7 +290,8 @@ def test_plan_preview_uses_every_choice(live):
     assert preview(convection="true")[0] < p50 - 10
     assert preview(rest_min=50) == (p50, put - timedelta(minutes=20))
     assert preview(sear_min=15) == (p50, put - timedelta(minutes=5))
-    assert preview(buffer_min=0) == (p50, put + timedelta(minutes=20))
+    assert preview(buffer_min=0) == (p50, put)       # what the profile starts with (#243)
+    assert preview(buffer_min=20) == (p50, put - timedelta(minutes=20))
 
     plan = dict(pull_temp_f=125, convection=True, cold_start=False, rest_min=20, dinner_time=dinner)
     body = {"roast": {**roast, "bone_in": False}, "plan": plan}

@@ -63,6 +63,7 @@ function skippedChecks(fs) {
   return `. The ${fs.map(deg).join(' and ')} hand ${one ? 'check' : 'checks'} before the pull ${one ? 'was' : 'were'} not counted.`;
 }
 
+let redrawOnTheme = null;
 function renderDebrief(d) {
   const a = d.accuracy, name = title(d.label) || cookDay(d);
   document.title = `${name}: Roast Command debrief`;
@@ -95,7 +96,7 @@ function renderDebrief(d) {
   const p = d.pull, din = d.dinner, plan = d.plan;
   const after = p.reached && Math.round((T(p.t) - T(p.reached)) / MIN);
   $('times').append(
-    row('Pull', p.t ? ampm(T(p.t)) : null, p.why || (p.target ? `Planned for ${ampm(T(p.target))}, ${f0(plan.buffer_min)} min ahead of the latest pull` : 'No dinner time was set, so there was no planned pull.')),
+    row('Pull', p.t ? ampm(T(p.t)) : null, p.why || (p.target ? `Planned for ${ampm(T(p.target))}, ${plan.buffer_min ? `${f0(plan.buffer_min)} min ahead of the latest pull` : 'the latest pull for dinner on time'}` : 'No dinner time was set, so there was no planned pull.')),
     ...(p.late_min != null ? [row('Pull against the plan', errText(p.late_min))] : []),
     row(`Meat reached ${f0(p.temp_target_f)}°F`, p.reached ? ampm(T(p.reached)) : null, p.reached_why || (p.t ? after > 0 ? `Pull logged ${after} min later` : 'Pull logged right then' : null)),
     row(hasSear(plan) ? 'Done' : 'Done resting', din.t ? ampm(T(din.t)) : null, din.target ? `Dinner target ${ampm(T(din.target))}` : null),
@@ -197,7 +198,7 @@ function chart(box, d) {
     const svg = s('svg', { 'aria-hidden': 'true' });
     for (const v of ticks(y0, y1, 5)) svg.append(s('line', { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: 'var(--grid)' }), s('text', { x: L - 8, y: Y(v) + 4, 'text-anchor': 'end' }, hm(v)));
     for (const v of ticks(x0, x1, W < 480 ? 4 : 8)) if (X(v) > L + 10 && X(v) < W - R - 14) svg.append(s('text', { x: X(v), y: H - 5, 'text-anchor': 'middle' }, hm(v)));
-    for (const r of runs) svg.append(s('path', { d: 'M' + r.map(p => at(p, 'hi')).join('L') + 'L' + r.slice().reverse().map(p => at(p, 'lo')).join('L') + 'Z', fill: '#338ced', 'fill-opacity': .22 }));
+    for (const r of runs) svg.append(s('path', { d: 'M' + r.map(p => at(p, 'hi')).join('L') + 'L' + r.slice().reverse().map(p => at(p, 'lo')).join('L') + 'Z', fill: 'var(--rc-status-info)', 'fill-opacity': .22 }));
     if (pull) svg.append(s('line', { x1: L, x2: W - R, y1: Y(pull), y2: Y(pull), stroke: 'var(--ink2)', 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }));
     for (const r of runs) svg.append(s('path', { d: 'M' + r.map(p => at(p, 'y')).join('L'), fill: 'none', stroke: 'var(--p1)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
     if (pts.length === 1) svg.append(dot(pts[0]));
@@ -233,6 +234,8 @@ function chart(box, d) {
     if (to != null) { e.preventDefault(); show(to); }
   });
   new ResizeObserver(draw).observe(box);
+  if (redrawOnTheme) window.removeEventListener('rc-theme', redrawOnTheme);   // one listener, for the chart now on screen
+  redrawOnTheme = draw; window.addEventListener('rc-theme', draw);   // the chart takes the new theme's colors at once
 }
 
 // ---------------------------------------------------------------- start

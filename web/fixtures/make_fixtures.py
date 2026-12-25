@@ -47,7 +47,7 @@ SETUP_T = at(13, 25)
 IN_T = at(13, 40)
 START_F = 38.0
 roast = Roast(weight_lb=9.6, length_in=9.5, girth_in=23.0, bone_in=True, ribs=4, start_temp_f=START_F)
-plan = plan_for(dinner_time=at(19, 0))
+plan = plan_for(dinner_time=at(19, 0), buffer_min=20.0)   # a cook that set a buffer: the profile's own is 0
 COOK_ID = "2026-12-24_1340_xmas"
 SP_CHANGE = at(16, 20)   # user acknowledges "raise to 275" recommendation (exercise setpoint events)
 

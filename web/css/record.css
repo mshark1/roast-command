@@ -35,7 +35,7 @@ main h2 small{color:var(--ink3);font-weight:400;font-size:14px;margin-left:8px}
 #skipped li{margin:3px 0}
 .empty-note{color:var(--ink2);background:var(--panel);border:1px dashed var(--line);border-radius:6px;padding:16px 18px}
 .mark{fill:var(--ink);font:800 20px var(--font)}
-.trophy:not(.locked) .badge-shape{fill:#1b2a3d}
+.trophy:not(.locked) .badge-shape{fill:var(--rc-tint-info)}
 .mark.small{font-size:15px}
 .tag{font-style:normal;font-weight:600;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;margin-left:4px;white-space:nowrap}
 .hiddenone .badge-shape{stroke-dasharray:2 4}
