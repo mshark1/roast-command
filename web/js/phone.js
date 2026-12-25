@@ -65,7 +65,7 @@ function render() {
   const FACE = 'M18,92 C8,58 22,22 62,14 C100,6 140,20 148,52 C154,80 142,104 112,110 C76,116 28,116 18,92Z';
   let sv = '';
   prof.forEach(([dd, t]) => { sv += `<path d="${FACE}" fill="${heat(t)}" transform="translate(82,64) scale(${Math.max(.02, 1 - dd).toFixed(3)}) translate(-82,-64)"/>`; });
-  sv += `<path d="${FACE}" fill="none" stroke="#5a2f17" stroke-width="4"/>${roast.bone_in !== false ? '<ellipse cx="124" cy="96" rx="12" ry="7" fill="#efe4cc"/>' : ''}<circle cx="82" cy="64" r="4" fill="${C('--p1')}" stroke="#0b0e12" stroke-width="2"/>`;
+  sv += `<path d="${FACE}" fill="none" stroke="#5a2f17" stroke-width="4"/>${roast.bone_in !== false ? '<ellipse cx="124" cy="96" rx="12" ry="7" fill="#efe4cc"/>' : ''}<circle cx="82" cy="64" r="4" fill="${C('--p1')}" stroke="var(--rc-bg-page)" stroke-width="2"/>`;
   $('slice').innerHTML = sv;
   // alarm
   const alarms = (P.notes || []).filter(n => noteLevel(n) === 'alarm').map(esc).concat(V.notices.filter(n => n.level === 'alarm' && !n.relink && Date.now() - n.rx < 15 * 60000).map(noticeHtml))
@@ -134,7 +134,7 @@ function draw(d) {
   let s = '';
   for (let v = 40; v <= ymax; v += 40) s += `<line x1="${L}" x2="${W - Rt}" y1="${y(v)}" y2="${y(v)}" stroke="${C('--grid')}"/><text x="${L - 5}" y="${y(v) + 4}" text-anchor="end" font-size="${fs}" fill="${C('--ink3')}">${v}°</text>`;
   for (let v = Math.ceil(ta / 7200000) * 7200000; v <= tb; v += 7200000) s += `<text x="${x(v)}" y="${H - 4}" text-anchor="middle" font-size="${fs}" fill="${C('--ink3')}">${hm(v)}</text>`;
-  s += `<line x1="${L}" x2="${W - Rt}" y1="${y(plan.pull_temp_f)}" y2="${y(plan.pull_temp_f)}" stroke="#c42a3a" stroke-width="2"/>`;
+  s += `<line x1="${L}" x2="${W - Rt}" y1="${y(plan.pull_temp_f)}" y2="${y(plan.pull_temp_f)}" stroke="var(--rc-status-crit-solid)" stroke-width="2"/>`;
   const fc = (P.core_forecast || []).map(([t, v]) => [T(t), v]);
   if (d.phase === 'low_roast' && fc.length > 1 && pull != null && lo != null && hi != null && pull > fc[0][0]) {
     const n0 = fc[0][0], sc = k => fc.map(([t, v]) => [n0 + (t - n0) * k, v]);
@@ -162,6 +162,7 @@ let pend = false;
 store.subscribe(() => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; render(); }); });
 setInterval(tick, 500);
 new ResizeObserver(() => { if (V.state && V.state.cook_id) draw(derive()); }).observe($('chart'));
+window.addEventListener('rc-theme', () => { if (V.state && V.state.cook_id) { draw(derive()); render(); } });   // the chart takes the new theme's colors at once
 initWake(store, { mount: document.querySelectorAll('.ph .bar')[1] });
 initAlerts(store, { askMount: document.querySelectorAll('.ph .bar')[1] });   // sound is switched in Settings (the menu's cog); the key shows only until the first tap, while sound is locked
 mountNav('cook:' + COOK);

@@ -90,7 +90,7 @@
      "$type": "color"
     },
     "800": {
-     "$value": "#0a5668",
+     "$value": "#06485a",
      "$type": "color"
     }
    },
@@ -110,7 +110,7 @@
      "$type": "color"
     },
     "800": {
-     "$value": "#a8430c",
+     "$value": "#8a3708",
      "$type": "color"
     }
    },
@@ -181,6 +181,16 @@
      "Consolas",
      "monospace"
     ],
+    "$type": "fontFamily"
+   },
+   "numeric": {
+    "$value": [
+     "B612 Mono",
+     "Share Tech Mono",
+     "ui-monospace",
+     "monospace"
+    ],
+    "$description": "Every figure the eye reads at a glance (countdown, temperatures, clocks): one monospaced face, tabular digits",
     "$type": "fontFamily"
    }
   },
@@ -649,7 +659,7 @@
      "$type": "color"
     },
     "info": {
-     "$value": "#0a5668",
+     "$value": "#06485a",
      "$type": "color"
     }
    }

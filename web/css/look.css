@@ -26,3 +26,25 @@ html[data-theme="day"][data-fx="on"] body::after{opacity:.1}
 .lg-ring{stroke:var(--rc-accent)}
 .lg-flame{fill:var(--rc-status-crit-solid)}
 .lg-core{fill:var(--rc-text-hi)}
+
+/* figures: one monospaced face for every number the eye reads at a glance, with digits of equal width, so a ticking
+   countdown never shifts and a temperature reads like a readout. The selectors are the large figures on each page. */
+body{font-variant-numeric:tabular-nums}
+html .count, html .stat b, html .core .v, html .big .a, html .rc-num, html .clk b, html .rd{
+  font-family:var(--rc-font-numeric);font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:0}
+
+/* the brand is the page's h1 on the dashboard and the phone: keep it looking like a brand, not a heading */
+h1.logo,h1.brand{margin:0;letter-spacing:inherit;text-transform:none;text-shadow:none}   /* .logo sets its own size and weight in each page's CSS */
+h1.brand{font-size:inherit;font-weight:inherit}
+
+/* keyboard focus is always visible, on every control, in both themes */
+:where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid var(--rc-text-hi);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.ann span.a{animation:none}}
+
+/* a wrapper that gives a screen reader a main landmark without changing the page's grid */
+.mainwrap{display:contents}
+.seg.now em{color:var(--rc-text-secondary)}
+
+/* Scanlines and glow off means all of it off: the overlay, the Day dot pattern and the glow on text and panels */
+:root[data-fx="off"]{--rc-fx-glow:none;--rc-fx-glow-text:none}
+:root[data-theme="day"]{color-scheme:light}   /* native controls and scrollbars follow the theme */

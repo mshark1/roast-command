@@ -220,6 +220,7 @@ function render(pv, stale) {
 }
 $('tbl').addEventListener('click', e => { const tr = e.target.closest('tr'); if (!tr) return; st.oven = parseFloat(tr.dataset.o); $('oven').value = st.oven; changed(); });
 
+window.addEventListener('rc-theme', () => { try { drawPic(); } catch (e) { /* no picture yet */ } });   // the diagram takes the new theme's colors at once
 function drawPic() {
   const ribs = prof && prof.has_ribs ? st.ribs : 0, L = Math.min(300, 60 + st.length * 15), H = 30 + st.girth * 2.6;
   const rack = prof && prof.cut === 'pork_rib_roast', top = 130 - H - (rack ? 22 : 0);   // the length goes above the bone tips
@@ -227,11 +228,11 @@ function drawPic() {
   <rect x="60" y="${140 - H}" width="${L}" height="${H}" rx="${H / 2.2}" fill="#8a4a28"/>
   <rect x="64" y="${144 - H}" width="${L - 8}" height="${H * .35}" rx="${H / 5}" fill="#a5673d" opacity=".6"/>`;
   if (st.bone) for (let i = 0; i < ribs; i++) { const x = 60 + (i + .5) * L / ribs; s += `<path d="M${x - 5},${140 - H * .2} q2,30 -4,34 q-6,2 -6,-4 q1,-14 -2,-28z" fill="#efe4cc" stroke="#8a7656" transform="translate(6,0)"/>`; }
-  s += `<g stroke="#a3afbd" fill="#a3afbd" font-size="14"><line x1="60" y1="${top}" x2="${60 + L}" y2="${top}"/><path d="M60,${top} l7,-4 v8z M${60 + L},${top} l-7,-4 v8z"/></g>
-  <text x="${60 + L / 2}" y="${top - 8}" text-anchor="middle" fill="#eef2f6" font-size="15" font-weight="600">${st.length} in${ribs ? ` · ${ribs} ribs` : ''}</text>
-  <ellipse cx="${60 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="#ffd36a" stroke-width="2.5" stroke-dasharray="6 4"/>
-  <text x="${70 + L}" y="${140 - H / 2 + 24}" fill="#ffd36a" font-size="15" font-weight="600">girth ${st.girth} in</text>
-  <text x="${70 + L}" y="${140 - H / 2 + 5}" fill="#eef2f6" font-size="15" font-weight="600">${st.weight} lb</text>`;
+  s += `<g stroke="var(--ink2)" fill="var(--ink2)" font-size="14"><line x1="60" y1="${top}" x2="${60 + L}" y2="${top}"/><path d="M60,${top} l7,-4 v8z M${60 + L},${top} l-7,-4 v8z"/></g>
+  <text x="${60 + L / 2}" y="${top - 8}" text-anchor="middle" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${st.length} in${ribs ? ` · ${ribs} ribs` : ''}</text>
+  <ellipse cx="${60 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="var(--rc-status-warn)" stroke-width="2.5" stroke-dasharray="6 4"/>
+  <text x="${70 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${st.girth} in</text>
+  <text x="${70 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${st.weight} lb</text>`;
   $('pic').innerHTML = prof && prof.cut === 'chicken' ? chickenPic(L, H) : rack ? rackPic(L) + s : s;
 }
 
@@ -248,11 +249,11 @@ function chickenPic(L, H) {
   <path d="M${X(0)},${Y(.72)} C${X(.1)},${Y(.2)} ${X(.35)},${Y(0)} ${X(.66)},${Y(0)} C${X(.9)},${Y(.02)} ${X(1.04)},${Y(.3)} ${X(1)},${Y(.6)} C${X(.96)},${Y(.95)} ${X(.75)},${Y(1)} ${X(.45)},${Y(1)} C${X(.2)},${Y(1)} ${X(.03)},${Y(.95)} ${X(0)},${Y(.72)}Z" fill="#b06a35"/>
   <path d="M${X(.5)},${Y(.52)} C${X(.56)},${Y(.86)} ${X(.3)},${Y(.98)} ${X(.18)},${Y(.74)} L${X(-.1)},${Y(.5)} q-9,2 -9,-6 q0,-7 8,-6 q1,-9 8,-6 q5,3 2,9 L${X(.22)},${Y(.46)} C${X(.34)},${Y(.34)} ${X(.46)},${Y(.36)} ${X(.5)},${Y(.52)}Z" fill="#8f4f26"/>
   <path d="M${X(.86)},${Y(.48)} C${X(.8)},${Y(.36)} ${X(.64)},${Y(.46)} ${X(.6)},${Y(.6)} C${X(.66)},${Y(.74)} ${X(.84)},${Y(.72)} ${X(.86)},${Y(.48)}Z" fill="#9b5a2c"/>
-  <g stroke="#a3afbd" fill="#a3afbd"><line x1="${x0}" y1="${y0 - 10}" x2="${x0 + L}" y2="${y0 - 10}"/><path d="M${x0},${y0 - 10} l7,-4 v8z M${x0 + L},${y0 - 10} l-7,-4 v8z"/></g>
-  <text x="${x0 + L / 2}" y="${y0 - 18}" text-anchor="middle" fill="#eef2f6" font-size="15" font-weight="600">${st.length} in, neck to tail</text>
-  <ellipse cx="${x0 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="#ffd36a" stroke-width="2.5" stroke-dasharray="6 4"/>
-  <text x="${80 + L}" y="${140 - H / 2 + 24}" fill="#ffd36a" font-size="15" font-weight="600">girth ${st.girth} in</text>
-  <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="#eef2f6" font-size="15" font-weight="600">${st.weight} lb</text>`;
+  <g stroke="var(--ink2)" fill="var(--ink2)"><line x1="${x0}" y1="${y0 - 10}" x2="${x0 + L}" y2="${y0 - 10}"/><path d="M${x0},${y0 - 10} l7,-4 v8z M${x0 + L},${y0 - 10} l-7,-4 v8z"/></g>
+  <text x="${x0 + L / 2}" y="${y0 - 18}" text-anchor="middle" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${st.length} in, neck to tail</text>
+  <ellipse cx="${x0 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="var(--rc-status-warn)" stroke-width="2.5" stroke-dasharray="6 4"/>
+  <text x="${80 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${st.girth} in</text>
+  <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${st.weight} lb</text>`;
 }
 
 // ---------------------------------------------------------------- probes (#100)

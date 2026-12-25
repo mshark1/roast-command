@@ -16,9 +16,9 @@
 .banner button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .banner-info{--bc:var(--p1);--bb:var(--rc-tint-info)}
 .banner-warn{--bc:var(--warn);--bb:var(--rc-tint-warn)}
-.banner-alarm{--bc:#fff;--bb:var(--rc-status-crit-solid);color:#fff;font-weight:600}
-.banner-alarm .banner-tag{color:#fff}
-.banner-alarm button{color:var(--crit);background:#fff;border-color:#fff}
+.banner-alarm{--bc:var(--rc-text-on-crit);--bb:var(--rc-status-crit-solid);color:var(--rc-text-on-crit);font-weight:600}
+.banner-alarm .banner-tag{color:var(--rc-text-on-crit)}
+.banner-alarm button{color:var(--rc-status-crit-solid);background:var(--rc-text-on-crit);border-color:var(--rc-text-on-crit)}
 .banner-complete{--bc:var(--good);--bb:var(--rc-tint-good)}
 .banner a{color:inherit;text-decoration:underline;text-underline-offset:.15em;font-weight:700}
 .banner a:focus-visible{outline:2px solid var(--ink);outline-offset:2px}

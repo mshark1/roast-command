@@ -30,7 +30,7 @@ h2 small{font-weight:400;color:var(--ink3);font-size:1em}
 /* hero */
 .hero{grid-area:hero;justify-content:flex-start;gap:calc(var(--u)*.55)}
 .lbl{color:var(--ink2);font-size:max(14px,calc(var(--u)*1.15));font-weight:600}
-.count{font-family:var(--rc-font-display);font-size:max(48px,calc(var(--u)*8.2));font-weight:700;line-height:.95;letter-spacing:-.04em;color:var(--rc-text-hi);text-shadow:var(--rc-fx-glow-text);white-space:nowrap;margin:calc(var(--u)*.2) 0 0}
+.count{font-family:var(--rc-font-display);font-size:max(44px,calc(var(--u)*7.5));font-weight:700;line-height:.95;letter-spacing:-.04em;color:var(--rc-text-hi);text-shadow:var(--rc-fx-glow-text);white-space:nowrap;margin:calc(var(--u)*.2) 0 0}
 .count small{font-size:.38em;color:var(--ink2);font-weight:600;letter-spacing:0;margin-left:.2em}
 .pullat{font-size:max(18px,calc(var(--u)*2));font-weight:600;margin-top:calc(var(--u)*.2)}
 .pullat span{color:var(--ink2);font-weight:400}
@@ -127,17 +127,17 @@ svg text.lb{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linej
 .ann span{font:700 max(11px,calc(var(--u)*.68))/1 var(--mono);letter-spacing:.06em;padding:.45em .6em;border-radius:3px;border:1px solid var(--line);color:var(--ink3);background:#0e1216}
 .ann span.ok{color:var(--rc-status-good);border-color:var(--rc-edge-good);background:var(--rc-tint-good)}
 .ann span.w{color:var(--rc-text-on-warn);background:var(--warn);border-color:var(--warn)}
-.ann span.a{color:#fff;background:var(--rc-status-crit-solid);border-color:var(--crit);animation:blink 1s steps(2,start) infinite}
+.ann span.a{color:var(--rc-text-on-crit);background:var(--rc-status-crit-solid);border-color:var(--crit);animation:blink 1s steps(2,start) infinite}
 .ann span.i{color:var(--rc-status-info);border-color:var(--rc-edge-info);background:var(--rc-tint-info)}
 @keyframes blink{50%{opacity:.35}}
-.lost{position:fixed;left:50%;top:calc(var(--u)*5);transform:translateX(-50%);z-index:50;background:var(--rc-status-crit-solid);color:#fff;font:700 max(18px,calc(var(--u)*1.6)) var(--font);letter-spacing:.08em;padding:.5em 1.4em;border-radius:6px;box-shadow:0 0 0 4px #ff4d4d44,0 10px 40px #000;animation:blink 1.2s steps(2,start) infinite}
+.lost{position:fixed;left:50%;top:calc(var(--u)*5);transform:translateX(-50%);z-index:50;background:var(--rc-status-crit-solid);color:var(--rc-text-on-crit);font:700 max(18px,calc(var(--u)*1.6)) var(--font);letter-spacing:.08em;padding:.5em 1.4em;border-radius:6px;box-shadow:0 0 0 4px #ff4d4d44,0 10px 40px #000;animation:blink 1.2s steps(2,start) infinite}
 .tbtn{min-height:36px;padding:0 .6em;font-size:max(12px,calc(var(--u)*.8));letter-spacing:.05em}
 .alarmcard{background:var(--rc-tint-crit);border:2px solid var(--crit);border-radius:6px;padding:calc(var(--u)*.8) calc(var(--u)*.9);animation:blink 1.4s steps(2,start) infinite}
-.alarmcard b{display:block;color:#fff;font-size:max(24px,calc(var(--u)*2.2));line-height:1.05}
+.alarmcard b{display:block;color:var(--rc-text-primary);font-size:max(24px,calc(var(--u)*2.2));line-height:1.05}
 .rec.info{background:var(--rc-tint-info);border-color:var(--rc-edge-info)}
 .status[hidden],.rec[hidden]{display:none}
 .notes{display:grid;gap:.5em}
-.note.warn span{color:var(--rc-status-warn)}.note.alarm span{color:#fff;font-weight:700}
+.note.warn span{color:var(--rc-status-warn)}.note.alarm span{color:var(--rc-text-primary);font-weight:700}
 .legend3d{position:absolute;right:.6em;bottom:.5em;display:flex;align-items:stretch;gap:.4em;font:max(11px,calc(var(--u)*.68))/1 var(--mono);color:var(--ink3);background:color-mix(in srgb,var(--rc-bg-page) 80%,transparent);padding:.4em .5em;border-radius:3px}
 .legend3d .bar{width:10px;border-radius:2px}
 .legend3d .ticks{display:flex;flex-direction:column;justify-content:space-between}
@@ -159,7 +159,7 @@ svg text.lb{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linej
 .drawer .x{position:absolute;right:14px;top:12px}
 .drawer small{color:var(--ink3)}
 button:disabled{opacity:.4;cursor:not-allowed}
-button.danger{background:var(--rc-tint-crit);border-color:var(--crit);color:#fff}
+button.danger{background:var(--rc-tint-crit);border-color:var(--rc-edge-crit);color:var(--rc-status-crit)}
 .modal{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:#000a}
 .modal[hidden]{display:none}
 .modal div.box{background:var(--panel);border:1px solid var(--warn);border-radius:8px;padding:24px 26px;max-width:480px}
@@ -181,7 +181,7 @@ button.danger{background:var(--rc-tint-crit);border-color:var(--crit);color:#fff
 .snd.snd-ask{border-color:var(--warn);color:var(--warn)}
 .snd.snd-on{border-color:var(--good);color:var(--good)}
 .snd.snd-alarm{border-color:var(--warn);color:var(--warn)}   /* sound is on, but only the alarm sounds */
-.snd{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:max(34px,calc(var(--u)*2.2));padding:0}
+.snd{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:max(34px,calc(var(--u)*2.2));min-height:24px;padding:0}
 .snd svg{width:60%;height:60%}
 /* several cooks (#100): link to the overview, and another cook's name on its notices */
 a.tbtn{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:5px;background:var(--panel2);color:var(--ink);text-decoration:none;font-weight:600;white-space:nowrap}
@@ -190,8 +190,8 @@ a.othercook{color:inherit;text-decoration:underline;text-underline-offset:.15em;
 
 /* the battery-change question (#102) */
 .relink{display:flex;gap:calc(var(--u)*.6);margin-top:calc(var(--u)*.6)}
-.relink-btn{font:inherit;font-size:max(16px,calc(var(--u)*1.3));font-weight:700;padding:.35em .9em;border-radius:6px;border:2px solid #fff;background:#fff;color:var(--rc-tint-crit);cursor:pointer}
-.relink-btn[data-ok="0"]{background:transparent;color:#fff}
+.relink-btn{font:inherit;font-size:max(16px,calc(var(--u)*1.3));font-weight:700;padding:.35em .9em;border-radius:6px;border:2px solid var(--rc-status-crit-solid);background:var(--rc-status-crit-solid);color:var(--rc-text-on-crit);cursor:pointer}
+.relink-btn[data-ok="0"]{background:transparent;color:var(--rc-status-crit)}
 .relink-btn:disabled{opacity:.5;cursor:default}
 .alarmcard b.ask{font-size:max(16px,calc(var(--u)*1.25));line-height:1.25}
 

@@ -72,14 +72,17 @@ def _ratio(a, b):
 
 TEXT_PAIRS = (
     [(t, b) for t in ("text.primary", "text.hi", "text.secondary", "text.muted", "accent") for b in ("bg.page", "bg.card", "bg.raised")]
-    + [(s, "bg.card") for s in ("status.good", "status.warn", "status.crit", "status.info")]
+    + [(s, b) for s in ("status.good", "status.warn", "status.crit", "status.info") for b in ("bg.page", "bg.card", "bg.raised")]
+    + [(s, b) for s in ("status.good", "status.warn", "status.crit", "status.info", "text.primary", "text.secondary") for b in ("tint.good", "tint.warn", "tint.crit", "tint.info") if s.startswith("text") or s.split(".")[1] == b.split(".")[1]]
     + [("status.good", "tint.good"), ("status.warn", "tint.warn"), ("status.crit", "tint.crit"), ("status.info", "tint.info")]
+    + [(s, b) for s in ("series.probe1", "series.probe2", "series.probe3", "series.oven", "series.pull") for b in ("bg.card", "bg.raised")]   # chart labels are drawn in these
     + [("text.on-accent", "accent-solid"), ("text.on-crit", "status.crit-solid"), ("text.on-warn", "status.warn")]
 )
 
 
 def test_every_text_pair_passes_wcag_aa_in_both_themes():
-    for theme in ("night", "day"):
+    data = json.loads((ROOT / "web" / "tokens" / "tokens.json").read_text(encoding="utf-8"))
+    for theme in ("night", *data["themes"]):   # a new theme is checked as soon as it is added to the file
         tok = _resolve(theme)
         for fg, bg in TEXT_PAIRS:
             r = _ratio(tok[fg], tok[bg])

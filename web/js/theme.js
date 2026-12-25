@@ -8,6 +8,8 @@ export function applyTheme() {
   const day = t === 'day' || (t === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
   if (day) d.setAttribute('data-theme', 'day'); else d.removeAttribute('data-theme');
   d.setAttribute('data-fx', read('rc-fx', 'on') === 'off' ? 'off' : 'on');
+  const m = document.querySelector('meta[name="theme-color"]');   // the phone's browser bar follows the theme
+  if (m) m.content = getComputedStyle(d).getPropertyValue('--rc-bg-page').trim() || m.content;
   window.dispatchEvent(new Event('rc-theme'));
 }
 export const getTheme = () => read('rc-theme', 'auto');

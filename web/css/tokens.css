@@ -20,11 +20,11 @@
   --rc-color-ink-600:#3a4731;
   --rc-color-ink-paper:#f1f5e4;
   --rc-color-cyan-400:#4CC9E0;
-  --rc-color-cyan-800:#0a5668;
+  --rc-color-cyan-800:#06485a;
   --rc-color-violet-400:#b78cff;
   --rc-color-violet-800:#5b3aa0;
   --rc-color-orange-500:#e76624;
-  --rc-color-orange-800:#a8430c;
+  --rc-color-orange-800:#8a3708;
   --rc-color-amber-500:#FFB000;
   --rc-color-amber-900:#6b4200;
   --rc-color-green-900:#14501f;
@@ -68,6 +68,7 @@
   --rc-font-sans:"Share Tech Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --rc-font-display:"B612 Mono", "Share Tech Mono", ui-monospace, monospace;
   --rc-font-mono:"Share Tech Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --rc-font-numeric:"B612 Mono", "Share Tech Mono", ui-monospace, monospace;
   --rc-type-2xs:11px;
   --rc-type-xs:12px;
   --rc-type-sm:13px;
@@ -160,5 +161,5 @@
   --rc-edge-good:#14501f;
   --rc-edge-warn:#6b4200;
   --rc-edge-crit:#8f1912;
-  --rc-edge-info:#0a5668;
+  --rc-edge-info:#06485a;
 }

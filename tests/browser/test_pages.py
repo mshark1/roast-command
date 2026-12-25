@@ -2767,3 +2767,58 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.wait_for_timeout(10500)   # the timer for a slow model must not relabel it
     assert page.inner_text("#tag3d") == "2D STAND-IN · 3D MODULE OFFLINE" and not page.is_visible("#load3d")
     page.close()
+
+
+# ---------------------------------------------------------------- readable text in both themes (#259)
+# axe and the token test cannot see states that are not on screen (an alarm, a battery-change question, a tooltip), so
+# these put the real markup for each into the page and measure the text against what is actually behind it.
+
+CONTRAST_JS = """(css) => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
+  const rgba = c => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const over = (top, under) => { const a = top[3] + under[3] * (1 - top[3]); return a ? [0, 1, 2].map(i => (top[i] * top[3] + under[i] * under[3] * (1 - top[3])) / a).concat(a) : [0, 0, 0, 0]; };
+  const lum = c => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
+  const behind = el => { let c = [0, 0, 0, 0]; for (let e = el; e; e = e.parentElement) { c = over(c, rgba(getComputedStyle(e).backgroundColor)); if (c[3] >= .999) return c; } return over(c, rgba(getComputedStyle(document.documentElement).backgroundColor || '#fff')); };
+  const out = [];
+  for (const el of document.querySelectorAll(css + ', ' + css + ' *')) {
+    if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+    const s = getComputedStyle(el); if (s.visibility === 'hidden' || s.display === 'none') continue;
+    const fg = over(rgba(el instanceof SVGElement ? s.fill : s.color), behind(el)), bg = behind(el), a = lum(fg), b = lum(bg), r = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    out.push([el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''), el.textContent.trim().slice(0, 24), Math.round(r * 100) / 100]);
+  }
+  return out;
+}"""
+
+ALARM_BTNS = '<button class="relink-btn" data-ok="1">Yes</button><button class="relink-btn" data-ok="0">No</button>'
+CONTRAST_CASES = {
+    "index.html": '<div class="alarmcard"><b>PULL NOW</b><span>Take it out</span>' + ALARM_BTNS + '</div>'
+                  '<div class="notes"><div class="note alarm"><span>Alarm note</span></div><div class="note warn"><span>Warn note</span></div></div>'
+                  '<button class="danger">Close cook</button><div class="rec info"><span class="k">Info</span><span class="g">text</span></div>'
+                  '<div class="ann"><span class="a">ALARM</span><span class="w">WARN</span><span class="ok">OK</span></div><div class="tip">tip text</div>'
+                  '<div class="lost">CONNECTION LOST</div>'
+                  '<div class="banners"><div class="banner banner-alarm"><span class="banner-tag">ALARM</span> message <button>Silence</button></div>'
+                  '<div class="banner banner-info"><span class="banner-tag">INFO</span> message</div><div class="banner banner-warn"><span class="banner-tag">WARN</span> message</div></div>',
+    "cooks.html": '<div class="ask">Is this your new probe? ' + ALARM_BTNS + '</div><button class="danger">Undo</button><div class="lost">LOST</div>',
+    "phone.html": '<div class="alarm">Pull now ' + ALARM_BTNS + '</div><div class="lost">LOST</div><button class="rec">x</button>',
+    "debrief.html": '<div class="tip">tooltip text</div>',
+}
+
+
+@pytest.mark.parametrize("theme", ["night", "day"])
+@pytest.mark.parametrize("page_name", sorted(CONTRAST_CASES))
+def test_alarm_and_status_text_is_readable_in_both_themes(browser, site, page_name, theme):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.goto(f"{site}/{page_name}?fixture=1")
+    page.wait_for_timeout(1500)
+    page.evaluate("html => { const d = document.createElement('div'); d.id = 'rc-probe'; d.innerHTML = html; document.body.append(d); }", CONTRAST_CASES[page_name])
+    found = page.evaluate(CONTRAST_JS, "#rc-probe")
+    if page_name in ("index.html", "phone.html"):   # the status chip the page draws itself, Behind / On track / Ahead / Learning
+        found += page.evaluate(CONTRAST_JS, "#status" if page_name == "index.html" else "#st")
+    if page_name != "debrief.html":   # the drawings' own labels (chart axes, the setup diagram, the roast), measured as drawn
+        found += page.evaluate(CONTRAST_JS, "svg:not(.bi)")
+    ctx.close()
+    assert len(found) >= (1 if page_name == "debrief.html" else 3), found
+    bad = [f"{t} '{x}' {r}:1" for t, x, r in found if r < 4.5]
+    assert not bad, f"{page_name} in {theme}: " + "; ".join(bad)

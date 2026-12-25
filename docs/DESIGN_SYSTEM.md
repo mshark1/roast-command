@@ -38,8 +38,11 @@ A color is never the only signal: alarm states keep their words and icons in bot
 
 ## Contrast
 
-`tests/test_tokens.py` checks every text and background pair the pages use, in both themes, against WCAG AA 4.5:1.
-The style guide shows the same table with the measured ratios. A new pair goes in `TEXT_PAIRS` in that test.
+`tests/test_tokens.py` checks the token pairs the pages draw text with, in every theme, against WCAG AA 4.5:1. The style
+guide shows the same table with the measured ratios. A new pair goes in `TEXT_PAIRS` in that test. Pairs only exist on
+screen in some states (an alarm, a battery-change question, a tooltip), so `test_alarm_and_status_text_is_readable_in_both_themes`
+in `tests/browser/test_pages.py` puts the real markup for each state in the page and measures the text against what is
+behind it, in Night and Day. axe-core also runs clean on every page in both themes (run by hand, not part of CI).
 
 ## Relation to Material 3
 
@@ -64,7 +67,7 @@ sits on it. It keeps its own names, because the look is its own. For a designer 
 ## Adding a theme
 
 Add a block under `themes` in `tokens.json` that overrides semantic tokens only, then run the build. The contrast test
-runs on it with no change. Unlockable themes are proposed in #258.
+runs on it with no change, because it reads the theme names from the file. Unlockable themes are proposed in #258.
 
 ## Not covered yet
 

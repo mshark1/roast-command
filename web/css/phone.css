@@ -57,7 +57,7 @@ svg text{font-family:var(--font)}
 .step span{color:var(--ink3);font-size:14px;display:block}
 .foot{color:var(--ink3);font-size:13px;text-align:center}
 /* live additions */
-.lost{background:var(--rc-status-crit-solid);color:#fff;font-weight:700;text-align:center;border-radius:8px;padding:10px;letter-spacing:.06em}
+.lost{background:var(--rc-status-crit-solid);color:var(--rc-text-on-crit);font-weight:700;text-align:center;border-radius:8px;padding:10px;letter-spacing:.06em}
 .lost[hidden],.nocook[hidden],[hidden]{display:none!important}
 .alarm{background:var(--rc-tint-crit);border:2px solid var(--rc-status-crit);border-radius:10px;padding:12px 14px;font-weight:700;font-size:20px}
 .pr.stale{border-color:var(--warn)}.pr.stale .t{color:var(--ink3)}
@@ -68,7 +68,7 @@ svg text{font-family:var(--font)}
 .rec .row{display:flex;gap:8px}.rec .row button{flex:1}
 .rec button.s{background:var(--panel2);color:var(--ink);border:1px solid var(--line)}
 .nocook a{display:block;text-align:center;margin-top:10px;padding:14px;border-radius:8px;background:var(--rc-accent-solid);color:var(--rc-text-on-accent);font-weight:700;text-decoration:none}
-.live.off i{background:#ff4d4d}
+.live.off i{background:var(--rc-status-crit)}
 .dim{opacity:.45}
 
 .bar .wake{font-family:inherit;font-weight:600;font-size:12px;line-height:1;letter-spacing:.06em;white-space:nowrap;color:var(--ink3);background:none;border:1px solid var(--line);border-radius:99px;padding:.45em .8em}
@@ -99,7 +99,8 @@ a.othercook{color:inherit;text-decoration:underline;font-weight:700}
 
 /* the battery-change question (#102) */
 .relink{display:flex;gap:10px;margin-top:10px}
-.relink-btn{font:inherit;font-size:18px;font-weight:700;padding:8px 16px;border-radius:8px;border:2px solid #fff;background:#fff;color:var(--rc-tint-crit)}
-.relink-btn[data-ok="0"]{background:transparent;color:#fff}
+.relink-btn{font:inherit;font-size:18px;font-weight:700;padding:8px 16px;border-radius:8px;border:2px solid var(--rc-status-crit-solid);background:var(--rc-status-crit-solid);color:var(--rc-text-on-crit)}
+.relink-btn[data-ok="0"]{background:transparent;color:var(--rc-status-crit)}
 .relink-btn:disabled{opacity:.5}
 .bar .brand{white-space:nowrap}
+html .count{font-size:clamp(52px,17vw,92px)}   /* the figure face is wider than the page font: 7 characters still fit a 390px phone */
