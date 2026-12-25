@@ -103,6 +103,7 @@ at the end: the first one is the default.
 | `safe_spot` | Engine, pages | What has to reach `safe_temp_f`, as in "Check ... before carving". Default "the thickest part"; chicken says breast and thigh. |
 | `carryover_f` | Engine | F to count on during the rest, instead of the model's estimate. See step 4. |
 | `surface_h` | Engine | W/m²K. Starting surface heat, only if this cut has evidence that differs from `physics.H_CONVENTIONAL`. Chicken keeps 14: no bird has been logged. |
+| `timing_checked` | Planner | True once logged cooks, or simulated ones that follow the oven advice, back the roast times. Until then leave the default, False: the range of roast times shown before the cook stays cautious and wide. Prime rib is True from simulations alone; chicken is False. |
 | `serve_rise_share` | Engine | Share of the model's rise in the rest to count on when a cook is planned from a serving temperature, or `carryover_f` if that is more, but never more than the model's rise. Default None: no serving temperature for this cut. 1.0 for solid beef; 0.5 for pork (provisional, #128). Leave it out for a bird. |
 | `serve_min_pull_f` | Engine | F. The lowest pull the engine may choose for a serving temperature. Set it for any cut with both `safe_temp_f` and `serve_rise_share`; 135 for pork (provisional, #128). |
 | `probe_hint` | Setup page, CLI | Where the tip goes. It completes "Probe it before it goes in, ...". |

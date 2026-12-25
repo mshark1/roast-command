@@ -997,10 +997,11 @@ def parse_dinner(raw: str | None, now: datetime) -> datetime | None:
 
 
 @lru_cache(maxsize=64)
-def _prior(roast_key: tuple, plan_key: tuple, oven_f: float):
+def _prior(roast_key: tuple, plan_key: tuple, oven_f: float, steered: bool):
     roast = Roast(**dict(roast_key))
     plan = CookPlan(**dict(plan_key))
-    return planner.prior_cook_minutes(roast, plan, oven_f)
+    prior = planner.prior_cook_minutes(roast, plan, oven_f)
+    return prior, planner.setup_range_minutes(roast, plan, oven_f, prior, steered)
 
 
 def _flag(v: str) -> bool:
@@ -1035,8 +1036,9 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
     tgt = planner.target_pull_time(plan)
 
     def row(oven_f: float) -> dict[str, Any]:
-        p10, p50, p90 = _prior(rk, pk, float(oven_f))
-        put = tgt - timedelta(minutes=p50 + 0.5 * (p90 - p50)) if tgt else None
+        # The app only gives oven advice for a cook with a dinner time. The put-in time doesn't count on it.
+        (_, p50, slow), (p10, p90) = _prior(rk, pk, float(oven_f), tgt is not None)
+        put = tgt - timedelta(minutes=planner.slow_side_minutes(p50, slow)) if tgt else None
         return {"oven_f": oven_f, "p10": round(p10, 1), "p50": round(p50, 1), "p90": round(p90, 1),
                 "put_in_by": put}
     main = row(plan.low_oven_f)

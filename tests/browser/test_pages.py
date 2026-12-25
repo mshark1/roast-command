@@ -2708,6 +2708,19 @@ def test_setup_custom_pull_shows_the_engines_not_safe_warning(browser, live_one_
     page.close()
 
 
+def test_setup_says_what_the_time_range_counts_on(browser, live_one_oven):
+    base, _, _ = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    says = "t => document.querySelector('#rangeNote').textContent.includes(t)"
+    page.fill("#dinner", "18:00")
+    page.wait_for_function(says, arg="you follow the app's oven advice")
+    page.fill("#dinner", "")
+    page.wait_for_function(says, arg="the oven stays at one temperature")
+    assert not problems, problems
+    page.close()
+
+
 @pytest.mark.parametrize("answer", ["late", "error", "never"])
 def test_setup_start_waits_for_the_check_of_a_custom_pull(browser, live_one_oven, answer):
     """The NOT SAFE warning must be on the page before Start can be pressed; without an answer Start is let go."""
