@@ -266,7 +266,11 @@ Notes for page builders:
 * The safe-temperature note and the debrief use one rule (`roastcmd/safecheck.py`, #235). A hand check from the 10 minutes
   before the pull that was not repeated in the rest counts as that probe line's reading, so a low one keeps the note at
   "NOT SAFE YET" until that spot is checked again. It is left out only when it was in line with a probe that reached the
-  safe temperature in the rest. A reading in the sear still counts on the live page; the debrief stops at the sear.
+  safe temperature in the rest. Once a typed-in line has a reading in the rest, only the rest counts for it (the spot was
+  checked again), so an early safe check cannot hide a later low one. When the lowest number is a hand check, the note
+  names it and says where to enter the next one ("Your hand check read 140 F at 13:08 ... enter it as Meat 1"). A cook
+  marked done with no pull logged uses the time it was marked done as the pull. A reading in the sear still counts on
+  the live page; the debrief stops at the sear.
 * `peak_temp_f` is a prediction for one probe, the coolest meat probe (after the pull: the coolest at the
   pull; the others don't change it), in every phase: label it "expected", not "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   never below what that probe has read in the rest; sear readings do not count. Once the probe has

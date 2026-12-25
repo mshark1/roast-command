@@ -3,7 +3,8 @@
 A hand check shortly before the pull that was not repeated in the rest still counts, unless it was in line with a
 probe that reached the safe temperature in the rest. One that read lower may have found a colder spot, and a later
 check that was in line does not undo that, so then the last one counts. A probe that jumped before it got there
-may be in another spot than it was at the check, even if a hand check agreed with it since.
+may be in another spot than it was at the check, even if a hand check agreed with it since. Once a typed-in line has
+a reading in the rest, only the rest counts for it: the spot was checked again.
 """
 from __future__ import annotations
 
@@ -39,10 +40,13 @@ def safe_result(readings: Iterable[Reading], meat_ids: Iterable[str], trusted: l
     for pid in meat_ids:
         rs = [r for r in readings if r.probe_id == pid]
         before, rest, at_pull = around_pull(rs, pull, end)
-        counted |= {id(r) for r in (at_pull, *rest)}
+        by_hand = all(r.source == "manual" for r in rs)
+        # a typed-in line that was checked again in the rest: only the rest counts, so an early safe check cannot hide
+        # a later low one (it is the same spot, read again)
+        counted |= {id(r) for r in ((*rest,) if by_hand and rest else (at_pull, *rest))}
         in_rest |= {id(r) for r in rest}
         # one at the pull itself counts, as it does on the live page
-        if at_pull and at_pull.t < pull and not rest and all(r.source == "manual" for r in rs):
+        if at_pull and at_pull.t < pull and not rest and by_hand:
             early.append([r for r in before if pull - r.t <= RECENT])
     confirmed = {r.probe_id for r in trusted if id(r) in in_rest and r.temp_f >= safe_f
                  and not (r.probe_id in jumps and jumps[r.probe_id] <= r.t)}

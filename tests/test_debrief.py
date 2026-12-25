@@ -616,4 +616,34 @@ def test_the_live_page_and_the_debrief_say_the_same(store, readings):
 
 def test_a_low_check_before_the_pull_asks_for_that_spot_again(store):
     note, reached = both_say(store, [*radio(60, 84, 158), typed(68, 140)])
-    assert (reached, note.startswith("NOT SAFE YET: peak so far 140 F, needs 165 F")) == (False, True), note
+    assert (reached, note) == (False, "NOT SAFE YET: your hand check read 140 F at 13:08, needs 165 F. "
+                                      "Check the thickest breast and thigh again and enter it as Meat 1."), note
+
+
+def live_notes(store, readings, minutes, events=None):
+    """The safe note at each of these minutes, for one cook (chicken, safe at 165 F, pulled at 70 unless `events` says otherwise)."""
+    events = events or [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(85, Phase.DONE)]
+    cid = save(store, events=events, plan=plan_for("roast-chicken"), readings=sorted(readings, key=lambda r: r.t),
+               roast=Roast(4.5, 8, 17, bone_in=False, cut="chicken"))
+    eng = store.load_engine(cid)
+    return [next(n for n in eng.predict(at(m)).notes if "SAFE YET" in n or n.startswith("Reached")) for m in minutes], db.debrief(store, cid)["temps"]["reached_safe"]
+
+
+def test_an_early_safe_check_does_not_hide_a_low_one_in_the_rest(store):
+    """#247 review: m 166 two minutes before the pull, then m 141 in the rest. The last reading of that spot decides."""
+    notes, reached = live_notes(store, [typed(68, 166), typed(75, 141)], [70.5, 74, 76, 80, 84.5])
+    assert [n.startswith("Reached") for n in notes] == [True, True, False, False, False], notes   # at the pull the early one counts
+    assert reached is False
+    assert "your hand check read 141 F at 13:15" in notes[-1] and notes[-1].endswith("enter it as Meat 1.")
+
+
+def test_a_safe_check_in_the_rest_clears_a_low_one_before_the_pull_and_stays_clear(store):
+    notes, reached = live_notes(store, [typed(68, 160), typed(75, 166)], [70.5, 74, 76, 80, 84.5])
+    assert [n.startswith("Reached") for n in notes] == [False, False, True, True, True], notes
+    assert reached is True
+
+
+def test_marked_done_without_a_pull_does_not_flip_back_after_ten_minutes(store):
+    events = [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)]   # no rest event: nothing says when it was pulled
+    notes, _ = live_notes(store, [typed(80, 166)], [85.5, 90, 100, 120], events)
+    assert [n.startswith("Reached") for n in notes] == [True, True, True, True], notes

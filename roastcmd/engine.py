@@ -693,6 +693,12 @@ class CookEngine:
                     f"have moved, so it does not count. Check {safe_spot(self.roast.cut)} with another thermometer and "
                     f"enter it as {_check_as(doubt)}: it needs {safe:.0f} F.")
         low = min(peaks.values(), default=None)
+        if low is not None and low < safe:
+            lowest = min(peaks, key=peaks.__getitem__)
+            hand = [r for r in self.readings if r.probe_id == lowest and r.source == "manual" and r.t <= now and r.temp_f == low]
+            if hand and lowest.startswith("manual-meat-"):   # the low number is a hand check: say which, and where to enter the next
+                return (f"NOT SAFE YET: your hand check read {low:.0f} F at {hand[-1].t:%H:%M}, needs {safe:.0f} F. Check "
+                        f"{safe_spot(self.roast.cut)} again and enter it as Meat {lowest.rsplit('-', 1)[1]}.")
         if low is None or low < safe:
             seen = "no reading since the pull" if low is None else f"peak so far {low:.0f} F"
             return (f"NOT SAFE YET: {seen}, needs {safe:.0f} F. Check {safe_spot(self.roast.cut)} before "
@@ -773,7 +779,9 @@ class CookEngine:
         meat = [r for r in trusted if r.t >= pull]
         safe = safe_temp_f(self.roast.cut)
         if safe is not None:
-            notes.append(self._safe_note(pull, now, safe))
+            # marked done with no pull logged: the pull is when it was marked, not now (now moves, and the note flipped
+            # from "Reached" back to "NOT SAFE YET" when the last reading was 10 minutes old)
+            notes.append(self._safe_note(logged_pull or self.phase_start(Phase.DONE) or now, now, safe))
         if phase == Phase.REST and not planner.has_sear(plan):
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
             notes.append(f"Resting: {max(0, rest_left):.0f} min left, probe left in. Then carve and serve.")
