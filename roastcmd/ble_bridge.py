@@ -127,8 +127,10 @@ def pass_through(cmd: list[str], emit: Callable[[str], None], stop: threading.Ev
     line the program prints, so a caller can tell when it has gone quiet. The program is tied to this one where the
     system allows it (see childguard), so it does not outlive a bridge that is ended without a chance to stop it."""
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=sys.stderr, stdin=subprocess.DEVNULL, text=True, encoding="utf-8",
-                            errors="replace", bufsize=1, **childguard.popen_kwargs())
-    childguard.tie_to_parent(proc)
+                            errors="replace", bufsize=1)
+    if sys.platform == "win32" and not childguard.tie_to_parent(proc):
+        print("rtl_433 could not be tied to the bridge: it may stay running if the bridge is ended without a chance to stop it",
+              file=sys.stderr, flush=True)
 
     def pump():
         for line in proc.stdout:
@@ -157,9 +159,10 @@ async def keep_child(cmd: list[str], emit: Callable[[str], None], stop: asyncio.
 
     The server's own silence check cannot see a hung rtl_433 here, since Bluetooth lines keep it quiet, so this watches the
     lines of rtl_433 alone: after `silence_s` without one (the server's own limit; None turns it off) it is ended and started
-    again, as the server would have done."""
+    again, as the server does. Like the server it starts counting at the first line of a run: rtl_433 prints nothing at all
+    until a transmitter is on, and that is not a hang."""
     while not stop.is_set():
-        last = [time.monotonic()]
+        last: list[float | None] = [None]   # None until rtl_433 has printed a line
         try:
             proc = pass_through(cmd, emit, threading.Event(), lambda: last.__setitem__(0, time.monotonic()))
         except OSError as e:
@@ -168,7 +171,7 @@ async def keep_child(cmd: list[str], emit: Callable[[str], None], stop: asyncio.
         else:
             hung = False
             while not stop.is_set() and proc.poll() is None:
-                if silence_s is not None and time.monotonic() - last[0] > silence_s:
+                if silence_s is not None and last[0] is not None and time.monotonic() - last[0] > silence_s:
                     hung = True
                     break
                 await asyncio.sleep(0.5)

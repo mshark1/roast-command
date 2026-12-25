@@ -420,9 +420,22 @@ def test_a_job_the_system_refuses_leaves_the_child_untied_not_broken(monkeypatch
     assert childguard.tie_to_parent(NS(_handle=1), kernel32) is False
 
 
-def test_off_windows_nothing_is_changed_by_the_guard_except_linux_asks_for_a_signal(monkeypatch):
+def test_off_windows_the_guard_does_nothing(monkeypatch):
     from roastcmd import childguard
     monkeypatch.setattr(childguard.sys, "platform", "darwin")
-    assert childguard.popen_kwargs() == {} and childguard.tie_to_parent(NS(_handle=1)) is False
-    monkeypatch.setattr(childguard.sys, "platform", "linux")
-    assert list(childguard.popen_kwargs()) == ["preexec_fn"]
+    assert childguard.tie_to_parent(NS(_handle=1)) is False
+
+
+def test_an_rtl433_that_never_prints_is_not_called_hung(tmp_path):
+    """Like the server's watch: rtl_433 prints nothing until a transmitter is on. That is idle, not hung."""
+    script = tmp_path / "idle.py"
+    script.write_text("import time; time.sleep(60)")
+    out, logs, stop = [], [], asyncio.Event()
+
+    async def go():
+        t = asyncio.create_task(bb.keep_child([sys.executable, str(script)], out.append, stop, logs.append, wait=(0.05, 0.05), silence_s=0.5))
+        await asyncio.sleep(2.5)
+        stop.set()
+        await asyncio.wait_for(t, 15)
+    asyncio.run(go())
+    assert not any("printed nothing" in s or "starting it again" in s for s in logs) and out == []

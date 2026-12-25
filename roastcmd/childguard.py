@@ -3,9 +3,9 @@
 A parent that is stopped with ``terminate()`` on Windows (``TerminateProcess``) gets no chance to stop its own children, so
 a child such as ``rtl_433`` can stay behind holding the USB receiver. On Windows the child is put in a job object that
 kills everything in it when the last handle to the job closes, which the system does when the parent's process ends,
-however it ends. On Linux the child asks for a signal when its parent ends. macOS has neither: a parent that is killed
-without the chance to clean up (``kill -9``) leaves the child running, and a normal stop (SIGTERM, Ctrl-C) is handled by the
-caller.
+however it ends. Elsewhere nothing is done: a parent that is killed without the chance to clean up (``kill -9``) leaves its
+child running, and a normal stop (SIGTERM, Ctrl-C) is handled by the caller. (``PR_SET_PDEATHSIG`` through ``preexec_fn``
+was left out: it follows the thread that started the child, and ``preexec_fn`` is unsafe in a program with threads.)
 """
 from __future__ import annotations
 
@@ -14,18 +14,6 @@ import sys
 _JOB = None          # the job handle, kept open for as long as this program runs
 _KILL_ON_CLOSE = 0x2000          # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 _EXTENDED_LIMIT_INFORMATION = 9  # JobObjectExtendedLimitInformation
-
-
-def popen_kwargs() -> dict:
-    """Extra ``subprocess.Popen`` arguments that tie the child to this process, where the system allows it at start."""
-    if sys.platform.startswith("linux"):
-        import ctypes
-        import signal
-
-        def die_with_parent() -> None:   # runs in the child, before it executes the program
-            ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)   # PR_SET_PDEATHSIG
-        return {"preexec_fn": die_with_parent}
-    return {}
 
 
 def tie_to_parent(proc, kernel32=None) -> bool:
