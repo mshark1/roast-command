@@ -46,6 +46,14 @@ probe (unchanged); the server says which cook holds each probe:
   With another cook running it must name them (`[]` for none).
 * A probe another running cook holds is refused (409) unless the request says `"move": [id]`, or,
   for an oven air probe in an oven both cooks share, `"share": [id]`. A meat probe is in one cook only.
+* `GET /api/radio/heard` lists the devices the radio has heard since the server started that send a temperature (#114). With the control
+  key it lists ours and the neighbors'; without it only ours, and `others` counts the rest (their ids are the
+  neighbors', as in the raw log export): `{radio, running, full, others, devices: [{transport, model, device_id, band, ours, first_heard, last_heard, seconds_since,
+  packets, packets_per_min, rssi_db, rssi_weakest_db, snr_db, signal_scale, battery_pct}]}`, ours first, then the
+  most recently heard. `packets_per_min` is over the last 5 minutes and `rssi_weakest_db` over the last 10. Signal is
+  rtl_433's own scale (`dbfs`), so compare devices, not units from another receiver. `battery_pct` is null for a
+  device that does not report one (the ThermoPro radio probes do not). Without a radio: `{radio: false, ...,
+  devices: []}`. Only devices the decoders in the rtl_433 command can decode, and that send a temperature, are heard at all.
 * `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`
   changes one during a cook. Readings already logged stay with the cook that had the probe then: they
   stay in its fit and chart, but from the move on its pull no longer waits for that probe, and it gives
@@ -57,7 +65,8 @@ probe (unchanged); the server says which cook holds each probe:
 Each cook warns about its own probes going quiet; a stopped radio is one notice for everyone.
 
 **Alerts for the steps after the pull** (`alerts.step_alerts`, #51) are checked on every server tick, not with the
-forecast, and need no new readings. They are ordinary notices (`docs/VIEW_STATE.md` "Transport").
+forecast, and need no new readings. They are ordinary notices (`docs/VIEW_STATE.md` "Transport"). Marking the next step takes
+an alert down on every page and stops its sound (`alerts.ended_steps`, `alarm_over`).
 
 Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast and
 its notes use too.

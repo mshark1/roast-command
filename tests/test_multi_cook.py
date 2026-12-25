@@ -251,6 +251,36 @@ def test_sockets_get_their_own_cooks_readings_and_every_cooks_notices(live):
             assert "pull_alarm" not in n
 
 
+def overdue_sear(c, cook):
+    """Seared long enough ago that "Sear time is up" is due now."""
+    now = datetime.now().astimezone()
+    for name, ago in (("in", 240), ("pull", 90), ("sear", 50)):
+        assert cmd(c, cook, name, t=(now - timedelta(minutes=ago)).isoformat()).json()["ok"]
+
+
+def test_done_ends_the_sear_alarm_of_that_cook_only(live):   # #242
+    c, hub = live
+    a, b = start(c, RIB), start(c, RIB)
+    is_sear = lambda m, cook: m.get("step_alert") == "sear-out" and m["cook_id"] == cook   # noqa: E731
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        for cook in (a, b):
+            overdue_sear(c, cook)
+            wait_for(ws, lambda m: m["type"] == "notice" and is_sear(m, cook))
+        assert hub.state(cook_id=a)["step_alerts"] == hub.state(cook_id=b)["step_alerts"] == ["sear-out"]
+        assert cmd(c, b, "done").json()["ok"]
+        over = wait_for(ws, lambda m: m["type"] == "alarm_over" and is_sear(m, b))
+        assert over == {"type": "alarm_over", "step_alert": "sear-out", "cook_id": b}
+        assert hub.state(cook_id=a)["step_alerts"] == ["sear-out"] and hub.state(cook_id=b)["step_alerts"] == []
+    with c.websocket_connect(f"/ws?cook={a}") as ws:   # a page that was away: told about the other cook too
+        assert ws.receive_json()["state"]["step_alerts"] == ["sear-out"]
+        wait_for(ws, lambda m: m["type"] == "alarm_over" and is_sear(m, b))
+    with c.websocket_connect(f"/ws?cook={b}") as ws:   # and a's alarm, which holds, is not ended
+        assert ws.receive_json()["state"]["step_alerts"] == []
+        seen = []
+        wait_for(ws, lambda m: seen.append(m) or m.get("step_alert") == "sear-in")
+        assert not any(is_sear(m, a) for m in seen)
+
+
 def test_silencing_a_pull_alarm_stops_it_for_that_cook(live):
     c, hub = live
     a, b = start(c, RIB), start(c, LOIN)

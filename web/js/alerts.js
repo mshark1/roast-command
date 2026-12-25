@@ -13,7 +13,7 @@ import { keyGroup } from './util.js';
 import { prefs } from './prefs.js';
 import { showBanner, removeBanner } from './banners.js';
 import { play, stopAll } from './soundsets.js';
-import { noticeText, pullAlarmKey, FIXTURE } from './state.js';
+import { noticeText, pullAlarmKey, alertKey, store as live, FIXTURE } from './state.js';
 import { silenceAlarm } from './commands.js';
 
 const PREF = 'rc-sound';
@@ -25,8 +25,9 @@ let ctx = null;
 let want = true;
 try { want = localStorage.getItem(PREF) !== 'off'; } catch (e) { /* storage blocked */ }
 let alarmTimer = null, alarmUntil = 0;
-const alarmIds = new Map();   // alarm banners up -> their pull alarm (or null): one per cook, so two roasts due together both show
+const alarmIds = new Map();   // alarm banners up -> their alertKey() (or null): one per cook, so two roasts due together both show
 const heard = new Set();
+const hushed = new Set();   // alarms silenced on this page, as nid()
 const nid = n => n.id + '|' + n.t;   // ids restart with each server session, so id alone can repeat
 let keyEl = null;
 let canControl = () => false;
@@ -106,8 +107,8 @@ function setWant(v) {
 function startAlarm(n) {
   if (n.pull_alarm && readSilenced().includes(pullAlarmKey(n))) return;
   const id = 'alarm' + (n.cook_id ? '-' + n.cook_id : '');
-  alarmIds.set(id, n.pull_alarm ? pullAlarmKey(n) : null);
-  showBanner({ id, level: 'alarm', text: noticeText(n), actions: [{ label: 'SILENCE', run: () => { silence(id); if (n.pull_alarm) silencePull(n); } }] });   // another cook's alarm starts with its name
+  alarmIds.set(id, alertKey(n));
+  showBanner({ id, level: 'alarm', text: noticeText(n), actions: [{ label: 'SILENCE', run: () => { silence(id); hushed.add(nid(n)); if (n.pull_alarm) silencePull(n); } }] });   // another cook's alarm starts with its name
   alarmUntil = Date.now() + ALARM_FOR_MS;
   if (prefs.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
   if (want && ready()) alarmBurst();
@@ -128,11 +129,22 @@ export const soundApi = {
 
 // With an id: that alarm only, and the sound goes on while another cook's alarm is still up. Without: all of them.
 export function silence(id) {
+  if (!id) for (const n of live.view.notices) if (n.level === 'alarm') hushed.add(nid(n));   // bringBack() must not ring them again
   for (const x of id ? [id] : ['alarm', ...alarmIds.keys()]) { removeBanner(x); alarmIds.delete(x); }
   if (alarmIds.size) return;
   stopAll(ctx);
   clearInterval(alarmTimer);
   alarmTimer = null;
+}
+
+// The alarm on a cook's banner is over. One it had replaced may still hold (a mark undone, then put back with another
+// time): show that again. A moment later, because one mark can end several alarms, each with its own message.
+function bringBack(view, id) {
+  setTimeout(() => {
+    if (alarmIds.has(id)) return;
+    const n = view.notices.filter(x => x.level === 'alarm' && x.step_alert && 'alarm-' + x.cook_id === id && !hushed.has(nid(x))).pop();
+    if (n) startAlarm(n);
+  }, 500);
 }
 
 function onNotice(view) {
@@ -184,7 +196,7 @@ export function initAlerts(store, { mount, askMount = null, keyClass = '', group
   // notices already on screen when the page loads are not new
   store.subscribe((view, why) => {
     if (why === 'notice') onNotice(view);
-    else if (why === 'over') { for (const [id, key] of [...alarmIds]) if (key && view.over.has(key)) silence(id); }
+    else if (why === 'over') { for (const [id, key] of [...alarmIds]) if (key && view.over.has(key)) { silence(id); bringBack(view, id); } }
     else if (why === 'snapshot') view.notices.forEach(n => heard.add(nid(n)));
   });
   render();

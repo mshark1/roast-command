@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import notices as notices_mod
 from .. import planner, profiles
-from ..alerts import Kitchen, active_alarm
+from ..alerts import STEP_PHASES, Kitchen, active_alarm
 from ..archive import own_cooks
 from ..cli import PHASE_CMDS, parse_clock
 from ..engine import CookEngine, unsafe_pull_note
@@ -514,16 +514,26 @@ class Hub:
                 if any(r.source == "manual" for r in ev["readings"]):
                     sl.predict_now = True   # a typed reading may answer an alarm: don't let it sound on until the next forecast
             elif ev["type"] == "notice":
-                extra = {"pull_alarm": ev["pull_alarm"]} if "pull_alarm" in ev else {}
+                extra = {k: ev[k] for k in ("pull_alarm", "step_alert") if k in ev}
                 self._flag(sl, ev["level"], f"{sl.cid}/{ev['id']}", ev["t"])
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
                                       "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name, **extra})
             elif ev["type"] == "alarm_over":
-                self._notices.append({"type": "alarm_over", "pull_alarm": ev["pull_alarm"], "cook_id": sl.cid})
+                self._notices.append({**ev, "cook_id": sl.cid})
             else:
                 sl.dirty = True
                 if ev.get("reason") in ("event", "plan", "undo"):
                     sl.predict_now = True
+
+    def heard(self, full: bool = False) -> dict[str, Any]:
+        """The devices the radio hears that send a temperature, ours first (#114). Without the control key only our own
+        are listed, with a count of the others, because their ids are the neighbors' (as in the raw log export).
+        Without a radio the list is empty and says so."""
+        r = self.radio
+        rows = r.heard_devices() if r is not None else []
+        others = sum(1 for d in rows if not d["ours"])
+        return {"radio": r is not None, "running": bool(r and r.running), "full": full, "others": others,
+                "devices": rows if full else [d for d in rows if d["ours"]]}
 
     def answer_relink(self, body: dict) -> str:
         """Answer the radio's question after a battery change: {model, old_id, new_id, accept}.
@@ -559,7 +569,7 @@ class Hub:
                 "cook_id": None, "cook_name": None, "phase": Phase.SETUP.value, "oven_setpoint_f": None,
                 "roast": None, "plan": None, "profile": None, "events": [], "prediction": None,
                 "prediction_history": [], "probes": [], "schedule": [], "radio": radio, "peak_temp_f": None,
-                "pull_alarm": None}
+                "pull_alarm": None, "step_alerts": []}
         if include_readings:
             base["readings"] = []
         return base
@@ -591,7 +601,7 @@ class Hub:
                 prediction_history=list(s.prediction_history),
                 probes=s.probes(now), schedule=schedule_for(eng, pred),
                 peak_temp_f=(pred.fitted_params.get("peak_temp_f") if pred else None),
-                pull_alarm=active_alarm(s.pull_alarms))
+                pull_alarm=active_alarm(s.pull_alarms), step_alerts=sorted(s.steps_up))
             if include_readings:
                 base["readings"] = [reading_to_dict(r) for r in eng.readings]
         return jsonable(base)
@@ -690,6 +700,17 @@ class Hub:
                     c.q.put_nowait(payload_by_ctl[c.ctl])
                 except asyncio.QueueFull:
                     self.clients.pop(ws, None)
+
+    def catch_up(self, c: Client) -> None:
+        """A page that reconnects gets State for its own cook only. For the others, name every step alert that is not
+        up, in case the page still shows one that ended while it was away."""
+        with self._mx:
+            others = [sl for sl in self.slots.values() if sl.cid != c.cook]
+        if c.cook is None:   # the only cook's page, or about to be sent away
+            return
+        for sl in others:
+            for kind in sorted(set(STEP_PHASES) - sl.session.steps_up):
+                c.q.put_nowait(dumps({"type": "alarm_over", "step_alert": kind, "cook_id": sl.cid}))
 
     def _send_away(self, c: Client, ws, text: str, code: int) -> None:
         """Tell a socket which cooks there are, then close it."""
@@ -1158,6 +1179,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
         return j({"ok": True, "message": " ".join([f"resumed {cid}.", *notes]) if notes else f"resumed {cid}",
                   "cook_id": cid, "probe_notes": notes})
 
+    @app.get("/api/radio/heard")
+    async def get_heard(request: Request):
+        return j(await asyncio.to_thread(hub.heard, has_key(key_of(request))))
+
     @app.post("/api/radio/relink")
     async def post_relink(request: Request):
         if not has_key(key_of(request)):
@@ -1197,6 +1222,7 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
         await ws.send_text(dumps({"type": "snapshot", "state": st}))
         c = Client(ctl, cook)
         hub.clients[ws] = c
+        hub.catch_up(c)
         hub._roster_changed = True  # a cook may have started or closed since the snapshot
 
         async def sender():
