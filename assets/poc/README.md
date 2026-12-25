@@ -11,6 +11,9 @@ Six-second animations that mark a cook's move from one phase to the next. They a
 | `served/` | Sear to Served |
 | `served_no_sear/` | Rest to Served, for a cook with no sear |
 
+`full_cook.mp4` plays the first five in a row (30 seconds, stronger compression). Each clip starts where the one before it
+ends, apart from the oven brackets and the steam; the meat has also cooked between `oven_entry` and `pull`.
+
 Each folder holds `<name>.mp4` (1600x900, 30 fps, H.264, no sound), `poster.png` (its last frame), `<name>.blend`
 (Blender 4.5 or later) and `build_<name>.py`. The scripts share `transition_kit.py`: the oven, roast, floor, light, camera
 and render setup.

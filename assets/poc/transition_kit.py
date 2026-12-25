@@ -41,9 +41,10 @@ ON_BOARD, BOARD_TURN = (0.0, -0.82, 0.021), -0.5
 # shared camera views (position, point it looks at): roast on the board and oven, or the oven alone
 VIEW_WIDE = ((1.12, -2.10, 1.08), (0.0, -0.40, 0.185))
 VIEW_OVEN = ((0.48, -1.64, 0.57), (0.0, -0.05, 0.288))
+VIEW_SERVED = ((0.80, -2.00, 0.66), (0.0, -0.58, 0.19))      # closer on the roast, with the display still in frame
 
 # meat surface (base, spread) in F for roast(): what one clip ends with, the next one starts with
-COLD, ROASTED, RESTED, SEARED, SERVED = (46, 6), (112, 34), (104, 18), (138, 30), (124, 30)
+COLD, ROASTED, RESTED, SEARED, SERVED = (46, 6), (112, 34), (114, 18), (138, 30), (124, 30)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scn = bpy.context.scene
@@ -410,7 +411,7 @@ def heat_waves(parent, f0, f1, rgb=AMBER, n=7, width=0.15, z=0.135, rise=0.10, s
     for i in range(n):
         x, y = -width / 2 + width * i / (n - 1), 0.05 * math.sin(i * 2.4)
         pts = [(x + 0.007 * math.sin(j * 0.75 + i), y, 0.065 * j / 15) for j in range(16)]
-        m = emission("Heat_%d" % i, rgb, 0.0)
+        m = emission("Heat_%d" % i, rgb, 0.0, alpha=0.99)   # additive: an unlit wave is invisible, not black
         ob = tubes("Heat_%d" % i, [pts], 0.0011, m, parent)
         period, start = 36, f0 + (i * 13) % 36
         zs, ss = [], [(f0, 0.0)]
@@ -423,11 +424,17 @@ def heat_waves(parent, f0, f1, rgb=AMBER, n=7, width=0.15, z=0.135, rise=0.10, s
         keys(strength_of(m), "default_value", ss)
 
 
-def wire_color(pairs):
-    """Key the color of the roast's wire at (frame, rgb) pairs; the app turns it green (GREEN_DONE) when served."""
-    sock = next(n for n in M_WIRE.node_tree.nodes if n.type == "EMISSION").inputs["Color"]
-    for i in range(3):
-        keys(sock, "default_value", [(f, c[i]) for f, c in pairs], index=i)
+def wire_color(pairs, mats=(M_WIRE, M_EDGE_STILL)):
+    """Key the color of the roast's wire (M_WIRE) and the board's outline (M_EDGE_STILL) at (frame, rgb) pairs.
+
+    The app turns the wire green (GREEN_DONE) when served; it also gets thicker here, to read against the meat."""
+    for mat in mats:
+        sock = next(n for n in mat.node_tree.nodes if n.type == "EMISSION").inputs["Color"]
+        for i in range(3):
+            keys(sock, "default_value", [(f, c[i]) for f, c in pairs], index=i)
+    for ob in scn.objects:
+        if ob.name in ("Load_Meat_Wire", "Load_FatCap_Wire"):
+            keys(ob.modifiers["wire"], "thickness", [(f, 0.0013 if c == GREEN_DONE else 0.0006) for f, c in pairs])
 
 
 # ---------------------------------------------------------------- floor grid, guide chevrons, brackets
