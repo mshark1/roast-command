@@ -936,6 +936,9 @@ class AutoRelinker:
 # Source
 # --------------------------------------------------------------------------------------
 
+FAILED_START_S = 30.0   # an rtl_433 that ends sooner than this with no output did not get the receiver
+
+
 class Rtl433NotFound(RuntimeError):
     pass
 
@@ -1036,6 +1039,8 @@ class Rtl433Source:
         self.max_valid_c = max_valid_c
         self.restarts = 0
         self.watchdog_restarts = 0   # restarts because rtl_433 hung without printing (the radio reads it)
+        self.failed_starts = 0       # runs in a row that ended without printing one line (#274); any line resets it
+        self.last_error = ""         # the last line rtl_433 wrote to stderr in its latest run
         self._stop = threading.Event()
         self._proc: subprocess.Popen[str] | None = None
         self._thread: threading.Thread | None = None
@@ -1097,9 +1102,11 @@ class Rtl433Source:
             t_err.start()
             assert proc.stdout is not None
             watch = _SilenceWatch(proc, self.silence_timeout_s, self._terminate)
+            printed, began = False, time.monotonic()
             try:
                 for line in proc.stdout:
                     watch.heard()
+                    printed, self.failed_starts = True, 0
                     yield line, datetime.now().astimezone()
                     if self._stop.is_set():
                         break
@@ -1110,6 +1117,10 @@ class Rtl433Source:
                 self._proc = None
             if self._stop.is_set():
                 return
+            self.last_error = stderr_tail[-1] if stderr_tail else ""
+            # it ended by itself, soon, without a word: it could not use the receiver (a quiet run that ran for a while is not)
+            if not printed and not watch.fired and time.monotonic() - began < FAILED_START_S:
+                self.failed_starts += 1
             if watch.fired:
                 self.watchdog_restarts += 1
                 log.warning("rtl_433 printed nothing for %.0f s after its last line; killed it to restart; last stderr: %s",

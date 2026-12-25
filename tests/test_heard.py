@@ -133,7 +133,7 @@ def test_without_a_radio_the_list_is_empty_and_says_so(tmp_path):
         assert c.get("/api/radio/heard").json() == {
             "radio": False, "running": False, "full": False, "others": 0, "devices": [],
             "summary": {"ours": 0, "others": 0, "lost": 0, "weak": 0, "connected": 0, "not_heard": 0,
-                        "radio_silent": False, "worst": None}}
+                        "radio_silent": False, "receiver_error": None, "worst": None}}
 
 
 def test_the_two_cook_demo_answers_instead_of_failing(tmp_path):

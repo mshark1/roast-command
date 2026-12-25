@@ -770,3 +770,53 @@ def test_a_failing_cook_check_does_not_stop_the_radio_notice(tmp_path):
         with pytest.raises(RuntimeError):
             hub._check_probes()
         assert seen                                                 # the radio was asked first
+
+
+# ------------------------------------------------------------ another program holds the USB receiver (#274)
+def _stand_in(code):
+    return [sys.executable, "-c", code]
+
+
+def test_an_rtl433_that_ends_at_once_without_a_line_counts_as_a_receiver_that_cannot_be_used():
+    from roastcmd.ingest.rtl433 import ProbeMap, Rtl433Source
+    err = "usb_open error -3"
+    cmd = _stand_in(f"import sys; print({err!r}, file=sys.stderr); sys.exit(1)")
+    src = Rtl433Source(ProbeMap([]), exe=cmd[0], args=cmd[1:], restart_delay_s=0.01, max_restarts=2, silence_timeout_s=None)
+    assert list(src.iter_lines()) == []
+    assert src.failed_starts == 3 and src.last_error == err           # one run, and two restarts
+    ok = _stand_in("print('{}', flush=True)")
+    src = Rtl433Source(ProbeMap([]), exe=ok[0], args=ok[1:], restart_delay_s=0.01, max_restarts=2, silence_timeout_s=None)
+    assert len(list(src.iter_lines())) == 3 and src.failed_starts == 0   # a run that printed is not a failed start
+
+
+def test_the_radio_says_once_that_the_receiver_cannot_be_opened_and_once_when_it_can_again():
+    told = []
+    rs, _ = _silent_radio(told)
+    rs.source = type("S", (), {"failed_starts": 1, "last_error": "usb_open error -3"})()
+    rs.check_receiver()
+    assert told == [] and rs.receiver_error is None                    # one failed start can be a hiccup
+    rs.source.failed_starts = 2
+    rs.check_receiver()
+    rs.check_receiver()
+    assert len(told) == 1 and told[0][1] == "warn"
+    assert "could not be opened" in told[0][0] and "usb_open error -3" in told[0][0] and "another program" in told[0][0].lower()
+    assert "battery" not in told[0][0].lower()
+    assert rs.receiver_error == "usb_open error -3"
+    rs.source.failed_starts = 0                                       # it printed a line: the receiver is ours
+    rs.check_receiver()
+    rs.check_receiver()
+    assert len(told) == 2 and told[1] == ("The USB receiver is open again.", "info") and rs.receiver_error is None
+
+
+def test_a_transmitter_nothing_was_heard_from_is_not_blamed_on_its_battery_while_the_receiver_is_unusable(tmp_path):
+    from roastcmd.ingest.rtl433 import ProbeMap
+    from roastcmd.radio import RadioService
+    pfile = tmp_path / "probes.json"
+    pfile.write_text(json.dumps(SIX), encoding="utf-8")
+    rs = RadioService("rtl_433", str(pfile))
+    rs.probe_map = ProbeMap.load(str(pfile))
+    before = rs.not_heard([])
+    assert before and all("battery" in d["hint"] for d in before)
+    rs.receiver_error = "usb_open error -3"
+    after = rs.not_heard([])
+    assert after and all("USB receiver could not be opened" in d["hint"] and "battery" not in d["hint"] for d in after)
