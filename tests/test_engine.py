@@ -627,8 +627,7 @@ def test_setup_range_is_narrower_and_counts_on_oven_advice():
     for limits in ((250.0, 250.0), (245.0, 255.0)):
         _, alone, stuck = widths(250.0, plan=replace(plan, oven_min_f=limits[0], oven_max_f=limits[1]))
         assert stuck == alone
-    small = replace(TRI_TIP, weight_lb=1.8, length_in=9.0, girth_in=11.0)
-    _, alone, short = widths(250.0, small, plan_for("tri-tip"))
+    _, alone, short = widths(450.0, CHICKEN, plan_for("roast-chicken"))    # as hot as the plan allows
     assert short == alone
     # no logged bird, so chicken keeps the cautious range
     cautious, alone, _ = widths(425.0, CHICKEN, plan_for("roast-chicken"))

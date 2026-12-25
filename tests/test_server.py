@@ -318,7 +318,7 @@ def test_profiles_reach_the_pages(live, monkeypatch):
     p2 = replace(DEFAULT_PROFILE, id="test-cut", name="Test cut", cut="test_cut", bone_in=False, visual="other",
                  pull_temp_f=125.0, low_oven_f=225.0, cold_start=False, rest_uncovered=False)
     monkeypatch.setitem(profiles._BY_ID, p2.id, p2)
-    monkeypatch.setitem(profiles.CUTS, "test_cut", profiles.Cut("test_cut", "test cut"))
+    monkeypatch.setitem(profiles.CUTS, "test_cut", profiles.Cut("test_cut", "test cut", timing_checked=True))
     assert c.post("/api/cook", json={"roast": size, "plan": {"profile": p2.id, "rest_min": 20}}, headers=h).json()["ok"]
     st = c.get("/api/state").json()
     assert st["profile"] == {"id": "test-cut", "name": "Test cut", "cut": "test_cut", "cut_name": "test cut",
