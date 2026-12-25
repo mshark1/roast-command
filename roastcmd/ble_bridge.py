@@ -31,8 +31,9 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 
-from . import ble_survey
+from . import ble_survey, childguard
 from .ingest import ble_tp930 as tp
+from .ingest.rtl433 import DEFAULT_SILENCE_TIMEOUT_S
 
 STALE_S = 10.0        # no frame for this long: the link is dead, connect again
 BACKOFF_S = (2.0, 4.0, 8.0, 15.0)   # waits between tries; the last one repeats
@@ -120,37 +121,67 @@ async def run_sim(device_id: str, emit: Callable[[str], None], scenario: str = "
             pass
 
 
-def pass_through(cmd: list[str], emit: Callable[[str], None], stop: threading.Event) -> subprocess.Popen:
-    """Run another program (rtl_433) and print every line it prints. Its errors go to ours. Ends with this program."""
+def pass_through(cmd: list[str], emit: Callable[[str], None], stop: threading.Event,
+                 on_line: Callable[[], None] | None = None) -> subprocess.Popen:
+    """Run another program (rtl_433) and print every line it prints. Its errors go to ours. `on_line` is called for each
+    line the program prints, so a caller can tell when it has gone quiet. The program is tied to this one where the
+    system allows it (see childguard), so it does not outlive a bridge that is ended without a chance to stop it."""
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=sys.stderr, stdin=subprocess.DEVNULL, text=True, encoding="utf-8",
-                            errors="replace", bufsize=1)
+                            errors="replace", bufsize=1, **childguard.popen_kwargs())
+    childguard.tie_to_parent(proc)
 
     def pump():
         for line in proc.stdout:
+            if on_line is not None:
+                on_line()
             emit(line.rstrip("\r\n"))
     threading.Thread(target=pump, daemon=True, name="pass-through").start()
     return proc
 
 
+def _end(proc: subprocess.Popen) -> None:
+    proc.terminate()
+    try:
+        proc.wait(5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(5)
+
+
 async def keep_child(cmd: list[str], emit: Callable[[str], None], stop: asyncio.Event,
-                     log: Callable[[str], None] = lambda s: print(s, file=sys.stderr, flush=True), wait=(5.0, 15.0)) -> None:
+                     log: Callable[[str], None] = lambda s: print(s, file=sys.stderr, flush=True), wait=(5.0, 15.0),
+                     silence_s: float | None = DEFAULT_SILENCE_TIMEOUT_S) -> None:
     """Run rtl_433 and start it again when it ends, without touching the Bluetooth side: if this program ended with it, the
     server would restart the bridge and every thermometer would connect and handshake again. A missing program is tried again
-    at the longer wait, and said once per try."""
+    at the longer wait, and said once per try.
+
+    The server's own silence check cannot see a hung rtl_433 here, since Bluetooth lines keep it quiet, so this watches the
+    lines of rtl_433 alone: after `silence_s` without one (the server's own limit; None turns it off) it is ended and started
+    again, as the server would have done."""
     while not stop.is_set():
+        last = [time.monotonic()]
         try:
-            proc = pass_through(cmd, emit, threading.Event())
+            proc = pass_through(cmd, emit, threading.Event(), lambda: last.__setitem__(0, time.monotonic()))
         except OSError as e:
             log(f"rtl_433: cannot start {cmd[0]!r}: {e}")
             delay = wait[1]
         else:
+            hung = False
             while not stop.is_set() and proc.poll() is None:
+                if silence_s is not None and time.monotonic() - last[0] > silence_s:
+                    hung = True
+                    break
                 await asyncio.sleep(0.5)
-            if proc.poll() is None:
-                proc.terminate()
+            if hung:
+                log(f"rtl_433 printed nothing for {silence_s:.0f} s; ending it and starting it again")
+                await asyncio.to_thread(_end, proc)
+                delay = wait[0]
+            elif proc.poll() is None:
+                await asyncio.to_thread(_end, proc)
                 return
-            log(f"rtl_433 ended with code {proc.returncode}; starting it again")
-            delay = wait[0]
+            else:
+                log(f"rtl_433 ended with code {proc.returncode}; starting it again")
+                delay = wait[0]
         try:
             await asyncio.wait_for(stop.wait(), delay)
         except asyncio.TimeoutError:

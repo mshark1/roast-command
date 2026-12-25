@@ -316,3 +316,113 @@ def test_the_bridge_keeps_its_thermometer_when_rtl433_is_missing():
         assert len(out) > n                      # still printing: the simulated thermometer was not stopped by the missing program
         t.cancel()
     asyncio.run(go())
+
+
+# ---------------------------------------------------------------- the bridge's own watch on rtl_433 (#266 review)
+def test_a_hung_rtl433_is_ended_and_started_again_though_bluetooth_lines_keep_coming(tmp_path):
+    """The server's watchdog sees only lines, and our Bluetooth lines would keep it quiet: the bridge must notice."""
+    runs = tmp_path / "runs"
+    script = tmp_path / "hang.py"
+    script.write_text(f"import pathlib, time; p = pathlib.Path({str(runs)!r}); p.write_text(p.read_text() + 'x' if p.exists() else 'x'); "
+                      "print('{\"model\":\"X\",\"id\":1}', flush=True); time.sleep(60)")
+    out, logs, stop = [], [], asyncio.Event()
+
+    async def go():
+        t = asyncio.create_task(bb.keep_child([sys.executable, str(script)], out.append, stop, logs.append, wait=(0.05, 0.05), silence_s=1.0))
+        for _ in range(200):
+            await asyncio.sleep(0.1)
+            if runs.exists() and len(runs.read_text()) >= 2:
+                break
+        stop.set()
+        await asyncio.wait_for(t, 15)
+    asyncio.run(go())
+    assert len(runs.read_text()) >= 2 and any("printed nothing for 1 s" in s for s in logs)
+    assert out.count('{"model":"X","id":1}') >= 2
+
+
+def test_a_quiet_rtl433_that_is_not_hung_is_left_alone_while_lines_keep_coming(tmp_path):
+    script = tmp_path / "chatty.py"
+    script.write_text("import time\nfor _ in range(40):\n    print('{\"model\":\"X\",\"id\":1}', flush=True); time.sleep(0.2)")
+    out, logs, stop = [], [], asyncio.Event()
+
+    async def go():
+        t = asyncio.create_task(bb.keep_child([sys.executable, str(script)], out.append, stop, logs.append, wait=(0.05, 0.05), silence_s=1.0))
+        await asyncio.sleep(3.0)
+        stop.set()
+        await asyncio.wait_for(t, 15)
+    asyncio.run(go())
+    assert not any("printed nothing" in s for s in logs) and len(out) >= 10
+
+
+def test_rtl433_is_stopped_with_the_bridge(tmp_path):
+    script = tmp_path / "idle.py"
+    script.write_text("import time; print('{}', flush=True); time.sleep(60)")
+    out, logs, stop = [], [], asyncio.Event()
+    procs = []
+    real = bb.pass_through
+
+    def spy(*a, **k):
+        procs.append(real(*a, **k))
+        return procs[-1]
+
+    async def go():
+        t = asyncio.create_task(bb.keep_child([sys.executable, str(script)], out.append, stop, logs.append, silence_s=None))
+        await asyncio.sleep(0.8)
+        stop.set()
+        await asyncio.wait_for(t, 15)
+    import pytest as _p
+    mp = _p.MonkeyPatch()
+    mp.setattr(bb, "pass_through", spy)
+    try:
+        asyncio.run(go())
+    finally:
+        mp.undo()
+    assert procs and procs[0].poll() is not None            # ended, not left behind
+
+
+# ---------------------------------------------------------------- a child that ends with the bridge (childguard)
+class FakeKernel32:
+    def __init__(self, job=123, set_ok=1, assign_ok=1):
+        self.job, self.set_ok, self.assign_ok, self.calls, self.flags = job, set_ok, assign_ok, [], None
+
+    def CreateJobObjectW(self, attrs, name):
+        self.calls.append("create")
+        return self.job
+
+    def SetInformationJobObject(self, job, klass, info, size):
+        self.calls.append(("set", job, klass))
+        self.flags = info._obj.Basic.LimitFlags
+        return self.set_ok
+
+    def AssignProcessToJobObject(self, job, handle):
+        self.calls.append(("assign", job, handle))
+        return self.assign_ok
+
+    def CloseHandle(self, h):
+        self.calls.append(("close", h))
+
+
+def test_on_windows_the_child_is_put_in_a_job_that_kills_it_when_the_bridge_ends(monkeypatch):
+    from roastcmd import childguard
+    monkeypatch.setattr(childguard, "_JOB", None)
+    k = FakeKernel32()
+    assert childguard.tie_to_parent(NS(_handle=456), k) is True
+    assert k.flags == 0x2000                                  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    assert k.calls == ["create", ("set", 123, 9), ("assign", 123, 456)]
+    childguard.tie_to_parent(NS(_handle=789), k)               # a second child reuses the one job
+    assert k.calls[3:] == [("assign", 123, 789)]
+
+
+@pytest.mark.parametrize("kernel32", [FakeKernel32(job=0), FakeKernel32(set_ok=0), FakeKernel32(assign_ok=0)])
+def test_a_job_the_system_refuses_leaves_the_child_untied_not_broken(monkeypatch, kernel32):
+    from roastcmd import childguard
+    monkeypatch.setattr(childguard, "_JOB", None)
+    assert childguard.tie_to_parent(NS(_handle=1), kernel32) is False
+
+
+def test_off_windows_nothing_is_changed_by_the_guard_except_linux_asks_for_a_signal(monkeypatch):
+    from roastcmd import childguard
+    monkeypatch.setattr(childguard.sys, "platform", "darwin")
+    assert childguard.popen_kwargs() == {} and childguard.tie_to_parent(NS(_handle=1)) is False
+    monkeypatch.setattr(childguard.sys, "platform", "linux")
+    assert list(childguard.popen_kwargs()) == ["preexec_fn"]
