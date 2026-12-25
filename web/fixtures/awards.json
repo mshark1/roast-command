@@ -1705,25 +1705,33 @@
     "cut": "prime_rib",
     "name": "Prime rib",
     "cooks": 10,
-    "pounds": 98.6
+    "pounds": 98.6,
+    "avg_error_min": 3.4,
+    "forecast_cooks": 10
    },
    {
     "cut": "pork_rib_roast",
     "name": "Bone-in pork rib roast",
     "cooks": 1,
-    "pounds": 6.5
+    "pounds": 6.5,
+    "avg_error_min": 1.5,
+    "forecast_cooks": 1
    },
    {
     "cut": "pork_loin",
     "name": "Boneless pork loin roast",
     "cooks": 1,
-    "pounds": 4.0
+    "pounds": 4.0,
+    "avg_error_min": 2.0,
+    "forecast_cooks": 1
    },
    {
     "cut": "chicken",
     "name": "Whole chicken",
     "cooks": 1,
-    "pounds": 5.5
+    "pounds": 5.5,
+    "avg_error_min": 5.0,
+    "forecast_cooks": 1
    }
   ],
   "by_month": [

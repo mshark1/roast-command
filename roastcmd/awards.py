@@ -457,14 +457,20 @@ def stats(counted: list[Facts], today: date | None = None) -> dict:
     by_cut: dict[str, dict] = {}
     for f in counted:
         by_month[f["done_on"][:7]] = by_month.get(f["done_on"][:7], 0) + 1
-        c = by_cut.setdefault(f["cut"] or "other", {"cut": f["cut"] or "other", "name": _cut_name(f["cut"]), "cooks": 0, "pounds": 0.0})
+        c = by_cut.setdefault(f["cut"] or "other", {"cut": f["cut"] or "other", "name": _cut_name(f["cut"]), "cooks": 0, "pounds": 0.0,
+                                                    "errs": []})
         c["cooks"] += 1
         c["pounds"] += f.get("weight_lb") or 0.0
+        if _full(f) and f["error_min"] is not None:
+            c["errs"].append(abs(f["error_min"]))
     months = sorted(by_month)
     out: dict[str, Any] = {
         "totals": {"cooks": len(counted), "hours": round(sum(f.get("roast_min") or 0.0 for f in counted) / 60.0, 1),
                    "pounds": round(sum(f.get("weight_lb") or 0.0 for f in counted), 1)},
-        "by_cut": sorted(({**c, "pounds": round(c["pounds"], 1)} for c in by_cut.values()), key=lambda c: (-c["cooks"], c["name"])),
+        "by_cut": sorted(({"cut": c["cut"], "name": c["name"], "cooks": c["cooks"], "pounds": round(c["pounds"], 1),
+                          # how far the forecast was from the real pull on average, full-method cooks only (#66); None with no such cook
+                          "avg_error_min": round(sum(c["errs"]) / len(c["errs"]), 1) if c["errs"] else None,
+                          "forecast_cooks": len(c["errs"])} for c in by_cut.values()), key=lambda c: (-c["cooks"], c["name"])),
         "by_month": [{"key": k, "label": _month_label(k), "cooks": by_month[k]} for k in months[-MONTHS_SHOWN:]],
         "records": [],
         "streak": {"best": len(_weekly_streak(counted)), "current": streak_now(counted, today or date.today()) if counted else 0},
