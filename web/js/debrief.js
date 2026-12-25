@@ -96,7 +96,7 @@ function renderDebrief(d) {
   const p = d.pull, din = d.dinner, plan = d.plan;
   const after = p.reached && Math.round((T(p.t) - T(p.reached)) / MIN);
   $('times').append(
-    row('Pull', p.t ? ampm(T(p.t)) : null, p.why || (p.target ? `Planned for ${ampm(T(p.target))}, ${f0(plan.buffer_min)} min ahead of the latest pull` : 'No dinner time was set, so there was no planned pull.')),
+    row('Pull', p.t ? ampm(T(p.t)) : null, p.why || (p.target ? `Planned for ${ampm(T(p.target))}, ${plan.buffer_min ? `${f0(plan.buffer_min)} min ahead of the latest pull` : 'the latest pull for dinner on time'}` : 'No dinner time was set, so there was no planned pull.')),
     ...(p.late_min != null ? [row('Pull against the plan', errText(p.late_min))] : []),
     row(`Meat reached ${f0(p.temp_target_f)}°F`, p.reached ? ampm(T(p.reached)) : null, p.reached_why || (p.t ? after > 0 ? `Pull logged ${after} min later` : 'Pull logged right then' : null)),
     row(hasSear(plan) ? 'Done' : 'Done resting', din.t ? ampm(T(din.t)) : null, din.target ? `Dinner target ${ampm(T(din.target))}` : null),
