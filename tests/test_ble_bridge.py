@@ -305,7 +305,7 @@ def test_a_missing_rtl433_is_said_and_tried_again_not_fatal():
 
 
 def test_the_bridge_keeps_its_thermometer_when_rtl433_is_missing():
-    out, stop = [], asyncio.Event()
+    out = []
 
     async def go():
         ns = NS(rtl433="/nonexistent/rtl_433", ble=[], sim=["1"], sim_scenario="rise", sim_speed=50)
