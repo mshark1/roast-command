@@ -15,7 +15,7 @@ function load() {
       volume: typeof s.volume === 'number' && Number.isFinite(s.volume) ? Math.min(100, Math.max(0, Math.round(s.volume))) : DEFAULTS.volume,
       levels,
       vibrate: typeof s.vibrate === 'boolean' ? s.vibrate : DEFAULTS.vibrate,
-      weightUnit: s.weightUnit === 'oz' ? 'oz' : DEFAULTS.weightUnit,
+      weightUnit: s.weightUnit === 'lb_oz' ? 'lb_oz' : DEFAULTS.weightUnit,
     };
   } catch (e) { return structuredClone(DEFAULTS); }   // storage blocked or hand-edited
 }

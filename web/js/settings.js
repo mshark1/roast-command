@@ -102,12 +102,13 @@ export function fillSettings(box, { sound, close = () => {}, page = false } = {}
   }
 
   box.append(el(H, { textContent: 'Units' }));
-  for (const [k, name] of [['lb', 'Weight in pounds'], ['oz', 'Weight in ounces']]) {
+  for (const [k, name, hint] of [['lb', 'Weight in decimal pounds', 'Such as 4.75 lb.'], ['lb_oz', 'Weight in pounds and ounces', 'Such as 4 lb 12 oz.']]) {
     const r = el('input', { type: 'radio', name: 'set-weight', checked: k === prefs.weightUnit });
     r.setAttribute('aria-label', name);
     r.onchange = () => { prefs.weightUnit = k; save(); };
-    box.append(row(name, k === 'lb' ? 'For typing the weight on the setup page. The lb and oz buttons there change this too.' : '', el('div', { className: 'set-ctl' }, r), r));
+    box.append(row(name, hint, el('div', { className: 'set-ctl' }, r), r));
   }
+  box.append(el('p', { className: 'set-note', textContent: 'For typing the weight on the setup page. The buttons beside the weight there change this too.' }));
 
   if (document.documentElement.requestFullscreen && matchMedia('(min-width: 601px)').matches) {
     box.append(el(H, { textContent: 'Display' }));

@@ -10,40 +10,45 @@ const METHOD = { bone: 'bone_in', pull: 'pull_temp_f', cold: 'cold_start', oven:
 const SIZE = ['weight', 'length', 'girth'], typed = new Set();   // typed: measurements the cook has entered
 const NUM = ['weight', 'length', 'girth', 'start', 'oven', 'rest', 'searF', 'pre', 'sear', 'buffer'];
 NUM.forEach(k => { $(k).value = st[k] ?? ''; if (k !== 'weight') $(k).addEventListener('input', () => { const v = parseFloat($(k).value); if (!isNaN(v)) { st[k] = v; typed.add(k); changed(); } }); });
-// Weight: one box, in pounds or ounces (the toggle, saved with the settings of this browser). st.weight is always pounds.
-// Until the box holds a weight the server takes (limits.ROAST_LIMITS) st.weight is null: no plan is shown and Start
-// waits, so no earlier weight stands in for it.
+// Weight: decimal pounds in one box, or pounds and ounces in two (the toggle, saved with the settings of this browser).
+// st.weight is always pounds. Until the boxes hold a weight the server takes (limits.ROAST_LIMITS) it is null: no plan
+// is shown and Start waits, so no earlier weight stands in for it.
 const WEIGHT_LB = [0.5, 60], weightOk = () => st.weight != null, to = (v, d) => Number(v.toFixed(d));
-let unit = prefs.weightUnit, entered = { text: String(st.weight), unit: 'lb' };   // entered: what was typed, and in which unit
-const inUnit = lb => (unit === 'oz' ? to(lb * 16, 1) : to(lb, 2));
-const weightText = () => (weightOk() ? `${$('weight').value} ${unit}` : `-- ${unit}`);
-const weightRange = () => `a weight from ${WEIGHT_LB.map(inUnit).join(' to ')} ${unit}`;
+const lbOz = lb => { const oz = to(lb * 16, 1), whole = Math.floor(oz / 16); return [whole, to(oz - whole * 16, 1)]; };
+const lbOzText = (lb, oz) => [[lb, 'lb'], [oz, 'oz']].filter(([v]) => Number(v)).map(([v, u]) => `${v} ${u}`).join(' ');
+let unit = prefs.weightUnit, entered = { lb: String(st.weight), oz: '', unit: 'lb' };   // entered: what was typed, and with which unit chosen
+const weightText = () => (weightOk() ? lbOzText($('weight').value, $('weightOz').value) : '-- lb');
 function readWeight() {
-  const el = $('weight'), v = Number(el.value), lb = unit === 'oz' ? to(v / 16, 2) : v, blank = el.value === '' && !el.validity.badInput;
-  entered = { text: el.value, unit };
-  st.weight = lb >= WEIGHT_LB[0] && lb <= WEIGHT_LB[1] ? lb : null;
+  const els = unit === 'lb_oz' ? [$('weight'), $('weightOz')] : [$('weight')], [lb, oz = 0] = els.map(el => Number(el.value));
+  const total = oz ? to(lb + oz / 16, 2) : lb, blank = els.every(el => el.value === '' && !el.validity.badInput);
+  const ok = els.every(el => !el.validity.badInput) && lb >= 0 && oz >= 0 && total >= WEIGHT_LB[0] && total <= WEIGHT_LB[1];
+  entered = { lb: $('weight').value, oz: $('weightOz').value, unit };
+  st.weight = ok ? total : null;
   if (blank) typed.delete('weight'); else typed.add('weight');   // empty: another cut fills in its example again
   changed();
 }
 // The weight in the chosen unit. Going back to the unit it was typed in shows what was typed, so switching never drifts.
 function showWeight() {
-  $('weight').value = unit === entered.unit ? entered.text : inUnit(st.weight);
-  $('weight').setAttribute('aria-label', unit === 'oz' ? 'Weight in ounces' : 'Weight in pounds');
-  [$('weight').min, $('weight').max] = WEIGHT_LB.map(inUnit); $('weight').step = unit === 'oz' ? 1 : 0.1;
+  const split = unit === 'lb_oz';
+  [$('weight').value, $('weightOz').value] = unit === entered.unit ? [entered.lb, entered.oz] : split ? lbOz(st.weight) : [st.weight, ''];
+  document.querySelectorAll('[data-oz]').forEach(el => { el.hidden = !split; });
   $('weightUnit').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.u === unit));
 }
 function followUnit() {
   if (prefs.weightUnit === unit) return;
   unit = prefs.weightUnit;
   if (weightOk()) { showWeight(); render(lastPreview, false); gate(); return; }
-  entered.unit = unit; showWeight(); readWeight();   // 76 typed as lb by mistake: keep the number, read it as oz
+  entered = { lb: entered.lb, oz: '', unit }; showWeight(); readWeight();   // nothing to convert: keep the pounds box as it is
 }
 function weightWords() {
-  const oz = weightOk() ? to(st.weight * 16, 1) : 0, whole = Math.floor(oz / 16), rest = to(oz - whole * 16, 1);
-  $('weightHint').textContent = !weightOk() ? `Enter ${weightRange()}` : unit === 'oz' ? `= ${st.weight} lb` : rest ? `= ${whole} lb ${rest} oz` : '';
-  $('weight').setAttribute('aria-invalid', !weightOk());
+  const [lb, oz] = weightOk() ? lbOz(st.weight) : [];
+  $('weightHint').textContent = !weightOk() ? `Enter a weight from ${WEIGHT_LB.join(' to ')} lb` : !oz ? '' : unit === 'lb_oz' ? `= ${st.weight} lb` : `= ${lbOzText(lb, oz)}`;
+  ['weight', 'weightOz'].forEach(id => $(id).setAttribute('aria-invalid', !weightOk()));
 }
-$('weight').addEventListener('input', readWeight);
+[['weight', 'weightOz'], ['weightOz', 'weight']].forEach(([id, other]) => $(id).addEventListener('input', () => {
+  if (!typed.has('weight')) $(other).value = '';   // the other box still holds the example's part: don't mix it with the cook's
+  readWeight();
+}));
 $('weightUnit').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { prefs.weightUnit = b.dataset.u; save(); } });
 window.addEventListener('rc-prefs', followUnit);   // the toggle, the settings, or another tab
 showWeight();
@@ -115,7 +120,7 @@ function useProfile(p) {
   custom = false; $('pullIn').value = '';   // a custom pull belongs to the cut it was typed for
   for (const [k, f] of Object.entries(METHOD)) { st[k] = Number(p[f]); if (NUM.includes(k)) $(k).value = st[k]; else press(k); }
   showPull();
-  SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; if (k === 'weight') { entered = { text: String(st.weight), unit: 'lb' }; showWeight(); } else $(k).value = st[k]; } });
+  SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; if (k === 'weight') { entered = { lb: String(st.weight), oz: '', unit: 'lb' }; showWeight(); } else $(k).value = st[k]; } });
   if (p.has_ribs && !typed.has('weight')) { st.ribs = 4; press('ribs'); }
   $('probeHint').textContent = `Probe it before it goes in, ${p.probe_hint}`;
   $('ovenLabel').textContent = hasSear(p) ? 'Low oven set point' : 'Oven set point';
