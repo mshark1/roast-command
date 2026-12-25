@@ -224,6 +224,9 @@ class SimRadio:
     def heard_devices(self) -> list[dict]:
         return []   # nothing is received, so nothing is heard
 
+    def not_heard(self, heard_ours: list[dict]) -> list[dict]:
+        return []   # the simulated cooks' probes are delivered, not received, so none can be missing
+
     def roles(self) -> dict[str, str]:
         return dict(self._roles)
 

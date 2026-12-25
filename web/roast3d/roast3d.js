@@ -413,7 +413,7 @@ export async function createRoastViewer(container, opts = {}) {
     sx: 1, sg: 1, phase: null, pull: null, probes: [], hadData: false,
     yaw: 0, dragYaw: 0, userUntil: 0, auto: !!o.autoRotate,
     scanT: 1, scanning: false, heat: 0, heatTgt: 0, done: 0, doneTgt: 0,
-    reduced: !!(reducedMQ && reducedMQ.matches),
+    reduced: !!(reducedMQ && reducedMQ.matches) || document.documentElement.getAttribute('data-motion') === 'reduce',
   };
   // 3/4 view; the sway is kept to ±0.3 rad so the cut face never turns edge-on (>= ~30° to the view)
   const BASE_YAW = -0.85, SWAY = 0.3;
@@ -636,7 +636,8 @@ export async function createRoastViewer(container, opts = {}) {
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointercancel', onUp);
-  const onReduced = () => { S.reduced = reducedMQ.matches; };
+  const onReduced = () => { S.reduced = (reducedMQ && reducedMQ.matches) || document.documentElement.getAttribute('data-motion') === 'reduce'; };
+  window.addEventListener('rc-theme', onReduced);
   reducedMQ && reducedMQ.addEventListener?.('change', onReduced);
 
   // ---- update API
@@ -830,6 +831,7 @@ export async function createRoastViewer(container, opts = {}) {
       cancelAnimationFrame(raf);
       ro.disconnect(); io.disconnect();
       reducedMQ && reducedMQ.removeEventListener?.('change', onReduced);
+      window.removeEventListener('rc-theme', onReduced);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerup', onUp);

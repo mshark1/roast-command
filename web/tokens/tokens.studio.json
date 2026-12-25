@@ -1,0 +1,694 @@
+{
+ "core": {
+  "color": {
+   "phosphor": {
+    "300": {
+     "$value": "#bff0cb",
+     "$type": "color"
+    },
+    "400": {
+     "$value": "#8fc79d",
+     "$type": "color"
+    },
+    "500": {
+     "$value": "#7CFF9B",
+     "$description": "the one information hue",
+     "$type": "color"
+    },
+    "600": {
+     "$value": "#6fa07c",
+     "$type": "color"
+    },
+    "800": {
+     "$value": "#1E3326",
+     "$type": "color"
+    },
+    "850": {
+     "$value": "#14231a",
+     "$type": "color"
+    },
+    "900": {
+     "$value": "#101a13",
+     "$type": "color"
+    },
+    "950": {
+     "$value": "#0b110d",
+     "$type": "color"
+    }
+   },
+   "black": {
+    "$value": "#050806",
+    "$type": "color"
+   },
+   "sage": {
+    "100": {
+     "$value": "#ced7bd",
+     "$type": "color"
+    },
+    "200": {
+     "$value": "#c3cdb0",
+     "$type": "color"
+    },
+    "300": {
+     "$value": "#b6c0a1",
+     "$type": "color"
+    },
+    "400": {
+     "$value": "#9faa8b",
+     "$type": "color"
+    },
+    "500": {
+     "$value": "#7f8c6c",
+     "$type": "color"
+    }
+   },
+   "ink": {
+    "900": {
+     "$value": "#0f1a09",
+     "$type": "color"
+    },
+    "800": {
+     "$value": "#18220f",
+     "$type": "color"
+    },
+    "700": {
+     "$value": "#2d3a24",
+     "$type": "color"
+    },
+    "600": {
+     "$value": "#3a4731",
+     "$type": "color"
+    },
+    "paper": {
+     "$value": "#f1f5e4",
+     "$type": "color"
+    }
+   },
+   "cyan": {
+    "400": {
+     "$value": "#4CC9E0",
+     "$type": "color"
+    },
+    "800": {
+     "$value": "#06485a",
+     "$type": "color"
+    }
+   },
+   "violet": {
+    "400": {
+     "$value": "#b78cff",
+     "$type": "color"
+    },
+    "800": {
+     "$value": "#5b3aa0",
+     "$type": "color"
+    }
+   },
+   "orange": {
+    "500": {
+     "$value": "#e76624",
+     "$type": "color"
+    },
+    "800": {
+     "$value": "#8a3708",
+     "$type": "color"
+    }
+   },
+   "amber": {
+    "500": {
+     "$value": "#FFB000",
+     "$type": "color"
+    },
+    "900": {
+     "$value": "#6b4200",
+     "$type": "color"
+    }
+   },
+   "green": {
+    "900": {
+     "$value": "#14501f",
+     "$type": "color"
+    }
+   },
+   "red": {
+    "400": {
+     "$value": "#ff6b5e",
+     "$type": "color"
+    },
+    "700": {
+     "$value": "#c1281d",
+     "$type": "color"
+    },
+    "800": {
+     "$value": "#a52019",
+     "$type": "color"
+    },
+    "900": {
+     "$value": "#8f1912",
+     "$type": "color"
+    }
+   },
+   "white": {
+    "$value": "#ffffff",
+    "$type": "color"
+   }
+  },
+  "font": {
+   "sans": {
+    "$value": [
+     "Share Tech Mono",
+     "ui-monospace",
+     "Cascadia Mono",
+     "Consolas",
+     "monospace"
+    ],
+    "$type": "fontFamily"
+   },
+   "display": {
+    "$value": [
+     "B612 Mono",
+     "Share Tech Mono",
+     "ui-monospace",
+     "monospace"
+    ],
+    "$type": "fontFamily"
+   },
+   "mono": {
+    "$value": [
+     "Share Tech Mono",
+     "ui-monospace",
+     "Cascadia Mono",
+     "Consolas",
+     "monospace"
+    ],
+    "$type": "fontFamily"
+   },
+   "numeric": {
+    "$value": [
+     "B612 Mono",
+     "Share Tech Mono",
+     "ui-monospace",
+     "monospace"
+    ],
+    "$description": "Every figure the eye reads at a glance (countdown, temperatures, clocks): one monospaced face, tabular digits",
+    "$type": "fontFamily"
+   }
+  },
+  "type": {
+   "2xs": {
+    "$value": "11px",
+    "$description": "mono tags, nav group labels",
+    "$type": "dimension"
+   },
+   "xs": {
+    "$value": "12px",
+    "$type": "dimension"
+   },
+   "sm": {
+    "$value": "13px",
+    "$type": "dimension"
+   },
+   "base": {
+    "$value": "16px",
+    "$description": "body; today 13 to 16 depending on the page",
+    "$type": "dimension"
+   },
+   "md": {
+    "$value": "20px",
+    "$type": "dimension"
+   },
+   "lg": {
+    "$value": "26px",
+    "$type": "dimension"
+   },
+   "xl": {
+    "$value": "42px",
+    "$type": "dimension"
+   },
+   "display": {
+    "$value": "56px",
+    "$description": "the countdown's floor; the cook page scales it with --u",
+    "$type": "dimension"
+   }
+  },
+  "space": {
+   "1": {
+    "$value": "4px",
+    "$type": "dimension"
+   },
+   "2": {
+    "$value": "8px",
+    "$type": "dimension"
+   },
+   "3": {
+    "$value": "12px",
+    "$type": "dimension"
+   },
+   "4": {
+    "$value": "16px",
+    "$type": "dimension"
+   },
+   "5": {
+    "$value": "24px",
+    "$type": "dimension"
+   },
+   "6": {
+    "$value": "32px",
+    "$type": "dimension"
+   },
+   "7": {
+    "$value": "48px",
+    "$type": "dimension"
+   }
+  },
+  "radius": {
+   "sm": {
+    "$value": "0",
+    "$type": "dimension"
+   },
+   "md": {
+    "$value": "2px",
+    "$type": "dimension"
+   },
+   "lg": {
+    "$value": "2px",
+    "$type": "dimension"
+   },
+   "pill": {
+    "$value": "99px",
+    "$description": "tiny tags only",
+    "$type": "dimension"
+   }
+  },
+  "shadow": {
+   "overlay": {
+    "$value": "0 10px 50px #000c",
+    "$type": "shadow"
+   },
+   "sheet": {
+    "$value": "-20px 0 60px #000a",
+    "$type": "shadow"
+   },
+   "ring": {
+    "$value": "0 0 0 .25em #7cff9b33",
+    "$type": "shadow"
+   }
+  },
+  "z": {
+   "base": {
+    "$value": 0,
+    "$type": "number"
+   },
+   "raised": {
+    "$value": 2,
+    "$type": "number"
+   },
+   "rail": {
+    "$value": 20,
+    "$type": "number"
+   },
+   "sheet": {
+    "$value": 30,
+    "$type": "number"
+   },
+   "overlay": {
+    "$value": 40,
+    "$type": "number"
+   },
+   "banner": {
+    "$value": 50,
+    "$type": "number"
+   },
+   "modal": {
+    "$value": 60,
+    "$type": "number"
+   },
+   "toast": {
+    "$value": 70,
+    "$type": "number"
+   }
+  },
+  "breakpoint": {
+   "phone": {
+    "$value": "600px",
+    "$type": "dimension"
+   },
+   "tablet": {
+    "$value": "900px",
+    "$type": "dimension"
+   },
+   "desktop": {
+    "$value": "1360px",
+    "$type": "dimension"
+   }
+  },
+  "fx": {
+   "glow": {
+    "$value": "0 0 10px #7cff9b66",
+    "$type": "other"
+   },
+   "glow-text": {
+    "$value": "0 0 10px #7cff9b66",
+    "$type": "other"
+   },
+   "overlay": {
+    "$value": "repeating-linear-gradient(0deg,#0000 0 2px,#0003 2px 3px)",
+    "$type": "other"
+   }
+  }
+ },
+ "night": {
+  "semantic": {
+   "bg": {
+    "page": {
+     "$value": "{color.black}",
+     "$type": "color"
+    },
+    "card": {
+     "$value": "{color.phosphor.950}",
+     "$type": "color"
+    },
+    "raised": {
+     "$value": "{color.phosphor.900}",
+     "$type": "color"
+    }
+   },
+   "line": {
+    "$value": "{color.phosphor.800}",
+    "$description": "hairline",
+    "$type": "color"
+   },
+   "grid": {
+    "$value": "{color.phosphor.850}",
+    "$type": "color"
+   },
+   "text": {
+    "primary": {
+     "$value": "{color.phosphor.300}",
+     "$type": "color"
+    },
+    "hi": {
+     "$value": "{color.phosphor.500}",
+     "$description": "headlines and the big numerals",
+     "$type": "color"
+    },
+    "secondary": {
+     "$value": "{color.phosphor.400}",
+     "$type": "color"
+    },
+    "muted": {
+     "$value": "{color.phosphor.600}",
+     "$type": "color"
+    },
+    "on-accent": {
+     "$value": "#021208",
+     "$type": "color"
+    },
+    "on-crit": {
+     "$value": "{color.white}",
+     "$type": "color"
+    },
+    "on-warn": {
+     "$value": "#10151b",
+     "$type": "color"
+    }
+   },
+   "accent": {
+    "$value": "{color.phosphor.500}",
+    "$type": "color"
+   },
+   "accent-solid": {
+    "$value": "{color.phosphor.500}",
+    "$description": "a fill that carries text-on-accent",
+    "$type": "color"
+   },
+   "status": {
+    "good": {
+     "$value": "{color.phosphor.500}",
+     "$type": "color"
+    },
+    "warn": {
+     "$value": "{color.amber.500}",
+     "$type": "color"
+    },
+    "crit": {
+     "$value": "{color.red.400}",
+     "$type": "color"
+    },
+    "crit-solid": {
+     "$value": "{color.red.700}",
+     "$description": "a fill that carries text-on-crit",
+     "$type": "color"
+    },
+    "info": {
+     "$value": "{color.cyan.400}",
+     "$type": "color"
+    }
+   },
+   "series": {
+    "probe1": {
+     "$value": "{color.phosphor.500}",
+     "$type": "color"
+    },
+    "probe2": {
+     "$value": "{color.cyan.400}",
+     "$type": "color"
+    },
+    "probe3": {
+     "$value": "{color.violet.400}",
+     "$type": "color"
+    },
+    "oven": {
+     "$value": "{color.orange.500}",
+     "$type": "color"
+    },
+    "pull": {
+     "$value": "{color.red.400}",
+     "$type": "color"
+    }
+   },
+   "tint": {
+    "good": {
+     "$value": "#0f2419",
+     "$type": "color"
+    },
+    "warn": {
+     "$value": "#2a1f0a",
+     "$type": "color"
+    },
+    "crit": {
+     "$value": "#3a0d10",
+     "$type": "color"
+    },
+    "info": {
+     "$value": "#0c2a30",
+     "$type": "color"
+    },
+    "$description": "quiet backgrounds for notes and chips, one per status"
+   },
+   "edge": {
+    "good": {
+     "$value": "#1f5a3a",
+     "$type": "color"
+    },
+    "warn": {
+     "$value": "#6b4a0e",
+     "$type": "color"
+    },
+    "crit": {
+     "$value": "#8a2b22",
+     "$type": "color"
+    },
+    "info": {
+     "$value": "#1f6b78",
+     "$type": "color"
+    },
+    "$description": "their borders"
+   }
+  }
+ },
+ "day": {
+  "semantic": {
+   "bg": {
+    "page": {
+     "$value": "{color.sage.300}",
+     "$type": "color"
+    },
+    "card": {
+     "$value": "{color.sage.200}",
+     "$type": "color"
+    },
+    "raised": {
+     "$value": "{color.sage.100}",
+     "$type": "color"
+    }
+   },
+   "line": {
+    "$value": "{color.sage.500}",
+    "$type": "color"
+   },
+   "grid": {
+    "$value": "{color.sage.400}",
+    "$type": "color"
+   },
+   "text": {
+    "primary": {
+     "$value": "{color.ink.800}",
+     "$type": "color"
+    },
+    "hi": {
+     "$value": "{color.ink.900}",
+     "$type": "color"
+    },
+    "secondary": {
+     "$value": "{color.ink.700}",
+     "$type": "color"
+    },
+    "muted": {
+     "$value": "{color.ink.600}",
+     "$type": "color"
+    },
+    "on-accent": {
+     "$value": "{color.ink.paper}",
+     "$type": "color"
+    },
+    "on-crit": {
+     "$value": "{color.white}",
+     "$type": "color"
+    },
+    "on-warn": {
+     "$value": "{color.ink.paper}",
+     "$type": "color"
+    }
+   },
+   "accent": {
+    "$value": "{color.green.900}",
+    "$type": "color"
+   },
+   "accent-solid": {
+    "$value": "{color.green.900}",
+    "$type": "color"
+   },
+   "status": {
+    "good": {
+     "$value": "{color.green.900}",
+     "$type": "color"
+    },
+    "warn": {
+     "$value": "{color.amber.900}",
+     "$type": "color"
+    },
+    "crit": {
+     "$value": "{color.red.900}",
+     "$type": "color"
+    },
+    "crit-solid": {
+     "$value": "{color.red.800}",
+     "$type": "color"
+    },
+    "info": {
+     "$value": "{color.cyan.800}",
+     "$type": "color"
+    }
+   },
+   "series": {
+    "probe1": {
+     "$value": "{color.green.900}",
+     "$type": "color"
+    },
+    "probe2": {
+     "$value": "{color.cyan.800}",
+     "$type": "color"
+    },
+    "probe3": {
+     "$value": "{color.violet.800}",
+     "$type": "color"
+    },
+    "oven": {
+     "$value": "{color.orange.800}",
+     "$type": "color"
+    },
+    "pull": {
+     "$value": "{color.red.900}",
+     "$type": "color"
+    }
+   },
+   "fx": {
+    "glow": {
+     "$value": "none",
+     "$type": "color"
+    },
+    "glow-text": {
+     "$value": "none",
+     "$type": "color"
+    },
+    "overlay": {
+     "$value": "radial-gradient(#0003 1px,#0000 1.2px) 0 0/4px 4px",
+     "$type": "color"
+    }
+   },
+   "tint": {
+    "good": {
+     "$value": "#a8bf9c",
+     "$type": "color"
+    },
+    "warn": {
+     "$value": "#cbbd88",
+     "$type": "color"
+    },
+    "crit": {
+     "$value": "#dcb9ad",
+     "$type": "color"
+    },
+    "info": {
+     "$value": "#b4d0d1",
+     "$type": "color"
+    }
+   },
+   "edge": {
+    "good": {
+     "$value": "#14501f",
+     "$type": "color"
+    },
+    "warn": {
+     "$value": "#6b4200",
+     "$type": "color"
+    },
+    "crit": {
+     "$value": "#8f1912",
+     "$type": "color"
+    },
+    "info": {
+     "$value": "#06485a",
+     "$type": "color"
+    }
+   }
+  }
+ },
+ "$themes": [
+  {
+   "id": "night",
+   "name": "Night",
+   "selectedTokenSets": {
+    "core": "source",
+    "night": "enabled"
+   }
+  },
+  {
+   "id": "day",
+   "name": "Day",
+   "selectedTokenSets": {
+    "core": "source",
+    "night": "source",
+    "day": "enabled"
+   }
+  }
+ ],
+ "$metadata": {
+  "tokenSetOrder": [
+   "core",
+   "night",
+   "day"
+  ]
+ }
+}

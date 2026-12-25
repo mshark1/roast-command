@@ -179,8 +179,11 @@ async def watch(target: str, seconds: float, labels: Labels, write_to: str | Non
     t0 = time.monotonic()
     records = [] if records is None else records
     gone = asyncio.Event()
+    listening = True   # bleak also calls the callback when we close the link ourselves; that is not a drop
 
     def dropped(_client) -> None:
+        if not listening:
+            return
         records.append(disconnect_record(time.monotonic() - t0, label))
         say(f"disconnected after {time.monotonic() - t0:.1f} s")
         gone.set()
@@ -206,6 +209,8 @@ async def watch(target: str, seconds: float, labels: Labels, write_to: str | Non
             await asyncio.wait_for(gone.wait(), seconds)   # ends early if the link drops: there is nothing more to hear
         except asyncio.TimeoutError:
             pass
+        finally:
+            listening = False
     return records
 
 

@@ -34,7 +34,7 @@ header.top .tbtn,header.top .cog,header.top .snd{flex-shrink:0}
   @media (max-width:1360px){header.top:has(.ann .w,.ann .a){flex-wrap:wrap}header.top:has(.ann .w,.ann .a) .mission{order:5;width:100%;flex:none}
     /* the key that asks for a tap shares that line: in the first row a wide font pushed it onto a third, and the chart shrank */
     header.top:has(.ann .w,.ann .a):has(.snd-ask) .mission{width:calc(100% - 34px - var(--u)*2)}
-    header.top:has(.ann .w,.ann .a) .snd-ask{order:6;min-height:0;height:20px;margin:-2px 0}
+    header.top:has(.ann .w,.ann .a) .snd-ask{order:6;min-height:24px;height:24px;margin:-4px 0}   /* 24px: the smallest touch target WCAG 2.2 allows */
     header.top:has(.ann .w,.ann .a) .snd-ask svg{width:16px;height:16px}}
   header.top .ann span{white-space:nowrap;flex-shrink:0}
 }
@@ -43,3 +43,23 @@ header.top .tbtn,header.top .cog,header.top .snd{flex-shrink:0}
 @media (min-width:901px) and (max-width:1360px){
   .app:has(header.top .ann .w, header.top .ann .a){--u:min(1vw,1.62vh)}
 }
+
+/* the Settings page (settings.html): the same rows as the dialog, in the page */
+.setpage{max-width:760px}
+.setpage h2{margin:26px 0 4px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--rc-text-muted)}
+.setpage .set-note{margin:8px 0;color:var(--rc-text-muted);font-size:13px}
+.setpage input[type=checkbox],.setpage input[type=radio]{width:22px;height:22px;accent-color:var(--rc-accent-solid)}
+.setpage button{white-space:nowrap;font:inherit;min-height:40px;padding:0 14px;color:var(--rc-text-primary);background:var(--rc-bg-raised);border:1px solid var(--rc-line);border-radius:var(--rc-radius-md);cursor:pointer}
+.setpage .set-row,.setpage .set-l small{font-size:15px}
+.setpage .set-l small{color:var(--rc-text-muted)}
+.setpage{padding-bottom:40px}
+/* a theme's colors in a small sample: page, card, text, and the three status colors (each theme scope is `data-preview`) */
+.set-sw{display:inline-flex;gap:6px}
+.set-sw-one{display:inline-flex;align-items:center;gap:5px;padding:6px 9px;background:var(--rc-bg-page);color:var(--rc-text-primary);border:1px solid var(--rc-line);border-radius:var(--rc-radius-sm)}
+.set-sw-one b{font:700 13px/1 var(--rc-font-numeric);margin-right:2px;white-space:nowrap}
+.set-sw-one i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.set-sw-one .g{background:var(--rc-status-good)}.set-sw-one .w{background:var(--rc-status-warn)}.set-sw-one .c{background:var(--rc-status-crit)}
+@media (max-width:600px){.set-sw-one b{display:none}.set-sw-one{padding:6px}}
+/* the dialog's link to the page */
+.set-panel a{color:var(--rc-text-primary)}
+.setpage-lede,main>.lede{color:var(--rc-text-secondary);margin:0 0 10px;max-width:64ch}

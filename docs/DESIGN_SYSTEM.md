@@ -1,0 +1,87 @@
+# Design system
+
+The look of the dashboard, phone page and setup pages comes from one token file. Change a value there, run one
+command, and every page follows. A designer can take the same file into Figma, Penpot or Tokens Studio.
+
+## Where things are
+
+| What | Where |
+|---|---|
+| The tokens (the one place to edit) | `web/tokens/tokens.json`, W3C Design Tokens format |
+| The CSS the pages use | `web/css/tokens.css`, generated; do not edit by hand |
+| The file for Tokens Studio, Penpot and Figma | `web/tokens/tokens.studio.json`, generated |
+| Shared effects (scanlines, brackets, tags) | `web/css/look.css` |
+| Fonts (B612 Mono, Share Tech Mono, both OFL 1.1) | `web/fonts/` |
+| The live style guide | `/styleguide.html` on a running server |
+| How to hand the tokens to a designer | `web/tokens/README.md` |
+
+After editing `tokens.json`, run `python scripts/build_tokens.py`. `python scripts/build_tokens.py --check` exits 1 when
+the generated files are out of date, and a test runs it.
+
+## Two tiers
+
+* **Core** tokens are raw values: the phosphor greens, the sage greys, the red, the amber. Pages never use them.
+* **Semantic** tokens say what a value is for: `bg.page`, `text.secondary`, `status.crit`, `tint.warn`. Pages use only these,
+  as `--rc-*` custom properties. Day mode changes the semantic tokens and nothing else (`themes.day` in the file).
+
+The old names (`--bg`, `--panel`, `--ink`, `--p1`, `--warn` and so on) are still defined as aliases of the new ones, so
+older CSS keeps working. New CSS should use the `--rc-*` names.
+
+## Night, Day and High contrast
+
+`<html data-theme="day">` or `data-theme="contrast"` switches the palette (Night is the default and has no attribute).
+`<html data-fx="off">` turns off scanlines and glow, and `<html data-motion="reduce">` turns off every animation and
+transition. Settings has a Look section (match this device, Night, Day, High contrast, and a Scanlines and glow
+checkbox) and a Comfort section (Reduce motion). Match this device picks Day when the device asks for a light screen
+and High contrast when it asks for more contrast. The choices are saved in this browser (`rc-theme`, `rc-fx`,
+`rc-motion`). `js/theme-boot.js` applies them before the page paints, so there is no flash. The 3D roast keeps its own
+colors in every theme and follows Reduce motion.
+
+The Settings page (`settings.html`) shows a sample of each theme's colors. A sample is any element with
+`data-preview="night|day|contrast"`: `css/tokens.css` defines every semantic token again under that attribute, so a
+theme can be shown inside a page that is in another theme. A new theme gets its sample from the same generator.
+
+Night, Day and High contrast are never locked. A theme changes colors only: alarm and warning words, shapes and
+meanings are the same in every theme (see #258 for the unlockable themes). Text size is left to the browser zoom,
+because the dashboard is laid out to fit the screen.
+
+A color is never the only signal: alarm states keep their words and icons in both themes.
+
+## Contrast
+
+`tests/test_tokens.py` checks the token pairs the pages draw text with, in every theme, against WCAG AA 4.5:1. The style
+guide shows the same table with the measured ratios. A new pair goes in `TEXT_PAIRS` in that test. Pairs only exist on
+screen in some states (an alarm, a battery-change question, a tooltip), so `test_alarm_and_status_text_is_readable_in_every_theme`
+in `tests/browser/test_pages.py` puts the real markup for each state in the page and measures the text against what is
+behind it, in all three themes. axe-core also runs clean on every page in Night and Day (run by hand, not part of CI).
+
+## Relation to Material 3
+
+The system has the same shape as Material 3: two tiers, surface steps, and a color paired with the "on" color that
+sits on it. It keeps its own names, because the look is its own. For a designer working in M3, the roles line up like this:
+
+| Roast Command token | Material 3 role |
+|---|---|
+| `bg.page` | surface |
+| `bg.card` | surface-container |
+| `bg.raised` | surface-container-high |
+| `line` | outline-variant |
+| `text.primary` | on-surface |
+| `text.secondary`, `text.muted` | on-surface-variant |
+| `accent`, `accent-solid` | primary |
+| `text.on-accent` | on-primary |
+| `status.crit`, `status.crit-solid` | error |
+| `text.on-crit` | on-error |
+| `tint.crit` | error-container |
+| `status.warn`, `status.info` | no M3 role; kept as status colors |
+
+## Adding a theme
+
+Add a block under `themes` in `tokens.json` that overrides semantic tokens only, then run the build. The contrast test
+runs on it with no change, because it reads the theme names from the file. Unlockable themes are proposed in #258.
+
+## Not covered yet
+
+* Some drawing code in `web/js` (charts, the 3D roast) still has its own colors.
+* The Figma, Penpot and Tokens Studio import has not been tried with the real tools; the steps are in `web/tokens/README.md`.
+* Checked in Chromium only, not on a real phone, Safari, Firefox or a TV.

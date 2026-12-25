@@ -273,6 +273,14 @@ Notes for page builders:
   again; if not, the typed-in readings and the other probes decide. Putting the probe back does not clear it by
   itself. A probe that had already reached the safe temperature after the pull keeps that. A slip in small steps is
   found too, and the readings from where the rise began do not count (`ProbeMove.began`, #239).
+* The safe-temperature note and the debrief use one rule (`roastcmd/safecheck.py`, #235). A hand check from the 10 minutes
+  before the pull that was not repeated in the rest counts as that probe line's reading, so a low one keeps the note at
+  "NOT SAFE YET" until that spot is checked again. It is left out only when it was in line with a probe that reached the
+  safe temperature in the rest. Once a typed-in line has a reading in the rest, only the rest counts for it (the spot was
+  checked again), so an early safe check cannot hide a later low one. When the lowest number is a hand check, the note
+  names it and says where to enter the next one ("Your hand check read 140 F at 13:08 ... enter it as Meat 1"). A cook
+  marked done with no pull logged uses the time it was marked done as the pull. A reading in the sear still counts on
+  the live page; the debrief stops at the sear.
 * `peak_temp_f` is a prediction for one probe, the coolest meat probe (after the pull: the coolest at the
   pull; the others don't change it), in every phase: label it "expected", not "peaked at". It assumes the roast keeps resting, and the peak often comes after `rest_min`. It is
   never below what that probe has read in the rest; sear readings do not count. Once the probe has
@@ -297,6 +305,10 @@ Notes for page builders:
   it is never `ahead`: a roast that is ready long before dinner is `on_track` with `minutes_vs_target` null, until the coolest
   reading is more than 2 F below the pull. A server restart forgets these margins and starts from the reading.
   If only a probe that may have moved says that the pull is due, it is `insufficient_data`: pages say "Check the probe".
+* `prediction.minutes_vs_target`: + is ahead, - is behind, null without a dinner time. Until the pull it compares the
+  forecast pull with the planned one, which is `plan.buffer_min` before the latest pull. From the pull on (rest, sear
+  preheat, sear, done) the buffer no longer counts: it is the dinner time minus `dinner_ready_time`, and `status` follows
+  it. So a cook with a buffer that is pulled exactly on plan goes from on track to ahead by the buffer (#243).
 * In the `setup` phase the last note compares the oven probe with the start the plan assumes (`oven.oven_check`). It
   is a warning when a cold-start oven is already hot, or a preheated one is holding away from its set point (and has
   stopped climbing or cooling). A preheated oven whose air has held near the set point for 5 min gets a note that the
@@ -370,8 +382,10 @@ Other endpoints:
 * `GET /api/plan_preview?weight_lb=&length_in=&girth_in=&...` takes any `Roast` or `CookPlan` field, with the
   same defaults as `POST /api/cook`, and returns the setup screen's numbers:
   `{prior_minutes: {p10, p50, p90}, put_in_by: iso|null, table: [{oven_f, p10, p50, p90, put_in_by}],
-  notes: [str]}`. `notes` has the engine's "NOT SAFE" warning when the pull temperature may never reach the cut's
-  safe minimum, in the same words as `prediction.notes` once the cook runs; otherwise, and with a
+  notes: [str]}`. `p10` to `p90` is the 80% range to show. With a dinner time it assumes the cook follows the app's oven
+  advice within the plan's oven limits; without one, that the oven is left alone. `put_in_by` is planned from a wider,
+  more cautious range, so it can't be worked out from these. `notes` has the engine's "NOT SAFE" warning when the
+  pull temperature may never reach the cut's safe minimum, in the same words as `prediction.notes` once the cook runs; otherwise, and with a
   `serve_temp_f` (refused if it is unsafe), it is empty.
 
 ## Past cooks

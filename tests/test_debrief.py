@@ -137,7 +137,7 @@ def test_damaged_forecast_records_are_skipped(store):
 # ------------------------------------------------------------------ on time, phases
 
 def test_pull_dinner_and_phases(store):
-    plan = plan_for(dinner_time=at(270))  # rest 30, sear 10, buffer 20: planned pull at 210
+    plan = plan_for(dinner_time=at(270), buffer_min=20)  # rest 30, sear 10, buffer 20: planned pull at 210
     d = db.debrief(store, save(store, plan=plan))
     assert d["pull"]["target"] == at(210) and d["pull"]["late_min"] == -10.0
     assert d["dinner"]["t"] == at(240) and d["dinner"]["late_min"] == -30.0
@@ -583,3 +583,67 @@ def test_damaged_cook_is_an_error_message_not_a_crash(client, store):
     r = client.get(f"/api/cooks/{cid}/debrief")
     assert r.status_code == 400 and "plan.json is missing" in r.json()["message"]
     assert client.get("/api/cooks").json()["cooks"][0]["problem"]
+
+
+# ------------------------------------------------------------------ the live page and the debrief agree (#235)
+
+def both_say(store, readings):
+    """(live safety note at 84.5 min, the debrief's reached_safe) for the cook chicken_temps builds."""
+    events = [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(85, Phase.DONE)]
+    cid = save(store, events=events, plan=plan_for("roast-chicken"), readings=sorted(readings, key=lambda r: r.t),
+               roast=Roast(4.5, 8, 17, bone_in=False, cut="chicken"))
+    notes = store.load_engine(cid).predict(at(84.5)).notes
+    return next(n for n in notes if "SAFE YET" in n or n.startswith("Reached")), db.debrief(store, cid)["temps"]["reached_safe"]
+
+
+@pytest.mark.parametrize("readings", [
+    pytest.param([*radio(60, 84, 158), typed(68, 140)], id="the issue: low check before the pull, safe in the rest"),
+    pytest.param([*radio(60, 84, 155), typed(68, 161), typed(80, 162)], id="low hand check in the rest"),
+    pytest.param([*radio(60, 84, 150), typed(68, 161)], id="other probe stays below in the rest"),
+    pytest.param([*radio(60, 69, 162), typed(68, 161)], id="safe only at the pull, nothing in the rest"),
+    pytest.param([*radio(60, 70, 161), *radio(71, 84, 150), typed(68, 164)], id="other probe safe at the pull, below it in the rest"),
+    pytest.param([*radio(80, 84, 166), typed(68, 164)], id="no probe reading near the check"),
+    pytest.param([*radio(60, 84, 155), typed(68, 161)], id="check in line with the probe"),
+    pytest.param([*radio(60, 84, 155), typed(68, 161), typed(80, 166)], id="check repeated in the rest"),
+    pytest.param([*radio(60, 84, 155), typed(68, 166)], id="check that was safe"),
+    pytest.param([*radio(60, 80, 157), *radio(81, 84, 190), typed(68, 160)], id="jumped only after it was safe"),
+    pytest.param([*radio(60, 74, 153), meat(75, 165), *radio(76, 84, 172), typed(68, 156)], id="slip with a check before"),
+])
+def test_the_live_page_and_the_debrief_say_the_same(store, readings):
+    note, reached = both_say(store, readings)
+    assert note.startswith("Reached") is bool(reached), (note, reached)
+
+
+def test_a_low_check_before_the_pull_asks_for_that_spot_again(store):
+    note, reached = both_say(store, [*radio(60, 84, 158), typed(68, 140)])
+    assert (reached, note) == (False, "NOT SAFE YET: your hand check read 140 F at 13:08, needs 165 F. "
+                                      "Check the thickest breast and thigh again and enter it as Meat 1."), note
+
+
+def live_notes(store, readings, minutes, events=None):
+    """The safe note at each of these minutes, for one cook (chicken, safe at 165 F, pulled at 70 unless `events` says otherwise)."""
+    events = events or [ev(0, Phase.LOW_ROAST, 425), ev(70, Phase.REST), ev(85, Phase.DONE)]
+    cid = save(store, events=events, plan=plan_for("roast-chicken"), readings=sorted(readings, key=lambda r: r.t),
+               roast=Roast(4.5, 8, 17, bone_in=False, cut="chicken"))
+    eng = store.load_engine(cid)
+    return [next(n for n in eng.predict(at(m)).notes if "SAFE YET" in n or n.startswith("Reached")) for m in minutes], db.debrief(store, cid)["temps"]["reached_safe"]
+
+
+def test_an_early_safe_check_does_not_hide_a_low_one_in_the_rest(store):
+    """#247 review: m 166 two minutes before the pull, then m 141 in the rest. The last reading of that spot decides."""
+    notes, reached = live_notes(store, [typed(68, 166), typed(75, 141)], [70.5, 74, 76, 80, 84.5])
+    assert [n.startswith("Reached") for n in notes] == [True, True, False, False, False], notes   # at the pull the early one counts
+    assert reached is False
+    assert "your hand check read 141 F at 13:15" in notes[-1] and notes[-1].endswith("enter it as Meat 1.")
+
+
+def test_a_safe_check_in_the_rest_clears_a_low_one_before_the_pull_and_stays_clear(store):
+    notes, reached = live_notes(store, [typed(68, 160), typed(75, 166)], [70.5, 74, 76, 80, 84.5])
+    assert [n.startswith("Reached") for n in notes] == [False, False, True, True, True], notes
+    assert reached is True
+
+
+def test_marked_done_without_a_pull_does_not_flip_back_after_ten_minutes(store):
+    events = [ev(0, Phase.LOW_ROAST, 425), ev(85, Phase.DONE)]   # no rest event: nothing says when it was pulled
+    notes, _ = live_notes(store, [typed(80, 166)], [85.5, 90, 100, 120], events)
+    assert [n.startswith("Reached") for n in notes] == [True, True, True, True], notes

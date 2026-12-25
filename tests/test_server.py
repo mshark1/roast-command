@@ -85,6 +85,32 @@ def test_empty_state_and_key(live):
     assert c.post("/api/cook", json=COOK, headers={"X-Roast-Key": "wrong"}).status_code == 403
 
 
+def test_a_new_cook_gets_the_profiles_buffer_and_a_saved_one_keeps_its_own(live):   # #243
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+
+    def start(**plan):
+        hub.set_session(None)
+        return c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], **plan}}, headers=h).json()["cook_id"]
+    start()
+    assert hub.session.eng.plan.buffer_min == 0
+    start(profile="tri-tip")
+    assert hub.session.eng.plan.buffer_min == 10
+    start(profile="tri-tip", buffer_min=0)                      # 0 is a choice, not a missing value
+    assert hub.session.eng.plan.buffer_min == 0
+    for buffer in (20, 0):
+        cid = start(buffer_min=buffer)
+        hub.set_session(None)
+        assert c.post("/api/cook/resume", json={"cook_id": cid}, headers=h).json()["ok"]
+        assert hub.session.eng.plan.buffer_min == buffer
+    saved = hub.store.path(cid) / "plan.json"                   # a plan from before the buffer was saved
+    saved.write_text(json.dumps({k: v for k, v in json.loads(saved.read_text(encoding="utf-8")).items() if k != "buffer_min"}),
+                     encoding="utf-8")
+    hub.set_session(None)
+    assert c.post("/api/cook/resume", json={"cook_id": cid}, headers=h).json()["ok"]
+    assert hub.session.eng.plan.buffer_min == 20
+
+
 def test_resume_only_loads_cooks_inside_the_store(live, tmp_path_factory):
     c, hub = live
     h = {"X-Roast-Key": KEY}
@@ -238,6 +264,25 @@ def test_plan_preview(live):
     assert c.get("/api/plan_preview", params={"weight_lb": 9}).status_code == 400
 
 
+def test_plan_preview_range_counts_on_oven_advice_but_the_put_in_time_does_not(live):
+    c, _ = live
+    q = dict(weight_lb=9.6, length_in=9.5, girth_in=23, ribs=4, start_temp_f=38, profile="prime-rib-cold-start")
+    dinner = datetime.fromisoformat("2030-01-01T18:30:00-08:00")
+    alone = c.get("/api/plan_preview", params=q).json()
+    out = c.get("/api/plan_preview", params={**q, "dinner_time": dinner.isoformat()}).json()
+    a, b = alone["prior_minutes"], out["prior_minutes"]
+    assert a["p50"] == b["p50"] and b["p90"] - b["p10"] < a["p90"] - a["p10"]
+    plan = plan_for("prime-rib-cold-start", dinner_time=dinner)
+    roast = Roast(9.6, 9.5, 23, ribs=4, start_temp_f=38)
+    want = planner.put_in_time(roast, plan)
+    assert abs((datetime.fromisoformat(out["put_in_by"]) - want["put_in_at"]).total_seconds()) < 1
+    # the live page shows the same range before the roast is in
+    now = dinner - timedelta(hours=8)
+    p = CookEngine(roast, plan).predict(now)
+    for k, t in (("p10", p.pull_time_lo), ("p90", p.pull_time_hi)):
+        assert (t - now).total_seconds() / 60 == pytest.approx(b[k], abs=0.1)
+
+
 @pytest.mark.parametrize("profile, pull_f, safe", [
     ("roast-chicken", 159, 165), ("roast-chicken", 160, None), ("pork-rib-roast", 139, 145),
     ("pork-loin", 139, 145), ("pork-loin", 140, None), ("prime-rib-cold-start", 122, None)])
@@ -264,7 +309,8 @@ def test_plan_preview_uses_every_choice(live):
     assert preview(convection="true")[0] < p50 - 10
     assert preview(rest_min=50) == (p50, put - timedelta(minutes=20))
     assert preview(sear_min=15) == (p50, put - timedelta(minutes=5))
-    assert preview(buffer_min=0) == (p50, put + timedelta(minutes=20))
+    assert preview(buffer_min=0) == (p50, put)       # what the profile starts with (#243)
+    assert preview(buffer_min=20) == (p50, put - timedelta(minutes=20))
 
     plan = dict(pull_temp_f=125, convection=True, cold_start=False, rest_min=20, dinner_time=dinner)
     body = {"roast": {**roast, "bone_in": False}, "plan": plan}
@@ -299,7 +345,7 @@ def test_profiles_reach_the_pages(live, monkeypatch):
     p2 = replace(DEFAULT_PROFILE, id="test-cut", name="Test cut", cut="test_cut", bone_in=False, visual="other",
                  pull_temp_f=125.0, low_oven_f=225.0, cold_start=False, rest_uncovered=False)
     monkeypatch.setitem(profiles._BY_ID, p2.id, p2)
-    monkeypatch.setitem(profiles.CUTS, "test_cut", profiles.Cut("test_cut", "test cut"))
+    monkeypatch.setitem(profiles.CUTS, "test_cut", profiles.Cut("test_cut", "test cut", timing_checked=True))
     assert c.post("/api/cook", json={"roast": size, "plan": {"profile": p2.id, "rest_min": 20}}, headers=h).json()["ok"]
     st = c.get("/api/state").json()
     assert st["profile"] == {"id": "test-cut", "name": "Test cut", "cut": "test_cut", "cut_name": "test cut",
