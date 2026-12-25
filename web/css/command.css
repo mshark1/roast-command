@@ -121,6 +121,14 @@ svg text.lb{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linej
   .top{flex-wrap:wrap;gap:12px}.mission{order:5;width:100%}
 }
 
+/* A short window (#245): the rows stop at the height of their content, so when the cards do not fit the page scrolls
+   and no button, alarm, note or time axis is cut off. Below about 700 px the countdown is also smaller. */
+@media (min-width:901px){
+  .app{position:relative;grid-template-rows:auto minmax(min-content,1.3fr) minmax(min-content,1fr) max-content max-content}
+  .count{font-size:max(56px,min(calc(var(--u)*10.6),calc(100vh - 569px)))}   /* 569: at 625 px high it reaches its 56 px minimum */
+  .app>dialog.plan{position:absolute;inset:0 0 auto auto}   /* still placed in its grid area, but opening it does not resize the rows */
+}
+
 /* ---- live additions (not in the mock-up) ---- */
 .dim{opacity:.45}
 .ann{display:flex;gap:4px;flex-wrap:wrap}

@@ -1,6 +1,7 @@
 // One banner system for everything the app tells the cook (#70).
 //   info      fades after about 15 seconds
-//   warn      stays until dismissed (or 15 minutes, as long as a server warning stayed in the notes before banners)
+//   warn      stays until dismissed (or 15 minutes, as long as a server warning stayed in the notes before banners),
+//             or until the server says it is over
 //   alarm     stays until acknowledged here (alerts.js raises it, with its sound)
 //   complete  the cook is finished; stays until dismissed
 // Color is never the only signal: each level has an icon and a word. At most two show at once, alarms
@@ -10,7 +11,7 @@
 //   initBanners(store, { mount: element });   // the banners go at the top of `mount` (or `after: element`)
 //   initBanners(store, { overlay: true });    // or float over the top of the page, so they never move the page's content
 import { esc, hm, ampm, T } from './util.js';
-import { noticeHtml, noticeText } from './state.js';
+import { noticeHtml, noticeText, alertKey } from './state.js';
 
 const MAX_SHOWN = 2;
 const EXPIRE_MS = { info: 15000, warn: 15 * 60000 };
@@ -169,9 +170,11 @@ export function initBanners(store, { mount, after, overlay } = {}) {
       const n = view.notices[view.notices.length - 1];
       // alarms are raised by alerts.js with their sound; command results already show a toast
       if (n && (n.level === 'info' || n.level === 'warn') && !n.relink && !String(n.id).startsWith('local-')) {
-        showBanner({ id: 'notice-' + n.id + '|' + n.t, level: n.level, text: noticeText(n), html: noticeHtml(n) });
+        showBanner({ id: 'notice-' + n.id + '|' + n.t, level: n.level, text: noticeText(n), html: noticeHtml(n), ends: alertKey(n) });
       }
     }
+    // the next step is marked: its warnings go (alerts.js takes down an alarm, with its sound)
+    if (why === 'over') for (const b of [...items.values()]) if (b.ends && view.over.has(b.ends)) removeBanner(b.id);
     const st = view.state;
     if (!st || (why !== 'state' && why !== 'snapshot')) return;
     if (st.phase === 'done' && st.cook_id) {
