@@ -352,9 +352,10 @@ def oven_for_start(roast: Roast, plan: CookPlan, start: datetime, start_f: float
     """The oven for a roast put in at `start`, after the planned put-in time (`put_in_time`): the planned oven while its
     median still makes dinner, else the coolest hotter one (5 F steps within the plan's limits) whose median does.
 
-    It goes by the median, as `recommend` does once the roast is in. Going by the slow side here would ask for a much
-    hotter oven one minute after the planned one was still fine. ``late``: the planned oven would miss dinner.
-    ``feasible``: the oven returned would not. Both are about dinner itself, so a late start may use up the buffer.
+    It goes by the median: the slow side would ask for a much hotter oven one minute after the planned one was still
+    fine. ``late``: the planned oven would miss dinner. ``feasible``: the oven returned would not. Both are about dinner
+    itself, so a late start may use up the buffer (``buffer_used_min``, at the planned oven). `recommend` aims at dinner
+    minus the buffer, so once the roast is in it can call the same start behind (#262).
     """
     tgt = target_pull_time(plan)
     if tgt is None:
@@ -378,6 +379,7 @@ def oven_for_start(roast: Roast, plan: CookPlan, start: datetime, start_f: float
             else:
                 lo = mid + 1
     return {"oven_f": oven_f, "available_min": avail, "cook_min_p50": p50, "late": late, "feasible": p50 <= avail,
+            "buffer_used_min": min(plan.buffer_min, max(0.0, at_planned - (avail - plan.buffer_min))),
             "latest_start": start + timedelta(minutes=avail - at_planned)}
 
 

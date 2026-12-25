@@ -256,18 +256,23 @@ class CookEngine:
                     # would make a late cook look on time.
                     planned_f = roast.start_temp_f if roast.start_temp_f is not None else 38.0
                     o = planner.oven_for_start(roast, plan, now, planned_f if start_f is None else min(start_f, planned_f))
+                    # the forecast shown does count the warmer reading, so say why this can differ from it
+                    basis = (f", counting from the planned {planned_f:.0f} F start,"
+                             if start_f is not None and start_f > planned_f else "")
                     if o and not o["late"]:
+                        used = round(o["buffer_used_min"])
                         rec = planner.Recommendation(
                             o["oven_f"], f"Put the roast in the cold oven now and turn it on to {o['oven_f']:.0f} F"
                             if plan.cold_start else f"Put the roast in now at {o['oven_f']:.0f} F (preheated)",
-                            f"It is past the safe start time ({put:%H:%M}), but the best estimate still makes dinner "
-                            f"if it goes in by {o['latest_start']:%H:%M}.")
+                            f"It is past the planned put-in time ({put:%H:%M}), but the best estimate{basis} still makes "
+                            f"dinner if it goes in by {o['latest_start']:%H:%M}."
+                            + (f" Going in now uses {used} min of your {plan.buffer_min:.0f} min buffer." if used else ""))
                     elif o:
                         ok = "" if o["feasible"] else " (cannot fully make up the time; expect a late dinner or short rest)"
                         rec = planner.Recommendation(
                             o["oven_f"], f"Running late: put it in NOW at {o['oven_f']:.0f} F"
                             f"{' (turn the oven on now)' if plan.cold_start else ''}{ok}",
-                            f"By the best estimate, at {plan.low_oven_f:.0f} F it had to go in by "
+                            f"By the best estimate{basis or ','} at {plan.low_oven_f:.0f} F it had to go in by "
                             f"{o['latest_start']:%H:%M} to make dinner.",
                             "Hotter oven = thicker gray (overcooked) band under the crust."
                             if o["oven_f"] > plan.low_oven_f and planner.shows_gray_band(plan, self.roast.cut) else "")

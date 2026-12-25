@@ -722,6 +722,7 @@ LATE_START_CASES = {
 }
 
 
+@pytest.mark.scenario(163)
 @pytest.mark.parametrize("case", LATE_START_CASES)
 def test_past_the_put_in_time_the_oven_goes_up_only_when_the_median_misses_dinner(case):
     """#199: a cook past the cautious put-in time was told "Running late", and to use a cooler oven than planned."""
@@ -748,6 +749,7 @@ def test_past_the_put_in_time_the_oven_goes_up_only_when_the_median_misses_dinne
     assert ovens[-1] == plan.oven_max_f and "cannot fully make up" in rec.action
 
 
+@pytest.mark.scenario(163)
 def test_oven_for_a_late_start_is_the_coolest_that_makes_dinner():
     plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=8))
     latest = planner.oven_for_start(ROAST, plan, T0)["latest_start"]
@@ -769,10 +771,25 @@ def test_a_probe_in_room_air_does_not_make_a_late_start_look_on_time():
     def action(now, reading_f):
         eng = CookEngine(ROAST, plan)
         eng.add_reading(Reading(now, "manual-meat-1", ProbeRole.MEAT, reading_f, "manual"))
-        return eng.predict(now).recommendation.action
+        rec = eng.predict(now).recommendation
+        # said only when a warmer reading is left out, because the forecast shown does count it
+        assert ("counting from the planned 40 F start" in rec.reason) == (reading_f > 40)
+        return rec.action
     assert "Running late" in action(latest + timedelta(minutes=5), 70.0)
     assert "Running late" not in action(latest - timedelta(minutes=2), 40.0)
     assert "Running late" in action(latest - timedelta(minutes=2), 32.0)      # colder than planned: slower
+    assert "Running late" not in action(latest - timedelta(minutes=2), 70.0)
+
+
+def test_a_late_start_that_uses_the_buffer_says_how_much():
+    plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=8), buffer_min=20.0)
+    latest = planner.oven_for_start(ROAST, plan, T0)["latest_start"]
+
+    def reason(before_latest):
+        return CookEngine(ROAST, plan).predict(latest - timedelta(minutes=before_latest)).recommendation.reason
+    assert "uses 15 min of your 20 min buffer" in reason(5)
+    assert "buffer" not in reason(25)
+    assert "buffer" not in reason(-5)                     # late: dinner itself is missed
 
 
 # ---------------------------------------------------------------- store / cli
