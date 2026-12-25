@@ -201,6 +201,12 @@ class _RawByDay:
 # No packet at all for this long while a cook expects probes: the receiver is the likely cause, not the probes.
 # Less than a probe's own 3 min stale limit (engine.STALE_AFTER), so this notice comes before the per-probe ones.
 SILENT_AFTER_S = 150.0
+RECEIVER_WORDS = {   # kind -> (the notice, the hint on a transmitter nothing was heard from)
+    "busy": ("The USB receiver could not be opened. Another program may be using it, for example an rtl_433 left running from an earlier start.",
+             "The USB receiver could not be opened, so nothing can be heard. Another program may be using it."),
+    "missing": ("No USB receiver was found. Is it plugged in?", "No USB receiver was found, so nothing can be heard. Is it plugged in?"),
+    "other": ("rtl_433 keeps stopping right after it starts.", "rtl_433 keeps stopping right after it starts, so nothing can be heard."),
+}
 RECEIVER_FAILS = 2   # rtl_433 runs in a row that end at once without a line, before the receiver is called unusable
 
 
@@ -226,7 +232,8 @@ class RadioService:
         self.last_heard: datetime | None = None   # any line rtl_433 printed, usable or not (new id, probe unplugged)
         self.silent_since: datetime | None = None   # last_packet when the radio went silent; None = not silent
         self._wd_at_heard = 0   # source.watchdog_restarts when the last line came
-        self.receiver_error: str | None = None   # set while rtl_433 keeps ending at once without a word (#274); the last error line
+        self.receiver_error: str | None = None   # set while rtl_433 keeps ending at once without a word (#274); what it said
+        self.receiver_kind = ""                  # "busy", "missing" or "other" (see ingest.rtl433.receiver_error_of)
         self._stop = threading.Event()
         self._starting = threading.Lock()  # one rtl_433 per dongle, however many callers start it
 
@@ -277,7 +284,7 @@ class RadioService:
             spec = device_models.lookup("rtl_433", a.model)
             out.append({"transport": "rtl_433", "model": a.model, "device_id": dev or "", "ours": True,
                         "name": spec.name if spec else None, "status": "not_heard", "seconds_since": 1e9,
-                        "hint": ("The USB receiver could not be opened, so nothing can be heard. Another program may be using it."
+                        "hint": (RECEIVER_WORDS.get(self.receiver_kind, RECEIVER_WORDS["other"])[1]
                                  if self.receiver_error is not None else
                                  "Not heard since the server started. Check its battery and that it is in range.")})
         return out
@@ -399,6 +406,7 @@ class RadioService:
         self.started = self.now()
         self.silent_since = None
         self._stop.clear()
+        self.receiver_error, self.receiver_kind = None, ""   # a new rtl_433: nothing is known about the receiver yet
         self.source.start(deliver)
         self.running = True
         threading.Thread(target=self._watch, args=(watch_every_s, on_watch), daemon=True,
@@ -457,16 +465,15 @@ class RadioService:
     def check_receiver(self) -> None:
         """Say once when rtl_433 keeps ending at once without printing, which is what it does when another program holds
         the USB receiver (#274), and once when that is over. A radio that is merely quiet does not exit, so this is not
-        the silence check. The notice names the likely cause; the cook should not be sent to look at batteries."""
+        the silence check. The notice says what is likely wrong; the cook should not be sent to look at batteries."""
         src = self.source
         if not self.running or src is None:
             return
         bad = getattr(src, "failed_starts", 0) >= RECEIVER_FAILS
         if bad and self.receiver_error is None:
-            last = getattr(src, "last_error", "")
-            self.receiver_error = last or "rtl_433 exited without saying why"
-            self.notice("The USB receiver could not be opened. Another program may be using it, for example an rtl_433 "
-                        "left running from an earlier start. No probe can be heard until it is free. "
+            self.receiver_kind = getattr(src, "error_kind", "other")
+            self.receiver_error = getattr(src, "last_error", "") or "rtl_433 exited without saying why"
+            self.notice(f"{RECEIVER_WORDS.get(self.receiver_kind, RECEIVER_WORDS["other"])[0]} No probe can be heard until that is fixed. "
                         f"rtl_433 said: {self.receiver_error}", "warn")
         elif not bad and self.receiver_error is not None:
             self.receiver_error = None
