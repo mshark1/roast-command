@@ -28,7 +28,9 @@ device you see is yours.
 ## Listen (reads only)
 
 `python -m roastcmd.ble_survey watch TP930 --seconds 30 --out watch.jsonl` connects, lists every service and
-characteristic, and subscribes to each one that notifies, which is what a phone app does. Some thermometers send
+characteristic, and subscribes to each one that notifies, which is what a phone app does. (Subscribing switches
+notifications on in the device, so it is not strictly nothing.) It skips the firmware update service: it never
+subscribes to it. Some thermometers send
 nothing until they get a handshake. The tool then says so, and exits 1.
 
 ## Handshake (writes once)
@@ -64,4 +66,4 @@ A log can hold the device's address, which says which device and where it was us
 the same for one run and different in the next, so two logs cannot be matched by label. `--show-address` puts the real
 address in; do not post a log made with it. Device names and the manufacturer bytes stay in.
 
-Exit codes: 0 fine, 1 nothing heard or sent, 2 a usage error or no Bluetooth library.
+Exit codes: 0 fine, 1 nothing heard or sent, or the connection failed (the message names the kind of failure, never a device address), 2 a usage error or no Bluetooth library.

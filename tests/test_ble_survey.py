@@ -120,7 +120,7 @@ def test_one_of_write_to_and_handshake_alone_is_a_usage_error(args, capsys):
 def test_a_label_is_stable_in_a_run_and_does_not_contain_the_address():
     a, b = bs.Labels(salt=b"x"), bs.Labels(salt=b"y")
     assert a(ADDR) == a(ADDR.lower()) and a(ADDR) != a("11:22:33:44:55:66") and a(ADDR) != b(ADDR)
-    assert ADDR[-5:] not in a(ADDR) and a(ADDR).startswith("dev-")
+    assert ADDR.replace(":", "").lower() not in a(ADDR) and ADDR not in a(ADDR) and a(ADDR).startswith("dev-")
     assert bs.Labels(show=True)(ADDR) == ADDR
 
 
@@ -172,3 +172,73 @@ def test_without_bleak_installed_it_says_how_to_install_it(monkeypatch, capsys):
     monkeypatch.setitem(__import__("sys").modules, "bleak", None)   # makes `import bleak` fail
     assert bs.main(["scan", "--seconds", "0.01"]) == 2
     assert "requirements-ble.txt" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------ review of #267: subscribing, early checks, errors
+
+def test_watch_never_subscribes_to_the_update_service(fake):
+    asyncio.run(bs.watch("TP930", 0, bs.Labels(), bleak=fake, say=lambda *_: None))
+    subscribed = [x[1] for x in FakeClient.log if isinstance(x, tuple) and x[0] == "subscribe"]
+    assert subscribed == [FFF2] and UPDATE_CHAR not in subscribed   # the update characteristic can indicate, and is left alone
+
+
+def test_watch_says_it_skipped_the_update_service(fake):
+    said = []
+    asyncio.run(bs.watch("TP930", 0, bs.Labels(), bleak=fake, say=said.append))
+    assert any("not subscribing" in x and UPDATE_CHAR in x for x in said)
+
+
+def test_the_update_characteristic_is_refused_by_its_uuid_even_under_another_service():
+    odd = [NS(uuid=FFF0, characteristics=[NS(uuid=UPDATE_CHAR, properties=["write"])])]
+    with pytest.raises(ValueError, match="firmware update"):
+        bs.pick_write_target(odd, UPDATE_CHAR)
+
+
+def test_the_update_characteristic_is_refused_before_anything_connects(fake, monkeypatch, capsys):
+    monkeypatch.setattr(bs, "_bleak", lambda: fake)
+    assert bs.main(["watch", "TP930", "--write-to", UPDATE_CHAR, "--handshake", "01"]) == 2
+    assert FakeClient.log == [] and "firmware update" in capsys.readouterr().err
+
+
+def test_an_empty_handshake_is_a_usage_error_not_a_crash(fake, monkeypatch, capsys):
+    monkeypatch.setattr(bs, "_bleak", lambda: fake)
+    assert bs.main(["watch", "TP930", "--write-to", FFF1, "--handshake", ""]) == 2
+    assert FakeClient.log == [] and "hex" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("seconds", ["nan", "inf", "-1", "0"])
+def test_seconds_must_be_a_real_number_above_zero(seconds, capsys):
+    assert bs.main(["scan", "--seconds", seconds]) == 2
+    assert "above 0" in capsys.readouterr().err
+
+
+def test_a_bluetooth_failure_prints_its_kind_and_never_the_address(fake, monkeypatch, capsys):
+    class Boom(FakeClient):
+        async def __aenter__(self):
+            raise OSError(f"could not connect to {ADDR}")
+    fake.BleakClient = Boom
+    monkeypatch.setattr(bs, "_bleak", lambda: fake)
+    assert bs.main(["watch", "TP930", "--seconds", "0.01"]) == 1
+    err = capsys.readouterr().err
+    assert "OSError" in err and ADDR not in err
+
+
+def test_what_was_heard_is_kept_when_watch_is_cut_short(fake):
+    kept: list = []
+
+    async def go():
+        t = asyncio.create_task(bs.watch("TP930", 60, bs.Labels(), bleak=fake, say=lambda *_: None, records=kept))
+        await asyncio.sleep(0.2)
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+    asyncio.run(go())
+    assert [r["hex"] for r in kept if r["char"] == FFF2] == ["300f5d0f00020702070196020400"]
+
+
+def test_a_name_the_console_cannot_show_is_replaced_not_a_crash():
+    import io
+    buf = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    bs.say_safely("Kitchen \u2603 probe", buf)
+    buf.flush()
+    assert buf.buffer.getvalue().decode("cp1252").strip() == "Kitchen ? probe"
