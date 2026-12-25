@@ -85,6 +85,24 @@ def test_empty_state_and_key(live):
     assert c.post("/api/cook", json=COOK, headers={"X-Roast-Key": "wrong"}).status_code == 403
 
 
+@pytest.mark.parametrize("bad", ["%C3%A9", "%F0%9F%94%A5", "%ED%A0%80"])
+def test_a_key_with_a_non_ascii_character_is_a_wrong_key_not_a_500(live, bad):   # #260
+    c, _ = live
+    assert c.get(f"/api/state?key={bad}").json()["can_control"] is False
+    assert c.get(f"/api/overview?key={bad}").json()["can_control"] is False
+    for path in ("/api/command", "/api/radio/relink", "/api/probes/assign"):
+        assert c.post(f"{path}?key={bad}", json={"cmd": "door", "args": {}}).status_code == 403, path
+    with c.websocket_connect(f"/ws?key={bad}") as ws:
+        assert ws.receive_json()["state"]["can_control"] is False
+
+
+def test_a_non_ascii_key_set_on_the_server_still_works(tmp_path):   # #260
+    hub = Hub(CookStore(tmp_path), mode="live", key="clé-é")
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        assert c.get("/api/state", params={"key": "clé-é"}).json()["can_control"] is True
+        assert c.get("/api/state", params={"key": "cle-e"}).json()["can_control"] is False
+
+
 def test_a_new_cook_gets_the_profiles_buffer_and_a_saved_one_keeps_its_own(live):   # #243
     c, hub = live
     h = {"X-Roast-Key": KEY}
