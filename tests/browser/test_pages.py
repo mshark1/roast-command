@@ -3108,6 +3108,9 @@ def test_reduce_motion_in_settings_stops_every_animation_and_is_remembered(brows
     page.click(".cog")
     page.locator("input[aria-label='Reduce motion']").uncheck()
     assert page.evaluate("document.documentElement.getAttribute('data-motion')") is None
+    page.close()
+    assert not problems, "\n".join(problems)
+
 
 @pytest.mark.parametrize("w,h", [(1100, 700), (1280, 720), (1280, 800), (1366, 768), (1512, 860), (1920, 1080), (390, 844)])
 def test_the_countdown_fits_inside_its_card_at_common_screen_sizes(browser, site, w, h):

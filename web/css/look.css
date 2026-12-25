@@ -49,7 +49,7 @@ h1.brand{font-size:inherit;font-weight:inherit}
 :root[data-fx="off"]{--rc-fx-glow:none;--rc-fx-glow-text:none}
 :root[data-theme="day"]{color-scheme:light}   /* native controls and scrollbars follow the theme */
 
-/* High contrast: a thicker focus ring and borders that read as lines; the colors come from the theme tokens */
+/* High contrast: a thicker focus ring. Everything else (white lines, black ground) comes from the theme tokens */
 :root[data-theme="contrast"]{color-scheme:dark}
 :root[data-theme="contrast"] :where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline-width:3px}
 
