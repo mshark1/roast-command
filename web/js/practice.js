@@ -6,6 +6,7 @@ import { MIN, T, ampm, durHM, esc } from './util.js';
 
 const EVERYDAY = 30, EACH = 3;           // cooks in an everyday run; cooks for each story
 const L = 46, R = 14, HOUR = 60 * MIN;   // side margins of the charts (px)
+const LATE = 10;                         // ready up to this many minutes after dinner still counts as on time, as in planner.status_tolerance_min
 const TEMP_OFF = 5;                      // out this far from the pull temperature = not what was planned
 
 export function mountPractice(el, { params, off }) {
@@ -36,7 +37,7 @@ export function mountPractice(el, { params, off }) {
   const ready = (c, r) => at(c, r.pull_min + head.post_pull_min);
   const out = r => r.pull_min != null;
   const tempOff = r => (r.pull_f < head.pull_temp_f - TEMP_OFF ? 'under' : r.pull_f > head.pull_temp_f + TEMP_OFF ? 'over' : '');
-  const good = r => out(r) && !tempOff(r) && !(r.early_min < 0);
+  const good = r => out(r) && !tempOff(r) && !(r.early_min < -LATE);
   const story = id => stories.find(s => s.id === id);
   const cooked = () => stories.filter(s => !s.not_cooked);
   const count = () => (mode === 'stories' ? cooked().length * EACH : EVERYDAY);
@@ -98,7 +99,7 @@ export function mountPractice(el, { params, off }) {
     const mins = all.map(c => run(c).pull_min).sort((a, b) => a - b);
     const bad = (k, f) => cooks.filter(c => out(c[k]) && f(c[k])).length;
     q('[data-stats]').innerHTML = steered
-      ? [['Late', r => r.early_min < 0], ['Undercooked', r => tempOff(r) === 'under'], ['Overcooked', r => tempOff(r) === 'over']]
+      ? [['Late', r => r.early_min < -LATE], ['Undercooked', r => tempOff(r) === 'under'], ['Overcooked', r => tempOff(r) === 'over']]
         .map(([name, f]) => `<div>${name}<b>${bad('steered', f)}</b>${bad('fixed', f)} without the app</div>`).join('')
       : `<div>Typical roast<b>${durHM(mins[mins.length >> 1])}</b></div><div>Shortest<b>${durHM(mins[0])}</b></div><div>Longest<b>${durHM(mins[mins.length - 1])}</b></div>`;
     q('[data-svg=ready]').closest('figure').hidden = !steered;
@@ -133,7 +134,7 @@ export function mountPractice(el, { params, off }) {
       for (const [bin, cs] of cols[i]) cs.forEach((c, j) => {
         const cx = x((bin + .5) * BIN), cy = y + h - gap * (j + .5), t = `<title>${esc(summary(c, c[k]))}</title>`;
         s += tempOff(c[k]) ? `<rect class="d temp" data-c="${c.seed}" x="${cx - d / 2}" y="${cy - d / 2}" width="${d}" height="${d}">${t}</rect>`
-          : `<circle class="d ${k}${c[k].early_min < 0 ? ' late' : ''}" data-c="${c.seed}" cx="${cx}" cy="${cy}" r="${d / 2}">${t}</circle>`;
+          : `<circle class="d ${k}${c[k].early_min < -LATE ? ' late' : ''}" data-c="${c.seed}" cx="${cx}" cy="${cy}" r="${d / 2}">${t}</circle>`;
       });
       y += h + 12;
     });
@@ -142,7 +143,7 @@ export function mountPractice(el, { params, off }) {
     const step = b - a > 200 || W < 420 ? 60 : 30;
     for (let m = Math.ceil(a / step) * step; m <= b; m += step) g += `<line class="${m ? 'g' : 'din'}" x1="${x(m)}" x2="${x(m)}" y1="${m ? 14 : 4}" y2="${y}"/><text class="t" x="${x(m)}" y="${y + 15}" text-anchor="middle">${m ? (m > 0 ? '+' : '−') + (Math.abs(m) % 60 ? Math.abs(m) + 'm' : Math.abs(m) / 60 + 'h') : 'dinner'}</text>`;
     svg('ready', y + 22, g + s, 'When each practice cook is ready, compared with its dinner time');
-    q('[data-cap=ready]').innerHTML = `Ready to serve, against dinner <span>· one mark a cook; <i class="k late"></i> late, <i class="k temp"></i> taken out ${TEMP_OFF}°F or more from the plan</span>`;
+    q('[data-cap=ready]').innerHTML = `Ready to serve, against dinner <span>· one mark a cook; <i class="k late"></i> over ${LATE} min late, <i class="k temp"></i> taken out ${TEMP_OFF}°F or more from the plan</span>`;
   }
 
   // center temperature and oven set point, on the same clock
