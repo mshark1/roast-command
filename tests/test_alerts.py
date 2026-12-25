@@ -223,6 +223,19 @@ def test_silencing_a_doubtful_alarm_does_not_silence_the_real_one():
     assert list(real) == [60, 65, 70] and doubtful not in real.values()   # the estimate got there; its wobble changes nothing
 
 
+def test_the_doubt_comes_from_the_flag_not_from_the_wording_of_the_note():   # #205
+    go = Pull()
+    p = due(0, 170, est=100, doubt=True)
+    p.notes[0] = "PULL NOW: the coolest probe reads 170 F, check where its tip is."   # reworded: no "may have moved"
+    text = go(p)[0][0]
+    assert text.startswith("Time to pull?")
+    plain = due(0, 170, est=170)    # a trusted probe: the same alarm is a plain pull now
+    assert Pull()(plain)[0][0].startswith("Pull the roast now.")
+    reworded = due(0, 170, est=170)
+    reworded.notes[0] += " The probe may have moved, says the old text."   # the words alone do not make it doubtful
+    assert Pull()(reworded)[0][0].startswith("Pull the roast now.")
+
+
 def test_a_repeated_alarm_keeps_the_doubt_about_a_probe_that_may_have_moved():
     go = Pull()
     go(due(0, 161, doubt=True))

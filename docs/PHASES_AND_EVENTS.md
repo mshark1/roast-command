@@ -122,6 +122,7 @@ state.rest = { phase: "resting" | "due" | "ended" | null,
 - **How.** At the `warn` level of `alerts.py` (the sound and the banner from #58), using `session.now()` so the demo and replay speeds work.
 - **Saved.** Each one is written as a `reminder` marker. `alerts_fired` is only in memory today, so after a restart the session reads the markers and does not repeat a reminder. A `reminder` marker is written with `changed("reminder")`, which the `Hub` does not turn into a prediction.
 - Never a reminder for a cook opened after its window has ended.
+- **Moved-probe warnings are not saved.** The warning for a probe that may have moved (`alerts.py`, once per jump) is also kept only in `alerts_fired`, with no marker, so after a server restart or a resume it can sound once more for a jump that was already warned about. That is kept on purpose: a repeated warning is safer than a missed one (#205).
 - **Pages.** In `util.js`, `probeOutExpected` treats a meat probe as out in `done`; with the window it is out only for a sear profile, so a no-sear cook does not show "out". `readyTime` keeps reading the done time (on-time figures use it), with the served time shown next to it. The Undo confirm text in `index.js` (~545, "phase, oven, door or manual-reading entry") also covers markers, and says Undo can reach an earlier server session.
 
 **Safety rules for the window.**
