@@ -48,3 +48,10 @@ h1.brand{font-size:inherit;font-weight:inherit}
 /* Scanlines and glow off means all of it off: the overlay, the Day dot pattern and the glow on text and panels */
 :root[data-fx="off"]{--rc-fx-glow:none;--rc-fx-glow-text:none}
 :root[data-theme="day"]{color-scheme:light}   /* native controls and scrollbars follow the theme */
+
+/* High contrast: a thicker focus ring and borders that read as lines; the colors come from the theme tokens */
+:root[data-theme="contrast"]{color-scheme:dark}
+:root[data-theme="contrast"] :where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline-width:3px}
+
+/* Reduce motion (Settings > Comfort): the same as the device setting, chosen here. No animation, no transitions. */
+html[data-motion="reduce"] *,html[data-motion="reduce"] *::before,html[data-motion="reduce"] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}

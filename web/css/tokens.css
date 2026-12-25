@@ -163,3 +163,40 @@
   --rc-edge-crit:#8f1912;
   --rc-edge-info:#06485a;
 }
+:root[data-theme="contrast"]{
+  --rc-bg-page:#000000;
+  --rc-bg-card:#0a0a0a;
+  --rc-bg-raised:#171717;
+  --rc-line:#ffffff;
+  --rc-grid:#7a7a7a;
+  --rc-text-primary:#ffffff;
+  --rc-text-hi:#ffffff;
+  --rc-text-secondary:#f0f0f0;
+  --rc-text-muted:#d4d4d4;
+  --rc-text-on-accent:#000000;
+  --rc-text-on-crit:#ffffff;
+  --rc-text-on-warn:#000000;
+  --rc-accent:#ffe600;
+  --rc-accent-solid:#ffe600;
+  --rc-status-good:#5dff7a;
+  --rc-status-warn:#ffd400;
+  --rc-status-crit:#ff7b72;
+  --rc-status-crit-solid:#c40000;
+  --rc-status-info:#4fd8ff;
+  --rc-series-probe1:#5dff7a;
+  --rc-series-probe2:#4fd8ff;
+  --rc-series-probe3:#d9a8ff;
+  --rc-series-oven:#ffa34d;
+  --rc-series-pull:#ff7b72;
+  --rc-fx-glow:none;
+  --rc-fx-glow-text:none;
+  --rc-fx-overlay:none;
+  --rc-tint-good:#003d12;
+  --rc-tint-warn:#3d3000;
+  --rc-tint-crit:#4d0000;
+  --rc-tint-info:#00323d;
+  --rc-edge-good:#5dff7a;
+  --rc-edge-warn:#ffd400;
+  --rc-edge-crit:#ff7b72;
+  --rc-edge-info:#4fd8ff;
+}

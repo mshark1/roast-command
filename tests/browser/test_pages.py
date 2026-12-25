@@ -2896,7 +2896,7 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.close()
 
 
-# ---------------------------------------------------------------- readable text in both themes (#259)
+# ---------------------------------------------------------------- readable text in every theme (#259)
 # axe and the token test cannot see states that are not on screen (an alarm, a battery-change question, a tooltip), so
 # these put the real markup for each into the page and measure the text against what is actually behind it.
 
@@ -2931,9 +2931,9 @@ CONTRAST_CASES = {
 }
 
 
-@pytest.mark.parametrize("theme", ["night", "day"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
 @pytest.mark.parametrize("page_name", sorted(CONTRAST_CASES))
-def test_alarm_and_status_text_is_readable_in_both_themes(browser, site, page_name, theme):
+def test_alarm_and_status_text_is_readable_in_every_theme(browser, site, page_name, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
     page = ctx.new_page()
@@ -3058,3 +3058,53 @@ def test_a_short_window_follows_alarms_large_text_and_the_larger_chart(browser, 
     page.wait_for_timeout(300)
     _check_short_window(page, w, h)
     page.close()
+
+
+# ---------------------------------------------------------------- look and comfort settings (#258)
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1280, 800), ("phone.html", 390, 844)])
+def test_high_contrast_is_a_choice_in_settings_and_survives_a_reload(browser, site, page_name, w, h):
+    page, problems = _open(browser, site, page_name, w, h)
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") in (None, "day")   # the default follows the device
+    page.click(".cog")
+    page.locator("input[aria-label='High contrast']").check()
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
+    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(0, 0, 0)"
+    assert page.evaluate("localStorage.getItem('rc-theme')") == "contrast"
+    page.reload()
+    page.wait_for_timeout(1000)
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"   # set before first paint, no flash
+    page.click(".cog")
+    assert page.locator("input[aria-label='High contrast']").is_checked()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_match_this_device_follows_a_request_for_more_contrast(browser, site):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, contrast="more")
+    page = ctx.new_page()
+    page.goto(f"{site}/cooks.html?fixture=1")
+    page.wait_for_timeout(800)
+    assert page.evaluate("localStorage.getItem('rc-theme')") is None   # nothing was chosen: Match this device
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
+    ctx.close()
+
+
+@pytest.mark.parametrize("page_name", ["index.html", "phone.html"])
+def test_reduce_motion_in_settings_stops_every_animation_and_is_remembered(browser, site, page_name):
+    page, problems = _open(browser, site, page_name, 1280, 800)
+    probe = "const d = document.createElement('div'); d.id = 'mo'; d.style.animation = 'rc-pulse 1s infinite'; d.style.transition = 'color 2s'; document.body.append(d);"
+    page.evaluate(probe)
+    assert page.evaluate("getComputedStyle(document.getElementById('mo')).animationName") != "none"   # the probe does animate by default
+    page.click(".cog")
+    page.locator("input[aria-label='Reduce motion']").check()
+    assert page.evaluate("document.documentElement.getAttribute('data-motion')") == "reduce"
+    assert page.evaluate("getComputedStyle(document.getElementById('mo')).animationName") == "none"
+    assert page.evaluate("getComputedStyle(document.getElementById('mo')).transitionDuration") == "0s"
+    page.reload()
+    page.wait_for_timeout(1000)
+    assert page.evaluate("document.documentElement.getAttribute('data-motion')") == "reduce"
+    page.click(".cog")
+    page.locator("input[aria-label='Reduce motion']").uncheck()
+    assert page.evaluate("document.documentElement.getAttribute('data-motion')") is None
+    page.close()
+    assert not problems, "\n".join(problems)
