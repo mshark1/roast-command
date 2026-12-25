@@ -139,9 +139,17 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     silenced on the server sounds as soon as a short dip is over, with the same id. An alarm from a probe that may have moved is a separate one: silencing it does
     not silence the alarm that comes when the model's estimate also reaches the pull. After a silence ends, the next
     alarm has a new `pull_alarm`. A server restart forgets silences.
+    An alert about a step has `"step_alert": str` instead, its kind: `pull-soon` (both warnings before the pull), `preheat`,
+    `preheat-missed`, `sear-in`, `oven-late`, `sear-out` or `rest-over`. If it is raised again while up, an `alarm_over` comes first. It is not for `silence`.
   * `{"type": "alarm_over", "pull_alarm": str, "cook_id": str}`, to every socket: that pull alarm no longer holds
     (a reading answered it, the roast was marked pulled, or another alarm took its place). Pages take down its notices and
     banner and stop its sound, and leave every other alarm alone. State has the one that still holds in `pull_alarm`.
+    With `"step_alert": str` in place of `pull_alarm`, it ends that cook's alerts of that kind in the same way: a later
+    step was marked (the pull, the preheat, the sear, done), or a changed time made it due later. `sear-in` stays up when only
+    the preheat is marked, unless it went by the planned preheat time and that is now later. An undo of the pull ends all alerts
+    for the steps after it; any other undo ends nothing. If the mark that ended an alert is undone, the alert
+    is raised again. State has the kinds that still hold in `step_alerts`; for the **other** active cooks, a socket
+    gets an `alarm_over` for each kind that is not up right after its snapshot, so a page that was away catches up.
     After a battery change the radio never switches a probe to a new transmitter on its own: it
     asks with an `alarm` notice that also has `"relink": {"model": str, "old_id": str, "new_id": str}`.
     Pages with the control key show **Accept** / **Not mine** on it, which call
@@ -215,6 +223,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
                                      // silent", not "lost". A radio that printed nothing this run is never silent: rtl_433 prints
                                      // nothing when no probe is on.
   "pull_alarm": null,                // id of the pull alarm whose reason still holds, silenced or not; see "Transport"
+  "step_alerts": [],                 // kinds of step alert raised and still holding, e.g. ["sear-out"]; see "Transport". After a
+                                     // server restart it may name one that was never raised
   "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, for chicken,
                                      // and for pork until it has risen in the rest (see below)
 }
@@ -407,7 +417,7 @@ A cook's notices are appended to `notices.jsonl` in its folder; notices that bel
 stopped, a question about a probe id) go to `app-notices.jsonl` in the cooks folder. One JSON object per line:
 `{id, level: "info"|"warn"|"alarm", text, t, cook_id, cook_name}` (`text` cut to 500 characters). A pull alarm also has
 `pull_alarm`: each repeat is kept as its own alert with the same `pull_alarm`, so a page can group them by `cook_id`
-and `pull_alarm` (no page does yet). It is the
+and `pull_alarm` (no page does yet). `step_alert` is not kept. It is otherwise the
 notice as it was sent; nothing is added to `models.py`.
 
 Only that a notice **happened** is kept. Silencing or dismissing one is not recorded, and neither is `alarm_over`.
