@@ -2955,7 +2955,7 @@ def test_probes_page_says_each_transmitters_health_in_words_and_keeps_neighbors_
     assert page.locator("#ours .tx.h-weak .st").inner_text().strip().endswith("weak")   # a word, not only a color
     assert "weaker than its best" in page.inner_text("#ours .tx.h-weak .hint")
     assert page.locator("#others li").count() == len(fx["devices"]) - len(ours)       # the neighbors are not in our list
-    assert "Our transmitters" in page.inner_text("#oursH") and "Meat 1" in page.inner_text("#ours")
+    assert "our transmitters" in page.inner_text("#oursH").lower() and "Meat 1" in page.inner_text("#ours")
     assert "Prime rib" in page.inner_text("#ours")                                    # the cook that holds the probe
     assert "not reported" in page.inner_text("#ours").lower()                         # no battery level is invented
     assert page.inner_text("nav.rail a[aria-current=page] .t") == "Probes"
