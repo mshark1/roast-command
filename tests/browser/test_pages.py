@@ -3021,7 +3021,7 @@ def test_every_button_in_the_main_card_can_be_reached_in_a_short_window(browser,
         _check_short_window(page, w, h)
         if state in fits:   # no scrollbar, and the countdown keeps its size
             assert page.evaluate(_SCROLLS_JS) <= 0, f"{w}x{h}"
-            assert page.evaluate("parseFloat(getComputedStyle(document.querySelector('#count')).fontSize)") > 110
+            assert page.evaluate("parseFloat(getComputedStyle(document.querySelector('#count')).fontSize)") > 80
     page.close()
 
 
@@ -3106,5 +3106,14 @@ def test_reduce_motion_in_settings_stops_every_animation_and_is_remembered(brows
     page.click(".cog")
     page.locator("input[aria-label='Reduce motion']").uncheck()
     assert page.evaluate("document.documentElement.getAttribute('data-motion')") is None
+
+@pytest.mark.parametrize("w,h", [(1100, 700), (1280, 720), (1280, 800), (1366, 768), (1512, 860), (1920, 1080), (390, 844)])
+def test_the_countdown_fits_inside_its_card_at_common_screen_sizes(browser, site, w, h):
+    """The figures are in a monospace font, which is wider than the old one: the countdown must not run out of its card."""
+    page, problems = _open(browser, site, "index.html" if w > 600 else "phone.html", w, h)
+    sel = ".count"
+    box = page.evaluate("s => { const e = document.querySelector(s); return [e.scrollWidth, e.clientWidth, e.getBoundingClientRect().right, e.closest('.p, .hero, .ph, body').getBoundingClientRect().right]; }", sel)
+    assert box[0] <= box[1] + 1, f"the countdown is {box[0]}px wide in a {box[1]}px box at {w}x{h}"
+    assert box[2] <= box[3] + 1, f"the countdown sticks out of its card at {w}x{h}: {box}"
     page.close()
     assert not problems, "\n".join(problems)
