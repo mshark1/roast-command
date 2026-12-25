@@ -77,6 +77,8 @@ CASES = [
     ("debrief.html", 1440, 900),
     ("debrief.html", 390, 844),
     ("sounds.html", 1280, 900),
+    ("probes.html", 1280, 900),
+    ("probes.html", 390, 844),
     ("settings.html", 1280, 900),
     ("settings.html", 390, 844),
 ]
@@ -2031,7 +2033,7 @@ def test_the_menu_is_on_every_page_and_marks_where_you_are(browser, site, page_n
     page, problems = _open(browser, site, page_name, 1280, 900)
     links = _rail(page)
     texts = [t for t, _, _ in links]
-    assert texts[0] == "Home" and "Start a cook" in texts and texts[-2:] == ["Record", "Notifications"]
+    assert texts[0] == "Home" and "Start a cook" in texts and texts[-3:] == ["Record", "Notifications", "Probes"]
     assert [t for t, _, c in links if c == "page"] == [here]
     assert all("fixture=1" in h for _, h, _ in links)        # the fixture mode rides along, like the key
     page.close()
@@ -2127,7 +2129,7 @@ def test_on_a_phone_the_menu_is_a_bottom_bar_that_covers_nothing(browser, site, 
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
     assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).every(a => a.getBoundingClientRect().height >= 44)")
     assert page.evaluate("getComputedStyle(document.body).paddingBottom") != "0px"   # the page leaves room
-    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 5   # Home, Start, Past cooks, Record, Notifications
+    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 5   # Home, Start, Past cooks, Record, Notifications (Probes is off the bar)
     page.close()
 
 
@@ -2960,6 +2962,85 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.close()
 
 
+def test_probes_page_says_each_transmitters_health_in_words_and_keeps_neighbors_apart(browser, site):
+    fx = json.loads((ROOT / "web" / "fixtures" / "heard.json").read_text(encoding="utf-8"))
+    page, problems = _open(browser, site, "probes.html", 1280, 900)
+    ours = [d for d in fx["devices"] if d["ours"]]
+    assert page.locator("#ours .tx").count() == len(ours)
+    assert page.locator("#ours .tx.h-weak .st").inner_text().strip().endswith("weak")   # a word, not only a color
+    assert "weaker than its best" in page.inner_text("#ours .tx.h-weak .hint")
+    assert page.locator("#others li").count() == len(fx["devices"]) - len(ours)       # the neighbors are not in our list
+    assert "our transmitters" in page.inner_text("#oursH").lower() and "Meat 1" in page.inner_text("#ours")
+    assert "Prime rib" in page.inner_text("#ours")                                    # the cook that holds the probe
+    assert "not reported" in page.inner_text("#ours").lower()                         # no battery level is invented
+    assert page.inner_text("nav.rail a[aria-current=page] .t") == "Probes"
+    assert "SOON" not in page.inner_text("nav.rail")
+    assert page.locator("#models tbody tr").count() >= 2
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_probes_page_on_a_phone_does_not_overflow(browser, site):
+    page, problems = _open(browser, site, "probes.html", 390, 844)
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_home_shows_a_one_line_probe_health_card_that_opens_the_probes_page(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 1280, 900)
+    assert page.is_visible("#probeCard")
+    text = page.inner_text("#probeCard")
+    assert "1 connected" in text and "1 weak" in text and "0 lost" in text
+    assert "weak" in page.inner_text("#pcMore") and "Probes page" in page.inner_text("#pcMore")
+    page.click("#pcLink")
+    page.wait_for_url("**/probes.html*")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def _heard_variant(browser, site, page_name, change):
+    """Open a page in fixture mode with `heard.json` changed by `change(dict)`."""
+    fx = json.loads((ROOT / "web" / "fixtures" / "heard.json").read_text(encoding="utf-8"))
+    change(fx)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.route("**/fixtures/heard.json", lambda r: r.fulfill(json=fx))
+    page.goto(f"{site}/{page_name}?fixture=1")
+    page.wait_for_timeout(2500)
+    return page, problems
+
+
+def test_probes_page_says_a_mapped_transmitter_was_never_heard_and_counts_neighbors_without_the_key(browser, site):
+    def view_only(fx):
+        ours = [d for d in fx["devices"] if d["ours"]]
+        fx.update(full=False, others=2, devices=ours)
+        fx["unheard"] = [{"transport": "rtl_433", "model": "Thermopro-TP12", "device_id": "56", "ours": True, "name": "ThermoPro TP-08S",
+                          "status": "not_heard", "hint": "Not heard since the server started. Check its battery and that it is in range.",
+                          "seconds_since": 1e9, "probes": []}]
+        fx["summary"].update(not_heard=1, ours=3)
+    page, problems = _heard_variant(browser, site, "probes.html", view_only)
+    assert "not heard" in page.inner_text("#ours .tx.h-not_heard .st") and "Not heard since the server started" in page.inner_text("#ours .tx.h-not_heard")
+    assert "1 not heard" in page.inner_text("#oursSum")
+    others = page.inner_text("#others")
+    assert "2 other transmitters heard nearby" in others and "control link" in others   # a count, no ids
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", lambda fx: fx["summary"].update(not_heard=1))
+    assert "1 not heard" in page.inner_text("#pcRow")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_probe_pages_say_the_radio_is_silent_instead_of_calling_everything_lost(browser, site):
+    page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["summary"].update(radio_silent=True))
+    assert "radio is silent" in page.inner_text("#oursSum") and "not really lost" in page.inner_text("#ours")
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", lambda fx: fx["summary"].update(radio_silent=True))
+    assert "radio is silent" in page.inner_text("#pcRow").lower() and "printed nothing" in page.inner_text("#pcMore")
+    page.close()
+    assert not problems, "\n".join(problems)
+
 # ---------------------------------------------------------------- readable text in every theme (#259)
 # axe and the token test cannot see states that are not on screen (an alarm, a battery-change question, a tooltip), so
 # these put the real markup for each into the page and measure the text against what is actually behind it.
@@ -3124,6 +3205,91 @@ def test_a_short_window_follows_alarms_large_text_and_the_larger_chart(browser, 
     page.close()
 
 
+# --- review of #253: ages, a stopped radio, calm zeros, no page rebuild ---
+
+def test_probes_page_dims_an_old_probe_and_replaces_one_that_has_not_been_read_for_minutes(browser, site):
+    def stale(fx):
+        d = next(x for x in fx["devices"] if x["ours"] and x["device_id"] == "56")     # heard 9 s ago; its probes are meat 1 and 2
+        d["probes"][0]["read_at"] = "2026-12-24T16:09:57-08:00"                        # 120 s before the device was last heard
+        d["probes"][1]["read_at"] = "2026-12-24T16:06:57-08:00"                        # 300 s before: unplugged from a working transmitter
+        d["probes"][1]["temp_f"] = 104.0
+    page, problems = _heard_variant(browser, site, "probes.html", stale)
+    rows = page.locator("#ours .tx.h-connected .prl > li")
+    assert rows.nth(0).get_attribute("class") == "prl-old" and "old: read" in rows.nth(0).inner_text()   # a word, and dimmed
+    assert "not read lately" in rows.nth(1).inner_text() and "last 104.0°" in rows.nth(1).inner_text()   # the number is not shown as current
+    assert "104.0°" not in rows.nth(1).locator(".prl-t").inner_text()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_probes_page_shows_a_fresh_probe_with_its_age(browser, site):
+    page, problems = _open(browser, site, "probes.html", 1280, 900)
+    row = page.locator("#ours .tx.h-connected .prl > li").first
+    assert "read " in row.locator(".prl-age").inner_text() and "ago" in row.locator(".prl-age").inner_text()
+    assert "prl-old" not in (row.get_attribute("class") or "")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_stopped_radio_is_said_first_on_the_probes_page_and_the_home_card(browser, site):
+    def stopped(fx):
+        fx["running"] = False
+        fx["unheard"] = [{"transport": "rtl_433", "model": "Thermopro-TP12", "device_id": "56", "ours": True, "name": "ThermoPro TP-08S",
+                          "status": "not_heard", "hint": "Not heard since the server started. Check its battery and that it is in range.",
+                          "seconds_since": 1e9, "probes": []}]
+        fx["summary"].update(not_heard=1)
+    page, problems = _heard_variant(browser, site, "probes.html", stopped)
+    ours = page.inner_text("#ours").lower()
+    assert "radio is not running" in ours and "rtl_433 is installed" in ours
+    assert "battery" not in ours and "not heard" not in ours                          # the probes are not blamed
+    assert "radio is not running" in page.inner_text("#oursSum")
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", stopped)
+    assert page.inner_text("#pcRow").strip() == "The radio is not running" and "rtl_433 is installed" in page.inner_text("#pcMore")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_count_of_zero_is_gray_and_only_a_count_above_zero_takes_its_color(browser, site):
+    page, problems = _open(browser, site, "probes.html", 1280, 900)          # the fixture: 1 connected, 1 weak, 0 lost
+    cls = lambda w: page.locator(f"#oursSum .cnt:has-text('{w}')").get_attribute("class")
+    assert "h-weak" in cls("weak") and "h-connected" in cls("connected") and "h-lost" not in cls("lost")
+    page.close()
+    page, _ = _open(browser, site, "cooks.html", 1280, 900)
+    zero = page.locator("#pcRow .st", has_text="0 lost")
+    assert "zero" in zero.get_attribute("class") and "h-lost" not in zero.get_attribute("class")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_probes_page_is_not_rebuilt_every_second(browser, site):
+    # Covers the one-second tick only: it must move ages and nothing else. Refreshing with new data is the next tests.
+    page, problems = _open(browser, site, "probes.html", 1280, 900)
+    page.evaluate("document.querySelector('#ours .tx').dataset.mark = 'kept'")
+    page.evaluate("const r = document.createRange(); r.selectNodeContents(document.querySelector('#ours .tx h3')); getSelection().removeAllRanges(); getSelection().addRange(r)")
+    page.wait_for_timeout(2600)
+    assert page.evaluate("document.querySelector('#ours .tx').dataset.mark") == "kept"        # the same element: nothing was rebuilt
+    assert page.evaluate("getSelection().toString().length") > 0                              # so selected text stays selected
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_ages_on_the_probes_page_still_move_each_second(browser, site):
+    page, problems = _open(browser, site, "probes.html", 1280, 900)
+    before = page.locator("#ours .tx .age").first.inner_text()
+    page.wait_for_timeout(2600)
+    assert page.locator("#ours .tx .age").first.inner_text() != before
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_home_probe_card_does_not_touch_the_card_above_it(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 1280, 900)
+    assert page.evaluate("getComputedStyle(document.getElementById('probeCard')).marginTop") == "14px"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 # ---------------------------------------------------------------- look and comfort settings (#258)
 @pytest.mark.parametrize("page_name,w,h", [("index.html", 1280, 800), ("phone.html", 390, 844)])
 def test_high_contrast_is_a_choice_in_settings_and_survives_a_reload(browser, site, page_name, w, h):
@@ -3172,6 +3338,89 @@ def test_reduce_motion_in_settings_stops_every_animation_and_is_remembered(brows
     assert page.evaluate("document.documentElement.getAttribute('data-motion')") is None
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def test_the_phone_bar_leaves_probes_off_since_the_home_card_links_to_it(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 360, 800)
+    assert not page.locator("nav.rail a[data-section=probes]").is_visible()
+    assert page.locator("nav.rail a[data-section=past]").is_visible()
+    assert page.locator("#pcLink").is_visible()
+    page.close()
+    page, _ = _open(browser, site, "cooks.html", 1280, 900)
+    assert page.locator("nav.rail a[data-section=probes]").is_visible()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+# --- the refresh path (the page's own poll, run on demand): what a second answer does to the first paint ---
+
+def _heard_fixture():
+    return json.loads((ROOT / "web" / "fixtures" / "heard.json").read_text(encoding="utf-8"))
+
+
+def _probes_page_with_answers(browser, site, answers):
+    """Open probes.html with a frozen clock (no tick can change an age) and a heard.json that serves `answers` in order,
+    one per load. Returns the page and a function that makes the page load again, as its 5-second poll would."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.clock.install()
+    queue = list(answers)
+    page.route("**/fixtures/heard.json", lambda r: r.fulfill(json=queue.pop(0) if len(queue) > 1 else queue[0]))
+    page.goto(f"{site}/probes.html?fixture=1")
+    page.wait_for_selector("#ours .tx, #ours .empty-note")
+    return page, problems, lambda: page.evaluate("window.__probesRefresh()")
+
+
+def test_probes_summary_recovers_cleanly_when_the_radio_goes_silent_and_comes_back(browser, site):
+    ok, silent = _heard_fixture(), _heard_fixture()
+    silent["summary"]["radio_silent"] = True
+    page, problems, refresh = _probes_page_with_answers(browser, site, [ok, silent, ok, silent])
+    sum_text = lambda: page.inner_text("#oursSum")
+    assert "connected" in sum_text() and "silent" not in sum_text()
+    refresh()
+    assert sum_text().strip() == "the radio is silent"
+    refresh()                                                                  # back to normal: no leftover words in front of the counts
+    assert "silent" not in sum_text() and "1 connected" in sum_text() and "1 weak" in sum_text()
+    refresh()
+    assert sum_text().strip() == "the radio is silent" and page.locator("#oursSum .cnt").count() == 0
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_probes_refresh_keeps_a_card_that_did_not_change_and_replaces_one_that_did(browser, site):
+    first, second = _heard_fixture(), _heard_fixture()
+    ours = [d for d in second["devices"] if d["ours"]]
+    ours[1]["probes"][0]["temp_f"] = 251.0                                       # only the TP-07S moved
+    page, problems, refresh = _probes_page_with_answers(browser, site, [first, second])
+    assert page.locator("#ours .tx").count() == 2
+    page.evaluate("document.querySelectorAll('#ours .tx').forEach((e, i) => e.__mark = 'm' + i)")   # a property, not an attribute: isEqualNode compares attributes
+    refresh()
+    marks = page.evaluate("[...document.querySelectorAll('#ours .tx')].map(e => e.__mark || null)")
+    assert marks == ["m0", None]                                                 # the first card is the same element; the changed one is new
+    assert "251.0" in page.inner_text("#ours")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_probe_without_its_own_timestamp_takes_the_age_of_its_transmitter(browser, site):
+    fx = _heard_fixture()
+    d = next(x for x in fx["devices"] if x["ours"] and x["device_id"] == "56")
+    d["seconds_since"] = 300                                                     # the transmitter itself has been quiet for 5 minutes
+    d["probes"][0]["read_at"] = None
+    page, problems, _ = _probes_page_with_answers(browser, site, [fx])
+    row = page.locator("#ours .tx").first.locator(".prl > li").first
+    assert "not read lately" in row.inner_text() and "prl-old" in (row.get_attribute("class") or "")   # not shown as a fresh number
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_models_table_region_has_a_short_name(browser, site):
+    page, problems = _open(browser, site, "probes.html", 1280, 900)
+    assert page.get_attribute(".tablewrap", "aria-label") == "Supported models"
+    page.close()
+    assert not problems, "\n".join(problems)
+
 
 
 @pytest.mark.parametrize("w,h", [(1100, 700), (1280, 720), (1280, 800), (1366, 768), (1512, 860), (1920, 1080), (390, 844)])

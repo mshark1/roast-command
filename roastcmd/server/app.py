@@ -533,18 +533,34 @@ class Hub:
         rows = r.heard_devices() if r is not None else []
         ours = [d for d in rows if d["ours"]]
         missing = r.not_heard(ours) if r is not None else []
+
+        def with_probes(d: dict) -> dict:
+            """The probes each of our transmitters feeds, with what they read and who holds them."""
+            d["probes"] = [
+                {"probe_id": a.probe_id, "probe": a.probe, "label": a.label, "role": a.role.value,
+                 "cook_ids": self.assignments.holders(a.probe_id),
+                 "temp_f": self.radio_last[a.probe_id].temp_f if a.probe_id in self.radio_last else None,
+                 "read_at": self.radio_last[a.probe_id].t.isoformat() if a.probe_id in self.radio_last else None}
+                for a in (r.probe_map.assignments if d["ours"] and r.probe_map is not None else ())
+                if a.model == d["model"] and (a.id is None or str(a.id) == d["device_id"])]
+            return d
+        for d in rows:
+            d["probes"] = []
+        for d in (*ours, *missing):
+            with_probes(d)
         # worst first: a mapped transmitter never heard, then lost, weak, connected; among equals one with a hint
         rank = {"not_heard": 0, "lost": 1, "weak": 2, "connected": 3}
         cands = [*missing, *ours]
         worst = min(cands, key=lambda d: (rank[d["status"]], d["hint"] is None, -d["seconds_since"]), default=None)
         return {"radio": r is not None, "running": bool(r and r.running), "full": full,
-                "devices": rows if full else ours,
+                "devices": rows if full else [*ours],
                 # for the dashboard card. `ours` counts the transmitters in the probe map, heard or not; "connected" means the
                 # transmitter is heard, not that a probe is plugged in. `radio_silent`: rtl_433 itself has printed nothing.
                 "summary": {"ours": len(cands), "others": len(rows) - len(ours),
                             **{k: sum(1 for d in cands if d["status"] == k) for k in rank},
                             "radio_silent": bool(r and r.silent_since),
                             "worst": None if worst is None else {k: worst[k] for k in ("transport", "model", "device_id", "name", "status", "hint")}},
+                "unheard": missing,
                 "others": len(rows) - len(ours)}
 
     def answer_relink(self, body: dict) -> str:

@@ -1,0 +1,22 @@
+[
+ {
+  "transport": "rtl_433",
+  "model": "Thermopro-TP12",
+  "name": "ThermoPro TP-08S",
+  "band": "433.92 MHz",
+  "probes": 2,
+  "battery_reported": false,
+  "tested": "real cooks",
+  "note": "Two meat probes. Decoded by rtl_433 as the TP12. The id changes when the battery does."
+ },
+ {
+  "transport": "rtl_433",
+  "model": "Thermopro-TP11",
+  "name": "ThermoPro TP-07S",
+  "band": "433.92 MHz",
+  "probes": 1,
+  "battery_reported": false,
+  "tested": "real cooks",
+  "note": "One probe, used for oven air. Decoded as the TP11. The id changes when the battery does."
+ }
+]
