@@ -166,7 +166,7 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, 
             text = _check_text(due, pull_f)
         else:
             why = pull_now.removeprefix("PULL NOW: ").rstrip(".")
-            doubt = "may have moved" in why
+            doubt = bool(due and due.get("doubt"))   # the engine's own flag, not its wording (#205)
             if turn == "again":
                 text = _still_in(due, pull_f, doubt)
             else:   # a probe that may have moved: its note already says what to check, and to do it before pulling
