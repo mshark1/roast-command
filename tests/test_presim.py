@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from roastcmd import planner, presim, profiles
+from roastcmd import planner, presim, presim_stories, profiles
 from roastcmd.models import Roast
 from roastcmd.server.app import practice_cooks
 
@@ -52,6 +52,51 @@ def test_the_server_gives_the_shared_plan_and_every_cook():
     json.dumps(cooks)
     head, _ = practice_cooks({**FORM, "dinner_time": DINNER.isoformat(), "n": "1"}, DINNER - timedelta(hours=2))
     assert head["starts_now"] and head["t_in"] == DINNER - timedelta(hours=2)
-    for bad in ({"n": "0"}, {"n": "9999"}, {"serve_temp_f": "130"}):
+    for bad in ({"n": "0"}, {"n": "9999"}, {"serve_temp_f": "130"}, {"stories": "1"}):
         with pytest.raises(ValueError):
             practice_cooks({**FORM, **bad}, now)
+
+
+def _story(sid, seed=0):
+    plan = _plan(dinner_time=DINNER)
+    return presim.practice_cook(ROAST, plan, planner.put_in_time(ROAST, plan)["put_in_at"], seed, sid)
+
+
+def test_every_story_is_cooked_or_says_why_not_and_keeps_its_words():
+    files = {f.stem: f.read_text(encoding="utf-8") for f in presim_stories.STORY_DIR.glob("*.md")}
+    got = {s["id"]: s for s in presim_stories.stories()}
+    assert set(got) == set(files)
+    for sid, s in got.items():
+        assert bool(s["yours"]) != bool(s["not_cooked"])
+        for p in s["story"] + s["good_outcome"] + s["behind"]:
+            assert p in files[sid]
+
+
+def test_a_slipped_probe_ruins_the_roast_only_without_the_app():
+    c = _story("168-suspicious-reading")
+    assert c["fixed"]["pull_f"] < 100
+    assert [k for _, k, _ in c["steered"]["did"] if k in ("slip", "check")] == ["slip", "check"]
+    assert abs(c["steered"]["pull_f"] - 118) < 2
+
+
+def test_a_power_cut_cools_the_oven_and_costs_time():
+    plan = _plan(dinner_time=DINNER)
+    d = presim._draw(ROAST, plan, 0)
+    cut, plain = (presim._Oven(ROAST, plan, d, DINNER, t, 200) for t in (presim.TWISTS["176-lights-out"], presim.PLAIN))
+    assert cut.out == [84, 129, 154]
+    assert cut.air[150] < 160 < 220 < plain.air[150] and cut.air[190] > 220
+    cut.set(140.0, 300.0)       # somebody turns the dial once the power is back
+    assert cut.out[2] == 140 and cut.air[185] > 270
+    assert _story("176-lights-out")["fixed"]["pull_min"] > presim.practice_cook(
+        ROAST, plan, planner.put_in_time(ROAST, plan)["put_in_at"], 0)["fixed"]["pull_min"]
+
+
+def test_a_dinner_that_moves_is_judged_against_its_last_time():
+    c = _story("163-the-late-guests")
+    assert datetime.fromisoformat(c["dinner"]) == DINNER + timedelta(minutes=45)
+    assert ["dinner", 45] in [e[1:] for e in c["steered"]["did"]]
+
+
+def test_a_dead_probe_leads_to_a_check_before_the_roast_comes_out():
+    c = _story("177-the-handoff", 2)
+    assert c["steered"]["did"][-1][1] == "check" and abs(c["steered"]["pull_f"] - 118) < 5

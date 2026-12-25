@@ -1,26 +1,54 @@
 /* Practice cooks on the setup page (js/practice.js) */
+#practice .seg{margin-bottom:14px}
 #practice figure{margin:20px 0 0}
 #practice figcaption{color:var(--ink2);font-size:15px;font-weight:600;margin-bottom:4px}
-#practice figcaption span,#practice .hint{color:var(--ink3);font-weight:400}
+#practice figcaption span,#practice .hint,#practice h3 span{color:var(--ink3);font-weight:400}
+#practice figcaption .k{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--warn)}
+#practice figcaption .k.temp{border-radius:0;background:var(--crit)}
 #practice svg{display:block;width:100%;height:auto}
-#practice .stats b{font-size:20px}
 #practice .g{stroke:var(--grid);stroke-width:1}
 #practice .t{fill:var(--ink3);font-size:12px}
 #practice .n{fill:var(--ink2);font-size:13px}
 #practice .din{stroke:var(--warn);stroke-width:2}
 #practice .pull{stroke:var(--meat);stroke-width:1.5;stroke-dasharray:5 4}
-#practice circle,#practice polyline{cursor:pointer}
+#practice .d,#practice polyline{cursor:pointer}
 #practice .d.steered{fill:var(--p1)}
 #practice .d.fixed{fill:var(--ink3)}
 #practice .d.late{fill:var(--warn)}
+#practice .d.temp{fill:var(--crit)}
 #practice .d.on{stroke:var(--ink);stroke-width:3}
 #practice polyline{fill:none;stroke-width:1.5;opacity:.35;stroke-linejoin:round}
 #practice .m{stroke:var(--p1)}
 #practice .o{stroke:var(--oven)}
 #practice polyline:hover{opacity:.8}
 #practice polyline.on{opacity:1;stroke-width:3.5}
-.pcpick{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:12px;align-items:center;margin-top:16px;padding:10px;background:var(--panel2);border:1px solid var(--line);border-radius:5px}
-.pcpick p{margin:0;min-height:6em;color:var(--ink);font-size:15px}
-.pcpick button{min-height:44px;font:600 22px var(--font);color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:5px;cursor:pointer}
-.pcscroll{overflow-x:auto}
+#practice .ev{fill:var(--panel);stroke:var(--ink);stroke-width:2.5}
+#practice h3{color:var(--ink2);font-size:15px;margin:22px 0 8px}
 #practice .hint{margin:14px 0 0}
+.pcpick{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:12px;align-items:center;margin-top:16px;padding:10px;background:var(--panel2);border:1px solid var(--line);border-radius:5px}
+.pcpick p{margin:0;color:var(--ink);font-size:15px}
+.pcpick>button{min-height:44px;font:600 22px var(--font);color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:5px;cursor:pointer}
+.pcscroll{overflow-x:auto}
+.pcscroll .tbl td{font-size:14px;text-align:left}.pcscroll .tbl th{text-align:left}
+.tl{list-style:none;margin:8px 0;padding:0;display:grid;gap:4px;font-size:15px;color:var(--ink)}
+.tl li{display:grid;grid-template-columns:5.4em minmax(0,1fr);gap:8px}
+.tl time{color:var(--ink3);font-variant-numeric:tabular-nums}
+#practice .alt{color:var(--ink2);font-size:15px;margin:0}
+.lnk{font:inherit;color:var(--rc-status-info);background:none;border:0;padding:4px 0;text-decoration:underline;cursor:pointer}
+.sts{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.st{display:flex;flex-direction:column;gap:4px;text-align:left;font:400 14px/1.4 var(--font);color:var(--ink2);background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:10px 12px;cursor:pointer}
+.st:hover{border-color:var(--p1)}
+.st b{color:var(--ink);font-size:16px}
+.st small{margin-top:auto;padding-top:4px;color:var(--ink);font-size:13px}
+.story{width:min(680px,calc(100vw - 24px));max-height:88vh;overflow:auto;padding:20px 24px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.story::backdrop{background:#000a}
+.story header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0;border:0}
+.story h2{font-size:24px;color:var(--ink);margin:0}
+.story h4{margin:14px 0 0;font-size:15px}
+.story .meta{color:var(--ink3);margin:4px 0 12px}
+.story .txt{font-size:17px;line-height:1.6}
+.story header button{min-width:44px;min-height:44px;font:400 26px var(--font);color:var(--ink);background:none;border:1px solid var(--line);border-radius:5px;cursor:pointer}
+@media (max-width:520px){
+.pcpick{grid-template-columns:1fr 1fr}
+.pcpick>div{grid-column:1/-1;grid-row:2}
+}

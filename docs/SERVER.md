@@ -276,11 +276,18 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
 
 ## Practice cooks (proof of concept)
 
-`GET /api/practice_cooks?n=30&...` (proof of concept) takes the plan and runs `n` (1 to 60) simulated cooks
-of that plan (`roastcmd/presim.py`). It streams one JSON object a line: first `{n, t_in, starts_now, dinner,
-post_pull_min, pull_temp_f}`, then each cook as it finishes: `{seed, oven_off_f, door_min, fixed, steered}`. `fixed`
-is the oven left alone and `steered` follows the app's oven advice (null without a dinner time). Both are
-`{pull_min, early_min, sets: [[min, set point]], curve: [[min, temp]]}`, with minutes from the roast going in;
-`early_min` is how long before dinner it is ready, negative = late. A failure mid-stream is a last line `{error}`.
+`GET /api/practice_cooks?n=30&stories=0&...` takes the plan (the fields of `GET /api/plan_preview`) and runs `n` (1 to
+60) simulated cooks of it (`roastcmd/presim.py`). With `stories=1` each cook borrows what goes wrong in one of the
+cooking stories, in turn; that needs a dinner time. Two runs at once at most; a third gets a 429.
 
-The fields are those of `GET /api/plan_preview`. Two runs at once at most; a third gets a 429.
+It streams one JSON object a line: first `{n, t_in, starts_now, dinner, post_pull_min, pull_temp_f}`, then each cook as it
+finishes: `{seed, story, start_min, dinner, oven_off_f, door_min, fixed, steered}`. `start_min` is how late the roast goes
+in and `dinner` the time it ends up at. `fixed` is the oven left alone and `steered` follows the app (null without a
+dinner time). Both are `{pull_min, pull_f, early_min, sets: [[min, set point]], out: [from, power back, on again] | null,
+did: [[min, "oven" | "oven_found_off" | "check" | "slip" | "dinner", value]], curve: [[min, temp]]}`, with minutes from the
+roast going in. `pull_f` is the real center temperature, whatever the probe says; `early_min` is how long before dinner it
+is ready, negative = late. A failure mid-stream is a last line `{error}`.
+
+`GET /api/stories` returns the stories in `scenarios/stories/` as `[{id, title, fields, story, good_outcome, behind,
+yours, not_cooked}]`: the text as paragraphs, `yours` = what the story does to the user's roast, and `not_cooked` = why it
+can't be simulated yet. What each story does is in `roastcmd/presim_stories.py`.

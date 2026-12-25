@@ -21,7 +21,7 @@ from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import notices as notices_mod
-from .. import planner, presim, profiles
+from .. import planner, presim, presim_stories, profiles
 from ..alerts import STEP_PHASES, Kitchen, active_alarm
 from ..archive import own_cooks
 from ..cli import PHASE_CMDS, parse_clock
@@ -1029,11 +1029,14 @@ def practice_cooks(q: dict[str, str], now: datetime) -> tuple[dict[str, Any], It
     roast, plan = _preview_inputs(q, now)
     if plan.serve_temp_f is not None:
         raise ValueError("practice cooks need a pull temperature, not a serving temperature")
+    with_stories = _flag(q.get("stories", "0"))
+    if with_stories and plan.dinner_time is None:
+        raise ValueError("cooks with a story need a dinner time")
     put = planner.put_in_time(roast, plan)
     t_in = max(now, put["put_in_at"]) if put else now
     head = {"n": n, "t_in": t_in, "starts_now": bool(put and put["put_in_at"] < now), "dinner": plan.dinner_time,
             "post_pull_min": planner.post_pull_minutes(plan), "pull_temp_f": plan.pull_temp_f}
-    return head, presim.run(roast, plan, t_in, n)
+    return head, presim.run(roast, plan, t_in, n, with_stories)
 
 
 def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
@@ -1227,6 +1230,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
         except (ValueError, TypeError) as e:
             return j({"ok": False, "message": str(e)}, 400)
         return j(out)
+
+    @app.get("/api/stories")
+    async def get_stories():
+        return j(presim_stories.stories())
 
     practice_slots = threading.BoundedSemaphore(2)   # each run keeps several processor cores busy for seconds
 

@@ -88,6 +88,13 @@ export async function planPreview(params) {
   return r.json();
 }
 
+// The cooking stories the practice cooks can borrow from (roastcmd/presim_stories.py).
+export async function getStories() {
+  const r = await fetch('/api/stories');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
 // Practice cooks (GET /api/practice_cooks): calls onLine for the shared plan, then for each cook as it finishes.
 export async function practiceCooks(params, onLine, signal) {
   const u = new URLSearchParams();
