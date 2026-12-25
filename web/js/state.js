@@ -30,7 +30,7 @@ const subs = new Set();
 const view = {
   state: null, series: {}, roles: {}, notices: [], conn: 'connecting', mode: FIXTURE ? (PLAY ? 'play' : 'fixture') : 'live',
   key: KEY, cookId: COOK, overview: null, get canControl() { return !!(this.state && this.state.can_control); },
-  over: new Set(),   // pull alarms that are over, as pullAlarmKey(): their notices are gone, and alerts.js stops their sound
+  over: new Set(),   // alerts that are over, as alertKey(): their notices are gone; alerts.js and banners.js take down the rest
   lastMsgAt: 0, lastReadingAt: 0,
   // server clock now, ticking locally at state.speed
   now() {
@@ -65,16 +65,19 @@ function addReadings(rs) {
 }
 
 export const pullAlarmKey = n => (n.cook_id || '') + '|' + n.pull_alarm;
-// Take down the pull alarms for which done(notice) is true: answered with a reading, pulled, or replaced by another.
-function endPullAlarms(done) {
-  const gone = view.notices.filter(n => n.pull_alarm && done(n));
+// What the server ends an alert by: a pull alarm's id, or the kind of a step alert ("sear-out"). null: it is never ended.
+export const alertKey = n => n.pull_alarm ? pullAlarmKey(n) : n.step_alert ? (n.cook_id || '') + '|step|' + n.step_alert : null;
+// Take down the alerts for which done(notice) is true: answered with a reading, the next step marked, or replaced by another.
+function endAlerts(done) {
+  const gone = view.notices.filter(n => alertKey(n) && done(n));
   if (!gone.length) return;
-  gone.forEach(n => view.over.add(pullAlarmKey(n)));
+  gone.forEach(n => view.over.add(alertKey(n)));
   view.notices = view.notices.filter(n => !gone.includes(n));
   emit('over');
 }
-// This cook's own State says which one still holds, for a page that missed the message. A State made before the notice cannot.
-const overByState = st => endPullAlarms(n => n.cook_id === st.cook_id && n.pull_alarm !== st.pull_alarm && T(st.now) >= T(n.t));
+// This cook's own State says which ones still hold, for a page that missed the message. A State made before the notice cannot.
+const holds = (n, st) => n.pull_alarm ? n.pull_alarm === st.pull_alarm : !st.step_alerts || st.step_alerts.includes(n.step_alert);
+const overByState = st => endAlerts(n => n.cook_id === st.cook_id && !holds(n, st) && T(st.now) >= T(n.t));
 
 function handle(msg) {
   view.lastMsgAt = Date.now();
@@ -83,9 +86,9 @@ function handle(msg) {
     case 'state': setState(msg.state, false); overByState(msg.state); emit('state'); break;
     case 'readings': addReadings(msg.readings || []); emit('readings'); break;
     case 'cooks': sentAway = true; break;   // the socket closes next; see ws.onclose
-    case 'alarm_over': endPullAlarms(n => n.cook_id === msg.cook_id && n.pull_alarm === msg.pull_alarm); break;
+    case 'alarm_over': endAlerts(n => alertKey(n) === alertKey(msg)); break;
     case 'notice':
-      if (msg.pull_alarm) view.over.delete(pullAlarmKey(msg));   // the same alarm again
+      view.over.delete(alertKey(msg));   // the same alert again
       // a pull alarm that repeats replaces the one before it: its reading is out of date
       view.notices = view.notices.filter(n => n.id !== msg.id && !(msg.pull_alarm && n.pull_alarm && n.cook_id === msg.cook_id));
       view.notices.push({ ...msg, rx: Date.now(), other: isOther(msg) });

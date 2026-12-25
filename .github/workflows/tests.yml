@@ -50,7 +50,7 @@ jobs:
   browser:
     name: browser smoke test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25   # normally 10 to 14 minutes; at 15, a slow run was stopped with no failing test (#256)
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
