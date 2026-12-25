@@ -3084,3 +3084,99 @@ def test_a_short_window_follows_alarms_large_text_and_the_larger_chart(browser, 
     page.wait_for_timeout(300)
     _check_short_window(page, w, h)
     page.close()
+
+
+# --- review of #253: ages, a stopped radio, calm zeros, no page rebuild ---
+
+def test_probes_page_dims_an_old_probe_and_replaces_one_that_has_not_been_read_for_minutes(browser, site):
+    def stale(fx):
+        d = next(x for x in fx["devices"] if x["ours"] and x["device_id"] == "56")     # heard 9 s ago; its probes are meat 1 and 2
+        d["probes"][0]["read_at"] = "2026-12-24T16:09:57-08:00"                        # 120 s before the device was last heard
+        d["probes"][1]["read_at"] = "2026-12-24T16:06:57-08:00"                        # 300 s before: unplugged from a working transmitter
+        d["probes"][1]["temp_f"] = 104.0
+    page, problems = _heard_variant(browser, site, "probes.html", stale)
+    rows = page.locator("#ours .tx.h-connected .prl > li")
+    assert rows.nth(0).get_attribute("class") == "prl-old" and "old: read" in rows.nth(0).inner_text()   # a word, and dimmed
+    assert "not read lately" in rows.nth(1).inner_text() and "last 104.0°" in rows.nth(1).inner_text()   # the number is not shown as current
+    assert "104.0°" not in rows.nth(1).locator(".prl-t").inner_text()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_probes_page_shows_a_fresh_probe_with_its_age(browser, site):
+    page, problems = _open(browser, site, "probes.html", 1280, 900)
+    row = page.locator("#ours .tx.h-connected .prl > li").first
+    assert "read " in row.locator(".prl-age").inner_text() and "ago" in row.locator(".prl-age").inner_text()
+    assert "prl-old" not in (row.get_attribute("class") or "")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_stopped_radio_is_said_first_on_the_probes_page_and_the_home_card(browser, site):
+    def stopped(fx):
+        fx["running"] = False
+        fx["unheard"] = [{"transport": "rtl_433", "model": "Thermopro-TP12", "device_id": "56", "ours": True, "name": "ThermoPro TP-08S",
+                          "status": "not_heard", "hint": "Not heard since the server started. Check its battery and that it is in range.",
+                          "seconds_since": 1e9, "probes": []}]
+        fx["summary"].update(not_heard=1)
+    page, problems = _heard_variant(browser, site, "probes.html", stopped)
+    ours = page.inner_text("#ours").lower()
+    assert "radio is not running" in ours and "rtl_433 is installed" in ours
+    assert "battery" not in ours and "not heard" not in ours                          # the probes are not blamed
+    assert "radio is not running" in page.inner_text("#oursSum")
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", stopped)
+    assert page.inner_text("#pcRow").strip() == "The radio is not running" and "rtl_433 is installed" in page.inner_text("#pcMore")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_count_of_zero_is_gray_and_only_a_count_above_zero_takes_its_color(browser, site):
+    page, problems = _open(browser, site, "probes.html", 1280, 900)          # the fixture: 1 connected, 1 weak, 0 lost
+    cls = lambda w: page.locator(f"#oursSum .cnt:has-text('{w}')").get_attribute("class")
+    assert "h-weak" in cls("weak") and "h-connected" in cls("connected") and "h-lost" not in cls("lost")
+    page.close()
+    page, _ = _open(browser, site, "cooks.html", 1280, 900)
+    zero = page.locator("#pcRow .st", has_text="0 lost")
+    assert "zero" in zero.get_attribute("class") and "h-lost" not in zero.get_attribute("class")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_probes_page_is_not_rebuilt_every_second(browser, site):
+    page, problems = _open(browser, site, "probes.html", 1280, 900)
+    page.evaluate("document.querySelector('#ours .tx').dataset.mark = 'kept'")
+    page.evaluate("const r = document.createRange(); r.selectNodeContents(document.querySelector('#ours .tx h3')); getSelection().removeAllRanges(); getSelection().addRange(r)")
+    page.wait_for_timeout(2600)
+    assert page.evaluate("document.querySelector('#ours .tx').dataset.mark") == "kept"        # the same element: nothing was rebuilt
+    assert page.evaluate("getSelection().toString().length") > 0                              # so selected text stays selected
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_ages_on_the_probes_page_still_move_each_second(browser, site):
+    page, problems = _open(browser, site, "probes.html", 1280, 900)
+    before = page.locator("#ours .tx .age").first.inner_text()
+    page.wait_for_timeout(2600)
+    assert page.locator("#ours .tx .age").first.inner_text() != before
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_home_probe_card_does_not_touch_the_card_above_it(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 1280, 900)
+    assert page.evaluate("getComputedStyle(document.getElementById('probeCard')).marginTop") == "14px"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_phone_bar_leaves_probes_off_since_the_home_card_links_to_it(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 360, 800)
+    assert not page.locator("nav.rail a[data-section=probes]").is_visible()
+    assert page.locator("nav.rail a[data-section=past]").is_visible()
+    assert page.locator("#pcLink").is_visible()
+    page.close()
+    page, _ = _open(browser, site, "cooks.html", 1280, 900)
+    assert page.locator("nav.rail a[data-section=probes]").is_visible()
+    page.close()
+    assert not problems, "\n".join(problems)
