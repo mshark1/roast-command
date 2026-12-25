@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 480" role="img" aria-labelledby="t d" font-family="'B612 Mono','Share Tech Mono',ui-monospace,Consolas,Menlo,monospace">
+<title id="t">Roast Command holiday display</title>
+<desc id="d">A green cockpit display. The forecast trace is shaped like a Christmas tree, with a star on the pull line.</desc>
+<rect width="800" height="480" fill="#050806"/>
+<rect x="16" y="16" width="768" height="52" rx="2" fill="#0b110d" stroke="#1E3326"/>
+<rect x="16" y="80" width="460" height="384" rx="2" fill="#0b110d" stroke="#1E3326"/>
+<rect x="488" y="80" width="296" height="186" rx="2" fill="#0b110d" stroke="#1E3326"/>
+<rect x="488" y="278" width="296" height="186" rx="2" fill="#0b110d" stroke="#1E3326"/>
+<text x="32" y="49" fill="#7CFF9B" font-size="20" text-anchor="start" font-weight="700">ROAST COMMAND</text>
+<text x="768" y="49" fill="#8fc79d" font-size="14" text-anchor="end" font-weight="400">DEC 25 2026  HOLIDAY WATCH</text>
+<text x="32" y="104" fill="#8fc79d" font-size="13" text-anchor="start" font-weight="400">FORECAST: MERRY</text>
+<path d="M32 150H460" stroke="#14231a"/>
+<path d="M32 198H460" stroke="#14231a"/>
+<path d="M32 246H460" stroke="#14231a"/>
+<path d="M32 294H460" stroke="#14231a"/>
+<path d="M32 342H460" stroke="#14231a"/>
+<path d="M32 390H460" stroke="#14231a"/>
+<path d="M32 438H460" stroke="#14231a"/>
+<path d="M54 116V430" stroke="#14231a"/>
+<path d="M102 116V430" stroke="#14231a"/>
+<path d="M150 116V430" stroke="#14231a"/>
+<path d="M198 116V430" stroke="#14231a"/>
+<path d="M246 116V430" stroke="#14231a"/>
+<path d="M294 116V430" stroke="#14231a"/>
+<path d="M342 116V430" stroke="#14231a"/>
+<path d="M390 116V430" stroke="#14231a"/>
+<path d="M438 116V430" stroke="#14231a"/>
+<path d="M32 146H460" stroke="#ff6b5e" stroke-dasharray="7 6"/>
+<text x="40" y="138" fill="#ff6b5e" font-size="12" text-anchor="start" font-weight="400">PULL</text>
+<path d="M36 422 L228 422 V388 H112 L188 316 H140 L204 246 H168 L246 158 L324 246 H288 L352 316 H304 L380 388 H264 V422 H456" fill="none" stroke="#7CFF9B" stroke-width="3" stroke-linejoin="round"/>
+<path d="M246.0 129.0 L250.1 140.3 L262.2 140.7 L252.7 148.2 L256.0 159.8 L246.0 153.0 L236.0 159.8 L239.3 148.2 L229.8 140.7 L241.9 140.3Z" fill="#FFB000"/>
+<circle cx="246" cy="200" r="6" fill="#4CC9E0"/>
+<circle cx="222" cy="232" r="6" fill="#FFB000"/>
+<circle cx="272" cy="236" r="6" fill="#ff6b5e"/>
+<circle cx="204" cy="300" r="6" fill="#ff6b5e"/>
+<circle cx="246" cy="282" r="6" fill="#FFB000"/>
+<circle cx="296" cy="298" r="6" fill="#4CC9E0"/>
+<circle cx="164" cy="372" r="6" fill="#FFB000"/>
+<circle cx="212" cy="352" r="6" fill="#4CC9E0"/>
+<circle cx="258" cy="366" r="6" fill="#ff6b5e"/>
+<circle cx="312" cy="350" r="6" fill="#FFB000"/>
+<circle cx="342" cy="374" r="6" fill="#4CC9E0"/>
+<text x="32" y="450" fill="#8fc79d" font-size="12" text-anchor="start" font-weight="400">ORNAMENTS: 11 READINGS, 0 STALE</text>
+<text x="504" y="104" fill="#8fc79d" font-size="13" text-anchor="start" font-weight="400">CREW STATUS</text>
+<text x="504" y="136" fill="#8fc79d" font-size="13" text-anchor="start" font-weight="400">BRIAN</text>
+<text x="768" y="136" fill="#7CFF9B" font-size="13" text-anchor="end" font-weight="700">ORDERED TO REST</text>
+<text x="504" y="164" fill="#8fc79d" font-size="13" text-anchor="start" font-weight="400">BRIAN'S AGENT</text>
+<text x="768" y="164" fill="#7CFF9B" font-size="13" text-anchor="end" font-weight="700">TENTED IN FOIL</text>
+<text x="504" y="192" fill="#8fc79d" font-size="13" text-anchor="start" font-weight="400">ELVES</text>
+<text x="768" y="192" fill="#7CFF9B" font-size="13" text-anchor="end" font-weight="700">CI GREEN</text>
+<text x="504" y="220" fill="#8fc79d" font-size="13" text-anchor="start" font-weight="400">PRIME RIB</text>
+<text x="768" y="220" fill="#FFB000" font-size="13" text-anchor="end" font-weight="700">NOT INFORMED</text>
+<text x="504" y="248" fill="#8fc79d" font-size="13" text-anchor="start" font-weight="400">CHRISTMAS</text>
+<text x="768" y="248" fill="#7CFF9B" font-size="13" text-anchor="end" font-weight="700">SHIPPED</text>
+<text x="504" y="302" fill="#8fc79d" font-size="13" text-anchor="start" font-weight="400">RADIO: UNLISTED DEVICES</text>
+<text x="504" y="334" fill="#8fc79d" font-size="13" text-anchor="start" font-weight="400">SLEIGH</text>
+<text x="768" y="334" fill="#4CC9E0" font-size="13" text-anchor="end" font-weight="700">1 HEARD</text>
+<text x="504" y="362" fill="#8fc79d" font-size="13" text-anchor="start" font-weight="400">REINDEER</text>
+<text x="768" y="362" fill="#4CC9E0" font-size="13" text-anchor="end" font-weight="700">9 HEARD</text>
+<text x="504" y="390" fill="#8fc79d" font-size="13" text-anchor="start" font-weight="400">LEAD UNIT</text>
+<text x="768" y="390" fill="#ff6b5e" font-size="13" text-anchor="end" font-weight="700">RED LIGHT, NORMAL</text>
+<text x="504" y="418" fill="#8fc79d" font-size="13" text-anchor="start" font-weight="400">PROBE MAP</text>
+<text x="768" y="418" fill="#FFB000" font-size="13" text-anchor="end" font-weight="700">NO MATCH</text>
+<text x="504" y="446" fill="#8fc79d" font-size="13" text-anchor="start" font-weight="400">ACTION</text>
+<text x="768" y="446" fill="#7CFF9B" font-size="13" text-anchor="end" font-weight="700">LEAVE COOKIES</text>
+</svg>
