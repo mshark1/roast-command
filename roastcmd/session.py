@@ -19,8 +19,8 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from .alerts import (BY_CLOCK, PULL_SOON, PULL_WARN_MIN, Kitchen, PullAlarm, active_alarm, ended_steps, moved_alerts,
-                     possible_steps, pull_alerts, step_alerts)
+from .alerts import (BY_CLOCK, PULL_SOON, PULL_WARN_MIN, Kitchen, PullAlarm, ReadingRequests, active_alarm, ended_steps,
+                     first_reading_request, moved_alerts, no_meat_reading, possible_steps, pull_alerts, step_alerts)
 from .engine import STALE_AFTER, CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
@@ -97,6 +97,7 @@ class CookSession:
         self.prediction_history: list[dict[str, Any]] = []
         self.alerts_fired: set[str] = set()  # pull alerts already raised (alerts.pull_alerts)
         self.pull_alarms: dict[str, PullAlarm] = {}  # the pull alarms that repeat until silenced
+        self.reading_requests = ReadingRequests()  # requests for a first meat reading (alerts.first_reading_request)
         self.steps_fired: dict[str, datetime] = {}  # alerts after the pull, and when raised (alerts.step_alerts)
         self.steps_up: frozenset[str] = frozenset()  # kinds of step alert (alerts.STEP_PHASES) raised and still holding
         self.kitchen: Callable[[], Kitchen] = Kitchen  # what the other active cooks are doing; the server sets it
@@ -307,8 +308,13 @@ class CookSession:
                     pass
             self._add_history(vars(p))
             ringing = active_alarm(self.pull_alarms)
-            pull_due = pull_alerts(p, self.eng.phase_at(now), self.alerts_fired, self.pull_alarms, self.eng.plan.pull_temp_f)
+            pull_due = pull_alerts(p, self.eng.phase_at(now), self.alerts_fired, self.pull_alarms, self.eng.plan.pull_temp_f,
+                                   no_meat_reading(self.eng, now))
             due = []
+            if self._steps_from is None or now >= self._steps_from:   # just after a resume no page may be there to hear it
+                ask = self._reading_request(self.eng.phase_at(now), now, p.pull_time, p.pull_time_lo)
+                if ask:
+                    due.append(("warn", ask))
             if self.eng.phase_at(now) in (Phase.LOW_ROAST, Phase.REST):
                 due += moved_alerts(self.eng.probe_moves(now)[1], self.alerts_fired)
             if self.eng.phase_at(now) == Phase.SETUP:
@@ -327,6 +333,14 @@ class CookSession:
             self.notice(text, level)
         self.check_steps(now)
         return p
+
+    def _reading_request(self, phase: Phase, now: datetime, pull: datetime | None, lo: datetime | None) -> str | None:
+        """The request for a first meat reading that is due with this forecast, or None."""
+        if phase == Phase.SETUP:   # "in" was pressed too early and undone
+            self.reading_requests = ReadingRequests()
+        if phase != Phase.LOW_ROAST or self.eng.t_in is None:
+            return None
+        return first_reading_request(now, self.eng.t_in, pull, lo, no_meat_reading(self.eng, now), self.reading_requests)
 
     # ------------------------------------------------------------------ alerts after the pull
     def check_steps(self, now: datetime | None = None, wait: bool = True) -> None:
@@ -395,8 +409,9 @@ class CookSession:
             self.prediction_history.append({k: p[k] for k in HISTORY_KEYS})
 
     def _restore_history(self) -> None:
-        """Refill the history of a resumed cook from its log. Records that can't be used are
-        skipped: a bad log must not stop a resume."""
+        """Refill the history of a resumed cook from its log, and count the requests for a first reading that those
+        forecasts made, so that they are not repeated. Records that can't be used are skipped: a bad log must not
+        stop a resume."""
         try:
             records = self.store.load_predictions(self.cid)
         except (OSError, ValueError):  # unreadable, or not UTF-8
@@ -410,7 +425,10 @@ class CookSession:
                 if times["computed_at"] > now:  # e.g. a demo's clock; would block new points until then
                     continue
                 self._last_alive = max(self._last_alive or times["computed_at"], times["computed_at"])
-                self._add_history({**times, "fitted_params": d.get("fitted_params") or {}})
+                fitted = d.get("fitted_params") or {}
+                self._add_history({**times, "fitted_params": fitted})
+                self._reading_request(self.eng.phase_at(times["computed_at"]), times["computed_at"], times["pull_time"],
+                                      times["pull_time_lo"])
             except (AttributeError, KeyError, TypeError, ValueError):
                 continue
 

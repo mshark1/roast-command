@@ -4,6 +4,7 @@ Pure functions, so they are easy to test. The session raises a notice for each a
 return; the pages play a sound for notices of level "warn" (once) and "alarm" (until silenced).
 
 * `pull_alerts`: the low roast, after each prediction.
+* `first_reading_request`: the low roast, while no meat temperature has been entered or heard (#231).
 * `step_alerts`: the rest, the sear preheat and the sear. They go by the clock, the marked phases and
   the oven probe, not by a forecast, so they can be checked every moment: a sear is only a few minutes.
 
@@ -16,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from .models import Phase, Prediction
+from .models import Phase, Prediction, ProbeRole
 from .planner import has_sear
 from .profiles import safe_spot, safe_temp_f
 from .spikes import ProbeMove
@@ -30,6 +31,10 @@ CHECK_REPEAT_MIN = 10    # and an alarm that goes by the model, with no fresh re
 SAME_ALARM_MIN = 5       # a pull alarm back within this long is the same one, silenced or not: readings wobble around the pull temp
 CLEAR_F = 2.0            # but not once the coolest reading was this far below the pull, or the pull temp moved this far
 REARM_MIN = 10           # a warning fires again if the forecast moves this far past its threshold
+ASK_BEFORE_LO_MIN = 15   # the second request for a first reading comes this long before the early end of the forecast range
+ASK_AFTER_IN_MIN = 20    # no request sooner than this after the roast went in
+ASK_GAP_MIN = 15         # nor sooner than this after the other one
+ASK_LEFT_MIN = 25        # nor this close to the forecast pull: the first "min to the pull" warning is near, and asks too
 PREHEAT_GRACE_MIN = 2    # after the pull, before saying the preheat is not marked: time to put the roast down
 OVEN_LATE_MIN = 5        # rest and planned preheat both over for this long, and the oven probe still reads low
 
@@ -125,8 +130,49 @@ def _check_text(due: dict, pull_f: float) -> str:
             f"This is an estimate: {seen}. Your pull is {pull_f:.0f} F.")
 
 
+@dataclass
+class ReadingRequests:
+    """The requests for a first meat reading in one cook: how many of the two moments are over, and the last request."""
+    over: int = 0
+    last: datetime | None = None
+
+
+def no_meat_reading(eng: CookEngine, now: datetime) -> bool:
+    """True when no meat temperature has been entered or heard since the roast went in. One from before that is only
+    the start temperature. A probe that was heard and then went silent is not this case: CHECK NOW covers it."""
+    t_in = eng.t_in
+    return t_in is not None and not any(r.role == ProbeRole.MEAT and t_in <= r.t <= now for r in eng.readings)
+
+
+def first_reading_request(now: datetime, t_in: datetime, pull: datetime | None, pull_lo: datetime | None, unread: bool,
+                          asks: ReadingRequests) -> str | None:
+    """The text of a request for a first meat reading, if one is due now (#231). Updates ``asks`` in place.
+
+    At most two in a cook: about halfway to the forecast pull, and ``ASK_BEFORE_LO_MIN`` before the early end of its range.
+    With no reading the forecast goes by the roast's size alone, so a roast that heats faster would be past its pull
+    before the warnings that go by that forecast. A moment that is over does not come back when the forecast moves, nor
+    when a reading that was there at the time is removed.
+    """
+    if pull is None or pull_lo is None:
+        return None
+    elapsed, left = ((b - a).total_seconds() / 60 for a, b in ((t_in, now), (now, pull)))
+    if elapsed < ASK_AFTER_IN_MIN:
+        return None
+    due = (elapsed >= left) + (now >= pull_lo - timedelta(minutes=ASK_BEFORE_LO_MIN))
+    if not unread:
+        asks.over = max(asks.over, due)
+        return None
+    if (due <= asks.over or left <= ASK_LEFT_MIN
+            or (asks.last is not None and now - asks.last < timedelta(minutes=ASK_GAP_MIN))):
+        return None
+    asks.over, asks.last = asks.over + 1, now
+    return ("No meat temperature has been entered since the roast went in. Check the middle with a thermometer now and enter "
+            f"the reading. Until then the forecast (pull at about {_hm(pull)}) is only an estimate, and the roast may be "
+            "ready well before it.")
+
+
 def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, PullAlarm],
-                pull_f: float) -> list[tuple[str, str, str | None]]:
+                pull_f: float, unread: bool = False) -> list[tuple[str, str, str | None]]:
     """(level, text, alarm id) for each pull alert that is due now. Updates ``fired`` and ``alarms`` in place.
 
     Only during the low roast. A warning fires once, and again if the forecast later slips well past its
@@ -134,6 +180,7 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, 
     with the same id, until the roast is out or that id is silenced:
     "pull-now", from a reading; "pull-doubt", from a probe that may have moved while the model says the meat is not there
     yet; and "check", when only the model says that the pull is due. Silencing one does not silence another.
+    ``unread``: no meat temperature yet (`no_meat_reading`), so the warnings ask for one.
     """
     if phase != Phase.LOW_ROAST:
         alarms.clear()
@@ -182,8 +229,10 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, 
             fired.discard(key)
         elif left <= m and key not in fired:
             fired.update(f"pull-{x}" for x in PULL_WARN_MIN if x >= m)  # don't play the 15 after the 5
+            ask = (" No meat temperature has been entered since it went in, so it may be ready already: check it with a "
+                   "thermometer now and enter the reading." if unread else "")
             out = [("warn", f"About {max(1, round(left))} min to the pull (forecast {_hm(p.pull_time)}). "
-                            "Get ready to take the roast out.", None)]
+                            f"Get ready to take the roast out.{ask}", None)]
     return out
 
 
