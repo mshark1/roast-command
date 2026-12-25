@@ -32,7 +32,7 @@ One file draws it, so no page links to a different set of pages. A mock-up is in
   page that would refuse it. **Past cooks**.
 - **Record**: rank and trophies.
 - **Notifications**: every kept alert, newest first, info hidden unless asked (`docs/VIEW_STATE.md` "Alerts").
-- **Probes** (#114): what the radio hears, health of each transmitter, our probes and the cooks that hold them, and the supported models. Read-only. Home carries a one-line health card that links here. On a phone (600 px or less) it is not on the bottom bar, since seven labels do not fit at 360 px; the Home card is the way in.
+- **Probes** (#114): what the radio hears, health of each transmitter, our probes and the cooks that hold them, and the supported models. Read-only. Home carries a one-line health card that links here. On a phone (600 px or less) it is not on the bottom bar, since seven labels do not fit at 360 px; the Home card is the way in (it is hidden when no radio is configured, so a phone with no radio has no link, and the page would only say there is no radio).
 - **Settings** (the cog) at the foot, in every page. On the cook pages the sound key is not in the menu:
   sound is switched in the Settings popup, which also has a Full screen button (not on a phone).
 - **Alerts:** a cook with an alarm or warning this browser has not seen shows a "!" in a ring, and Home shows

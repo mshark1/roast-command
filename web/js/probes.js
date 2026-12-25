@@ -19,7 +19,8 @@ function clocked(el, base) { clocks.set(el, { base, at: fetchedAt }); return el;
 const ago = d => { const el = h('span', { class: 'age' }); el.textContent = ageText(Math.round(d.seconds_since)); return clocked(el, d.seconds_since); };
 // A probe's own age: when the device was last heard, minus how long before that this probe was read. A probe unplugged
 // from a working transmitter keeps its last number but stops being read.
-const probeBase = (d, p) => p.read_at && d.last_heard ? Math.max(0, d.seconds_since + (Date.parse(d.last_heard) - Date.parse(p.read_at)) / 1000) : null;
+// Without a timestamp for the probe, the device's own age is the best that is known (never "no age", which would look fresh).
+const probeBase = (d, p) => p.read_at && d.last_heard ? Math.max(0, d.seconds_since + (Date.parse(d.last_heard) - Date.parse(p.read_at)) / 1000) : d.seconds_since;
 // Fresh, old (dimmed, with the word "old"), or too old to show (the number is replaced). Never color alone.
 function paintProbe(li) {
   const c = clocks.get(li), t = li.querySelector('.prl-t'), a = li.querySelector('.prl-age');
@@ -93,8 +94,8 @@ function render() {
   const stopped = heard.radio && !heard.running, silent = heard.radio && heard.running && sm.radio_silent;
   // The radio's own state comes first: a stopped radio hears nothing, so "not heard, check the battery" would blame the probes
   const sum = !heard.radio ? '' : stopped ? 'the radio is not running' : silent ? 'the radio is silent' : null;
-  if (sum !== null || !ours.length) $('oursSum').textContent = sum || '';
-  else swap($('oursSum'), counts(sm));
+  // always elements, never a bare text node: swap() only sees children, so a text node left by an earlier state would stay
+  swap($('oursSum'), sum !== null || !ours.length ? (sum ? [h('span', { class: 'sumw' }, sum)] : []) : counts(sm));
   const box = $('ours');
   if (!heard.radio) swap(box, [h('p', { class: 'empty-note' }, 'No radio is running, so there is nothing to show here. Readings can still be typed in during a cook. Start the server with ', h('code', {}, '--radio'), ' to hear the probes.')]);
   else if (stopped) swap(box, [h('p', { class: 'empty-note', role: 'status' }, 'The radio is not running, so nothing can be heard. Check that rtl_433 is installed and that the dongle is plugged in, then start the server again.')]);
@@ -123,6 +124,7 @@ async function load() {
 
 load();
 if (!FIXTURE) setInterval(load, POLL_MS);
+else window.__probesRefresh = load;   // fixture mode only: lets a test serve a second response without waiting 5 s
 // every second only the ages move, so selected text stays selected
 setInterval(() => {
   $('lost').hidden = !lost;
