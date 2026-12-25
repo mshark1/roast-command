@@ -73,7 +73,6 @@ function item(id, text, icon, href, here, extra = '') {
   const cur = id === here ? ' aria-current="page"' : '';
   return `<a data-section="${esc(id)}" href="${esc(withKey(href))}" title="${esc(text)}"${cur}>${svg(icon)}<span class="t">${esc(text)}</span>${extra}</a>`;
 }
-const soon = (text, icon) => `<span class="item off" title="${text} (not built yet)">${svg(icon)}<span class="t">${text}</span><small class="soon" aria-hidden="true">SOON</small><span class="vh">, not built yet</span></span>`;
 
 // Settings are global (saved per browser), so they sit at the foot of the menu
 const tools = document.createElement('div');
@@ -107,7 +106,8 @@ export function mountNav(here, mount = document.body) {
       item('past', 'Past cooks', 'past', 'debrief.html', here) +
       item('record', 'Record', 'record', 'record.html', here) +
       item('notifications', 'Notifications', 'bell', 'notifications.html', here) +
-      `<hr class="soonrule">${soon('Probes', 'probes')}<span class="gap"></span>` +
+      item('probes', 'Probes', 'probes', 'probes.html', here) +
+      `<span class="gap"></span>` +
       '';
     nav.append(tools);                                      // the tools row outlives every redraw: the sound key lives in it
     nav.querySelector('.fold').onclick = () => setFolded(!document.documentElement.classList.contains('rail-icons'));

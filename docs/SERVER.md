@@ -66,11 +66,14 @@ probe (unchanged); the server says which cook holds each probe:
   among equals `worst` is one with a hint. "Connected" means the transmitter is heard, not that a probe is plugged in
   (an unplugged jack still counts). When rtl_433 itself prints nothing, every transmitter turns "lost", so the card should
   check `radio_silent` first and say the radio is silent, as the pages do. `receiver_error` is what rtl_433 said when it keeps ending at once without printing (the `usb_open` or `usb_claim_interface` line when another program holds the USB receiver, "No supported devices found" when none is plugged in, otherwise its exit code; #274), otherwise null, and it clears when a run stays alive for 30 s or the radio is started again; the cook gets a notice too, and every `not_heard` row's hint says what is wrong with the receiver, not that the battery is flat. A device that is not ours is named with "or a
-  similar model", because the TP12 decoder also covers other ThermoPro models.
+  similar model", because the TP12 decoder also covers other ThermoPro models. `unheard` lists those never-heard
+  transmitters in the shape of a device (with `probes`), so a page can show them.
   The 10 dB hint is a guess. In 4,795 packets from our logs (Dec 20 to 23) nothing was weaker than -12.1 dB, which looks like
   rtl_433's detection floor, and our best five-minute averages are -2.3 to +1.4 dB, so the hint can only fire when a probe is
   almost out of range. The logs hold no battery change, so they cannot say whether signal follows a dying battery. The
   simulated `fading` scenario goes to -34 dB, well past what can be received, so it makes the hint look more useful than it is.
+  Each of our devices carries `probes`: `{probe_id, probe, label, role, cook_ids, temp_f, read_at}` for
+  the probes mapped to it, with the cooks that hold them. Other devices carry `[]`. The Probes page and the Home card read this.
 * `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `{transport, model, name, band,
   probes, battery_reported, tested, note}`. `tested` is `real cooks`, `decoder only` or `untested`.
 * `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`

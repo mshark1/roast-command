@@ -1,0 +1,162 @@
+{
+  "radio": true,
+  "running": true,
+  "devices": [
+    {
+      "transport": "rtl_433",
+      "band": "433.92M",
+      "ours": true,
+      "packets": 1104,
+      "packets_per_min": 5.0,
+      "rssi_db": -11.9,
+      "rssi_weakest_db": -13.4,
+      "snr_db": 23.1,
+      "signal_scale": "dbfs",
+      "battery_pct": null,
+      "rssi_avg_db": -12.1,
+      "signal_drop_db": 0.6,
+      "hint": null,
+      "name": "ThermoPro TP-08S",
+      "tested": "real cooks",
+      "battery_reported": false,
+      "probes": [
+        {
+          "probe_id": "tp08s-1",
+          "probe": 1,
+          "label": "Meat 1",
+          "role": "meat",
+          "cook_ids": [
+            "2026-12-24_1340_xmas"
+          ],
+          "temp_f": 85.7,
+          "read_at": "2026-12-24T16:11:57-08:00"
+        },
+        {
+          "probe_id": "tp08s-2",
+          "probe": 2,
+          "label": "Meat 2",
+          "role": "meat",
+          "cook_ids": [
+            "2026-12-24_1340_xmas"
+          ],
+          "temp_f": 91.2,
+          "read_at": "2026-12-24T16:11:57-08:00"
+        }
+      ],
+      "status": "connected",
+      "model": "Thermopro-TP12",
+      "device_id": "56",
+      "first_heard": "2026-12-24T13:41:02-08:00",
+      "last_heard": "2026-12-24T16:11:57-08:00",
+      "seconds_since": 9.0
+    },
+    {
+      "transport": "rtl_433",
+      "band": "433.92M",
+      "ours": true,
+      "packets": 702,
+      "packets_per_min": 3.6,
+      "rssi_db": -23.8,
+      "rssi_weakest_db": -27.0,
+      "snr_db": 11.2,
+      "signal_scale": "dbfs",
+      "battery_pct": null,
+      "rssi_avg_db": -23.5,
+      "signal_drop_db": 14.0,
+      "hint": "Signal is 14 dB weaker than its best this run. It may be the distance, the oven door or the battery.",
+      "name": "ThermoPro TP-07S",
+      "tested": "real cooks",
+      "battery_reported": false,
+      "probes": [
+        {
+          "probe_id": "tp07s-1",
+          "probe": 1,
+          "label": "Oven air",
+          "role": "ambient",
+          "cook_ids": [
+            "2026-12-24_1340_xmas"
+          ],
+          "temp_f": 244.7,
+          "read_at": "2026-12-24T16:11:20-08:00"
+        }
+      ],
+      "status": "weak",
+      "model": "Thermopro-TP11",
+      "device_id": "3508",
+      "first_heard": "2026-12-24T13:41:05-08:00",
+      "last_heard": "2026-12-24T16:11:20-08:00",
+      "seconds_since": 46.0
+    },
+    {
+      "transport": "rtl_433",
+      "band": "433.92M",
+      "ours": false,
+      "packets": 388,
+      "packets_per_min": 2.9,
+      "rssi_db": -24.3,
+      "rssi_weakest_db": -27.9,
+      "snr_db": 14.0,
+      "signal_scale": "dbfs",
+      "battery_pct": null,
+      "rssi_avg_db": null,
+      "signal_drop_db": null,
+      "hint": null,
+      "name": "ThermoPro TP-08S",
+      "tested": "real cooks",
+      "battery_reported": false,
+      "probes": [],
+      "status": "connected",
+      "model": "Thermopro-TP12",
+      "device_id": "201",
+      "first_heard": "2026-12-24T14:02:11-08:00",
+      "last_heard": "2026-12-24T16:11:50-08:00",
+      "seconds_since": 16.0
+    },
+    {
+      "transport": "rtl_433",
+      "band": "433.92M",
+      "ours": false,
+      "packets": 61,
+      "packets_per_min": 0.0,
+      "rssi_db": -28.2,
+      "rssi_weakest_db": -29.0,
+      "snr_db": 8.0,
+      "signal_scale": "dbfs",
+      "battery_pct": null,
+      "rssi_avg_db": null,
+      "signal_drop_db": null,
+      "hint": null,
+      "name": "ThermoPro TP-07S",
+      "tested": "real cooks",
+      "battery_reported": false,
+      "probes": [],
+      "status": "lost",
+      "model": "Thermopro-TP11",
+      "device_id": "777",
+      "first_heard": "2026-12-24T15:20:41-08:00",
+      "last_heard": "2026-12-24T16:01:21-08:00",
+      "seconds_since": 645.0
+    }
+  ],
+  "summary": {
+    "ours": 2,
+    "others": 2,
+    "lost": 0,
+    "weak": 1,
+    "connected": 1,
+    "worst": {
+      "transport": "rtl_433",
+      "model": "Thermopro-TP11",
+      "device_id": "3508",
+      "name": "ThermoPro TP-07S",
+      "status": "weak",
+      "hint": "Signal is 14 dB weaker than its best this run. It may be the distance, the oven door or the battery."
+    },
+    "not_heard": 0,
+    "radio_silent": false,
+    "receiver_error": null
+  },
+  "full": true,
+  "others": 2,
+  "unheard": []
+}

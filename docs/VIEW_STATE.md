@@ -116,7 +116,8 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     "cook_id": str|null, "cook_name": str|null}`
     for radio relinks, dropouts, a stopped radio, command errors and similar, and the pull
     alerts from `roastcmd/alerts.py` (warn about 15 and 5 min before the forecast pull, alarm
-    when the coolest meat probe reaches the pull temperature). Pages play a chime for `warn` (unless turned off in the settings)
+    when the coolest meat probe reaches the pull temperature; and, at most twice, a `warn` that asks for a first meat
+    reading while there is none: #231). Pages play a chime for `warn` (unless turned off in the settings)
     and a repeating alarm for `alarm` (`web/js/alerts.js`); `level` is the contract for that.
     Notices from **every** cook go to **every** socket, so an alarm for one cook shows on the
     other's pages: `cook_id` and `cook_name` say which cook it is about (null: about none, e.g.
@@ -139,7 +140,8 @@ A cook busy with a slow forecast answers with the numbers from its last overview
     silenced on the server sounds as soon as a short dip is over, with the same id. An alarm from a probe that may have moved is a separate one: silencing it does
     not silence the alarm that comes when the model's estimate also reaches the pull. After a silence ends, the next
     alarm has a new `pull_alarm`. A server restart forgets silences.
-    An alert about a step has `"step_alert": str` instead, its kind: `pull-soon` (both warnings before the pull), `preheat`,
+    An alert about a step has `"step_alert": str` instead, its kind: `pull-soon` (both warnings before the pull),
+    `first-reading` (asks for a first meat reading; a reading or the pull ends it, and an undo does not raise it again), `preheat`,
     `preheat-missed`, `sear-in`, `oven-late`, `sear-out` or `rest-over`. If it is raised again while up, an `alarm_over` comes first. It is not for `silence`.
   * `{"type": "alarm_over", "pull_alarm": str, "cook_id": str}`, to every socket: that pull alarm no longer holds
     (a reading answered it, the roast was marked pulled, or another alarm took its place). Pages take down its notices and

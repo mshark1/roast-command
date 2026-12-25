@@ -113,8 +113,8 @@ def test_the_api_lists_ours_and_a_neighbors_with_the_signal(tmp_path):
     with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
         end = time.monotonic() + 15
         body = c.get("/api/radio/heard", headers=KEY).json()
-        while time.monotonic() < end and len(body["devices"]) < 2:
-            time.sleep(0.1)
+        while time.monotonic() < end and not (len(body["devices"]) == 2 and all(p["temp_f"] is not None for p in body["devices"][0]["probes"])):
+            time.sleep(0.1)       # the device is noted a moment before its reading reaches the server
             body = c.get("/api/radio/heard", headers=KEY).json()
         view_only = c.get("/api/radio/heard").json()
     assert body["radio"] is True and body["full"] is True and body["others"] == 1
@@ -125,6 +125,9 @@ def test_the_api_lists_ours_and_a_neighbors_with_the_signal(tmp_path):
     assert (ours["device_id"], ours["ours"], ours["rssi_db"], ours["snr_db"], ours["packets"]) == ("3508", True, -9.5, 24.0, 1)
     assert (other["device_id"], other["ours"], other["rssi_db"], other["rssi_weakest_db"], other["packets"]) == ("777", False, -23.0, -23.0, 2)
     assert other["band"] is None and ours["transport"] == "rtl_433"      # these test args name no band
+    p, = ours["probes"]
+    assert (p["probe_id"], p["role"], p["probe"], p["cook_ids"]) == ("tp07s-1", "ambient", 1, [])
+    assert round(p["temp_f"], 1) == 70.7 and p["read_at"] and other["probes"] == []
 
 
 def test_without_a_radio_the_list_is_empty_and_says_so(tmp_path):
@@ -133,7 +136,8 @@ def test_without_a_radio_the_list_is_empty_and_says_so(tmp_path):
         assert c.get("/api/radio/heard").json() == {
             "radio": False, "running": False, "full": False, "others": 0, "devices": [],
             "summary": {"ours": 0, "others": 0, "lost": 0, "weak": 0, "connected": 0, "not_heard": 0,
-                        "radio_silent": False, "receiver_error": None, "worst": None}}
+                        "radio_silent": False, "receiver_error": None, "worst": None},
+            "unheard": []}
 
 
 def test_the_two_cook_demo_answers_instead_of_failing(tmp_path):
@@ -271,7 +275,7 @@ def test_the_worst_probe_among_equals_is_the_one_with_a_hint():
         reg.observe(Sighting("rtl_433", "Thermopro-TP12", "56", t, -10.0 if i < 40 else -25.0, 25.0, "dbfs"))
     now = T0 + timedelta(seconds=12 * 80)
     radio = SimpleNamespace(heard_devices=lambda: reg.snapshot(now, lambda *_: True), running=True, silent_since=None,
-                            not_heard=lambda ours: [])
+                            not_heard=lambda ours: [], probe_map=None)
     hub = Hub.__new__(Hub)
     hub.radio = radio
     w = hub.heard()["summary"]["worst"]

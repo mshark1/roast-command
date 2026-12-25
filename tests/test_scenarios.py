@@ -268,3 +268,13 @@ def test_adding_probes_changes_neither_the_script_nor_the_food(name):
 def test_runs_repeat():
     a, b = (run_app.run("168-suspicious-reading", "does_nothing", "app", every=30) for _ in range(2))
     assert a == b
+
+
+@pytest.mark.scenario(172, 173)
+@pytest.mark.parametrize("name, pull_f", [("172-too-late-to-fix", 140), ("173-the-beep-nobody-heard", 160)])
+def test_a_first_reading_is_asked_for_before_the_meat_passes_its_pull(name, pull_f):   # #231
+    log = run_app.run(name, "does_nothing", "own")["log"]
+    asks = [x for x in log if x["who"] == "app" and x["text"].startswith("No meat temperature has been entered")]
+    assert 1 <= len(asks) <= 2 and all(x["true_f"] < pull_f - 10 for x in asks)
+    log = run_app.run(name, "does_nothing", "app")["log"]     # a working probe: nothing extra
+    assert not any("No meat temperature has been entered" in x["text"] for x in log)
