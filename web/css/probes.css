@@ -46,3 +46,4 @@ table.models small{color:var(--ink3);font-weight:400}
 .probecard .st.zero{color:var(--ink3)}
 .probecard .more{color:var(--ink2);font-size:14px;margin-top:4px}
 @media (max-width:600px){.facts{grid-template-columns:1fr}.facts dd{margin-bottom:4px}}
+.tablewrap:focus-visible{outline:2px solid var(--ink);outline-offset:2px}

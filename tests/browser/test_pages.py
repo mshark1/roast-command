@@ -2078,7 +2078,7 @@ def test_on_a_phone_the_menu_is_a_bottom_bar_that_covers_nothing(browser, site, 
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
     assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).every(a => a.getBoundingClientRect().height >= 44)")
     assert page.evaluate("getComputedStyle(document.body).paddingBottom") != "0px"   # the page leaves room
-    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 6   # Home, Start, Past cooks, Record, Notifications, Probes
+    assert page.evaluate("[...document.querySelectorAll('nav.rail a')].filter(a => a.offsetParent).length") == 5   # Home, Start, Past cooks, Record, Notifications (Probes is off the bar)
     page.close()
 
 
@@ -2092,7 +2092,7 @@ def test_on_a_narrow_phone_the_menu_labels_do_not_run_into_each_other(browser, s
     boxes = page.eval_on_selector_all("nav.rail a .t, nav.rail .cog-t", """els => els.filter(e => e.offsetParent).map(e => {
         const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return [r.left, r.right]; })""")
     boxes = sorted(b for b in boxes if b[1] > b[0])
-    assert len(boxes) == 7 and boxes[0][0] >= 0 and boxes[-1][1] <= width
+    assert len(boxes) == 6 and boxes[0][0] >= 0 and boxes[-1][1] <= width
     gaps = [b[0] - a[1] for a, b in zip(boxes, boxes[1:])]
     assert min(gaps) >= 2, gaps
     # no label is cut off, by its own box or by the bottom of the bar
