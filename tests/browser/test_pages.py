@@ -77,6 +77,8 @@ CASES = [
     ("debrief.html", 1440, 900),
     ("debrief.html", 390, 844),
     ("sounds.html", 1280, 900),
+    ("settings.html", 1280, 900),
+    ("settings.html", 390, 844),
 ]
 
 
@@ -2708,6 +2710,19 @@ def test_setup_custom_pull_shows_the_engines_not_safe_warning(browser, live_one_
     page.close()
 
 
+def test_setup_says_what_the_time_range_counts_on(browser, live_one_oven):
+    base, _, _ = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    says = "t => document.querySelector('#rangeNote').textContent.includes(t)"
+    page.fill("#dinner", "18:00")
+    page.wait_for_function(says, arg="you follow the app's oven advice")
+    page.fill("#dinner", "")
+    page.wait_for_function(says, arg="the oven stays at one temperature")
+    assert not problems, problems
+    page.close()
+
+
 @pytest.mark.parametrize("answer", ["late", "error", "never"])
 def test_setup_start_waits_for_the_check_of_a_custom_pull(browser, live_one_oven, answer):
     """The NOT SAFE warning must be on the page before Start can be pressed; without an answer Start is let go."""
@@ -3022,7 +3037,7 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.close()
 
 
-# ---------------------------------------------------------------- readable text in both themes (#259)
+# ---------------------------------------------------------------- readable text in every theme (#259)
 # axe and the token test cannot see states that are not on screen (an alarm, a battery-change question, a tooltip), so
 # these put the real markup for each into the page and measure the text against what is actually behind it.
 
@@ -3057,9 +3072,9 @@ CONTRAST_CASES = {
 }
 
 
-@pytest.mark.parametrize("theme", ["night", "day"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
 @pytest.mark.parametrize("page_name", sorted(CONTRAST_CASES))
-def test_alarm_and_status_text_is_readable_in_both_themes(browser, site, page_name, theme):
+def test_alarm_and_status_text_is_readable_in_every_theme(browser, site, page_name, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
     page = ctx.new_page()
@@ -3186,6 +3201,56 @@ def test_a_short_window_follows_alarms_large_text_and_the_larger_chart(browser, 
     page.close()
 
 
+# ---------------------------------------------------------------- look and comfort settings (#258)
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1280, 800), ("phone.html", 390, 844)])
+def test_high_contrast_is_a_choice_in_settings_and_survives_a_reload(browser, site, page_name, w, h):
+    page, problems = _open(browser, site, page_name, w, h)
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") in (None, "day")   # the default follows the device
+    page.click(".cog")
+    page.locator("input[aria-label='High contrast']").check()
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
+    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(0, 0, 0)"
+    assert page.evaluate("localStorage.getItem('rc-theme')") == "contrast"
+    page.reload()
+    page.wait_for_timeout(1000)
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"   # set before first paint, no flash
+    page.click(".cog")
+    assert page.locator("input[aria-label='High contrast']").is_checked()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_match_this_device_follows_a_request_for_more_contrast(browser, site):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, contrast="more")
+    page = ctx.new_page()
+    page.goto(f"{site}/cooks.html?fixture=1")
+    page.wait_for_timeout(800)
+    assert page.evaluate("localStorage.getItem('rc-theme')") is None   # nothing was chosen: Match this device
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
+    ctx.close()
+
+
+@pytest.mark.parametrize("page_name", ["index.html", "phone.html"])
+def test_reduce_motion_in_settings_stops_every_animation_and_is_remembered(browser, site, page_name):
+    page, problems = _open(browser, site, page_name, 1280, 800)
+    probe = "const d = document.createElement('div'); d.id = 'mo'; d.style.animation = 'rc-pulse 1s infinite'; d.style.transition = 'color 2s'; document.body.append(d);"
+    page.evaluate(probe)
+    assert page.evaluate("getComputedStyle(document.getElementById('mo')).animationName") != "none"   # the probe does animate by default
+    page.click(".cog")
+    page.locator("input[aria-label='Reduce motion']").check()
+    assert page.evaluate("document.documentElement.getAttribute('data-motion')") == "reduce"
+    assert page.evaluate("getComputedStyle(document.getElementById('mo')).animationName") == "none"
+    assert page.evaluate("getComputedStyle(document.getElementById('mo')).transitionDuration") == "0s"
+    page.reload()
+    page.wait_for_timeout(1000)
+    assert page.evaluate("document.documentElement.getAttribute('data-motion')") == "reduce"
+    page.click(".cog")
+    page.locator("input[aria-label='Reduce motion']").uncheck()
+    assert page.evaluate("document.documentElement.getAttribute('data-motion')") is None
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 @pytest.mark.parametrize("w,h", [(1100, 700), (1280, 720), (1280, 800), (1366, 768), (1512, 860), (1920, 1080), (390, 844)])
 def test_the_countdown_fits_inside_its_card_at_common_screen_sizes(browser, site, w, h):
     """The figures are in a monospace font, which is wider than the old one: the countdown must not run out of its card."""
@@ -3196,3 +3261,146 @@ def test_the_countdown_fits_inside_its_card_at_common_screen_sizes(browser, site
     assert box[2] <= box[3] + 1, f"the countdown sticks out of its card at {w}x{h}: {box}"
     page.close()
     assert not problems, "\n".join(problems)
+
+
+# ---------------------------------------------------------------- the Settings page (#264)
+DAY_PAGE = "b6c0a1"   # color.sage.300 in tokens.json, the Day page color
+
+
+def test_settings_page_has_the_same_choices_as_the_dialog_and_they_share_one_saved_state(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    assert page.text_content("h1") == "Settings" and page.locator("main").count() == 1
+    sections = [t.lower() for t in page.locator(".setpage h2").all_inner_texts()]
+    assert sections[:3] == ["look", "comfort", "sound"] and "sound set" in sections
+    for label in ("Match this device", "Night", "Day", "High contrast"):
+        assert page.locator(f"input[aria-label='{label}']").count() == 1
+    assert page.locator(".set-sw-one").count() == 5   # a sample for Night and Day under Match this device, then each theme
+    page.locator("input[aria-label='High contrast']").check()
+    page.locator("input[aria-label='Reduce motion']").check()
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
+    page.click("nav.rail .cog")   # on the page itself the cog does not open the dialog
+    assert page.is_hidden(".set-wrap")
+    page.goto(f"{site}/cooks.html?fixture=1")   # another page, same browser: the dialog shows what the page saved
+    page.wait_for_timeout(1500)
+    page.click(".cog")
+    assert page.locator("input[aria-label='High contrast']").is_checked() and page.locator("input[aria-label='Reduce motion']").is_checked()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_cog_on_the_settings_page_scrolls_to_the_top_and_is_marked_as_the_current_page(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 420)
+    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+    assert page.evaluate("scrollY") > 0                                    # there is somewhere to scroll from
+    cog = page.locator("nav.rail .cog")
+    assert cog.get_attribute("aria-current") == "page" and cog.get_attribute("aria-haspopup") is None
+    assert page.evaluate("getComputedStyle(document.querySelector('nav.rail .cog')).boxShadow") != "none"   # a visible marker, not only for a screen reader
+    cog.click()                                                            # on the page itself the cog does not open the dialog
+    page.wait_for_function("scrollY === 0", timeout=3000)
+    assert page.is_hidden(".set-wrap")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_settings_page_only_promises_that_look_and_comfort_leave_alarms_alone(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    lede = page.inner_text(".lede")
+    assert "Look and Comfort never change alarm words, shapes or sounds." in lede
+    assert "do not change with any of these" not in lede      # Sound off, on the same page, does silence alarms
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_full_screen_button_on_the_settings_page_leaves_full_screen_when_it_is_on(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    page.evaluate("""() => {
+        window.__fs = null; window.__calls = [];
+        Object.defineProperty(document, 'fullscreenElement', { get: () => window.__fs, configurable: true });
+        document.documentElement.requestFullscreen = () => { __calls.push('enter'); __fs = document.documentElement; document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+        document.exitFullscreen = () => { __calls.push('exit'); __fs = null; document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+    }""")
+    page.locator("#settings button:text-is('Full screen')").click()
+    assert page.evaluate("__calls") == ["enter"]
+    page.locator("#settings button:text-is('Leave full screen')").click()   # the button on the page is the same one: it must now leave
+    assert page.evaluate("__calls") == ["enter", "exit"]
+    assert page.locator("#settings button:text-is('Full screen')").count() == 1
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_dialog_links_to_the_settings_page(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 1280, 800)
+    page.click(".cog")
+    page.get_by_role("link", name="Settings page").click()
+    page.wait_for_url("**/settings.html*")
+    assert page.text_content("h1") == "Settings" and "fixture=1" in page.url   # the link keeps fixture and key like the menu does
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("w,h", [(1280, 900), (390, 844)])
+def test_settings_page_text_and_theme_samples_are_readable_and_fit(browser, site, theme, w, h):
+    ctx = browser.new_context(viewport={"width": w, "height": h})
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.goto(f"{site}/settings.html?fixture=1")
+    page.wait_for_timeout(1200)
+    found = page.evaluate(CONTRAST_JS, "main")
+    found += page.evaluate(CONTRAST_JS, ".set-sw-one")   # the samples show other themes' colors, each against its own page color
+    assert len(found) >= 10, found
+    bad = [f"{t} '{x}' {r}:1" for t, x, r in found if r < 4.5]
+    assert not bad, f"settings in {theme} at {w}: " + "; ".join(bad)
+    assert page.evaluate("document.documentElement.scrollWidth") <= w
+    # the sample really is that theme's: Day's page color in the Day sample while the page itself is in another theme
+    bg = page.evaluate("getComputedStyle(document.querySelector('.set-sw-one[data-preview=day]')).backgroundColor")
+    assert bg == "rgb(%s)" % ", ".join(str(int(v, 16)) for v in (DAY_PAGE[0:2], DAY_PAGE[2:4], DAY_PAGE[4:6])), bg
+
+
+# Every element that animates on the dashboard, by the selector and markup that make it appear: they blink, spin, scroll or pulse
+ANIMATED = {
+    "alarm card": ("alarmcard", '<div class="alarmcard" id="mo1">alarm</div>'),
+    "connection bar": ("lost", '<div class="lost" id="mo2">lost</div>'),
+    "alarm word": ("ann", '<div class="ann" id="mo3"><span class="a">ALARM</span></div>'),
+    "3D loading ring": ("load3d", '<div class="load3d" id="mo4"><i></i></div>'),
+    "log ticker": ("log", '<div class="log" id="mo5"><span class="run">ticker</span></div>'),
+}
+
+
+def _animating(page):
+    """Every element on the page that has an animation or a non-zero transition right now."""
+    return page.evaluate("""() => [...document.querySelectorAll('*')].filter(e => {
+        const c = getComputedStyle(e);
+        return c.animationName !== 'none' || c.transitionDuration.split(',').some(t => parseFloat(t) > 0);
+    }).map(e => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && e.className.baseVal === undefined ? '.' + String(e.className).trim().split(' ').join('.') : ''))""")
+
+
+def test_the_device_reduced_motion_setting_stops_every_animation_with_the_setting_off(browser, site):
+    """Settings says Reduce motion 'Off follows your device setting', so a device set to less motion must stop the alarm card,
+    the connection bar and everything else, as the checkbox does (#263)."""
+    markup = "".join(m for _, m in ANIMATED.values())
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
+    page = ctx.new_page()
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(2000)
+    assert page.evaluate("document.documentElement.getAttribute('data-motion')") is None     # the setting is Off: only the device asks
+    page.evaluate("m => document.body.insertAdjacentHTML('beforeend', m)", markup)
+    assert _animating(page) == [], "still moving with the device set to reduced motion"
+    ctx.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_same_elements_do_animate_when_the_device_has_no_preference(browser, site):
+    """The check above means something only if these elements do move otherwise."""
+    markup = "".join(m for _, m in ANIMATED.values())
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="no-preference")
+    page = ctx.new_page()
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(2000)
+    page.evaluate("m => document.body.insertAdjacentHTML('beforeend', m)", markup)
+    moving = _animating(page)
+    missing = [what for what, (cls, _) in ANIMATED.items() if not any(cls in m for m in moving)]
+    assert not missing, f"{missing} should animate by default; moving: {moving}"
+    ctx.close()

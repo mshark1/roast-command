@@ -27,12 +27,23 @@ the generated files are out of date, and a test runs it.
 The old names (`--bg`, `--panel`, `--ink`, `--p1`, `--warn` and so on) are still defined as aliases of the new ones, so
 older CSS keeps working. New CSS should use the `--rc-*` names.
 
-## Night and Day
+## Night, Day and High contrast
 
-`<html data-theme="day">` switches the palette and `<html data-fx="off">` turns off scanlines and glow. Settings has
-a Look section: match this device, Night, or Day, and a Scanlines and glow checkbox. The choice is saved in this
-browser (`rc-theme`, `rc-fx`). `js/theme-boot.js` applies it before the page paints, so there is no flash. The 3D roast
-keeps its own colors in both themes.
+`<html data-theme="day">` or `data-theme="contrast"` switches the palette (Night is the default and has no attribute).
+`<html data-fx="off">` turns off scanlines and glow, and `<html data-motion="reduce">` turns off every animation and
+transition. Settings has a Look section (match this device, Night, Day, High contrast, and a Scanlines and glow
+checkbox) and a Comfort section (Reduce motion). Match this device picks Day when the device asks for a light screen
+and High contrast when it asks for more contrast. The choices are saved in this browser (`rc-theme`, `rc-fx`,
+`rc-motion`). `js/theme-boot.js` applies them before the page paints, so there is no flash. The 3D roast keeps its own
+colors in every theme and follows Reduce motion.
+
+The Settings page (`settings.html`) shows a sample of each theme's colors. A sample is any element with
+`data-preview="night|day|contrast"`: `css/tokens.css` defines every semantic token again under that attribute, so a
+theme can be shown inside a page that is in another theme. A new theme gets its sample from the same generator.
+
+Night, Day and High contrast are never locked. A theme changes colors only: alarm and warning words, shapes and
+meanings are the same in every theme (see #258 for the unlockable themes). Text size is left to the browser zoom,
+because the dashboard is laid out to fit the screen.
 
 A color is never the only signal: alarm states keep their words and icons in both themes.
 
@@ -40,9 +51,9 @@ A color is never the only signal: alarm states keep their words and icons in bot
 
 `tests/test_tokens.py` checks the token pairs the pages draw text with, in every theme, against WCAG AA 4.5:1. The style
 guide shows the same table with the measured ratios. A new pair goes in `TEXT_PAIRS` in that test. Pairs only exist on
-screen in some states (an alarm, a battery-change question, a tooltip), so `test_alarm_and_status_text_is_readable_in_both_themes`
+screen in some states (an alarm, a battery-change question, a tooltip), so `test_alarm_and_status_text_is_readable_in_every_theme`
 in `tests/browser/test_pages.py` puts the real markup for each state in the page and measures the text against what is
-behind it, in Night and Day. axe-core also runs clean on every page in both themes (run by hand, not part of CI).
+behind it, in all three themes. axe-core also runs clean on every page in Night and Day (run by hand, not part of CI).
 
 ## Relation to Material 3
 

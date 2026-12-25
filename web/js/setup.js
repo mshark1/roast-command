@@ -177,7 +177,7 @@ function render(pv, stale) {
   drawPic();
   if (prof && !pv) {   // no pull temperature, or its plan is still on the way
     $('ans').textContent = '--'; $('ansP').textContent = pullOk() ? '' : 'Enter a pull temperature to see the plan.';
-    ['stats', 'range', 'rl', 'tbl', 'sched'].forEach(id => { $(id).innerHTML = ''; });
+    ['stats', 'range', 'rl', 'tbl', 'rangeNote', 'sched'].forEach(id => { $(id).innerHTML = ''; });
   }
   if (!pv || !prof) return;
   $('offline').hidden = !offline;
@@ -203,6 +203,8 @@ function render(pv, stale) {
     $('rl').innerHTML = `<span>Pull likely ${ampm(base + p10 * MIN)} – ${ampm(base + p90 * MIN)} (80%)</span>` + (latest != null ? `<span style="color:var(--warn)">| latest ${ampm(latest)}</span>` : '');
   }
   $('tbl').innerHTML = (pv.table || []).map(r => `<tr data-o="${r.oven_f}" class="${r.oven_f === st.oven ? 'sel' : ''}"><td>${r.oven_f}°F</td><td>${durHM(r.p50)}</td><td>${durHM(r.p10)}–${durHM(r.p90)}</td><td>${r.put_in_by ? ampm(T(r.put_in_by)) : '--'}</td></tr>`).join('');
+  $('rangeNote').textContent = offline ? '' : put != null ? "The 80% range assumes you follow the app's oven advice during the cook."
+    : 'The 80% range assumes the oven stays at one temperature. Set a dinner time to include oven advice.';
   if (put != null) {
     const pull = put + p50 * MIN;
     const rows = [['key', put, seared ? 'Roast goes in' : 'Into the oven', st.cold ? `Probes in, roast into the cold oven, turn it on to ${st.oven}°F` : `Oven at ${st.oven}°F, ambient probe clipped at roast height, meat probe ${esc(prof.probe_hint)}${prof.probe2_hint ? `; second probe ${esc(prof.probe2_hint)}` : ''}`],
