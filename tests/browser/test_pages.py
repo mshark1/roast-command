@@ -2962,6 +2962,38 @@ def test_no_clip_under_reduced_motion(browser, site):
     page.close()
 
 
+# what theme.js does when the Reduce motion setting is turned on
+REDUCE = "document.documentElement.setAttribute('data-motion', 'reduce'); window.dispatchEvent(new Event('rc-theme'));"
+
+
+def test_the_reduce_motion_setting_stops_the_clips(browser, site):
+    page, _ = _viewer(browser, site)   # the device setting stays at its default
+    assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches") is False
+    assert page.evaluate("step('low_roast')") == "oven_entry"
+    page.evaluate(REDUCE)
+    assert page.evaluate("viewer.transition") is None, "a clip went on after the setting was turned on"
+    assert page.evaluate("step('rest')") is None
+    page.close()
+    page = browser.new_page()   # and when it was on before the page loaded
+    page.add_init_script("localStorage.setItem('rc-motion', 'reduce')")
+    page.route("**/roast3d/demo.html*", lambda r: r.fulfill(content_type="text/html", body=(ROOT / "web/roast3d/demo.html").read_text(
+        encoding="utf-8").replace("<head>", '<head><script src="/js/theme-boot.js"></script>', 1)))
+    page.goto(f"{site}/roast3d/demo.html?bare=1&quality=low&phase=setup")
+    page.wait_for_function("window.viewer && document.getElementById('hud').textContent")
+    assert page.evaluate("document.documentElement.dataset.motion") == "reduce"
+    assert page.evaluate("viewer.update({ phase: 'low_roast' }); viewer.transition") is None
+    page.close()
+
+
+def test_a_clip_ends_when_the_view_goes_off_screen(browser, site):
+    page, problems = _viewer(browser, site)
+    assert page.evaluate("step('low_roast')") == "oven_entry"
+    page.evaluate("viewer._internals.renderer.domElement.parentElement.style.transform = 'translateY(-3000px)'")
+    page.wait_for_function("viewer.transition === null", timeout=3000)   # a clip left alone runs for six seconds
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 @pytest.mark.parametrize("look", ["rib_roast", "top_loin", "tri_tip", "pork_rack", "pork_loin", "chicken"])
 def test_every_roast_fits_the_pan_and_the_oven(browser, site, look):
     page, problems = _viewer(browser, site, f"&look={look}")
@@ -2988,8 +3020,29 @@ def test_dashboard_tells_the_viewer_about_the_cook_and_says_a_tap_skips(browser,
     sent = page.evaluate("({ ...window.__sent, state: undefined })")
     assert sent["cookId"] and sent["ovenCook"] is True and sent["phaseNames"]["done"] == "Served"
     page.evaluate("window.__opts.onTransition(true)")
-    assert page.inner_text("#tag3d") == "PHASE CHANGE · TAP TO SKIP"
+    assert page.inner_text("#tag3d") == "PHASE CHANGE · TAP OR ESC TO SKIP"
     page.evaluate("window.__opts.onTransition(false)")
+    assert page.inner_text("#tag3d") == "3D THERMAL CUTAWAY · TAP TO INSPECT"
+    page.close()
+
+
+def test_escape_skips_a_clip_after_whatever_is_open_and_leaves_focus_alone(browser, site):
+    fake = """export async function createRoastViewer(el, opts) {
+      return window.__v = { transition: null, update() {}, resize() {}, setPadding() {}, dispose() {},
+        play() { this.transition = 'pull'; opts.onTransition(true); }, skipTransition() { this.transition = null; opts.onTransition(false); } }; }"""
+    page = _roast_view(browser, site, lambda route: route.fulfill(content_type="text/javascript", body=fake))
+    page.wait_for_function("document.querySelector('#tag3d').textContent.startsWith('3D THERMAL')")
+    playing = lambda: page.evaluate("__v.transition") is not None   # noqa: E731
+    page.click("#bigBtn")
+    page.evaluate("__v.play()")
+    page.keyboard.press("Escape")   # the larger chart is on top: it closes first
+    assert page.inner_text("#bigBtn") == "LARGER" and playing()
+    page.evaluate("document.getElementById('drawer').classList.add('open')")
+    page.keyboard.press("Escape")
+    assert page.locator(".drawer.open").count() == 0 and playing()
+    page.focus("#ctlBtn")
+    page.keyboard.press("Escape")
+    assert not playing() and page.evaluate("document.activeElement.id") == "ctlBtn"
     assert page.inner_text("#tag3d") == "3D THERMAL CUTAWAY · TAP TO INSPECT"
     page.close()
 

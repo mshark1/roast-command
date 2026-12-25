@@ -255,7 +255,7 @@ async function load3D(files) {
     const m = await import('/roast3d/roast3d.js');
     $('view').appendChild(host);
     viewer = await m.createRoastViewer(host, { ...files, twine: 'none', autoInspect: 3, padding: viewPad(),
-      onTransition: on => showView('3d', on ? 'PHASE CHANGE · TAP TO SKIP' : TAG_3D) });
+      onTransition: on => showView('3d', on ? 'PHASE CHANGE · TAP OR ESC TO SKIP' : TAG_3D) });
     clearTimeout(slow);
     showView('3d', TAG_3D);
     const cs = viewer.colorScale;
@@ -402,9 +402,10 @@ function setBigChart(on) {
 }
 $('bigBtn').onclick = () => setBigChart(!bigChart);
 // Escape closes what is on top first. On window, to look before the other Escape handlers close theirs.
+// With nothing open it skips a phase-change clip, and focus stays where it is.
 window.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || !bigChart || document.querySelector('.drawer.open, .modal:not([hidden]), dialog[open], .set-wrap:not([hidden]), .banners:focus-within .banner-more[aria-expanded=true]')) return;
-  setBigChart(false); $('bigBtn').focus();
+  if (e.key !== 'Escape' || document.querySelector('.drawer.open, .modal:not([hidden]), dialog[open], .set-wrap:not([hidden]), .banners:focus-within .banner-more[aria-expanded=true]')) return;
+  if (bigChart) { setBigChart(false); $('bigBtn').focus(); } else if (viewer && viewer.transition) viewer.skipTransition();
 }, true);
 
 // ------------------------------------------------------------------ pull ETA convergence

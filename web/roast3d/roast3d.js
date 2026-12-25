@@ -645,7 +645,7 @@ export async function createRoastViewer(container, opts = {}) {
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointercancel', onUp);
-  const onReduced = () => { S.reduced = (reducedMQ && reducedMQ.matches) || document.documentElement.getAttribute('data-motion') === 'reduce'; };
+  const onReduced = () => { S.reduced = (reducedMQ && reducedMQ.matches) || document.documentElement.getAttribute('data-motion') === 'reduce'; if (S.reduced) endClip(); };
   window.addEventListener('rc-theme', onReduced);
   reducedMQ && reducedMQ.addEventListener?.('change', onReduced);
 
@@ -750,7 +750,7 @@ export async function createRoastViewer(container, opts = {}) {
   const clock = { t0: performance.now(), last: performance.now(), elapsedTime: 0,
     getDelta() { const n = performance.now(), d = (n - this.last) / 1000; this.last = n; this.elapsedTime = (n - this.t0) / 1000; return d; } };
   let raf = 0, visible = true, frames = 0, fpsT0 = 0, fps = 60, lastTierChange = 0;
-  const io = new IntersectionObserver(es => { visible = es[0].isIntersecting; });
+  const io = new IntersectionObserver(es => { visible = es[0].isIntersecting; if (!visible) endClip(); });
   io.observe(container);
   const SCAN_DUR = 2.6;
   let flickerAt = 3, flickerUntil = 0;

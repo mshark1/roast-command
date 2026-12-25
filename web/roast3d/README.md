@@ -108,8 +108,9 @@ Rules for the look: no probes, foil, slicing or temperatures, since those differ
 Embers mean the meat is hot. Coils pulse about once a second at searing heat and are steady at roasting heat. The surface
 colors are not a forecast; every cut gets the same colors on its own scale. A roast too big for the pan is drawn smaller.
 
-A tap (`inspect()`) skips the clip. Nothing plays on page load, on a step back (undo) or a skipped phase, under reduced
-motion, or while the tab is hidden or the view is off screen.
+A tap (`inspect()`) skips the clip, and on the dashboard so does Escape (`skipTransition()`). Nothing plays on page load, on
+a step back (undo) or a skipped phase, under reduced motion (the device's or the Reduce motion setting), or while the tab is
+hidden or the view is off screen. A clip that is playing when one of those starts ends at once.
 
 ## Performance
 
