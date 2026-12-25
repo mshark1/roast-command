@@ -656,3 +656,86 @@ def test_the_current_run_is_shown_only_while_it_is_going_and_never_as_a_loss():
     assert live == {"best": 2, "current": 2}
     quiet = awards.evaluate(weekly("2026-11-02", "2026-11-09"), TODAY)["stats"]["streak"]
     assert quiet == {"best": 2, "current": 0}
+
+
+# ------------------------------------------------------------------ more hidden trophies, and revealing them (#268)
+
+def veiled(res: dict) -> dict:
+    return {t["id"]: t for t in res["trophies"] if t["veiled"]}
+
+
+def test_the_new_hidden_trophies_are_veiled_until_earned_and_never_in_closest_to_earning():
+    res = awards.evaluate([cook(1)], TODAY)
+    for tid in ("operation-whole-hog", "heavy-ordnance", "light-duty", "second-helping", "bullseye", "intercalary-service",
+                "ill-omened-service", "long-weekend-campaign"):
+        t = trophy(res, tid)
+        assert t["hidden"] and t["veiled"] and t["name"] == "Hidden trophy" and t["progress"] is None and not t["earned"]
+    assert not [t for t in res["in_progress"] if t["hidden"]]
+
+
+def test_whole_hog_needs_50_lb_and_a_counted_cook_only():
+    assert levels(awards.evaluate([cook(1, weight_lb=49.9)], TODAY), "operation-whole-hog") == 0
+    assert levels(awards.evaluate([cook(1, weight_lb=50.0, full_method=False)], TODAY), "operation-whole-hog") == 1
+    assert levels(awards.evaluate([cook(1, weight_lb=60.0, counted=False, why_not="x")], TODAY), "operation-whole-hog") == 0
+
+
+def test_heavy_ordnance_and_light_duty_need_a_full_method_cook():
+    assert levels(awards.evaluate([cook(1, weight_lb=20.0)], TODAY), "heavy-ordnance") == 1
+    assert levels(awards.evaluate([cook(1, weight_lb=20.0, full_method=False)], TODAY), "heavy-ordnance") == 0
+    assert levels(awards.evaluate([cook(1, weight_lb=1.5)], TODAY), "light-duty") == 1
+    assert levels(awards.evaluate([cook(1, weight_lb=2.0)], TODAY), "light-duty") == 0
+    assert levels(awards.evaluate([cook(1, weight_lb=None)], TODAY), "light-duty") == 0
+
+
+def test_bullseye_needs_all_three_checks_within_two_minutes():
+    ok = cook(1, cp25_err=-1.5, error_min=0.5, cp75_err=2.0)
+    assert levels(awards.evaluate([ok], TODAY), "bullseye") == 1
+    assert levels(awards.evaluate([cook(1, cp25_err=-1.5, error_min=0.5, cp75_err=2.5)], TODAY), "bullseye") == 0
+    assert levels(awards.evaluate([cook(1, cp25_err=None, error_min=0.5, cp75_err=1.0)], TODAY), "bullseye") == 0
+
+
+def test_calendar_trophies():
+    assert levels(awards.evaluate([cook(1, "2028-02-29")], TODAY), "intercalary-service") == 1
+    assert levels(awards.evaluate([cook(1, "2028-02-28")], TODAY), "intercalary-service") == 0
+    assert levels(awards.evaluate([cook(1, "2026-11-13")], TODAY), "ill-omened-service") == 1      # a Friday
+    assert levels(awards.evaluate([cook(1, "2026-12-13")], TODAY), "ill-omened-service") == 0      # a Sunday
+
+
+def test_long_weekend_needs_three_days_in_a_row_and_counts_each_run_once():
+    assert levels(awards.evaluate(weekly("2026-11-06", "2026-11-07"), TODAY), "long-weekend-campaign") == 0
+    run = weekly("2026-11-06", "2026-11-07", "2026-11-08", "2026-11-09")        # four days in a row is still one run
+    assert levels(awards.evaluate(run, TODAY), "long-weekend-campaign") == 1
+    two = weekly("2026-10-01", "2026-10-02", "2026-10-03", "2026-11-06", "2026-11-07", "2026-11-08")
+    assert len(trophy(awards.evaluate(two, TODAY), "long-weekend-campaign")["earned"]) == 1     # level 2 needs three runs
+
+
+def test_second_helping_is_the_same_cut_twice_in_one_week():
+    same = [cook(1, "2026-11-02"), cook(2, "2026-11-05")]
+    assert levels(awards.evaluate(same, TODAY), "second-helping") == 1
+    assert levels(awards.evaluate([cook(1, "2026-11-02"), cook(2, "2026-11-05", cut="chicken")], TODAY), "second-helping") == 0
+    assert levels(awards.evaluate([cook(1, "2026-11-08"), cook(2, "2026-11-09")], TODAY), "second-helping") == 0     # Sunday and Monday
+
+
+def test_revealing_shows_the_name_and_rule_but_not_a_progress_row_in_closest_to_earning():
+    res = awards.evaluate([cook(1, weight_lb=40.0)], TODAY, reveal=True)
+    t = trophy(res, "operation-whole-hog")
+    assert t["name"] == "Operation Whole Hog" and "50 lb" in t["rule_text"] and t["hidden"] and not t["veiled"]
+    assert t["progress"] and t["progress"]["have"] == 0
+    assert not veiled(res) and not [x for x in res["in_progress"] if x["hidden"]]
+    assert len(veiled(awards.evaluate([cook(1)], TODAY))) == sum(1 for x in awards.TROPHIES if x.hidden)
+
+
+def test_an_earned_hidden_trophy_shows_without_reveal():
+    res = awards.evaluate([cook(1, weight_lb=55.0)], TODAY)
+    t = trophy(res, "operation-whole-hog")
+    assert t["name"] == "Operation Whole Hog" and not t["veiled"] and len(t["earned"]) == 1
+
+
+def test_the_awards_endpoint_reveals_only_when_asked(tmp_path):
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live")
+    c = TestClient(create_app(hub))
+    plain = {t["id"]: t for t in c.get("/api/awards").json()["trophies"]}
+    shown = {t["id"]: t for t in c.get("/api/awards?reveal=hidden").json()["trophies"]}
+    assert plain["operation-whole-hog"]["name"] == "Hidden trophy" and shown["operation-whole-hog"]["name"] == "Operation Whole Hog"
+    assert c.get("/api/awards?reveal=yes").json()["trophies"][0]["id"] and \
+        {t["id"]: t for t in c.get("/api/awards?reveal=yes").json()["trophies"]}["operation-whole-hog"]["veiled"]

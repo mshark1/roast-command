@@ -12,9 +12,9 @@ from .. import awards
 
 def add_awards_routes(app: FastAPI, hub: Any, reply: Callable[..., Any]) -> None:
     @app.get("/api/awards")
-    async def get_awards():
+    async def get_awards(reveal: str = ""):
         try:
             # a demo or replay server has only simulated cooks: count them there so the page has something to show
-            return reply(await asyncio.to_thread(awards.awards, hub.store, hub.mode != "live"))
+            return reply(await asyncio.to_thread(awards.awards, hub.store, hub.mode != "live", None, reveal == "hidden"))
         except OSError as e:
             return reply({"ok": False, "message": f"the cooks folder could not be read: {e.strerror}"}, 500)

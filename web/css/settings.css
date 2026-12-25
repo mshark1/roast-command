@@ -63,3 +63,7 @@ header.top .tbtn,header.top .cog,header.top .snd{flex-shrink:0}
 /* the dialog's link to the page */
 .set-panel a{color:var(--rc-text-primary)}
 .setpage-lede,main>.lede{color:var(--rc-text-secondary);margin:0 0 10px;max-width:64ch}
+.set-ask{margin:6px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel2)}
+.set-ask[hidden]{display:none}
+.set-ask p{margin:0 0 8px;font-size:14px}
+.set-ask .set-ctl{gap:10px;flex-wrap:wrap}

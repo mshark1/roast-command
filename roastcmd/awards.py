@@ -32,7 +32,7 @@ from typing import Any
 from . import archive, debrief, profiles
 from .store import CookStore
 
-RULES_VERSION = 4
+RULES_VERSION = 5
 MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
 FORECAST_WITHIN_MIN = 10.0
 PROMPT_PULL_MIN = 5.0
@@ -222,6 +222,42 @@ def streak_now(cooks: list[Facts], today: date) -> int:
     return len(runs[-1]) if away <= 1 else 0
 
 
+WHOLE_HOG_LB = 50.0
+HEAVY_ORDNANCE_LB = 20.0
+LIGHT_DUTY_LB = 2.0
+BULLSEYE_MIN = 2.0
+
+
+def _on(f: Facts, test: Callable[[date], bool]) -> bool:
+    return test(date.fromisoformat(f["done_on"]))
+
+
+def _long_weekend(cooks: list[Facts]) -> list[str]:
+    """Counted cooks on three days in a row: one unit for each run, the first cook of its third day."""
+    first: dict[date, str] = {}
+    for f in cooks:
+        first.setdefault(date.fromisoformat(f["done_on"]), f["id"])
+    out, run, prev = [], 0, None
+    for d in sorted(first):
+        run = run + 1 if prev is not None and (d - prev).days == 1 else 1
+        if run == 3:
+            out.append(first[d])
+        prev = d
+    return out
+
+
+def _second_helping(cooks: list[Facts]) -> list[str]:
+    """The same cut cooked twice in one week (Monday to Sunday): one unit for each cut and week, at the second cook."""
+    seen: dict[tuple[date, str], int] = {}
+    out = []
+    for f in cooks:
+        key = (_week(f["done_on"]), f["cut"] or "")
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] == 2:
+            out.append(f["id"])
+    return out
+
+
 def _out_of_oven(f: Facts):
     """When the roast came out: the pull, else the end of the cook."""
     return f.get("pull") or f["done"]
@@ -311,6 +347,22 @@ TROPHIES: tuple[Trophy, ...] = (
            per_cook(lambda f: _full(f) and (f["weight_lb"] or 0) >= HEAVY_LB)),
     Trophy("dual-operations", "Dual Operations", "craft", "A counted cook that overlapped another counted cook in the oven.",
            (1, 5), _overlaps, unit="overlaps"),
+    # hidden: the name and rule stay blank until earned. None needs new data, and none rewards speed or a lower pull.
+    Trophy("operation-whole-hog", "Operation Whole Hog", "craft", "A counted cook of 50 lb or more.", (1,),
+           per_cook(lambda f: (f["weight_lb"] or 0) >= WHOLE_HOG_LB), hidden=True),
+    Trophy("heavy-ordnance", "Heavy Ordnance", "craft", "A full-method cook of 20 lb or more.", (1,),
+           per_cook(lambda f: _full(f) and (f["weight_lb"] or 0) >= HEAVY_ORDNANCE_LB), hidden=True),
+    Trophy("light-duty", "Light Duty", "craft", "A full-method cook under 2 lb.", (1,),
+           per_cook(lambda f: _full(f) and 0 < (f["weight_lb"] or 0) < LIGHT_DUTY_LB), hidden=True),
+    Trophy("second-helping", "Second Helping", "craft", "The same cut twice in one week.", (1, 3), _second_helping, unit="weeks", hidden=True),
+    Trophy("bullseye", "Bullseye", "accuracy", "The forecast within 2 minutes at the quarter, halfway and three-quarter marks of one cook.",
+           (1,), per_cook(lambda f: all(_abs_le(k, BULLSEYE_MIN)(f) for k in ("cp25_err", "error_min", "cp75_err"))), hidden=True),
+    Trophy("intercalary-service", "Intercalary Service", "service", "A counted cook finished on February 29.", (1,),
+           per_cook(lambda f: _on(f, lambda d: d.month == 2 and d.day == 29)), hidden=True),
+    Trophy("ill-omened-service", "Ill-Omened Service", "service", "A counted cook finished on Friday the 13th.", (1,),
+           per_cook(lambda f: _on(f, lambda d: d.weekday() == 4 and d.day == 13)), hidden=True),
+    Trophy("long-weekend-campaign", "Long Weekend Campaign", "service", "Counted cooks on three days in a row.", (1, 3),
+           _long_weekend, unit="runs", hidden=True),
     Trophy("full-muster", "Full Muster", "craft", "A full-method cook of every cut the app plans.", (1,), _full_muster, unit="sets", hidden=True),
     # discipline: the safe way
     Trophy("safe-confirmed", "Safe Temperature Confirmed", "discipline",
@@ -675,7 +727,7 @@ def _period_label(period: str, key: str) -> str:
     return key.replace("-Q", " quarter ") if period == "quarter" else key
 
 
-def evaluate(facts: list[Facts], today: date) -> dict:
+def evaluate(facts: list[Facts], today: date, reveal: bool = False) -> dict:
     counted = sorted((f for f in facts if f["counted"]), key=lambda f: (f["done"], f["id"]))
     by_id = {f["id"]: f for f in counted}
     skipped = [{"cook_id": f["id"], "label": f.get("label"), "why": f["why_not"]} for f in facts if not f["counted"]]
@@ -689,11 +741,11 @@ def evaluate(facts: list[Facts], today: date) -> dict:
             need = t.levels[len(rows)]
             nxt = {"level": len(rows) + 1, "have": len(mine), "need": need, "unit": t.unit,
                    "detail": f"{len(mine)} of {need} {t.unit}"}
-        veiled = t.hidden and not rows
+        veiled = t.hidden and not rows and not reveal
         trophies.append({"id": t.id, "name": "Hidden trophy" if veiled else t.name, "group": t.group, "kind": "permanent",
                          "rule_text": "Found by cooking well and never by rushing. It shows here once earned." if veiled else t.rule,
                          "levels": [{"level": i, "need": n} for i, n in enumerate(t.levels, 1)],
-                         "earned": rows, "progress": None if veiled else nxt, "provisional": t.provisional, "hidden": t.hidden})
+                         "earned": rows, "progress": None if veiled else nxt, "provisional": t.provisional, "hidden": t.hidden, "veiled": veiled})
         earned_rows += [{**r, "id": t.id, "name": t.name, "group": t.group, "levels": len(t.levels)} for r in rows]
     recurring = []
     now_key = {p: _period_key(p, today.isoformat()) for p in ("month", "quarter", "year")}
@@ -756,12 +808,12 @@ def evaluate(facts: list[Facts], today: date) -> dict:
         earned_rows += [{"id": lim.id, "name": lim.name, "group": "season", "level": 1, "levels": 1, "earned_on": e["earned_on"],
                          "cook_id": e["cook_id"], "period": e["label"]} for e in eds]
     earned_rows.sort(key=lambda e: (e["earned_on"], e["id"]), reverse=True)
-    near = sorted((t for t in trophies if t["progress"] and t["progress"]["have"] > 0),
+    near = sorted((t for t in trophies if t["progress"] and t["progress"]["have"] > 0 and not (t["hidden"] and not t["earned"])),
                   key=lambda t: t["progress"]["need"] - t["progress"]["have"])
     return {"rules_version": RULES_VERSION, "counted_cooks": len(counted), "skipped": skipped, "rank": _rank(len(counted)),
             "latest": earned_rows[:5], "trophies": trophies, "recurring": recurring, "seasonal": seasonal,
             "in_progress": near[:3], "stats": stats(counted, today)}
 
 
-def awards(store: CookStore, allow_sim: bool = False, today: date | None = None) -> dict:
-    return evaluate(all_facts(store, allow_sim), today or date.today())
+def awards(store: CookStore, allow_sim: bool = False, today: date | None = None, reveal: bool = False) -> dict:
+    return evaluate(all_facts(store, allow_sim), today or date.today(), reveal)

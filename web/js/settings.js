@@ -100,6 +100,21 @@ export function fillSettings(box, { sound, close = () => {}, page = false } = {}
     box.append(row(s.name, k === 'plain' ? 'The original tones' : '', el('div', { className: 'set-ctl' }, r), r));
   }
 
+  box.append(el(H, { textContent: 'Record' }));
+  // Hidden trophies stay hidden until earned. Showing them is a spoiler, so turning it on asks once, in place (not a dialog on a dialog).
+  const ask = el('div', { className: 'set-ask', hidden: true, role: 'group' });
+  ask.setAttribute('aria-label', 'Reveal hidden trophies?');
+  const yes = el('button', { type: 'button', textContent: 'Show them' }), no = el('button', { type: 'button', textContent: 'Keep them hidden' });
+  const rv = check(prefs.revealHidden, v => {
+    if (!v) { prefs.revealHidden = false; save(); ask.hidden = true; return; }
+    rv.checked = false;        // not on until it is confirmed
+    ask.hidden = false; yes.focus();
+  }, 'Reveal hidden trophies');
+  yes.onclick = () => { prefs.revealHidden = true; save(); rv.checked = true; ask.hidden = true; rv.focus(); };
+  no.onclick = () => { ask.hidden = true; rv.focus(); };
+  ask.append(el('p', { textContent: 'This shows the name and the rule of every hidden trophy you have not found yet. It is a spoiler. You can hide them again here at any time.' }), el('div', { className: 'set-ctl' }, yes, no));
+  box.append(row('Reveal hidden trophies', 'Off by default. The Record page then shows what each hidden trophy asks for.', rv, rv), ask);
+
   if (document.documentElement.requestFullscreen && matchMedia('(min-width: 601px)').matches) {
     box.append(el(H, { textContent: 'Display' }));
     // read the state when it is clicked: on the page the button stays on screen, so a value read at draw time goes stale
