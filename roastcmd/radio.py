@@ -447,7 +447,7 @@ class RadioService:
             self.notice(f"The radio has heard nothing for {max(1, round(age / 60))} min. "
                         + (f"rtl_433 was restarted {restarted} time{'s' if restarted != 1 else ''} in case it had hung, "
                            "and still hears nothing. " if restarted else "")
-                        + "Check the USB receiver, or that a probe is on.", "warn")
+                        + "Check the USB receiver, or that a probe is on. If it still hears nothing, switch each transmitter off and on, one at a time, waiting about a minute after each.", "warn")
 
     def check(self) -> bool:
         """Crash check. Returns False once the radio has stopped (and says so once)."""

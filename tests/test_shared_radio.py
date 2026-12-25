@@ -672,7 +672,7 @@ def test_radio_with_no_line_at_all_says_so_once_then_says_it_is_back():
     clock["t"] = t0 + timedelta(seconds=200)
     rs.check_silence(t0); rs.check_silence(t0)            # checked again: still one notice
     assert len(told) == 1 and told[0][1] == "warn"
-    assert "heard nothing for 3 min" in told[0][0] and "USB receiver" in told[0][0] and "restarted" not in told[0][0]
+    assert "heard nothing for 3 min" in told[0][0] and "USB receiver" in told[0][0] and "off and on" in told[0][0] and "restarted" not in told[0][0]
     assert rs.silent_since == t0
     rs.last_heard = t0 + timedelta(seconds=210)           # lines are back
     rs.check_silence(t0); rs.check_silence(t0)

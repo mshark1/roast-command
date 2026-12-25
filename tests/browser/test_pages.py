@@ -3034,10 +3034,10 @@ def test_probes_page_says_a_mapped_transmitter_was_never_heard_and_counts_neighb
 
 def test_the_probe_pages_say_the_radio_is_silent_instead_of_calling_everything_lost(browser, site):
     page, problems = _heard_variant(browser, site, "probes.html", lambda fx: fx["summary"].update(radio_silent=True))
-    assert "radio is silent" in page.inner_text("#oursSum") and "not really lost" in page.inner_text("#ours")
+    assert "radio is silent" in page.inner_text("#oursSum") and "not really lost" in page.inner_text("#ours") and "off and on" in page.inner_text("#ours")
     page.close()
     page, _ = _heard_variant(browser, site, "cooks.html", lambda fx: fx["summary"].update(radio_silent=True))
-    assert "radio is silent" in page.inner_text("#pcRow").lower() and "printed nothing" in page.inner_text("#pcMore")
+    assert "radio is silent" in page.inner_text("#pcRow").lower() and "printed nothing" in page.inner_text("#pcMore") and "off and on" in page.inner_text("#pcMore")
     page.close()
     assert not problems, "\n".join(problems)
 
