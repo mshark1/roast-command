@@ -1276,6 +1276,133 @@ def test_an_answered_check_leaves_the_same_cooks_other_alarm_sounding(browser, l
     page.close()
 
 
+def _sear_overdue(post, cook_id):
+    """Seared long enough ago that "Sear time is up" is due now."""
+    now = datetime.now().astimezone()
+    for name, ago in (("in", 240), ("pull", 90), ("sear", 50)):
+        assert post(f"/api/cooks/{cook_id}/command", {"cmd": name, "args": {}, "t": (now - timedelta(minutes=ago)).isoformat()})["ok"]
+
+
+SOUNDING = "import('/js/alerts.js').then(a => a.isSounding())"
+
+
+@pytest.mark.parametrize("page_name", ["", "phone.html"])
+def test_done_takes_the_sear_alarm_down_and_leaves_the_other_cooks(browser, live, page_name):   # #242
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    b = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/{page_name}?cook={a}&key={LIVE_KEY}")
+    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
+    sear_cards = "(document.querySelector('#alarm').textContent.match(/Sear time is up/g) || []).length"
+    for cook in (a, b):
+        _sear_overdue(post, cook)
+    page.wait_for_function(f"document.querySelectorAll('.banner-alarm').length === 2 && {sear_cards} === 2", timeout=20000)
+    for cook, left in ((a, 1), (b, 0)):   # this page's cook, then the other one
+        assert post(f"/api/cooks/{cook}/command", {"cmd": "done", "args": {}})["ok"]
+        page.wait_for_function(f"document.querySelectorAll('.banner-alarm').length === {left} && {sear_cards} === {left}", timeout=20000)
+        assert page.evaluate(SOUNDING) is bool(left)
+        if left:
+            assert page.locator(".banner-alarm a.othercook, .banner-alarm", has_text="Sear time is up").count() == 1
+    assert post(f"/api/cooks/{a}/command", {"cmd": "undo", "args": {}})["ok"]          # not done after all
+    page.wait_for_function(f"document.querySelectorAll('.banner-alarm').length === 1 && {sear_cards} === 1", timeout=20000)
+    assert page.evaluate(SOUNDING) is True
+    assert not problems, problems
+    page.close()
+
+
+def test_the_pull_takes_its_warnings_down_and_no_other(browser, live):   # #244
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    b = post("/api/cook", {**LOIN, "probes": []})["cook_id"]
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
+    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    for cook in (a, b):
+        t = (datetime.now().astimezone() - timedelta(minutes=30)).isoformat()
+        assert post(f"/api/cooks/{cook}/command", {"cmd": "in", "args": {"setpoint_f": 250}, "t": t})["ok"]
+        s = hub.find(cook)
+        s.steps_up |= {"pull-soon"}                       # as predict() raises them
+        for left in ((15, 5) if cook == a else (15,)):
+            s.notice(f"About {left} min to the pull", "warn", step_alert="pull-soon")
+    hub.notice("tp08s-1 silent for 3 min", "warn", a)     # still true after the pull
+    page.wait_for_function("document.querySelector('.banner-more')?.textContent === '+2 more'", timeout=20000)
+    page.click(".banner-more")
+    assert page.locator(".banner-warn").count() == 4
+    assert post(f"/api/cooks/{a}/command", {"cmd": "pull", "args": {}})["ok"]
+    page.wait_for_function("document.querySelectorAll('.banner-warn').length === 2", timeout=20000)
+    left = page.inner_text(".banners")
+    assert "silent for 3 min" in left and "Top loin, low and slow: About 15 min" in left
+    assert not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("silenced", ["", "button", "relink"])
+def test_an_alarm_that_still_holds_returns_after_a_corrected_mark(browser, live, silenced):
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/?cook={a}&key={LIVE_KEY}")
+    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    now = datetime.now().astimezone()
+
+    def mark(cmd, ago=None):
+        t = {} if ago is None else {"t": (now - timedelta(minutes=ago)).isoformat()}
+        assert post(f"/api/cooks/{a}/command", {"cmd": cmd, "args": {}, **t})["ok"]
+
+    def banner(text):
+        page.wait_for_function("t => document.querySelector('.banner-alarm')?.textContent.includes(t)", arg=text, timeout=20000)
+    mark("in", 240)
+    mark("pull", 90)
+    banner("preheat was never marked")
+    mark("sear", 50)
+    banner("Sear time is up")
+    if silenced == "button":
+        page.locator(".banner-alarm button", has_text="SILENCE").click()
+    elif silenced == "relink":
+        page.evaluate("import('/js/alerts.js').then(a => a.silence())")   # as an answered relink question does (commands.js)
+    mark("undo")
+    banner("preheat was never marked")                    # one banner per cook: this one takes its place
+    mark("sear", 51)                                      # corrected to earlier: the sear time is still up
+    if silenced:
+        page.wait_for_function("!document.querySelector('.banner-alarm')", timeout=20000)
+        page.wait_for_timeout(1500)
+        assert page.locator(".banner-alarm").count() == 0
+    else:
+        banner("Sear time is up")
+    assert page.evaluate(SOUNDING) is not bool(silenced)
+    assert "Sear time is up" in page.inner_text("#alarm") and "never marked" not in page.inner_text("#alarm")
+    mark("done")
+    page.wait_for_function("!document.querySelector('.banner-alarm') && !document.querySelector('#alarm').textContent", timeout=20000)
+    page.wait_for_timeout(1000)
+    assert page.locator(".banner-alarm").count() == 0 and page.evaluate(SOUNDING) is False
+    assert not problems, problems
+    page.close()
+
+
+@pytest.mark.parametrize("own", [True, False], ids=["its own cook", "the other cook"])
+def test_a_page_that_missed_the_end_of_an_alarm_catches_up(browser, live, own):
+    base, hub, post = live
+    a = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    b = post("/api/cook", {**RIB, "probes": []})["cook_id"]
+    page, problems = _live_page(browser)
+    page.add_init_script("const W = WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); window.__ws = this; } }")
+    page.goto(f"{base}/?cook={a if own else b}&key={LIVE_KEY}")
+    page.wait_for_function("import('/js/state.js').then(s => s.store.view.conn === 'live')")
+    _sear_overdue(post, a)
+    page.wait_for_selector(".banner-alarm", timeout=20000)
+    page.evaluate("window.__ws.onmessage = null")         # the network is gone, and the page does not know yet
+    assert post(f"/api/cooks/{a}/command", {"cmd": "done", "args": {}})["ok"]
+    page.wait_for_timeout(1500)
+    assert page.locator(".banner-alarm").count() == 1
+    page.evaluate("window.__ws.close()")                  # it reconnects
+    page.wait_for_function("!document.querySelector('.banner-alarm')", timeout=20000)
+    assert page.evaluate(SOUNDING) is False
+    assert not problems, problems
+    page.close()
+
+
 def test_a_view_only_screen_silences_only_itself(browser, live):
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": []})["cook_id"]

@@ -57,7 +57,8 @@ probe (unchanged); the server says which cook holds each probe:
 Each cook warns about its own probes going quiet; a stopped radio is one notice for everyone.
 
 **Alerts for the steps after the pull** (`alerts.step_alerts`, #51) are checked on every server tick, not with the
-forecast, and need no new readings. They are ordinary notices (`docs/VIEW_STATE.md` "Transport").
+forecast, and need no new readings. They are ordinary notices (`docs/VIEW_STATE.md` "Transport"). Marking the next step takes
+an alert down on every page and stops its sound (`alerts.ended_steps`, `alarm_over`).
 
 Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast and
 its notes use too.

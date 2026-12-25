@@ -287,7 +287,7 @@ def air(eng, m, f, source="rtl_433"):
 def steps(eng, minutes, fired=None, kitchen=Kitchen()):
     """[(minute, level, text)] for checks at those minutes."""
     fired = {} if fired is None else fired
-    return [(m, *a) for m in minutes for a in step_alerts(eng, at(m), fired, kitchen)]
+    return [(m, level, text) for m in minutes for level, text, _ in step_alerts(eng, at(m), fired, kitchen)]
 
 
 def test_the_missed_sear_of_2026_12_22():
