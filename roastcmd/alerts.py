@@ -4,6 +4,7 @@ Pure functions, so they are easy to test. The session raises a notice for each a
 return; the pages play a sound for notices of level "warn" (once) and "alarm" (until silenced).
 
 * `pull_alerts`: the low roast, after each prediction.
+* `first_reading_request`: the low roast, while no meat temperature has been entered or heard (#231).
 * `step_alerts`: the rest, the sear preheat and the sear. They go by the clock, the marked phases and
   the oven probe, not by a forecast, so they can be checked every moment: a sear is only a few minutes.
 
@@ -16,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from .models import Phase, Prediction
+from .models import Phase, Prediction, ProbeRole
 from .planner import has_sear
 from .profiles import safe_spot, safe_temp_f
 from .spikes import ProbeMove
@@ -30,13 +31,19 @@ CHECK_REPEAT_MIN = 10    # and an alarm that goes by the model, with no fresh re
 SAME_ALARM_MIN = 5       # a pull alarm back within this long is the same one, silenced or not: readings wobble around the pull temp
 CLEAR_F = 2.0            # but not once the coolest reading was this far below the pull, or the pull temp moved this far
 REARM_MIN = 10           # a warning fires again if the forecast moves this far past its threshold
+ASK_BEFORE_LO_MIN = 15   # the second request for a first reading comes this long before the early end of the forecast range
+ASK_AFTER_IN_MIN = 20    # no request sooner than this after the roast went in, and a temperature typed in sooner answers none
+ASK_GAP_MIN = 15         # nor sooner than this after the other one
+ASK_LEFT_MIN = 25        # nor this close to the forecast pull: the first "min to the pull" warning is near, and asks too
 PREHEAT_GRACE_MIN = 2    # after the pull, before saying the preheat is not marked: time to put the roast down
 OVEN_LATE_MIN = 5        # rest and planned preheat both over for this long, and the oven probe still reads low
 
 PULL_SOON = "pull-soon"  # the kind of both "min to the pull" warnings
+FIRST_READING = "first-reading"   # the kind of the requests for a first meat reading
 # Kind of step alert -> the first and last phase it can be about. Marking a later phase answers it.
 STEP_PHASES = {
     PULL_SOON: (Phase.LOW_ROAST, Phase.LOW_ROAST),
+    FIRST_READING: (Phase.LOW_ROAST, Phase.LOW_ROAST),   # a reading ends it too
     "preheat": (Phase.REST, Phase.REST),
     "preheat-missed": (Phase.REST, Phase.REST),
     "rest-over": (Phase.REST, Phase.REST),
@@ -125,8 +132,65 @@ def _check_text(due: dict, pull_f: float) -> str:
             f"This is an estimate: {seen}. Your pull is {pull_f:.0f} F.")
 
 
+@dataclass
+class ReadingRequests:
+    """The requests for a first meat reading since the roast went in at ``t_in``: how many of the two moments are over,
+    and the last request."""
+    t_in: datetime | None = None
+    over: int = 0
+    last: datetime | None = None
+
+
+def no_meat_reading(eng: CookEngine, now: datetime) -> str | None:
+    """What is missing, as a sentence for the cook, while no meat reading shows how fast the roast heats; else None.
+
+    A temperature typed in before the roast went in, or in its first ``ASK_AFTER_IN_MIN``, is only the start temperature.
+    Any probe heard since the roast went in counts, also one that then went silent: CHECK NOW covers that."""
+    t_in = eng.t_in
+    if t_in is None:
+        return None
+    early = False
+    for r in eng.readings:
+        if r.role == ProbeRole.MEAT and t_in <= r.t <= now:
+            if r.source != "manual" or r.t - t_in >= timedelta(minutes=ASK_AFTER_IN_MIN):
+                return None
+            early = True
+    if early:
+        return (f"A meat temperature has been entered only in the first {ASK_AFTER_IN_MIN} min, too early to show how fast the "
+                "roast heats.")
+    return "No meat temperature has been entered since the roast went in."
+
+
+def first_reading_request(now: datetime, t_in: datetime, pull: datetime | None, pull_lo: datetime | None, unread: str | None,
+                          asks: ReadingRequests) -> str | None:
+    """The text of a request for a first meat reading, if one is due now (#231). Updates ``asks`` in place.
+    ``unread``: what is missing (`no_meat_reading`), or None when there is a reading.
+
+    At most two in a cook: about halfway to the forecast pull, and ``ASK_BEFORE_LO_MIN`` before the early end of its range.
+    With no reading the forecast goes by the roast's size alone, so a roast that heats faster would be past its pull
+    before the warnings that go by that forecast. A moment that is over does not come back when the forecast moves, nor
+    when a reading that was there at the time is removed.
+    """
+    if pull is None or pull_lo is None:
+        return None
+    elapsed, left = ((b - a).total_seconds() / 60 for a, b in ((t_in, now), (now, pull)))
+    if elapsed < ASK_AFTER_IN_MIN:
+        return None
+    due = (elapsed >= left) + (now >= pull_lo - timedelta(minutes=ASK_BEFORE_LO_MIN))
+    if unread is None:
+        asks.over = max(asks.over, due)
+        return None
+    if (due <= asks.over or left <= ASK_LEFT_MIN
+            or (asks.last is not None and now - asks.last < timedelta(minutes=ASK_GAP_MIN))):
+        return None
+    asks.over, asks.last = asks.over + 1, now
+    return (f"{unread} Check the middle with a thermometer now and enter "
+            f"the reading. Until then the forecast (pull at about {_hm(pull)}) is only an estimate, and the roast may be "
+            "ready well before it.")
+
+
 def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, PullAlarm],
-                pull_f: float) -> list[tuple[str, str, str | None]]:
+                pull_f: float, unread: str | None = None) -> list[tuple[str, str, str | None]]:
     """(level, text, alarm id) for each pull alert that is due now. Updates ``fired`` and ``alarms`` in place.
 
     Only during the low roast. A warning fires once, and again if the forecast later slips well past its
@@ -134,6 +198,7 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, 
     with the same id, until the roast is out or that id is silenced:
     "pull-now", from a reading; "pull-doubt", from a probe that may have moved while the model says the meat is not there
     yet; and "check", when only the model says that the pull is due. Silencing one does not silence another.
+    ``unread``: what is missing when there is no meat reading yet (`no_meat_reading`); the warnings then ask for one.
     """
     if phase != Phase.LOW_ROAST:
         alarms.clear()
@@ -182,8 +247,9 @@ def pull_alerts(p: Prediction, phase: Phase, fired: set[str], alarms: dict[str, 
             fired.discard(key)
         elif left <= m and key not in fired:
             fired.update(f"pull-{x}" for x in PULL_WARN_MIN if x >= m)  # don't play the 15 after the 5
+            ask = f" {unread} It may be ready already: check it with a thermometer now and enter the reading." if unread else ""
             out = [("warn", f"About {max(1, round(left))} min to the pull (forecast {_hm(p.pull_time)}). "
-                            "Get ready to take the roast out.", None)]
+                            f"Get ready to take the roast out.{ask}", None)]
     return out
 
 
@@ -230,7 +296,7 @@ def step_dues(eng: CookEngine) -> dict[str, datetime]:
 
 def ended_steps(up: Iterable[str], eng: CookEngine, now: datetime, fired: dict[str, datetime]) -> set[str]:
     """The kinds in ``up`` that no longer hold: a later step is marked, or the due time is now after the alert was raised
-    (it is raised again then). An undo of the pull ends all that came after it: the roast is still in the oven. Any other
+    (it is raised again then). A meat reading ends the request for a first one. An undo of the pull ends all that came after it: the roast is still in the oven. Any other
     undo ends nothing: the mark is usually put back with another time, and an alert that still holds then is not raised a
     second time."""
     phase, due = _ORDER[eng.phase_at(now)], step_dues(eng)
@@ -240,14 +306,15 @@ def ended_steps(up: Iterable[str], eng: CookEngine, now: datetime, fired: dict[s
 
     def over(k: str) -> bool:
         first, last = (_ORDER[p] for p in STEP_PHASES[k])
-        return phase > last or phase < pulled <= first or (k in due and fired.get(k, now) < due[k])
+        return (phase > last or phase < pulled <= first or (k in due and fired.get(k, now) < due[k])
+                or (k == FIRST_READING and no_meat_reading(eng, now) is None))
     return {k for k in up if over(k)}
 
 
 def possible_steps(eng: CookEngine, now: datetime) -> set[str]:
     """The kinds that may be up on a page now, when what was raised is not known (the app was restarted)."""
     phase, due = _ORDER[eng.phase_at(now)], step_dues(eng)
-    up = {k for k, (a, b) in STEP_PHASES.items() if _ORDER[a] <= phase <= _ORDER[b] and (k in due or k == PULL_SOON)}
+    up = {k for k, (a, b) in STEP_PHASES.items() if _ORDER[a] <= phase <= _ORDER[b] and (k in due or k in (PULL_SOON, FIRST_READING))}
     return up - ended_steps(up, eng, now, {})
 
 
