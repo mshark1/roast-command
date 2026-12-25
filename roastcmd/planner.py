@@ -348,26 +348,37 @@ def put_in_time(roast: Roast, plan: CookPlan, oven_f: float | None = None) -> di
             "put_in_at": tgt - timedelta(minutes=plan_min), "target_pull": tgt}
 
 
-def oven_for_start(roast: Roast, plan: CookPlan, start: datetime) -> dict | None:
-    """Oven set point (5 F steps within plan limits) so a roast put in at `start` hits the target."""
+def oven_for_start(roast: Roast, plan: CookPlan, start: datetime, start_f: float | None = None) -> dict | None:
+    """The oven for a roast put in at `start`, after the planned put-in time (`put_in_time`): the planned oven while its
+    median still makes dinner, else the coolest hotter one (5 F steps within the plan's limits) whose median does.
+
+    It goes by the median, as `recommend` does once the roast is in. Going by the slow side here would ask for a much
+    hotter oven one minute after the planned one was still fine. ``late``: the planned oven would miss dinner.
+    ``feasible``: the oven returned would not. Both are about dinner itself, so a late start may use up the buffer.
+    """
     tgt = target_pull_time(plan)
     if tgt is None:
         return None
-    avail = (tgt - start).total_seconds() / 60.0
-    best = None
-    for s in np.arange(round5(plan.oven_min_f), round5(plan.oven_max_f) + 0.1, 5.0):
-        q = prior_cook_minutes(roast, plan, float(s), k=24)
-        if q is None:
-            continue
-        plan_min = slow_side_minutes(q[1], q[2])
-        err = abs(plan_min - avail)
-        if best is None or err < best[0]:
-            best = (err, float(s), q, plan_min)
-    if best is None:
-        return None
-    _, s, q, plan_min = best
-    return {"oven_f": s, "available_min": avail, "cook_min_p50": q[1], "cook_min_plan": plan_min,
-            "feasible": abs(plan_min - avail) <= 20.0}
+    avail = (tgt - start).total_seconds() / 60.0 + plan.buffer_min
+    planned = float(plan.low_oven_f)
+
+    def median(oven_f: float) -> float:
+        return prior_cook_minutes(roast, plan, oven_f, start_f)[1]
+    at_planned = p50 = median(planned)
+    oven_f, late = planned, at_planned > avail
+    hotter = [s for s in np.arange(round5(planned), plan.oven_max_f + 0.1, 5.0).tolist() if s > planned]
+    if late and hotter:
+        oven_f, p50 = hotter[-1], median(hotter[-1])
+        lo, hi = 0, len(hotter) - 1
+        while p50 <= avail and lo < hi:     # every oven tried costs a full set of simulations, so halve the range
+            mid = (lo + hi) // 2
+            m = median(hotter[mid])
+            if m <= avail:
+                hi, oven_f, p50 = mid, hotter[mid], m
+            else:
+                lo = mid + 1
+    return {"oven_f": oven_f, "available_min": avail, "cook_min_p50": p50, "late": late, "feasible": p50 <= avail,
+            "latest_start": start + timedelta(minutes=avail - at_planned)}
 
 
 def oven_start_text(plan: CookPlan) -> str:

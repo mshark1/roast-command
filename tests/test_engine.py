@@ -708,8 +708,71 @@ def test_precook_put_in_time_and_oven_for_start():
     pi = planner.put_in_time(ROAST, plan, 200)
     assert pi["put_in_at"] < pi["target_pull"]
     assert 150 < pi["cook_min_p50"] < 330
-    late = planner.oven_for_start(ROAST, plan, pi["put_in_at"] + timedelta(minutes=60))
+    late = planner.oven_for_start(ROAST, plan, pi["put_in_at"] + timedelta(minutes=90))
     assert late["oven_f"] > 200
+
+
+LATE_START_CASES = {
+    "preheated": (ROAST, dict(cold_start=False)),
+    "cold start": (ROAST, dict()),
+    "serving temperature": (ROAST, dict(serve_temp_f=130.0)),
+    "buffer": (ROAST, dict(buffer_min=20.0)),
+    "odd set point": (ROAST, dict(low_oven_f=252.0)),
+    "already hottest": (ROAST, dict(low_oven_f=300.0, oven_max_f=300.0)),
+}
+
+
+@pytest.mark.parametrize("case", LATE_START_CASES)
+def test_past_the_put_in_time_the_oven_goes_up_only_when_the_median_misses_dinner(case):
+    """#199: a cook past the cautious put-in time was told "Running late", and to use a cooler oven than planned."""
+    roast, kw = LATE_START_CASES[case]
+    plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=8), **kw)
+    planned, put = plan.low_oven_f, planner.put_in_time(roast, plan)["put_in_at"]
+    ovens, said = [], set()
+    for minutes in range(1, 122, 8):
+        p = CookEngine(roast, plan).predict(put + timedelta(minutes=minutes))
+        rec, makes_dinner = p.recommendation, p.dinner_ready_time <= plan.dinner_time
+        ovens.append(rec.oven_setpoint_f)
+        late = "Running late" in rec.action
+        said.add(late)
+        assert late != makes_dinner, rec.action
+        if makes_dinner:
+            assert rec.oven_setpoint_f == planned and "still makes dinner" in rec.reason and not rec.gray_band_note
+            assert ("cold oven" in rec.action) == plan.cold_start
+        elif rec.oven_setpoint_f == planned:             # no hotter oven to offer
+            assert planned == plan.oven_max_f and "cannot fully make up" in rec.action
+        else:
+            assert planned < rec.oven_setpoint_f <= plan.oven_max_f and rec.gray_band_note
+    assert said == {False, True}
+    assert ovens == sorted(ovens)                         # never back down as time passes
+    assert ovens[-1] == plan.oven_max_f and "cannot fully make up" in rec.action
+
+
+def test_oven_for_a_late_start_is_the_coolest_that_makes_dinner():
+    plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=8))
+    latest = planner.oven_for_start(ROAST, plan, T0)["latest_start"]
+    on_time = planner.oven_for_start(ROAST, plan, latest - timedelta(minutes=1))
+    assert (on_time["oven_f"], on_time["late"], on_time["feasible"]) == (250.0, False, True)
+    # no leap in the first late minute: before #199 it planned for a slow roast and asked for close to the hottest
+    just = planner.oven_for_start(ROAST, plan, latest + timedelta(minutes=1))
+    assert (just["oven_f"], just["late"], just["feasible"]) == (255.0, True, True)
+    late = planner.oven_for_start(ROAST, plan, latest + timedelta(minutes=25))
+    assert late["feasible"] and 255 < late["oven_f"] < plan.oven_max_f
+    cooler = planner.prior_cook_minutes(ROAST, plan, late["oven_f"] - 5)[1]
+    assert late["cook_min_p50"] <= late["available_min"] < cooler
+
+
+def test_a_probe_in_room_air_does_not_make_a_late_start_look_on_time():
+    plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=8))
+    latest = planner.oven_for_start(ROAST, plan, T0)["latest_start"]
+
+    def action(now, reading_f):
+        eng = CookEngine(ROAST, plan)
+        eng.add_reading(Reading(now, "manual-meat-1", ProbeRole.MEAT, reading_f, "manual"))
+        return eng.predict(now).recommendation.action
+    assert "Running late" in action(latest + timedelta(minutes=5), 70.0)
+    assert "Running late" not in action(latest - timedelta(minutes=2), 40.0)
+    assert "Running late" in action(latest - timedelta(minutes=2), 32.0)      # colder than planned: slower
 
 
 # ---------------------------------------------------------------- store / cli
