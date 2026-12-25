@@ -272,3 +272,47 @@ def test_another_programs_lines_are_passed_through(capfd):
             break
         asyncio.run(asyncio.sleep(0.02))
     assert out == ['{"model":"X","id":1}', "second"]
+
+
+def test_when_rtl433_ends_it_is_started_again_and_nothing_else_stops(tmp_path):
+    runs = tmp_path / "runs"
+    script = tmp_path / "r.py"
+    script.write_text(f"import pathlib; p = pathlib.Path({str(runs)!r}); p.write_text(p.read_text() + 'x' if p.exists() else 'x'); print('{{\"model\":\"X\",\"id\":1}}', flush=True)")
+    out, logs, stop = [], [], asyncio.Event()
+
+    async def go():
+        t = asyncio.create_task(bb.keep_child([sys.executable, str(script)], out.append, stop, logs.append, wait=(0.05, 0.05)))
+        for _ in range(200):
+            await asyncio.sleep(0.05)
+            if len(out) >= 3:
+                break
+        stop.set()
+        await asyncio.wait_for(t, 5)
+    asyncio.run(go())
+    assert len(out) >= 3 and len(runs.read_text()) >= 3 and any("starting it again" in s for s in logs)
+
+
+def test_a_missing_rtl433_is_said_and_tried_again_not_fatal():
+    out, logs, stop = [], [], asyncio.Event()
+
+    async def go():
+        t = asyncio.create_task(bb.keep_child(["/nonexistent/rtl_433"], out.append, stop, logs.append, wait=(0.05, 0.05)))
+        await asyncio.sleep(0.4)
+        stop.set()
+        await asyncio.wait_for(t, 5)
+    asyncio.run(go())
+    assert len([s for s in logs if "cannot start" in s]) >= 2 and out == []
+
+
+def test_the_bridge_keeps_its_thermometer_when_rtl433_is_missing():
+    out, stop = [], asyncio.Event()
+
+    async def go():
+        ns = NS(rtl433="/nonexistent/rtl_433", ble=[], sim=["1"], sim_scenario="rise", sim_speed=50)
+        t = asyncio.create_task(bb._main(ns, [], out.append))
+        await asyncio.sleep(1.0)
+        n = len(out)
+        await asyncio.sleep(0.5)
+        assert len(out) > n                      # still printing: the simulated thermometer was not stopped by the missing program
+        t.cancel()
+    asyncio.run(go())

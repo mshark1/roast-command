@@ -2,7 +2,7 @@
 
 Roast Command's radio reads JSON lines from one program (``--exe``), maps them to probes and cooks, and watches for
 dropouts. This program is such a program for Bluetooth: it needs no change to the server, and Bluetooth (and its asyncio
-and platform quirks) stays in its own process. It can also run rtl_433 next to it and pass its lines through, so RF and
+and platform quirks) stays in its own process. It can also run rtl_433 next to it (and starts it again if it ends, leaving the Bluetooth side alone) and pass its lines through, so RF and
 Bluetooth probes run together::
 
     python -m roastcmd.ble_bridge --ble TP930=1 --rtl433 rtl_433 -- -f 433.92M -R 84 -R 97 ...
@@ -132,6 +132,31 @@ def pass_through(cmd: list[str], emit: Callable[[str], None], stop: threading.Ev
     return proc
 
 
+async def keep_child(cmd: list[str], emit: Callable[[str], None], stop: asyncio.Event,
+                     log: Callable[[str], None] = lambda s: print(s, file=sys.stderr, flush=True), wait=(5.0, 15.0)) -> None:
+    """Run rtl_433 and start it again when it ends, without touching the Bluetooth side: if this program ended with it, the
+    server would restart the bridge and every thermometer would connect and handshake again. A missing program is tried again
+    at the longer wait, and said once per try."""
+    while not stop.is_set():
+        try:
+            proc = pass_through(cmd, emit, threading.Event())
+        except OSError as e:
+            log(f"rtl_433: cannot start {cmd[0]!r}: {e}")
+            delay = wait[1]
+        else:
+            while not stop.is_set() and proc.poll() is None:
+                await asyncio.sleep(0.5)
+            if proc.poll() is None:
+                proc.terminate()
+                return
+            log(f"rtl_433 ended with code {proc.returncode}; starting it again")
+            delay = wait[0]
+        try:
+            await asyncio.wait_for(stop.wait(), delay)
+        except asyncio.TimeoutError:
+            pass
+
+
 def parse_ble(items: list[str]) -> list[tuple[str, str]]:
     """['TP930=1', 'TP930-2'] -> [('TP930', '1'), ('TP930-2', 'TP930-2')]: the name to look for and the id to report it as."""
     out = []
@@ -154,17 +179,15 @@ async def _main(ns, rest, emit) -> int:
             loop.add_signal_handler(sig, stop.set)
         except (NotImplementedError, ValueError):   # Windows: the parent ends this program with terminate
             pass
-    child = pass_through([ns.rtl433, *rest], emit, threading.Event()) if ns.rtl433 else None
-    tasks = [asyncio.create_task(run_device(n, i, emit, stop=stop)) for n, i in parse_ble(ns.ble)]
+    tasks = [asyncio.create_task(keep_child([ns.rtl433, *rest], emit, stop))] if ns.rtl433 else []
+    tasks += [asyncio.create_task(run_device(n, i, emit, stop=stop)) for n, i in parse_ble(ns.ble)]
     tasks += [asyncio.create_task(run_sim(i, emit, ns.sim_scenario, ns.sim_speed, stop)) for i in ns.sim]
     try:
-        while not stop.is_set() and tasks and not all(t.done() for t in tasks) and (child is None or child.poll() is None):
+        while not stop.is_set() and not all(t.done() for t in tasks):
             await asyncio.sleep(0.5)
-        return 0 if child is None or child.poll() in (None, 0) else child.returncode
+        return 0
     finally:
         stop.set()
-        if child is not None and child.poll() is None:
-            child.terminate()
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
