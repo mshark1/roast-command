@@ -2492,6 +2492,7 @@ def test_record_page_shows_totals_by_cut_and_month_and_personal_records(browser,
     assert page.locator("#byCut li").count() == len(st["by_cut"]) and page.locator("#byMonth li").count() == len(st["by_month"])
     assert page.locator("#byMonth li b").first.inner_text() == st["by_month"][-1]["label"]      # newest month first
     assert page.locator("#bests li").count() == len(st["records"])
+    assert page.inner_text("#streakLine") == f"Weekly streak: {st['streak']['current']} weeks now. Best: {st['streak']['best']} weeks."
     heaviest = page.locator("#bests li", has_text="Heaviest roast")
     assert "lb" in heaviest.inner_text() and "debrief.html?cook=" in heaviest.locator("a").get_attribute("href")
     # nothing here reads as a loss

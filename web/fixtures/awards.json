@@ -1,5 +1,5 @@
 {
- "rules_version": 3,
+ "rules_version": 4,
  "counted_cooks": 13,
  "skipped": [
   {
@@ -185,6 +185,60 @@
     "need": 12,
     "unit": "months",
     "detail": "9 of 12 months"
+   },
+   "provisional": false,
+   "hidden": false
+  },
+  {
+   "id": "weekly-streak",
+   "name": "Weekly Streak",
+   "group": "service",
+   "kind": "permanent",
+   "rule_text": "Counted cooks in weeks in a row (Monday to Sunday): 2, 4, 8, 12, 26 and 52. One skipped week in each quarter is forgiven by itself, and your best run is kept.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 2
+    },
+    {
+     "level": 2,
+     "need": 4
+    },
+    {
+     "level": 3,
+     "need": 8
+    },
+    {
+     "level": 4,
+     "need": 12
+    },
+    {
+     "level": 5,
+     "need": 26
+    },
+    {
+     "level": 6,
+     "need": 52
+    }
+   ],
+   "earned": [
+    {
+     "level": 1,
+     "earned_on": "2026-11-26",
+     "cook_id": "20261126-1100-prime_rib-10"
+    },
+    {
+     "level": 2,
+     "earned_on": "2026-12-12",
+     "cook_id": "20261212-1000-prime_rib-12"
+    }
+   ],
+   "progress": {
+    "level": 3,
+    "have": 5,
+    "need": 8,
+    "unit": "weeks",
+    "detail": "5 of 8 weeks"
    },
    "provisional": false,
    "hidden": false
@@ -1770,6 +1824,10 @@
     "cook_id": "20261205-0900-prime_rib-11",
     "label": "prime rib-11"
    }
-  ]
+  ],
+  "streak": {
+   "best": 5,
+   "current": 5
+  }
  }
 }

@@ -32,7 +32,7 @@ from typing import Any
 from . import archive, debrief, profiles
 from .store import CookStore
 
-RULES_VERSION = 3
+RULES_VERSION = 4
 MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
 FORECAST_WITHIN_MIN = 10.0
 PROMPT_PULL_MIN = 5.0
@@ -167,6 +167,61 @@ def _best_run(cooks: list[Facts]) -> list[str]:
     return best
 
 
+def _week(day: str) -> date:
+    d = date.fromisoformat(day)
+    return d - timedelta(days=d.weekday())          # the Monday of the week the dinner was finished
+
+
+def _quarter(week: date) -> tuple[int, int]:
+    return week.year, (week.month - 1) // 3
+
+
+def _weekly_runs(cooks: list[Facts]) -> list[list[str]]:
+    """Runs of weeks, Monday to Sunday, with at least one counted cook each, as the id of the first cook in each week.
+    One missing week in a calendar quarter is forgiven by itself: it does not break the run and does not count as a
+    week. Two missing weeks in a row, or a second one in the same quarter, end it. Nothing is bought or asked for."""
+    first: dict[date, str] = {}
+    for f in cooks:
+        first.setdefault(_week(f["done_on"]), f["id"])
+    runs: list[list[str]] = []
+    run: list[str] = []
+    used: set[tuple[int, int]] = set()
+    prev: date | None = None
+    for w in sorted(first):
+        if prev is not None:
+            gap = (w - prev).days // 7 - 1
+            if gap == 1 and _quarter(prev + timedelta(days=7)) not in used:
+                used.add(_quarter(prev + timedelta(days=7)))
+            elif gap > 0:
+                runs.append(run)
+                run, used = [], set()
+        run.append(first[w])
+        prev = w
+    if run:
+        runs.append(run)
+    return runs
+
+
+def _weekly_streak(cooks: list[Facts]) -> list[str]:
+    """The longest run of weeks (the earliest when two tie). The best run is kept, like Steady Hand."""
+    best: list[str] = []
+    for r in _weekly_runs(cooks):
+        if len(r) > len(best):
+            best = r
+    return best
+
+
+def streak_now(cooks: list[Facts], today: date) -> int:
+    """Weeks in the run that is still going: the last run, if its last week is this week or the one before. 0 when there
+    is none; the page then shows only the best, with no warning that anything ended."""
+    runs = _weekly_runs(cooks)
+    if not runs or not runs[-1]:
+        return 0
+    last = _week(max(f["done_on"] for f in cooks))
+    away = (_week(today.isoformat()) - last).days // 7
+    return len(runs[-1]) if away <= 1 else 0
+
+
 def _out_of_oven(f: Facts):
     """When the roast came out: the pull, else the end of the cook."""
     return f.get("pull") or f["done"]
@@ -207,6 +262,9 @@ TROPHIES: tuple[Trophy, ...] = (
     Trophy("service-medal", "Service Medal", "service", "Counted cooks: 5, 10, 25, 50.", (5, 10, 25, 50), per_cook(lambda f: True)),
     Trophy("months-aboard", "Months Aboard", "service", "Counted cooks in 3, 6 and 12 different calendar months. They need not be in a row.",
            (3, 6, 12), _months, unit="months"),
+    Trophy("weekly-streak", "Weekly Streak", "service",
+           "Counted cooks in weeks in a row (Monday to Sunday): 2, 4, 8, 12, 26 and 52. One skipped week in each quarter is "
+           "forgiven by itself, and your best run is kept.", (2, 4, 8, 12, 26, 52), _weekly_streak, unit="weeks"),
     Trophy("back-at-the-grill", "Back at the Grill", "service",
            "A counted cook after 60 days or more away. Welcome back; nothing is lost by a break.", (1, 3), _returns, unit="returns"),
     # accuracy: the forecast and the pull agree (full method)
@@ -391,7 +449,7 @@ def _hm(minutes: float) -> str:
     return f"{h} h {m} min" if h else f"{m} min"
 
 
-def stats(counted: list[Facts]) -> dict:
+def stats(counted: list[Facts], today: date | None = None) -> dict:
     """Numbers behind the Record page, from counted cooks only, and personal records. A record is only ever a best:
     nothing here is a miss, a low or a streak that ended. The forecast record needs a full-method cook, like the
     accuracy trophies, so a cook pulled early or with the rest cut short can never hold it."""
@@ -409,6 +467,7 @@ def stats(counted: list[Facts]) -> dict:
         "by_cut": sorted(({**c, "pounds": round(c["pounds"], 1)} for c in by_cut.values()), key=lambda c: (-c["cooks"], c["name"])),
         "by_month": [{"key": k, "label": _month_label(k), "cooks": by_month[k]} for k in months[-MONTHS_SHOWN:]],
         "records": [],
+        "streak": {"best": len(_weekly_streak(counted)), "current": streak_now(counted, today or date.today()) if counted else 0},
     }
     recs = out["records"]
     if (b := _best(counted, lambda f: f.get("weight_lb"))) and b[1] > 0:
@@ -701,7 +760,7 @@ def evaluate(facts: list[Facts], today: date) -> dict:
                   key=lambda t: t["progress"]["need"] - t["progress"]["have"])
     return {"rules_version": RULES_VERSION, "counted_cooks": len(counted), "skipped": skipped, "rank": _rank(len(counted)),
             "latest": earned_rows[:5], "trophies": trophies, "recurring": recurring, "seasonal": seasonal,
-            "in_progress": near[:3], "stats": stats(counted)}
+            "in_progress": near[:3], "stats": stats(counted, today)}
 
 
 def awards(store: CookStore, allow_sim: bool = False, today: date | None = None) -> dict:

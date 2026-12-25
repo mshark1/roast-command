@@ -521,7 +521,8 @@ def records(res: dict) -> dict:
 
 def test_no_cooks_has_empty_stats_and_no_records():
     st = awards.evaluate([], TODAY)["stats"]
-    assert st == {"totals": {"cooks": 0, "hours": 0.0, "pounds": 0.0}, "by_cut": [], "by_month": [], "records": []}
+    assert st == {"totals": {"cooks": 0, "hours": 0.0, "pounds": 0.0}, "by_cut": [], "by_month": [], "records": [],
+                  "streak": {"best": 0, "current": 0}}
 
 
 def test_stats_total_only_counted_cooks():
@@ -587,3 +588,71 @@ def test_records_never_use_loss_words():
     text = json.dumps(awards.evaluate(facts, TODAY)["stats"]).lower()
     for bad in ("missed", "lost", "broken", "worst", "fell behind", "fail"):
         assert bad not in text
+
+
+# ------------------------------------------------------------------ the weekly streak (#268)
+
+def weekly(*days: str) -> list[dict]:
+    return [cook(i, d) for i, d in enumerate(days, 1)]
+
+
+def streak_weeks(facts: list[dict]) -> int:
+    return levels_run(awards.evaluate(facts, TODAY))
+
+
+def levels_run(res: dict) -> int:
+    return res["stats"]["streak"]["best"]
+
+
+def test_cooks_in_consecutive_weeks_make_a_streak():
+    res = awards.evaluate(weekly("2026-11-02", "2026-11-09", "2026-11-17", "2026-11-24"), TODAY)
+    assert res["stats"]["streak"]["best"] == 4 and levels(res, "weekly-streak") == 2     # levels at 2 and 4 weeks
+
+
+def test_two_cooks_in_one_week_are_one_week():
+    assert streak_weeks(weekly("2026-11-02", "2026-11-04", "2026-11-06")) == 1
+
+
+def test_weeks_run_monday_to_sunday():
+    assert streak_weeks(weekly("2026-11-01", "2026-11-02")) == 2          # a Sunday, then the Monday after
+
+
+def test_one_skipped_week_a_quarter_is_forgiven_and_does_not_count_as_a_week():
+    # weeks of Oct 5, Oct 19 (Oct 12 skipped), Oct 26: 3 cooked weeks in a run
+    assert streak_weeks(weekly("2026-10-06", "2026-10-20", "2026-10-27")) == 3
+
+
+def test_a_second_skipped_week_in_the_same_quarter_ends_the_run():
+    # skips Oct 12 and Nov 2, both in Q4: the second one ends it
+    res = awards.evaluate(weekly("2026-10-06", "2026-10-20", "2026-10-27", "2026-11-10"), TODAY)
+    assert res["stats"]["streak"]["best"] == 3
+
+
+def test_forgiveness_comes_back_in_a_new_quarter():
+    # skips Sep 21 (Q3) and Oct 12 (Q4): one in each quarter
+    assert streak_weeks(weekly("2026-09-15", "2026-09-29", "2026-10-06", "2026-10-20")) == 4
+
+
+def test_two_skipped_weeks_in_a_row_end_the_run_and_the_best_run_is_kept():
+    facts = weekly("2026-09-01", "2026-09-08", "2026-09-15", "2026-10-13", "2026-10-20")
+    res = awards.evaluate(facts, TODAY)
+    assert res["stats"]["streak"]["best"] == 3 and levels(res, "weekly-streak") == 1
+
+
+def test_the_streak_trophy_is_dated_by_the_cook_that_made_the_week():
+    res = awards.evaluate(weekly("2026-11-02", "2026-11-09"), TODAY)
+    row = trophy(res, "weekly-streak")["earned"][0]
+    assert row["level"] == 1 and row["cook_id"] == "c002" and row["earned_on"] == "2026-11-09"
+
+
+def test_a_cook_that_does_not_count_adds_no_week():
+    facts = weekly("2026-11-02", "2026-11-16")
+    facts[1]["counted"] = False
+    assert streak_weeks(facts) == 1
+
+
+def test_the_current_run_is_shown_only_while_it_is_going_and_never_as_a_loss():
+    live = awards.evaluate(weekly("2026-12-07", "2026-12-14"), TODAY)["stats"]["streak"]      # TODAY is 2026-12-22
+    assert live == {"best": 2, "current": 2}
+    quiet = awards.evaluate(weekly("2026-11-02", "2026-11-09"), TODAY)["stats"]["streak"]
+    assert quiet == {"best": 2, "current": 0}

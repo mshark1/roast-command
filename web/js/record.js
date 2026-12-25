@@ -76,6 +76,10 @@ function renderStats(s) {
   const t = st.totals;
   $('tiles').innerHTML = [[num(t.cooks), 'counted cooks'], [num(t.hours), 'hours from roast in to pull'], [num(t.pounds), 'pounds roasted']]
     .map(([v, l]) => `<div><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join('');
+  // quiet: the run that is going, and the best one. Nothing says a run ended; with no current run only the best shows.
+  const sk = st.streak || { best: 0, current: 0 };
+  $('streakLine').hidden = !sk.best;
+  $('streakLine').textContent = sk.best ? (sk.current ? `Weekly streak: ${plural(sk.current, 'week')} now. Best: ${plural(sk.best, 'week')}.` : `Weekly streak, best: ${plural(sk.best, 'week')}.`) : '';
   $('byCut').innerHTML = st.by_cut.length ? st.by_cut.map(c => `<li><b>${esc(c.name)}</b><span>${plural(c.cooks, 'cook')} · ${num(c.pounds)} lb</span></li>`).join('')
     : '<li class="empty-note">No counted cooks yet.</li>';
   $('byMonth').innerHTML = st.by_month.length ? [...st.by_month].reverse().map(m => `<li><b>${esc(m.label)}</b><span>${plural(m.cooks, 'cook')}</span></li>`).join('')
