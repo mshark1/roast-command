@@ -1,6 +1,7 @@
 // Settings panel (#60): one place for the options of this browser, on the dashboard and on the phone.
 //   - sound on or off (the key in the header does the same), volume, which alert levels make a sound
 //   - which sound set, with a preview button for each level
+//   - look (night, day, high contrast, scanlines) and comfort (reduce motion)
 //   - phone vibration
 // Everything is saved in this browser only (prefs.js); sound on/off and the sound set keep their own keys
 // (alerts.js, soundsets.js).
@@ -10,7 +11,7 @@
 import { SETS, currentSet, chooseSet } from './soundsets.js';
 import { keyGroup } from './util.js';
 import { prefs, save, ALARM_FLOOR } from './prefs.js';
-import { THEMES, getTheme, setTheme, getFx, setFx } from './theme.js';
+import { THEMES, getTheme, setTheme, getFx, setFx, getMotion, setMotion } from './theme.js';
 
 const LEVELS = [['info', 'Info', 'Something happened, nothing to do'], ['warn', 'Warning', 'Attention soon, such as about 15 min to the pull']];
 let uid = 0;
@@ -68,7 +69,12 @@ export function initSettings({ mount, keyClass = '', group = false, sound } = {}
       box.append(row(name, hint, el('div', { className: 'set-ctl' }, r), r));
     }
     const fxc = check(getFx(), setFx, 'Scanlines and glow');
-    box.append(row('Scanlines and glow', 'Turns off the scanline overlay (the dot pattern in Day) and the glow on text and panels, for a flatter, sharper screen.', fxc, fxc));
+    box.append(row('Scanlines and glow', 'Turns off the scanline overlay (the dot pattern in Day) and the glow on text and panels, for a flatter, sharper screen. High contrast has neither, so this changes nothing there.', fxc, fxc));
+
+    box.append(el('h3', { textContent: 'Comfort' }));
+    const mo = check(getMotion() === 'reduce', v => setMotion(v ? 'reduce' : 'auto'), 'Reduce motion');
+    box.append(row('Reduce motion', 'No animation or fades. Off follows your device setting. An alarm still shows its banner, its words and its sound.', mo, mo));
+    box.append(el('p', { className: 'set-note', textContent: 'Text size: use your browser zoom (Ctrl or Cmd and +). Every page reflows. High contrast is in Look.' }));
 
     box.append(el('h3', { textContent: 'Sound' }));
     if (sound) {
