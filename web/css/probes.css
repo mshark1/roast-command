@@ -17,11 +17,17 @@ section h2 small{font-weight:400;color:var(--ink3);font-size:13px;margin-left:.6
 .bar i{display:block;height:100%;background:var(--good)}
 .bar.lowsnr i{background:var(--warn)}
 .hint{margin:10px 0 0;padding:8px 10px;border-radius:6px;background:var(--panel2);color:var(--ink);border:1px solid var(--warn)}
-.pl{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
-.pl li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:8px 0 0;border-top:1px solid var(--line)}
-.pl small{color:var(--ink3)}
-.pl .rd{font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
-.pl .by{grid-column:1/-1;color:var(--ink2);font-size:13px}
+.prl{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
+.prl>li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:8px 0 0;border-top:1px solid var(--line)}
+.prl small{color:var(--ink3)}
+.prl-r{text-align:right}
+.prl-t{display:block;font-weight:700;font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums}
+.prl-age{display:block;font-size:13px}
+.prl-by{grid-column:1/-1;color:var(--ink2);font-size:13px}
+/* old readings are dimmed and say "old"; the word carries it, the dimming only helps */
+.prl-old .prl-t{color:var(--ink3);font-weight:400}
+.cnt{margin-right:.7em;color:var(--ink3)}
+.cnt.h-connected{color:var(--good)}.cnt.h-weak{color:var(--warn)}.cnt.h-lost,.cnt.h-not_heard{color:var(--crit)}
 .others{list-style:none;margin:0;padding:0;display:grid;gap:6px;color:var(--ink2)}
 .others li{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;border:1px solid var(--line);border-radius:6px;padding:8px 12px}
 .others small{color:var(--ink3)}
@@ -34,8 +40,9 @@ table.models tbody th{font-weight:600}
 table.models small{color:var(--ink3);font-weight:400}
 /* the Home card */
 .probecard a{color:inherit;text-decoration:none;display:block}
-.probecard{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:0 0 14px}
+.probecard{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:14px 0}
 .probecard h2{margin:0 0 4px;font-size:15px}
 .probecard .row{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline}
+.probecard .st.zero{color:var(--ink3)}
 .probecard .more{color:var(--ink2);font-size:14px;margin-top:4px}
 @media (max-width:600px){.facts{grid-template-columns:1fr}.facts dd{margin-bottom:4px}}

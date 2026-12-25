@@ -76,12 +76,11 @@ nav.rail{scrollbar-width:thin}
 
 nav.rail .cog-t{display:none}   /* the cog says it without a word; the phone bar keeps the word under it */
 @media (max-width:600px){html.has-rail::before{display:none}nav.rail .tools{flex:1;padding:0}nav.rail .tools .cog{flex:1;width:auto}nav.rail .cog-t{display:inline}}
-/* seven labels on a phone: each entry is as wide as its label needs, in a smaller type. On a narrow one, two or three words take two lines */
-@media (max-width:600px){nav.rail a,nav.rail .tools,nav.rail .tools .cog{flex:1 1 auto}nav.rail a,nav.rail button.cog{font-size:10px;padding:4px 1px}}
-@media (max-width:420px){
+/* six labels on a phone: each entry is as wide as its label needs. On a narrow one, two or three words take two lines.
+   Probes is not on the bar (seven would be too tight at 360 px); the card on Home links to it */
+@media (max-width:600px){nav.rail a,nav.rail .tools,nav.rail .tools .cog{flex:1 1 auto}nav.rail a[data-section="probes"]{display:none}}
+@media (max-width:380px){
   nav.rail a,nav.rail button.cog{font-size:10px;line-height:1.1;padding:4px 1px;text-align:center}
   nav.rail a .t{white-space:normal;width:min-content}
   nav.rail a[data-section="start"] .t{width:7ch}   /* "Start a" / "cook", not three lines */
 }
-/* the narrowest phones: "Notifications" cannot wrap, so the type is a point smaller to keep seven labels apart */
-@media (max-width:340px){nav.rail a,nav.rail button.cog{font-size:9px;padding:4px 0}}
