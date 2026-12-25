@@ -2790,6 +2790,19 @@ def test_setup_custom_pull_shows_the_engines_not_safe_warning(browser, live_one_
     page.close()
 
 
+def test_setup_says_what_the_time_range_counts_on(browser, live_one_oven):
+    base, _, _ = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    says = "t => document.querySelector('#rangeNote').textContent.includes(t)"
+    page.fill("#dinner", "18:00")
+    page.wait_for_function(says, arg="you follow the app's oven advice")
+    page.fill("#dinner", "")
+    page.wait_for_function(says, arg="the oven stays at one temperature")
+    assert not problems, problems
+    page.close()
+
+
 @pytest.mark.parametrize("answer", ["late", "error", "never"])
 def test_setup_start_waits_for_the_check_of_a_custom_pull(browser, live_one_oven, answer):
     """The NOT SAFE warning must be on the page before Start can be pressed; without an answer Start is let go."""
@@ -3027,7 +3040,7 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.close()
 
 
-# ---------------------------------------------------------------- readable text in both themes (#259)
+# ---------------------------------------------------------------- readable text in every theme (#259)
 # axe and the token test cannot see states that are not on screen (an alarm, a battery-change question, a tooltip), so
 # these put the real markup for each into the page and measure the text against what is actually behind it.
 
@@ -3062,9 +3075,9 @@ CONTRAST_CASES = {
 }
 
 
-@pytest.mark.parametrize("theme", ["night", "day"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
 @pytest.mark.parametrize("page_name", sorted(CONTRAST_CASES))
-def test_alarm_and_status_text_is_readable_in_both_themes(browser, site, page_name, theme):
+def test_alarm_and_status_text_is_readable_in_every_theme(browser, site, page_name, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
     page = ctx.new_page()
@@ -3191,6 +3204,56 @@ def test_a_short_window_follows_alarms_large_text_and_the_larger_chart(browser, 
     page.close()
 
 
+# ---------------------------------------------------------------- look and comfort settings (#258)
+@pytest.mark.parametrize("page_name,w,h", [("index.html", 1280, 800), ("phone.html", 390, 844)])
+def test_high_contrast_is_a_choice_in_settings_and_survives_a_reload(browser, site, page_name, w, h):
+    page, problems = _open(browser, site, page_name, w, h)
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") in (None, "day")   # the default follows the device
+    page.click(".cog")
+    page.locator("input[aria-label='High contrast']").check()
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
+    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(0, 0, 0)"
+    assert page.evaluate("localStorage.getItem('rc-theme')") == "contrast"
+    page.reload()
+    page.wait_for_timeout(1000)
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"   # set before first paint, no flash
+    page.click(".cog")
+    assert page.locator("input[aria-label='High contrast']").is_checked()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_match_this_device_follows_a_request_for_more_contrast(browser, site):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, contrast="more")
+    page = ctx.new_page()
+    page.goto(f"{site}/cooks.html?fixture=1")
+    page.wait_for_timeout(800)
+    assert page.evaluate("localStorage.getItem('rc-theme')") is None   # nothing was chosen: Match this device
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
+    ctx.close()
+
+
+@pytest.mark.parametrize("page_name", ["index.html", "phone.html"])
+def test_reduce_motion_in_settings_stops_every_animation_and_is_remembered(browser, site, page_name):
+    page, problems = _open(browser, site, page_name, 1280, 800)
+    probe = "const d = document.createElement('div'); d.id = 'mo'; d.style.animation = 'rc-pulse 1s infinite'; d.style.transition = 'color 2s'; document.body.append(d);"
+    page.evaluate(probe)
+    assert page.evaluate("getComputedStyle(document.getElementById('mo')).animationName") != "none"   # the probe does animate by default
+    page.click(".cog")
+    page.locator("input[aria-label='Reduce motion']").check()
+    assert page.evaluate("document.documentElement.getAttribute('data-motion')") == "reduce"
+    assert page.evaluate("getComputedStyle(document.getElementById('mo')).animationName") == "none"
+    assert page.evaluate("getComputedStyle(document.getElementById('mo')).transitionDuration") == "0s"
+    page.reload()
+    page.wait_for_timeout(1000)
+    assert page.evaluate("document.documentElement.getAttribute('data-motion')") == "reduce"
+    page.click(".cog")
+    page.locator("input[aria-label='Reduce motion']").uncheck()
+    assert page.evaluate("document.documentElement.getAttribute('data-motion')") is None
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 @pytest.mark.parametrize("w,h", [(1100, 700), (1280, 720), (1280, 800), (1366, 768), (1512, 860), (1920, 1080), (390, 844)])
 def test_the_countdown_fits_inside_its_card_at_common_screen_sizes(browser, site, w, h):
     """The figures are in a monospace font, which is wider than the old one: the countdown must not run out of its card."""
@@ -3201,3 +3264,52 @@ def test_the_countdown_fits_inside_its_card_at_common_screen_sizes(browser, site
     assert box[2] <= box[3] + 1, f"the countdown sticks out of its card at {w}x{h}: {box}"
     page.close()
     assert not problems, "\n".join(problems)
+
+
+# Every element that animates on the dashboard, by the selector and markup that make it appear: they blink, spin, scroll or pulse
+ANIMATED = {
+    "alarm card": ("alarmcard", '<div class="alarmcard" id="mo1">alarm</div>'),
+    "connection bar": ("lost", '<div class="lost" id="mo2">lost</div>'),
+    "alarm word": ("ann", '<div class="ann" id="mo3"><span class="a">ALARM</span></div>'),
+    "3D loading ring": ("load3d", '<div class="load3d" id="mo4"><i></i></div>'),
+    "log ticker": ("log", '<div class="log" id="mo5"><span class="run">ticker</span></div>'),
+}
+
+
+def _animating(page):
+    """Every element on the page that has an animation or a non-zero transition right now."""
+    return page.evaluate("""() => [...document.querySelectorAll('*')].filter(e => {
+        const c = getComputedStyle(e);
+        return c.animationName !== 'none' || c.transitionDuration.split(',').some(t => parseFloat(t) > 0);
+    }).map(e => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && e.className.baseVal === undefined ? '.' + String(e.className).trim().split(' ').join('.') : ''))""")
+
+
+def test_the_device_reduced_motion_setting_stops_every_animation_with_the_setting_off(browser, site):
+    """Settings says Reduce motion 'Off follows your device setting', so a device set to less motion must stop the alarm card,
+    the connection bar and everything else, as the checkbox does (#263)."""
+    markup = "".join(m for _, m in ANIMATED.values())
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
+    page = ctx.new_page()
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(2000)
+    assert page.evaluate("document.documentElement.getAttribute('data-motion')") is None     # the setting is Off: only the device asks
+    page.evaluate("m => document.body.insertAdjacentHTML('beforeend', m)", markup)
+    assert _animating(page) == [], "still moving with the device set to reduced motion"
+    ctx.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_same_elements_do_animate_when_the_device_has_no_preference(browser, site):
+    """The check above means something only if these elements do move otherwise."""
+    markup = "".join(m for _, m in ANIMATED.values())
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="no-preference")
+    page = ctx.new_page()
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_timeout(2000)
+    page.evaluate("m => document.body.insertAdjacentHTML('beforeend', m)", markup)
+    moving = _animating(page)
+    missing = [what for what, (cls, _) in ANIMATED.items() if not any(cls in m for m in moving)]
+    assert not missing, f"{missing} should animate by default; moving: {moving}"
+    ctx.close()

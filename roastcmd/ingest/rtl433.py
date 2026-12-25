@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from roastcmd.models import ProbeRole, Reading, Signal
+from roastcmd import device_models as _device_models
 
 log = logging.getLogger(__name__)
 
@@ -94,7 +95,9 @@ MODEL_TP12 = "Thermopro-TP12"  # TP-08 / TP-08S, TP-12, TP-20 (2 probes)
 MODEL_TP11 = "Thermopro-TP11"  # TP-11, reportedly TP-07 (1 probe); TP-07S unconfirmed
 
 # Models treated as "ThermoPro meat thermometers" by discover. Anything else is a neighbor.
-THERMOPRO_MODELS: dict[str, int] = {MODEL_TP12: 2, MODEL_TP11: 1}
+# The count comes from the supported-models table (`device_models.py`), so the two cannot differ.
+THERMOPRO_MODELS: dict[str, int] = {m.model: m.probes for m in _device_models.MODELS
+                                    if m.transport == "rtl_433" and m.model in (MODEL_TP12, MODEL_TP11)}
 
 DEFAULT_EXE = "rtl_433"
 # -R 84 / -R 97 restrict decoding to the two ThermoPro decoders: fewer false positives from

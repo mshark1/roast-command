@@ -27,7 +27,7 @@ const drawPairs = () => { t.replaceChildren(el('thead', {}, el('tr', {}, ...['Pa
 drawPairs();
 // the theme switch on this page (the app's own switch is in Settings)
 const theme = document.getElementById('theme');
-theme.onchange = () => { if (theme.value === 'day') root.setAttribute('data-theme', 'day'); else root.removeAttribute('data-theme'); setTimeout(() => { document.getElementById('semantic').replaceChildren(...semantic.map(swatch)); drawPairs(); }, 0); };
+theme.onchange = () => { if (theme.value === 'night') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', theme.value); setTimeout(() => { document.getElementById('semantic').replaceChildren(...semantic.map(swatch)); drawPairs(); }, 0); };
 
 document.getElementById('fs').textContent = get('--rc-font-sans');
 const SAMPLES = { '2xs': 'MONO TAG · NAV GROUP', xs: 'Legend, tooltip, small label', sm: 'Notes and section headings', base: 'Body text for every page', md: 'Recommendation title, pull-at line', lg: 'Card title, status word', xl: 'Page heading', display: '128.6°' };

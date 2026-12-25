@@ -80,6 +80,7 @@ summary{cursor:pointer;color:var(--ink2);font-weight:600;min-height:32px}
 .tbl th{color:var(--ink3);font-weight:400;font-size:14px;text-align:right;padding:4px 8px;border-bottom:1px solid var(--line)}
 .tbl td{text-align:right;padding:7px 8px;border-bottom:1px solid var(--grid);font-size:17px}
 .tbl th:first-child,.tbl td:first-child{text-align:left}
+.tblnote{color:var(--ink3);font-size:14px;margin:10px 0 0}
 .tbl tr.sel td{background:var(--rc-tint-info);color:var(--ink);font-weight:700}
 .tbl tbody tr{cursor:pointer}.tbl tbody tr:hover td{background:var(--rc-bg-raised)}
 .go button:disabled{opacity:.45;cursor:not-allowed}
