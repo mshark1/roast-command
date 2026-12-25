@@ -9,12 +9,14 @@ Bluetooth do not need it)::
 Then::
 
     python -m roastcmd.ble_survey scan --seconds 15 --name TP930 --out scan.jsonl
-    python -m roastcmd.ble_survey watch TP930 --seconds 30 --out watch.jsonl                 # connect and listen, write nothing
+    python -m roastcmd.ble_survey watch TP930 --seconds 30 --out watch.jsonl                 # connect and listen; it writes no data
     python -m roastcmd.ble_survey watch TP930 --write-to 1086fff1-3343-4817-8bb2-b32206336ce8 --handshake "01 09 8A ..."
 
 Safety, because this talks to a real device:
 
-* ``scan`` and ``watch`` only read. ``watch`` subscribes to every characteristic that notifies, which is what a phone app does.
+* ``scan`` only listens. ``watch`` subscribes to each characteristic that notifies (which is what a phone app does, and
+  switches notifications on in the device) EXCEPT those of the firmware-update service, which it never subscribes to either.
+  It writes nothing else unless told to.
 * ``watch`` writes only when BOTH ``--write-to`` (one characteristic UUID) and ``--handshake`` (the bytes) are given, and
   writes once, to that characteristic and nowhere else. It refuses a characteristic of the firmware-update service
   (``fe59``): a write there put a TP930 into update mode while this was being tried. The thermometer came back after being
@@ -32,6 +34,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import math
 import os
 import statistics
 import sys
@@ -40,6 +43,8 @@ from pathlib import Path
 
 # Services a write must never go to: the maker's firmware update (Nordic "buttonless DFU" and its bootloader).
 UPDATE_SERVICES = frozenset({"0000fe59-0000-1000-8000-00805f9b34fb"})
+# ...and the one characteristic in it, named too, so it is refused even if a device lists it under another service.
+UPDATE_CHARS = frozenset({"8ec90003-f315-4f60-9fb8-838830daea50"})
 MISSING = "Bluetooth support is not installed. Run: python -m pip install -r requirements-ble.txt"
 
 
@@ -67,11 +72,18 @@ class Labels:
         return "dev-" + hashlib.sha256(self.salt + address.upper().encode()).hexdigest()[:6]
 
 
+def refuse_update_char(want: str) -> None:
+    """ValueError for the firmware update characteristic, by its UUID alone, so it can be refused before connecting."""
+    if want.lower() in UPDATE_CHARS:
+        raise ValueError(f"{want.lower()} is the firmware update characteristic: refusing to write")
+
+
 def pick_write_target(services, want: str):
     """The one characteristic to write to: `want` (a UUID), found in `services`, not in the update service, that can be written.
 
     `services` is bleak's list: each has `.uuid` and `.characteristics`, each with `.uuid` and `.properties`.
     Raises ValueError, with the reason, when it would not be safe or does not exist."""
+    refuse_update_char(want)
     want = want.lower()
     found = [(s, c) for s in services for c in s.characteristics if c.uuid.lower() == want]
     if not found:
@@ -115,6 +127,13 @@ def _bleak():
     return bleak
 
 
+def say_safely(text: str, stream=None) -> None:
+    """Print text a device chose (a name) even where the console cannot show every character, as on a Windows pipe."""
+    stream = stream or sys.stdout
+    enc = getattr(stream, "encoding", None) or "utf-8"
+    print(text.encode(enc, "replace").decode(enc), file=stream)
+
+
 def _write_lines(path: str | None, records: list[dict]) -> None:
     if path:
         Path(path).write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
@@ -140,23 +159,29 @@ async def scan(seconds: float, name: str | None, labels: Labels, bleak=None) -> 
 
 
 async def watch(target: str, seconds: float, labels: Labels, write_to: str | None = None, handshake: bytes | None = None,
-                bleak=None, say=print) -> list[dict]:
-    """Connect to a device (by name, or address) and log every notification. Writes once, only if told to (see the module note)."""
+                bleak=None, say=print, records: list[dict] | None = None) -> list[dict]:
+    """Connect to a device (by name, or address) and log every notification. Writes once, only if told to (see the module note).
+    Pass `records` to keep what was heard if this is cut short (Ctrl-C): it is filled as notifications arrive."""
     bleak = bleak or _bleak()
+    if write_to is not None:
+        refuse_update_char(write_to)   # before connecting to anything
     dev = await bleak.BleakScanner.find_device_by_name(target, timeout=15)
     if dev is None:
         dev = await bleak.BleakScanner.find_device_by_address(target, timeout=15)
     if dev is None:
         raise ValueError(f"{target} not found. Is it on and close, and is nothing else (a phone app) connected to it?")
     label = labels(dev.address)
-    t0, records = time.monotonic(), []
+    t0 = time.monotonic()
+    records = [] if records is None else records
     async with bleak.BleakClient(dev, timeout=20) as client:
         say(f"connected to {label}")
         chars = [(s, c) for s in client.services for c in s.characteristics]
         for s, c in chars:
             say(f"  {s.uuid} / {c.uuid}  {','.join(c.properties)}")
-        for _, c in chars:
-            if "notify" in c.properties or "indicate" in c.properties:
+        for s, c in chars:
+            if s.uuid.lower() in UPDATE_SERVICES or c.uuid.lower() in UPDATE_CHARS:
+                say(f"  not subscribing to {c.uuid}: firmware update")   # subscribing writes to the device, so not here either
+            elif "notify" in c.properties or "indicate" in c.properties:
                 await client.start_notify(c, lambda ch, data, u=c.uuid: records.append(note_record(time.monotonic() - t0, label, u, data)))
         if write_to is not None:
             c = pick_write_target(client.services, write_to)
@@ -168,7 +193,7 @@ async def watch(target: str, seconds: float, labels: Labels, write_to: str | Non
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Survey Bluetooth LE devices: advertisements, and raw notifications from one device",
-                                 epilog="Exit code: 0 fine, 1 nothing heard, 2 usage error or no Bluetooth support. See docs/BLE_SURVEY.md.")
+                                 epilog="Exit code: 0 fine, 1 nothing heard or the connection failed, 2 usage error or no Bluetooth support. See docs/BLE_SURVEY.md.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sc = sub.add_parser("scan", help="listen for advertisements (reads only)")
     sc.add_argument("--seconds", type=float, default=10)
@@ -182,8 +207,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--out", help="write the records here as JSON lines")
         p.add_argument("--show-address", action="store_true", help="log real addresses instead of short labels")
     ns = ap.parse_args(argv)
-    if ns.seconds <= 0:
-        print("--seconds must be above 0", file=sys.stderr)
+    if not math.isfinite(ns.seconds) or ns.seconds <= 0:
+        print("--seconds must be a number above 0", file=sys.stderr)
         return 2
     labels = Labels(ns.show_address)
     try:
@@ -195,14 +220,20 @@ def main(argv: list[str] | None = None) -> int:
                 devs.setdefault(r["device"], []).append(r)
             for d, rs in sorted(devs.items(), key=lambda kv: -max(r["rssi"] for r in kv[1])):
                 last = rs[-1]
-                print(f"{d}  {last['name'] or '(no name)':20}  {len(rs):3} adverts  best {max(r['rssi'] for r in rs)} dBm  {', '.join(last['services']) or 'no services listed'}")
+                say_safely(f"{d}  {last['name'] or '(no name)':20}  {len(rs):3} adverts  best {max(r['rssi'] for r in rs)} dBm  {', '.join(last['services']) or 'no services listed'}")
             print(f"{len(devs)} device(s) heard in {ns.seconds:g} s")
             return 0 if devs else 1
         if (ns.write_to is None) != (ns.handshake is None):
             print("--write-to and --handshake go together: both, or neither (neither writes nothing)", file=sys.stderr)
             return 2
-        hs = parse_hex(ns.handshake) if ns.handshake else None
-        records = asyncio.run(watch(ns.device, ns.seconds, labels, ns.write_to, hs))
+        hs = parse_hex(ns.handshake) if ns.handshake is not None else None
+        if ns.write_to is not None:
+            refuse_update_char(ns.write_to)   # before any connection
+        records: list[dict] = []
+        try:
+            asyncio.run(watch(ns.device, ns.seconds, labels, ns.write_to, hs, records=records))
+        except KeyboardInterrupt:
+            print("stopped early; keeping what was heard", file=sys.stderr)
         _write_lines(ns.out, records)
         print(f"{len(records)} notification(s) in {ns.seconds:g} s")
         print("\n".join(summarize_notes(records)))
@@ -210,6 +241,9 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as e:
         print(e, file=sys.stderr)
         return 2
+    except Exception as e:   # a Bluetooth or file error: its text can hold a device address, so only the kind is shown
+        print(f"failed: {type(e).__name__}. Is Bluetooth on, and is the thermometer on, close, and free of its phone app?", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
