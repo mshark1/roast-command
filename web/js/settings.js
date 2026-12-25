@@ -10,6 +10,7 @@
 import { SETS, currentSet, chooseSet } from './soundsets.js';
 import { keyGroup } from './util.js';
 import { prefs, save, ALARM_FLOOR } from './prefs.js';
+import { THEMES, getTheme, setTheme, getFx, setFx } from './theme.js';
 
 const LEVELS = [['info', 'Info', 'Something happened, nothing to do'], ['warn', 'Warning', 'Attention soon, such as about 15 min to the pull']];
 let uid = 0;
@@ -57,6 +58,17 @@ export function initSettings({ mount, keyClass = '', group = false, sound } = {}
     box.append(el('div', { className: 'set-head' }, el('h2', { textContent: 'Settings' }),
       Object.assign(el('button', { type: 'button', className: 'set-x', textContent: 'Done' }), { onclick: close })));
     box.append(el('p', { className: 'set-note', textContent: 'Saved in this browser only.' }));
+
+    box.append(el('h3', { textContent: 'Look' }));
+    const nowT = getTheme();
+    for (const [k, name, hint] of THEMES) {
+      const r = el('input', { type: 'radio', name: 'set-theme', checked: k === nowT });
+      r.setAttribute('aria-label', name);
+      r.onchange = () => setTheme(k);
+      box.append(row(name, hint, el('div', { className: 'set-ctl' }, r), r));
+    }
+    const fxc = check(getFx(), setFx, 'Scanlines and glow');
+    box.append(row('Scanlines and glow', 'Turns off the scanline overlay (the dot pattern in Day) and the glow on text and panels, for a flatter, sharper screen.', fxc, fxc));
 
     box.append(el('h3', { textContent: 'Sound' }));
     if (sound) {

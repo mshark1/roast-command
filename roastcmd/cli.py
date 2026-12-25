@@ -312,7 +312,7 @@ class Session:
                  if planner.has_sear(plan) else "min, no sear")
         print(f"   Pull {plan.pull_temp_f:.0f} F; rest {plan.rest_min:.0f} {after}; buffer {plan.buffer_min:.0f} min. Target pull: {fmt_t(tgt)}")
         start_txt = "cold oven, from switch-on" if plan.cold_start else "preheated oven"
-        print(f"   Uncalibrated (prior) cook time ({start_txt}):")
+        print(f"   Uncalibrated (prior) cook time ({start_txt}{"; the ranges assume you follow the oven advice" if tgt else ""}):")
         for sp in range(int(plan.oven_min_f), int(plan.oven_max_f) + 1, 10):
             q = planner.prior_cook_minutes(roast, plan, float(sp))
             lo, hi = planner.setup_range_minutes(roast, plan, float(sp), q, tgt is not None)

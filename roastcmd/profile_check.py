@@ -188,7 +188,7 @@ def check(profile: Profile, size: tuple[float, float, float] | None = None, n: i
     elif abs(out["app_rise_f"][1] - out["rise_f"][1]) > CARRY_TOL_F:
         warn(f"the app expects +{out['app_rise_f'][1]:.0f} F during the rest, the simulation +{out['rise_f'][1]:.0f}")
     if not out["app_pull_min"][0] <= out["pull_min"][1] <= out["app_pull_min"][2]:
-        warn("the simulated roast time is outside the app's 80% range")
+        warn("the simulated roast time is outside the app's cautious range, which the put-in time is planned from")
     return out
 
 

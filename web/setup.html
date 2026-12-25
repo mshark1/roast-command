@@ -5,6 +5,10 @@
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roast Command setup</title>
+<script src="js/theme-boot.js"></script>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/look.css">
 <link rel="stylesheet" href="css/setup.css">
 <link rel="stylesheet" href="css/settings.css">
 <link rel="stylesheet" href="css/nav.css">
@@ -12,7 +16,7 @@
 </head>
 <body>
 <header>
-  <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#338ced" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" fill="#c42a3a"/><circle cx="12" cy="12" r="2" fill="#eef2f6"/></svg>Roast Command</div>
+  <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" class="lg-ring" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" class="lg-flame"/><circle cx="12" cy="12" r="2" class="lg-core"/></svg>Roast Command</div>
   <span style="color:var(--ink2)" id="hdr">Pre-cook setup</span>
   <span class="sp"></span>
   <span class="chip" id="ctlChip">View only</span>
@@ -31,13 +35,13 @@
         <svg viewBox="0 0 200 150" role="img" aria-label="How to measure girth with a string">
           <ellipse cx="100" cy="132" rx="80" ry="10" fill="#000" opacity=".4"/>
           <path d="M30,110 C22,70 40,32 90,26 C140,20 175,44 178,84 C180,112 160,128 120,130 C80,132 38,130 30,110Z" fill="#8a4a28"/>
-          <path d="M44,104 C38,76 54,46 92,42 C132,38 160,58 162,86 C163,106 148,118 118,119 C86,120 50,120 44,104Z" fill="#c42a3a"/>
+          <path d="M44,104 C38,76 54,46 92,42 C132,38 160,58 162,86 C163,106 148,118 118,119 C86,120 50,120 44,104Z" class="lg-flame"/>
           <path d="M58,98 C54,78 68,58 94,56 C124,54 146,70 147,88 C147,102 134,108 116,108 C90,109 62,110 58,98Z" fill="#d6505a" opacity=".7"/>
           <ellipse data-ribs hidden cx="150" cy="112" rx="14" ry="8" fill="#efe4cc"/>
-          <path d="M28,110 C18,66 40,24 92,20 C146,15 182,44 184,86 C186,116 162,134 120,136 C78,138 34,134 28,110Z" fill="none" stroke="#ffd36a" stroke-width="3" stroke-dasharray="7 4"/>
-          <circle cx="28" cy="108" r="5" fill="#ffd36a"/>
-          <path d="M20,40 l8,12 M14,52 l14,0" stroke="#ffd36a" stroke-width="2" fill="none"/>
-          <text x="6" y="34" font-size="13" fill="#eef2f6" font-family="inherit">string</text>
+          <path d="M28,110 C18,66 40,24 92,20 C146,15 182,44 184,86 C186,116 162,134 120,136 C78,138 34,134 28,110Z" fill="none" stroke="var(--rc-status-warn)" stroke-width="3" stroke-dasharray="7 4"/>
+          <circle cx="28" cy="108" r="5" fill="var(--rc-status-warn)"/>
+          <path d="M20,40 l8,12 M14,52 l14,0" stroke="var(--rc-status-warn)" stroke-width="2" fill="none"/>
+          <text x="6" y="34" font-size="13" class="lg-core" font-family="inherit">string</text>
         </svg>
         <div>
           <p><b>Girth with a string:</b> wrap a piece of kitchen string all the way around the thickest part<span data-ribs hidden>, across the bones</span>, snug but not squeezing.</p>

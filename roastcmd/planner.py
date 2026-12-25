@@ -34,7 +34,8 @@ HYSTERESIS_F = 10.0
 MIN_REMAINING_FOR_CHANGE_MIN = 40.0
 AHEAD_SLACK_MIN = 10.0      # finishing early is cheap: the roast can rest/hold longer
 # The range shown before the cook (setup_range_minutes). With the fitter's priors at full size, a range that says 80%
-# held 90-98% of simulated prime ribs. At this share it holds about 80%, and all five roasts logged so far.
+# held 90-98% of simulated prime ribs. At this share it holds about 80% with the oven left alone (somewhat more if the
+# cook follows the oven advice), and all five roasts logged so far.
 SETUP_SD_SHARE = 0.55
 ADVICE_AT = 0.4             # share of the roast gone at the first oven change; median 0.39 in those simulations
 PRIOR_STEPS = 16 * 60       # minutes the uncalibrated model runs
@@ -298,17 +299,17 @@ def setup_range_minutes(roast: Roast, plan: CookPlan, oven_f: float, prior: tupl
 
     steered: the roast goes in at the planned time and the cook follows the oven advice. Once the probes have shown
     how fast this roast cooks, one that would miss the planned pull by more than `recommend` tolerates gets one oven
-    change, as far as the plan's oven limits allow. False = the oven is left at oven_f. Pass whether the plan has a
-    dinner time: without one there is no oven advice.
+    change, as far as the plan's oven limits allow, unless too little time is left for `recommend` to advise one. A
+    changed roast keeps only the model-form error of the time after the change; the others keep all of it.
+    False = the oven is left at oven_f: no dinner time, so no advice, or the planned put-in time has passed.
     """
     _, p50, p90 = prior
     share = SETUP_SD_SHARE if timing_checked(roast.cut) else 1.0
     params, t, z = _prior_draws(roast, plan, oven_f, start_f, k, seed, share)
-    left = float(np.median(t))
+    out = t + z * structural_sd_min(float(np.median(t)))
     if steered:
         change = round(ADVICE_AT * p50)
-        left = max(0.0, p50 - change)
-        target, tol = slow_side_minutes(p50, p90), status_tolerance_min(left)
+        target, tol = slow_side_minutes(p50, p90), status_tolerance_min(p50 - change)
         _, start, _ = _prior_inputs(roast, plan, oven_f, start_f, 1)
         t0 = datetime(2000, 1, 1)
 
@@ -316,15 +317,21 @@ def setup_range_minutes(roast: Roast, plan: CookPlan, oven_f: float, prior: tupl
             sched = OvenSchedule(t_in=t0, setpoints=[(t0, oven_f), (t0 + timedelta(minutes=change), sp)],
                                  preheated=not plan.cold_start)
             return f2c(nominal_air(sched, PRIOR_STEPS, walls=True))
-        hot, cool = air_to(max(oven_f, plan.oven_max_f)), air_to(min(oven_f, plan.oven_min_f))
+        hottest, coolest = max(oven_f, plan.oven_max_f), min(oven_f, plan.oven_min_f)
+        hot, cool = air_to(hottest), air_to(coolest)
         for i, p in enumerate(params):
-            late = t[i] > target + tol
-            if t[i] <= change or not (late or t[i] < target - tol - AHEAD_SLACK_MIN):
+            late = out[i] > target + tol
+            left = out[i] - change
+            room = hottest - oven_f if late else oven_f - coolest
+            if (room < MIN_CHANGE_F or left < MIN_REMAINING_FOR_CHANGE_MIN
+                    or not (late or out[i] < target - tol - AHEAD_SLACK_MIN)):
                 continue
             tc, _ = pull_step(p, simulate(p, start, hot if late else cool), 0.0, plan, roast.cut)
             limit = tc if tc is not None else PRIOR_STEPS   # the pull with the oven at its limit from now on
-            t[i] = max(target, limit) if late else min(target, limit)
-    lo, hi = np.percentile(t + z * structural_sd_min(left), [10, 90])
+            limit += out[i] - t[i]                          # the model-form error is there at any oven temperature
+            steered_to = target + z[i] * structural_sd_min(left)
+            out[i] = max(steered_to, limit) if late else min(steered_to, limit)
+    lo, hi = np.percentile(out, [10, 90])
     return min(float(lo), p50), max(float(hi), p50)
 
 

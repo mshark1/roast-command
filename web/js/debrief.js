@@ -63,6 +63,7 @@ function skippedChecks(fs) {
   return `. The ${fs.map(deg).join(' and ')} hand ${one ? 'check' : 'checks'} before the pull ${one ? 'was' : 'were'} not counted.`;
 }
 
+let redrawOnTheme = null;
 function renderDebrief(d) {
   const a = d.accuracy, name = title(d.label) || cookDay(d);
   document.title = `${name}: Roast Command debrief`;
@@ -197,7 +198,7 @@ function chart(box, d) {
     const svg = s('svg', { 'aria-hidden': 'true' });
     for (const v of ticks(y0, y1, 5)) svg.append(s('line', { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: 'var(--grid)' }), s('text', { x: L - 8, y: Y(v) + 4, 'text-anchor': 'end' }, hm(v)));
     for (const v of ticks(x0, x1, W < 480 ? 4 : 8)) if (X(v) > L + 10 && X(v) < W - R - 14) svg.append(s('text', { x: X(v), y: H - 5, 'text-anchor': 'middle' }, hm(v)));
-    for (const r of runs) svg.append(s('path', { d: 'M' + r.map(p => at(p, 'hi')).join('L') + 'L' + r.slice().reverse().map(p => at(p, 'lo')).join('L') + 'Z', fill: '#338ced', 'fill-opacity': .22 }));
+    for (const r of runs) svg.append(s('path', { d: 'M' + r.map(p => at(p, 'hi')).join('L') + 'L' + r.slice().reverse().map(p => at(p, 'lo')).join('L') + 'Z', fill: 'var(--rc-status-info)', 'fill-opacity': .22 }));
     if (pull) svg.append(s('line', { x1: L, x2: W - R, y1: Y(pull), y2: Y(pull), stroke: 'var(--ink2)', 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }));
     for (const r of runs) svg.append(s('path', { d: 'M' + r.map(p => at(p, 'y')).join('L'), fill: 'none', stroke: 'var(--p1)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
     if (pts.length === 1) svg.append(dot(pts[0]));
@@ -233,6 +234,8 @@ function chart(box, d) {
     if (to != null) { e.preventDefault(); show(to); }
   });
   new ResizeObserver(draw).observe(box);
+  if (redrawOnTheme) window.removeEventListener('rc-theme', redrawOnTheme);   // one listener, for the chart now on screen
+  redrawOnTheme = draw; window.addEventListener('rc-theme', draw);   // the chart takes the new theme's colors at once
 }
 
 // ---------------------------------------------------------------- start

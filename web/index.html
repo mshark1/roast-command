@@ -5,6 +5,10 @@
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roast Command</title>
+<script src="js/theme-boot.js"></script>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/look.css">
 <link rel="stylesheet" href="css/command.css">
 <link rel="stylesheet" href="css/settings.css">
 <link rel="stylesheet" href="css/nav.css">
@@ -15,7 +19,7 @@
 <body>
 <div class="app">
   <header class="top">
-    <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#338ced" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" fill="#c42a3a"/><circle cx="12" cy="12" r="2" fill="#eef2f6"/></svg>Roast Command</div>
+    <h1 class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" class="lg-ring" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" class="lg-flame"/><circle cx="12" cy="12" r="2" class="lg-core"/></svg>Roast Command</h1>
     <div class="mission" id="mission">--</div>
     <div class="ann" id="ann" aria-label="System annunciators"></div>
     <div class="sp"></div>
@@ -26,6 +30,7 @@
     <button class="tbtn" id="ctlBtn" data-control hidden>CONTROL</button>
   </header>
 
+  <div role="main" class="mainwrap">
   <section class="p hero" aria-label="Countdown">
     <div>
       <button type="button" class="planline" id="planLine" aria-haspopup="dialog" hidden></button>
@@ -70,6 +75,7 @@
     <div class="tlpad"></div>
   </section>
 
+  </div>
   <footer class="log" aria-label="System log"><span class="run" id="log"></span></footer>
 </div>
 
@@ -92,9 +98,9 @@
   <h3>Oven</h3>
   <div class="row"><input id="spIn" type="number" step="5" min="150" max="600" placeholder="°F"><button id="spBtn">Set point</button><button id="doorBtn">Door opened</button></div>
   <h3>Manual reading</h3>
-  <div class="row"><select id="rdProbe"><option value="m">Meat 1</option><option value="m2">Meat 2</option><option value="o">Oven air</option></select><input id="rdTemp" type="number" step="0.1" placeholder="°F"><button id="rdBtn">Log</button></div>
+  <div class="row"><select id="rdProbe" aria-label="Which probe"><option value="m">Meat 1</option><option value="m2">Meat 2</option><option value="o">Oven air</option></select><input id="rdTemp" aria-label="Temperature in degrees Fahrenheit" type="number" step="0.1" placeholder="°F"><button id="rdBtn">Log</button></div>
   <h3>Targets</h3>
-  <div class="row"><input id="dinIn" type="time" step="300"><button id="dinBtn">Dinner time</button></div>
+  <div class="row"><input id="dinIn" aria-label="Dinner time" type="time" step="300"><button id="dinBtn">Dinner time</button></div>
   <div class="row" style="margin-top:8px"><input id="ptIn" type="number" step="1" min="100" max="185" placeholder="°F"><button id="ptBtn">Pull temp</button></div>
   <h3>Fix a mistake</h3>
   <small style="display:block;margin-bottom:8px">Undo removes the most recent phase, oven, door or manual-reading entry. Dinner time and pull temp are not undone: set them again.</small>

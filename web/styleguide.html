@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0e12">
+<title>Roast Command style guide</title>
+<script src="js/theme-boot.js"></script>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/look.css">
+<link rel="stylesheet" href="css/styleguide.css">
+</head>
+<body>
+<main>
+  <h1>Roast Command style guide</h1>
+  <p class="lede">The Shuttle Cockpit design tokens, from <code>web/tokens/tokens.json</code> through the generated <code>css/tokens.css</code>, in a night and a day theme. The pages use them. Contrast numbers are measured here in your browser.</p>
+  <p class="note"><label>Theme <select id="theme"><option value="night">Night</option><option value="day">Day</option></select></label></p>
+  <nav class="toc" aria-label="Sections"><a href="#color">Color</a><a href="#contrast">Contrast</a><a href="#type">Type</a><a href="#space">Space, radius, shadow</a><a href="#parts">Components</a></nav>
+
+  <section id="color"><h2>Color</h2>
+    <h3>Semantic (what components use)</h3><div class="sw" id="semantic"></div>
+    <h3>Primitives</h3><div class="sw" id="prims"></div>
+  </section>
+
+  <section id="contrast"><h2>Contrast <small>WCAG 2.x: 4.5 for text, 3 for large text and icons</small></h2>
+    <p class="note">Each row is a pair the app uses, for the theme shown. A failing row says "fails" in words, not only a color.</p>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Contrast table, scrolls sideways"><table id="pairs"></table></div>
+  </section>
+
+  <section id="type"><h2>Type</h2>
+    <p class="note">Sans: <code id="fs"></code></p>
+    <div id="scale"></div>
+    <p class="note">Weights are 400, 600 and 700. Labels in capitals use letter spacing of .06em.</p>
+  </section>
+
+  <section id="space"><h2>Space, radius, shadow, layers</h2>
+    <div class="row" id="spaces"></div>
+    <div class="row" id="radii"></div>
+    <div class="row" id="shadows"></div>
+    <p class="note">Layers: <span id="layers"></span>. Breakpoints: <span id="bps"></span>.</p>
+  </section>
+
+  <section id="parts"><h2>Components <small>built only from tokens</small></h2>
+    <h3>Health words: a word and a shape, never color alone</h3>
+    <p class="chips"><span class="st good"><i aria-hidden="true">●</i>connected</span> <span class="st warn"><i aria-hidden="true">◐</i>weak</span> <span class="st crit"><i aria-hidden="true">○</i>lost</span></p>
+    <h3>Buttons</h3>
+    <p class="chips"><button class="btn pri">Start a cook</button> <button class="btn">New cook</button> <button class="btn danger">Close cook</button> <button class="btn quiet">Not now</button></p>
+    <h3>Banners</h3>
+    <div class="banner warn" role="note"><b>Warning</b> Probe 2 has not been heard for 2 min.</div>
+    <div class="banner crit" role="note"><b>Alarm</b> Pull the roast now: 129 °F reached.</div>
+    <h3>Card</h3>
+    <article class="card"><h4>Prime rib, medium-rare</h4><p class="muted">Pull at 129 °F · ready about 4:10 pm</p><p class="big">128.6°</p></article>
+  </section>
+</main>
+<script type="module" src="js/styleguide.js"></script>
+</body>
+</html>
