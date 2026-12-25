@@ -1917,6 +1917,52 @@ def test_setup_ounces_are_not_added_to_the_example_weight(browser, site):
     page.close()
 
 
+def test_setup_does_not_plan_or_start_without_a_weight(browser, live_one_oven):
+    """No earlier or example weight stands in for boxes that are empty or impossible (#271 review)."""
+    from roastcmd.limits import ROAST_LIMITS
+    low, high = ROAST_LIMITS["weight_lb"]
+    base = live_one_oven[0]
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_selector("#startBtn:not([disabled])")
+
+    def enter(lb, oz):
+        page.fill("#weight", lb)
+        page.fill("#weightOz", oz)
+
+    for lb, oz in (("", ""), ("", "0"), ("", "7"), ("4", "-8"), ("-1", "76"), (str(high), "1")):
+        enter("4", "12")
+        page.wait_for_selector("#startBtn:not([disabled])")
+        enter(lb, oz)
+        page.wait_for_selector("#startBtn[disabled]")
+        assert page.inner_text("#ans") == "--", (lb, oz)
+        assert page.inner_text("#weightHint") == f"Enter a weight from {low} to {high} lb", (lb, oz)
+        assert "-- lb" in page.locator("#pic").text_content()
+        assert "Enter a weight" in page.inner_text("#msg")
+    for lb, oz in ((str(low), ""), ("", "8"), (str(high), "")):       # the limits themselves are fine
+        enter(lb, oz)
+        page.wait_for_selector("#startBtn:not([disabled])")
+        assert "Enter a weight" not in page.inner_text("#msg")
+    enter("", "")                                                     # both empty: another cut brings its example
+    page.select_option("#profile", "pork-loin")
+    page.wait_for_selector("#startBtn:not([disabled])")
+    assert float(page.input_value("#weight")) > 0
+    page.close()
+
+
+@pytest.mark.parametrize("width", [320, 390, 641, 700, 901, 1280, 1451, 1600])
+def test_setup_weight_boxes_show_the_whole_number(browser, site, width):
+    page, _ = _open(browser, site, "setup.html", width, 900)
+    page.fill("#weight", "12.5")
+    page.fill("#weightOz", "12.5")
+    for box in ("#weight", "#weightOz"):
+        need, room = page.eval_on_selector(box, """el => {
+            const c = getComputedStyle(el), g = document.createElement('canvas').getContext('2d'); g.font = c.font;
+            return [g.measureText(el.value).width, el.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight)]; }""")
+        assert need <= room + 0.5, (box, width, need, room)
+    page.close()
+
+
 def test_setup_girth_warning_waits_for_the_girth(browser, site):
     """Typing only the weight leaves the example girth in the box: no warning yet (#145 review)."""
     page, problems = _open(browser, site, "setup.html", 1280, 900)

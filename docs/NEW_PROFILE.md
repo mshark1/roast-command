@@ -164,7 +164,7 @@ Only for a new cut. Some code knows only "rib roast" and "chicken" (tracked in #
 | Where | What it assumes | What to do |
 |---|---|---|
 | `setup.js` `drawPic` | Anything that is not a chicken or a pork rack is drawn as a rib roast | Add a function like `chickenPic` if a rounded block is wrong for the shape. |
-| `setup.html` inputs | 2-25 lb, 3-30 in long, 8-40 in girth | Widen them if the cut can be outside. |
+| `setup.html` inputs | 0-25 lb plus 0-400 oz, 3-30 in long, 8-40 in girth | Widen them if the cut can be outside. The page takes a total of 0.5-60 lb, the server's limits (`WEIGHT_LB` in `setup.js`, `ROAST_LIMITS` in `limits.py`). |
 | `index.html` `#ptIn` | Pull temperature 100-185 F | Widen if needed. |
 | `planner.py` `shows_gray_band`, `index.js` `GRAY>140°` | A pull temperature below 145 F and no `safe_temp_f` means the gray (overcooked) band matters | Decide whether it makes sense for your cut. |
 | `index.js` `renderRoast2D`, `phone.js` `FACE` | One beef outline, for screens without WebGL and for the phone | Leave it; it is a known gap. |
