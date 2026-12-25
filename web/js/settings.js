@@ -69,7 +69,7 @@ export function initSettings({ mount, keyClass = '', group = false, sound } = {}
       box.append(row(name, hint, el('div', { className: 'set-ctl' }, r), r));
     }
     const fxc = check(getFx(), setFx, 'Scanlines and glow');
-    box.append(row('Scanlines and glow', 'Turns off the scanline overlay (the dot pattern in Day) and the glow on text and panels, for a flatter, sharper screen.', fxc, fxc));
+    box.append(row('Scanlines and glow', 'Turns off the scanline overlay (the dot pattern in Day) and the glow on text and panels, for a flatter, sharper screen. High contrast has neither, so this changes nothing there.', fxc, fxc));
 
     box.append(el('h3', { textContent: 'Comfort' }));
     const mo = check(getMotion() === 'reduce', v => setMotion(v ? 'reduce' : 'auto'), 'Reduce motion');

@@ -636,7 +636,7 @@ export async function createRoastViewer(container, opts = {}) {
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointercancel', onUp);
-  const onReduced = () => { S.reduced = reducedMQ.matches || document.documentElement.getAttribute('data-motion') === 'reduce'; };
+  const onReduced = () => { S.reduced = (reducedMQ && reducedMQ.matches) || document.documentElement.getAttribute('data-motion') === 'reduce'; };
   window.addEventListener('rc-theme', onReduced);
   reducedMQ && reducedMQ.addEventListener?.('change', onReduced);
 
