@@ -108,11 +108,16 @@ def note_record(t: float, label: str, char: str, data: bytes) -> dict:
     return {"t": round(t, 3), "kind": "notify", "device": label, "char": char.lower(), "hex": bytes(data).hex()}
 
 
+def disconnect_record(t: float, label: str) -> dict:
+    return {"t": round(t, 3), "kind": "disconnect", "device": label}
+
+
 def summarize_notes(records: list[dict]) -> list[str]:
     """Per characteristic: how many notifications, the typical gap, and how many distinct payloads."""
     out = []
-    for char in sorted({r["char"] for r in records}):
-        rs = [r for r in records if r["char"] == char]
+    notes = [r for r in records if r.get("kind") == "notify"]
+    for char in sorted({r["char"] for r in notes}):
+        rs = [r for r in notes if r["char"] == char]
         gaps = [b["t"] - a["t"] for a, b in zip(rs, rs[1:])]
         typical = f"{statistics.median(gaps):.1f} s apart" if gaps else "one only"
         out.append(f"  {char}: {len(rs)} notifications, {typical}, {len({r['hex'] for r in rs})} different payloads")
@@ -173,7 +178,14 @@ async def watch(target: str, seconds: float, labels: Labels, write_to: str | Non
     label = labels(dev.address)
     t0 = time.monotonic()
     records = [] if records is None else records
-    async with bleak.BleakClient(dev, timeout=20) as client:
+    gone = asyncio.Event()
+
+    def dropped(_client) -> None:
+        records.append(disconnect_record(time.monotonic() - t0, label))
+        say(f"disconnected after {time.monotonic() - t0:.1f} s")
+        gone.set()
+
+    async with bleak.BleakClient(dev, timeout=20, disconnected_callback=dropped) as client:
         say(f"connected to {label}")
         chars = [(s, c) for s in client.services for c in s.characteristics]
         for s, c in chars:
@@ -182,12 +194,18 @@ async def watch(target: str, seconds: float, labels: Labels, write_to: str | Non
             if s.uuid.lower() in UPDATE_SERVICES or c.uuid.lower() in UPDATE_CHARS:
                 say(f"  not subscribing to {c.uuid}: firmware update")   # subscribing writes to the device, so not here either
             elif "notify" in c.properties or "indicate" in c.properties:
-                await client.start_notify(c, lambda ch, data, u=c.uuid: records.append(note_record(time.monotonic() - t0, label, u, data)))
+                try:
+                    await client.start_notify(c, lambda ch, data, u=c.uuid: records.append(note_record(time.monotonic() - t0, label, u, data)))
+                except Exception as e:   # a characteristic that refuses is skipped; the others are still worth hearing
+                    say(f"  skipped {c.uuid}: {type(e).__name__}")
         if write_to is not None:
             c = pick_write_target(client.services, write_to)
             await client.write_gatt_char(c, handshake, response="write" in c.properties)
             say(f"wrote {len(handshake)} bytes to {c.uuid}")
-        await asyncio.sleep(seconds)
+        try:
+            await asyncio.wait_for(gone.wait(), seconds)   # ends early if the link drops: there is nothing more to hear
+        except asyncio.TimeoutError:
+            pass
     return records
 
 
@@ -230,14 +248,24 @@ def main(argv: list[str] | None = None) -> int:
         if ns.write_to is not None:
             refuse_update_char(ns.write_to)   # before any connection
         records: list[dict] = []
+        failure = None
         try:
             asyncio.run(watch(ns.device, ns.seconds, labels, ns.write_to, hs, records=records))
         except KeyboardInterrupt:
             print("stopped early; keeping what was heard", file=sys.stderr)
+        except ValueError:
+            raise
+        except Exception as e:   # the link failed: what was heard so far is still saved below
+            failure = type(e).__name__
         _write_lines(ns.out, records)
-        print(f"{len(records)} notification(s) in {ns.seconds:g} s")
+        heard = [r for r in records if r.get("kind") == "notify"]
+        print(f"{len(heard)} notification(s) in {ns.seconds:g} s")
         print("\n".join(summarize_notes(records)))
-        return 0 if records else 1
+        if failure:
+            print(f"failed: {failure}. What was heard is saved. Is Bluetooth on, and is the thermometer on, close, and free of its phone app?",
+                  file=sys.stderr)
+            return 1
+        return 0 if heard else 1
     except ValueError as e:
         print(e, file=sys.stderr)
         return 2
