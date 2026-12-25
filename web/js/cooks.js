@@ -76,7 +76,7 @@ function renderCards(can) {
         ${stat('Coolest meat', f1(c.meat_f) + '°F', c.pull_temp_f != null ? 'pull at ' + f0(c.pull_temp_f) + '°F' : '')}
         ${stat('Oven air', f0(c.oven_f) + '°F', c.oven_setpoint_f != null ? 'set ' + f0(c.oven_setpoint_f) + '°F' : 'oven off')}
         ${due ? stat('Pull', due.doubt ? 'Check the probe' : 'Due now', due.since ? 'since about ' + ampm(T(due.since)) : '') : stat('Pull', ampm(T(c.pull_time)), '')}
-        ${stat('Dinner ready', ampm(T(c.dinner_ready_time)), '')}
+        ${stat(c.phase === 'done' ? 'Served' : 'Roast ready', ampm(T(c.dinner_ready_time)), '')}
       </div>
       <div class="status ${st ? st[1] : ''}">${pastPull(due) || (st ? st[0] : 'No forecast yet')}</div>
       <div class="pl">${probes ? 'Probes: ' + probes : 'No radio probes'}</div>

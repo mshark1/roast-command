@@ -721,6 +721,22 @@ def test_an_overdue_pull_says_so_and_never_on_track(browser, site, page_name, st
     page.close()
 
 
+@pytest.mark.parametrize("page_name,status,w", [("index.html", "#status", 1512), ("phone.html", "#st", 390)])
+def test_status_line_tells_the_forecast_from_the_dinner_time(browser, site, page_name, status, w):
+    page, problems = _open(browser, site, page_name, w, 860)
+    page.wait_for_function("s => /Roast ready about \\d+:\\d\\d [AP]M · dinner\\sat\\s\\d+:\\d\\d\\s[AP]M/.test(document.querySelector(s).textContent)", arg=status)
+    page.evaluate("""async () => {
+      const s = await import('/js/state.js');
+      s.store.view.state.phase = 'done';
+      s.localNotice('info', 'poke');
+    }""")
+    page.wait_for_function("s => /Served \\d+:\\d\\d [AP]M · dinner\\swas\\sset\\sfor/.test(document.querySelector(s).textContent)", arg=status)
+    said = page.evaluate("async () => (await import('/js/util.js')).readyLine({ phase: 'low_roast' }, null)")
+    assert said.replace("\u00a0", " ") == "Roast ready about -- · no dinner time set"
+    assert not problems, problems
+    page.close()
+
+
 def test_a_probe_that_may_have_moved_says_check_the_probe(browser, site):
     page, _ = _open(browser, site, "phone.html", 390, 844)
     page.evaluate("""async () => {
