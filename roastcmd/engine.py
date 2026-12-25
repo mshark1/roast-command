@@ -663,6 +663,46 @@ class CookEngine:
             since = pull
         return *sear_oven_state(self.readings, since, target, now), target
 
+    def rest_oven(self, now: datetime) -> dict[str, str | bool | float | None] | None:
+        """What to do about the sear oven during the rest, or None in any other phase and for a cook with no sear.
+
+        The one answer behind the rest note and the pages (state `rest_oven`), from `sear_oven`. `step`:
+        "in" (at sear temperature: roast in when the rest ends, or now if `rest_over`), "check" (the rest is over with no
+        recent oven reading, so it may be there already), "heating" (not there, preheat marked), "heat" (not there).
+        """
+        pull = self.phase_start(Phase.REST)
+        if self.phase_at(now) != Phase.REST or pull is None or not planner.has_sear(self.plan):
+            return None
+        over = now >= pull + timedelta(minutes=self.plan.rest_min)
+        marked = self.phase_start(Phase.SEAR_PREHEAT) is not None
+        oven, oven_f, target = self.sear_oven(now)
+        step = "in" if oven == "hot" else "check" if oven == "unknown" and over else "heating" if marked else "heat"
+        return {"step": step, "rest_over": over, "marked": marked, "target_f": target, "oven_f": oven_f}
+
+    def _rest_oven_note(self, now: datetime, pull: datetime) -> str:
+        """The rest note of a cook with a sear. The action comes first: the event log cuts notes at 90 characters."""
+        plan, ro = self.plan, self.rest_oven(now)
+        end = pull + timedelta(minutes=plan.rest_min)
+        step, over, target, oven_f = ro["step"], ro["rest_over"], ro["target_f"], ro["oven_f"]
+        takes, sear = f"~{plan.sear_preheat_min:.0f} min", f"sear ~{plan.sear_min:.0f} min"
+        reads = "" if oven_f is None else f" The oven probe now reads {oven_f:.0f} F."
+        if step == "check":
+            wait = "wait until it is" if ro["marked"] else f"heat it first ({takes})"
+            return f"Rest is over: check the oven. If it is at {target:.0f} F, roast in now; if not, {wait}. Then {sear}."
+        if step == "in" and over:
+            return f"Rest is over: roast in now, and {sear}. The oven has reached sear temp (probe now {oven_f:.0f} F)."
+        if step == "in":
+            todo = f"oven reached sear temp: roast in when the rest ends at {end:%H:%M}, and {sear}."
+        elif step == "heating":
+            todo = f"keep the oven heating to {target:.0f} F, then {sear}."
+        else:
+            todo = f"heat the oven to {target:.0f} F now ({takes}), then {sear}."
+        if over:
+            return f"Rest is over: {todo}{reads}"
+        # never "0 min left" while the rest is still running
+        left = max(1.0, (end - now).total_seconds() / 60)
+        return f"Resting: {left:.0f} min left. {todo[0].upper()}{todo[1:]}{reads}"
+
     def post_pull_times(self, pull: datetime, now: datetime) -> tuple[datetime | None, datetime | None, datetime]:
         """(preheat start, sear start, done): actual where logged, else estimated.
 
@@ -790,17 +830,10 @@ class CookEngine:
             rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
             notes.append(f"Resting: {max(0, rest_left):.0f} min left, probe left in. Then carve and serve.")
         elif phase == Phase.REST:
-            rest_left = (pull + timedelta(minutes=plan.rest_min) - now).total_seconds() / 60
             if plan.rest_uncovered:
                 notes.append("Rest uncovered in a warm spot, probe left in: the peak it reaches is the final "
                              "internal temp. Remove the probe before the sear.")
-            oven, oven_f, target = self.sear_oven(now)
-            if oven == "hot":
-                when = f"when the rest ends at {sear:%H:%M}" if sear > now else "now"
-                todo = f"The oven has reached sear temp (probe now {oven_f:.0f} F): roast in {when}, and sear"
-            else:
-                todo = f"Heat the oven to {target:.0f} F during the rest (~{plan.sear_preheat_min:.0f} min), then sear"
-            notes.append(f"Resting: {max(0, rest_left):.0f} min left. {todo} ~{plan.sear_min:.0f} min.")
+            notes.append(self._rest_oven_note(now, pull))
         elif phase == Phase.SEAR_PREHEAT:
             oven, _, target = self.sear_oven(now)
             if oven == "unknown" and sear <= now:   # as the alert: go by the clock, but look at the oven first

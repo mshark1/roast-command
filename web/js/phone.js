@@ -5,6 +5,7 @@ import { initAlerts } from './alerts.js';
 import { mountNav, setHere } from './nav.js';
 import { initBanners } from './banners.js';
 import { initWake } from './wake.js';
+import { restOvenText } from './rest-oven.js';
 import { MIN, T, $, esc, planPieces, hm, ampm, hms, f0, f1, heat, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, phaseTimes, withKey, readyTime, restEnd, linkStatus, ageText, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 
 const V = store.view, C = cssVar;
@@ -99,7 +100,7 @@ function renderNext(d) {
   else if (d.phase === 'rest' && !hasSear(plan)) {
     a = `Rest until ${ampm(restEnd(st, d.pt))}, then carve`;
     if (safe) why = `Leave the probe in. ${cap(spot)} must read ${f0(safe)}°F before carving; if it stalls, put it back in the oven.`;
-  } else if (d.phase === 'rest') { a = `Heat the oven to ${f0(plan.sear_oven_f)}°F now`; why = `It preheats while the roast rests ${restStyle(plan)}, probe in. Pull the probe before the sear.` + (safe ? ` ${cap(spot)} must read ${f0(safe)}°F before carving.` : ''); }
+  } else if (d.phase === 'rest') { ({ head: a, why } = restOvenText(st, restEnd(st, d.pt))); why += (safe ? ` ${cap(spot)} must read ${f0(safe)}°F before carving.` : ''); }
   else if (d.phase === 'sear_preheat') { a = `Roast back in at ${ampm(t.sear)}`; why = 'When the oven reaches sear temperature.'; info = false; }
   else if (d.phase === 'sear') { a = `Out at ${ampm(t.done)}`; why = `${f0(plan.sear_min)} min sear for the crust.`; }
   else if (d.phase === 'done') {

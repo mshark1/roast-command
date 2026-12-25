@@ -90,8 +90,8 @@ Each cook warns about its own probes going quiet; a stopped radio is one notice 
 forecast, and need no new readings. They are ordinary notices (`docs/VIEW_STATE.md` "Transport"). Marking the next step takes
 an alert down on every page and stops its sound (`alerts.ended_steps`, `alarm_over`).
 
-Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast and
-its notes use too.
+Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast,
+its notes and the pages' text in the rest (State `rest_oven`) use too.
 
 | Alert | Level | When |
 |---|---|---|

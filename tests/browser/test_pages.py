@@ -3576,3 +3576,40 @@ def test_the_same_elements_do_animate_when_the_device_has_no_preference(browser,
     missing = [what for what, (cls, _) in ANIMATED.items() if not any(cls in m for m in moving)]
     assert not missing, f"{missing} should animate by default; moving: {moving}"
     ctx.close()
+
+
+def _resting(ago: int, **rest_oven) -> str:
+    """JS: a cook pulled `ago` minutes ago (30 min rest), with what the engine says about the oven."""
+    ro = {"step": "heat", "rest_over": ago >= 30, "marked": False, "target_f": 500, "oven_f": None, **rest_oven}
+    return ("st.phase = 'rest'; st.events = st.events.filter(e => e.phase !== 'rest'); "
+            f"st.events.push({{t: new Date(new Date(st.now).getTime() - {ago} * 60000).toISOString(), phase: 'rest', oven_setpoint_f: null, note: ''}}); "
+            f"st.rest_oven = {json.dumps(ro) if rest_oven else 'undefined'};")
+
+
+@pytest.mark.parametrize("page_name,w,h,sel", [("phone.html", 390, 844, "#rec"), ("index.html", 1512, 860, "#pullat")])
+def test_the_rest_text_goes_by_the_engines_oven_answer(browser, site, page_name, w, h, sel):   # #229, #233
+    page = _open_state(browser, site, page_name, w, h, _state(profile={"safe_temp_f": 145.0, "safe_spot": "the thickest part"}), sel)
+    phone = page_name == "phone.html"
+
+    def text(ago, **ro):
+        _change(page, _resting(ago, **ro))
+        return page.inner_text(sel)
+
+    t = text(10, step="in", oven_f=495)
+    assert "at sear temperature" in t and "roast in" in t.lower() and "heat the oven" not in t.lower() and "is over" not in t
+    t = text(35, step="in", oven_f=495)
+    assert "roast in for the sear now" in t.lower() and "rest is over" in t.lower() and "heat the oven" not in t.lower()
+    t = text(35, step="heat", oven_f=250, target_f=450)       # the temperature logged with the preheat, not the plan's
+    assert "heat the oven to 450°f now" in t.lower() and "rest is over" in t.lower() and "while the roast rests" not in t
+    t = text(35, step="check")
+    assert "check the oven" in t.lower() and "roast in now if it is at 500°F" in t and "rest is over" in t.lower()
+    t = text(10, step="heating", marked=True)
+    assert "keep the oven heating to 500°f" in t.lower() and "is over" not in t
+    t = text(10)                                              # a server that does not send the field: the plan's advice
+    assert "heat the oven to 550°f" in t.lower() and "undefined" not in t and "NaN" not in t
+    if phone:
+        assert "The thickest part must read 145°F before carving." in t
+    _change(page, "st.plan.sear_min = 0; st.rest_oven = null;")
+    t = page.inner_text(sel)
+    assert "oven to" not in t and ("then carve" in t if phone else "check for 145°F before carving" in t)
+    page.close()
