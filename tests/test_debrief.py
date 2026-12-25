@@ -2,6 +2,7 @@
 import json
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from statistics import median
 
 import pytest
 from fastapi.testclient import TestClient
@@ -353,6 +354,67 @@ def test_oven_against_the_set_point(store):
     assert o["offset_f"] == 9.0    # 85 readings 10 over, 85 readings 8 over
     assert o["cold_start"] is False and o["heatup_min"] is None and o["heatup_why"] is None
     assert o["sear_setpoint_f"] == 550 and o["sear_highest_f"] == 509
+
+
+def door_dips(doors, dip, over, end=200):
+    """An oven holding 250 F that falls by `dip` at each opening and climbs back in a straight line over `over` min."""
+    rs = []
+    for m in range(end):
+        since = min((m - d for d in doors if d <= m), default=over)
+        rs.append(oven(m, 250 - dip * max(0.0, 1 - since / over)))
+    return rs
+
+
+def oven_with(store, doors, readings, events=EVENTS, plan=None):
+    marks = [ev(m, Phase.LOW_ROAST, note="door") for m in doors]
+    return db.debrief(store, save(store, events=events + marks, readings=readings,
+                                  plan=plan or plan_for(cold_start=False)))["oven"]
+
+
+def test_door_openings_do_not_make_the_oven_look_cooler(store):
+    doors = range(20, 200, 6)     # with the recoveries left in, the middle reading is well below 250
+    o = oven_with(store, doors, door_dips(doors, 54, 4.5))
+    assert [(p["read_f"], p["why"]) for p in o["periods"]] == [(250.0, None)]
+    assert o["offset_f"] == 0.0
+
+
+def test_without_door_events_every_settled_reading_counts(store):
+    # the same dips with no door logged: nothing says why the oven was low
+    readings = door_dips(range(20, 200, 6), 54, 4.5)
+    o = oven_with(store, [], readings)
+    middle = median(r.temp_f for r in readings if r.t >= at(15))
+    assert middle < 240
+    assert o["periods"][0]["read_f"] == round(middle, 1) and o["offset_f"] == round(middle - 250, 1)
+
+
+def test_only_the_recovery_after_the_door_is_left_out(store):
+    # 4.5 min at 250 F: the readings at 100 (the opening) to 104 are left out, 99 and 105 are not
+    rs = [oven(99, 251)] + [oven(m, 230) for m in range(100, 105)] + [oven(105, 253)]
+    o = oven_with(store, [100], rs)
+    assert o["periods"][0]["read_f"] == 252.0 and o["offset_f"] == 2.0
+
+
+def test_door_openings_with_no_settled_reading_between_them(store):
+    doors = range(15, 200, 4)
+    o = oven_with(store, doors, door_dips(doors, 54, 4.5))
+    assert o["periods"][0]["read_f"] is None and o["offset_f"] is None
+    assert o["periods"][0]["why"] == "Every settled oven reading was just after a door opening."
+
+
+def test_door_openings_around_a_set_point_change(store):
+    # one just before the change, one just before the oven counts as settled again (115)
+    events = [EVENTS[0], ev(100, Phase.LOW_ROAST, 225, "setpoint"), *EVENTS[1:]]
+    rs = [oven(m, 250) for m in range(15, 98)] + [oven(m, 200) for m in range(98, 118)] + [oven(118, 225)]
+    o = oven_with(store, [98, 114], rs, events)
+    assert [(p["read_f"], p["why"]) for p in o["periods"]] == [(250.0, None), (225.0, None)]
+
+
+def test_door_openings_do_not_change_the_heat_up_time_or_the_sear(store):
+    rs = [oven(-1, 70)] + [oven(m, min(250, 70 + 12 * m)) for m in range(0, 200)]
+    rs += [oven(m, 480 + m - 210) for m in range(210, 240)]
+    a = oven_with(store, [], rs, plan=plan_for())
+    b = oven_with(store, [5, 14, 212, 235], rs, plan=plan_for())
+    assert a == b and a["heatup_min"] == 15.0 and a["sear_highest_f"] == 509
 
 
 def test_cold_start_heat_up_time(store):

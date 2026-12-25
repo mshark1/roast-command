@@ -27,6 +27,7 @@ from typing import Any
 from . import notices, planner, profiles
 from .engine import CookEngine, _note_kind
 from .models import Phase, PhaseEvent, ProbeRole, Reading
+from .oven import door_recovery
 from .session import HISTORY_EVERY, STALE_AFTER
 from .safecheck import RECENT, around_pull, safe_result
 from .store import CookStore, _dt, event_from_dict, plan_from_dict, plan_to_dict, roast_from_dict
@@ -260,16 +261,20 @@ def _oven(eng: CookEngine, t_in: datetime | None, end: datetime | None, done: da
     for t, sp in sched.setpoints:
         if t < end and (not sps or sps[-1][1] != sp):
             sps.append((t, sp))
+    # Readings while the oven climbs back from a door opening say nothing about where it holds (#136).
+    recovering = [(d, d + door_recovery(sched.setpoint_at(d))) for d in sched.doors]
     diffs: list[float] = []
     for i, (t, sp) in enumerate(sps):
         t_end = sps[i + 1][0] if i + 1 < len(sps) else end
         settled = t + (COLD_SETTLE if i == 0 and plan.cold_start else OVEN_SETTLE)
-        vals = [r.temp_f for r in amb if settled <= r.t < t_end]
+        rs = [r for r in amb if settled <= r.t < t_end]
+        vals = [r.temp_f for r in rs if not any(a <= r.t < b for a, b in recovering)]
         diffs += [v - sp for v in vals]
         out["periods"].append({"start": t, "end": t_end, "setpoint_f": sp,
                                "read_f": round(median(vals), 1) if vals else None,
                                "why": None if vals else "No oven readings." if not amb
                                else "Changed before the oven settled." if t_end < settled
+                               else "Every settled oven reading was just after a door opening." if rs
                                else "No oven readings once it settled."})
     if diffs:
         out["offset_f"] = round(median(diffs), 1)
