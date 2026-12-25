@@ -133,11 +133,11 @@ export function readyTime(st) {
   const d = (st.schedule || []).find(s => s.phase === 'done');
   return d ? T(d.start) : T((st.prediction || {}).dinner_ready_time);
 }
-// The line under the status word: when the roast is forecast to be ready, then the dinner time the cook set.
-export function readyLine(st, dinner) {
-  const ready = ampm(readyTime(st)), whole = s => s.replaceAll(' ', '\u00a0');   // a narrow box breaks between the two times
-  if (st.phase === 'done') return `Served ${ready}` + (dinner != null ? ' · ' + whole(`dinner was set for ${ampm(dinner)}`) : '');
-  return `Roast ready about ${ready} · ` + whole(dinner != null ? `dinner at ${ampm(dinner)}` : 'no dinner time set');
+// The line under the status word: the dinner time the cook set, or when it was served. The word itself says how far
+// ahead or behind the forecast is, so the forecast time is not repeated next to it.
+export function dinnerLine(st, dinner) {
+  if (st.phase === 'done') return `Served ${ampm(readyTime(st))}`;
+  return dinner != null ? `Dinner at ${ampm(dinner)}` : 'No dinner time set';
 }
 // Rest end = pull + rest_min (the sear preheat may overlap the rest).
 export function restEnd(st, pt) {
