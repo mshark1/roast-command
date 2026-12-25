@@ -2,6 +2,7 @@
 import { store, KEY, FIXTURE, getOverview } from './state.js';
 import { startCook, resumeCook, planPreview, getProfiles } from './commands.js';
 import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
+import { prefs, save } from './prefs.js';
 
 // Example measurements, replaced by the chosen cut's until the cook enters their own. The method fields (METHOD) are filled in from the chosen cook profile.
 const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38 };
@@ -9,28 +10,43 @@ const METHOD = { bone: 'bone_in', pull: 'pull_temp_f', cold: 'cold_start', oven:
 const SIZE = ['weight', 'length', 'girth'], typed = new Set();   // typed: measurements the cook has entered
 const NUM = ['weight', 'length', 'girth', 'start', 'oven', 'rest', 'searF', 'pre', 'sear', 'buffer'];
 NUM.forEach(k => { $(k).value = st[k] ?? ''; if (k !== 'weight') $(k).addEventListener('input', () => { const v = parseFloat($(k).value); if (!isNaN(v)) { st[k] = v; typed.add(k); changed(); } }); });
-// Weight is pounds plus ounces: 4 lb 12 oz, or 76 oz with the pounds left empty. The rest of the app gets pounds.
-// Until the two boxes make a weight the server takes (limits.ROAST_LIMITS) st.weight is null: no plan is shown and
-// Start waits, so no earlier weight stands in for it.
-const WEIGHT_LB = [0.5, 60], weightOk = () => st.weight != null;
+// Weight: one box, in pounds or ounces (the toggle, saved with the settings of this browser). st.weight is always pounds.
+// Until the box holds a weight the server takes (limits.ROAST_LIMITS) st.weight is null: no plan is shown and Start
+// waits, so no earlier weight stands in for it.
+const WEIGHT_LB = [0.5, 60], weightOk = () => st.weight != null, to = (v, d) => Number(v.toFixed(d));
+let unit = prefs.weightUnit, entered = { text: String(st.weight), unit: 'lb' };   // entered: what was typed, and in which unit
+const inUnit = lb => (unit === 'oz' ? to(lb * 16, 1) : to(lb, 2));
+const weightText = () => (weightOk() ? `${$('weight').value} ${unit}` : `-- ${unit}`);
+const weightRange = () => `a weight from ${WEIGHT_LB.map(inUnit).join(' to ')} ${unit}`;
 function readWeight() {
-  const els = [$('weight'), $('weightOz')], [lb, oz] = els.map(el => Number(el.value)), blank = els.every(el => el.value === '' && !el.validity.badInput);
-  const total = oz ? Math.round((lb + oz / 16) * 100) / 100 : lb;
-  const ok = els.every(el => !el.validity.badInput) && lb >= 0 && oz >= 0 && total >= WEIGHT_LB[0] && total <= WEIGHT_LB[1];
-  st.weight = ok ? total : null;
-  if (blank) typed.delete('weight'); else typed.add('weight');   // both empty: another cut fills in its example again
+  const el = $('weight'), v = Number(el.value), lb = unit === 'oz' ? to(v / 16, 2) : v, blank = el.value === '' && !el.validity.badInput;
+  entered = { text: el.value, unit };
+  st.weight = lb >= WEIGHT_LB[0] && lb <= WEIGHT_LB[1] ? lb : null;
+  if (blank) typed.delete('weight'); else typed.add('weight');   // empty: another cut fills in its example again
   changed();
 }
+// The weight in the chosen unit. Going back to the unit it was typed in shows what was typed, so switching never drifts.
+function showWeight() {
+  $('weight').value = unit === entered.unit ? entered.text : inUnit(st.weight);
+  $('weight').setAttribute('aria-label', unit === 'oz' ? 'Weight in ounces' : 'Weight in pounds');
+  [$('weight').min, $('weight').max] = WEIGHT_LB.map(inUnit); $('weight').step = unit === 'oz' ? 1 : 0.1;
+  $('weightUnit').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.u === unit));
+}
+function followUnit() {
+  if (prefs.weightUnit === unit) return;
+  unit = prefs.weightUnit;
+  if (weightOk()) { showWeight(); render(lastPreview, false); gate(); return; }
+  entered.unit = unit; showWeight(); readWeight();   // 76 typed as lb by mistake: keep the number, read it as oz
+}
 function weightWords() {
-  const oz = Number($('weightOz').value);
-  $('weightHint').textContent = !weightOk() ? `Enter a weight from ${WEIGHT_LB[0]} to ${WEIGHT_LB[1]} lb` : oz ? `${st.weight} lb in all` : 'Or in ounces only: leave lb empty';
-  ['weight', 'weightOz'].forEach(id => $(id).setAttribute('aria-invalid', !weightOk()));
+  const oz = weightOk() ? to(st.weight * 16, 1) : 0, whole = Math.floor(oz / 16), rest = to(oz - whole * 16, 1);
+  $('weightHint').textContent = !weightOk() ? `Enter ${weightRange()}` : unit === 'oz' ? `= ${st.weight} lb` : rest ? `= ${whole} lb ${rest} oz` : '';
+  $('weight').setAttribute('aria-invalid', !weightOk());
 }
 $('weight').addEventListener('input', readWeight);
-$('weightOz').addEventListener('input', () => {
-  if (!typed.has('weight')) $('weight').value = '';   // the pounds shown are still the example's: don't add ounces to them
-  readWeight();
-});
+$('weightUnit').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { prefs.weightUnit = b.dataset.u; save(); } });
+window.addEventListener('rc-prefs', followUnit);   // the toggle, the settings, or another tab
+showWeight();
 $('dinner').addEventListener('input', changed);
 // button groups: the element id is also the st key
 const press = id => $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', parseFloat(b.dataset.v) === st[id]));
@@ -99,7 +115,7 @@ function useProfile(p) {
   custom = false; $('pullIn').value = '';   // a custom pull belongs to the cut it was typed for
   for (const [k, f] of Object.entries(METHOD)) { st[k] = Number(p[f]); if (NUM.includes(k)) $(k).value = st[k]; else press(k); }
   showPull();
-  SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; $(k).value = st[k]; } });
+  SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; if (k === 'weight') { entered = { text: String(st.weight), unit: 'lb' }; showWeight(); } else $(k).value = st[k]; } });
   if (p.has_ribs && !typed.has('weight')) { st.ribs = 4; press('ribs'); }
   $('probeHint').textContent = `Probe it before it goes in, ${p.probe_hint}`;
   $('ovenLabel').textContent = hasSear(p) ? 'Low oven set point' : 'Oven set point';
@@ -186,7 +202,7 @@ function checkGirth() {
   const off = g != null && typed.has('girth') && Math.abs(st.girth / g - 1) > GIRTH_TOL;
   el.hidden = !off;
   if (!off) { el.textContent = ''; return; }
-  const usual = `A ${prof.cut_name} of ${st.weight} lb and ${st.length} in is usually about ${g.toFixed(1)} in around.`;
+  const usual = `A ${prof.cut_name} of ${weightText()} and ${st.length} in is usually about ${g.toFixed(1)} in around.`;
   el.textContent = st.girth > g && prof.bone_in
     ? `${usual} If the tape went over bone ends, measure around the meat only. Also check the weight and length.`
     : `${usual} Check the girth, the weight and the length.`;
@@ -257,7 +273,7 @@ function drawPic() {
   <text x="${60 + L / 2}" y="${top - 8}" text-anchor="middle" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${st.length} in${ribs ? ` · ${ribs} ribs` : ''}</text>
   <ellipse cx="${60 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="var(--rc-status-warn)" stroke-width="2.5" stroke-dasharray="6 4"/>
   <text x="${70 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${st.girth} in</text>
-  <text x="${70 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${st.weight ?? '--'} lb</text>`;
+  <text x="${70 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${weightText()}</text>`;
   $('pic').innerHTML = prof && prof.cut === 'chicken' ? chickenPic(L, H) : rack ? rackPic(L) + s : s;
 }
 
@@ -278,7 +294,7 @@ function chickenPic(L, H) {
   <text x="${x0 + L / 2}" y="${y0 - 18}" text-anchor="middle" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${st.length} in, neck to tail</text>
   <ellipse cx="${x0 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="var(--rc-status-warn)" stroke-width="2.5" stroke-dasharray="6 4"/>
   <text x="${80 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${st.girth} in</text>
-  <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${st.weight ?? '--'} lb</text>`;
+  <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${weightText()}</text>`;
 }
 
 // ---------------------------------------------------------------- probes (#100)
@@ -438,7 +454,7 @@ $('resumeBtn').addEventListener('click', async () => {
 });
 // Start needs control and a loaded profile; resume only control.
 const NEED_PROBES = 'Choose this cook\'s probes under "Probes for this cook" first, or "No radio probes".';
-const NEED_WEIGHT = `Enter a weight from ${WEIGHT_LB[0]} to ${WEIGHT_LB[1]} lb first.`;
+const NEED_WEIGHT = 'Enter the weight of the roast first.';
 const NEED_PULL = `Enter ${PULL_RANGE} for the pull temperature first.`;
 function gate() {
   const v = store.view, can = v.canControl || !!ov?.can_control;

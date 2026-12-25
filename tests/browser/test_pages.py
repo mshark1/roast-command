@@ -1883,85 +1883,100 @@ def test_setup_checks_the_girth_against_weight_and_length(browser, site, profile
     page.close()
 
 
-@pytest.mark.parametrize("lb,oz,total", [
-    ("4", "12", "4.75"),     # pounds and ounces
-    ("", "76", "4.75"),      # a scale that only shows ounces
-    ("9", "5", "9.31"),      # rounded to 0.01 lb
-    ("4.8", "", "4.8"),      # pounds alone, as before
+@pytest.mark.parametrize("unit,typed,sent,hint", [
+    ("oz", "76", "4.75", "= 4.75 lb"),
+    ("oz", "149", "9.31", "= 9.31 lb"),          # rounded to 0.01 lb
+    ("lb", "4.75", "4.75", "= 4 lb 12 oz"),      # the way a label prints it
+    ("lb", "5", "5", ""),
 ])
-def test_setup_takes_the_weight_in_pounds_and_ounces(browser, live_one_oven, lb, oz, total):
-    """The planner is asked about, and the drawing shows, the weight of both boxes together, in pounds."""
+def test_setup_takes_the_weight_in_pounds_or_ounces(browser, live_one_oven, unit, typed, sent, hint):
+    """The planner always gets pounds; the page shows the unit the cook chose."""
     base = live_one_oven[0]
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.goto(f"{base}/setup.html?key={LIVE_KEY}")
     page.wait_for_selector("#profile:not([disabled])")
-    with page.expect_request(lambda r: "/api/plan_preview" in r.url and f"weight_lb={total}&" in r.url):
-        page.fill("#weight", lb)
-        page.fill("#weightOz", oz)
-    assert f"{total} lb" in page.locator("#pic").text_content()
-    assert (f"{total} lb in all" in page.inner_text("#weightHint")) == bool(oz)
+    page.click(f"#weightUnit [data-u={unit}]")
+    with page.expect_request(lambda r: "/api/plan_preview" in r.url and f"weight_lb={sent}&" in r.url):
+        page.fill("#weight", typed)
+    assert f"{typed} {unit}" in page.locator("#pic").text_content()
+    assert page.inner_text("#weightHint") == hint
+    page.wait_for_function("document.querySelector('.big').style.opacity === '1'")
+    page.click("#weightUnit [data-u=lb]")               # the plan is the same in either unit: not dimmed as out of date
+    assert page.evaluate("document.querySelector('.big').style.opacity") == "1"
     page.close()
 
 
-def test_setup_ounces_are_not_added_to_the_example_weight(browser, site):
+def test_setup_weight_unit_converts_and_is_remembered(browser, site):
     page, problems = _open(browser, site, "setup.html", 1280, 900)
-    assert page.input_value("#weight") == "9.6"
-    page.fill("#weightOz", "76")          # the 9.6 lb is the cut's example, not the cook's
-    assert page.input_value("#weight") == ""
-    assert page.inner_text("#weightHint") == "4.75 lb in all"
-    page.select_option("#profile", "pork-loin")          # another cut keeps the typed weight
-    assert (page.input_value("#weight"), page.input_value("#weightOz")) == ("", "76")
-    page.fill("#weight", "2")
-    page.fill("#weightOz", "8")           # typed pounds stay
-    assert page.input_value("#weight") == "2"
-    assert page.inner_text("#weightHint") == "2.5 lb in all"
+    box, lb, oz = "#weight", "#weightUnit [data-u=lb]", "#weightUnit [data-u=oz]"
+    assert page.input_value(box) == "9.6" and page.get_attribute(lb, "aria-pressed") == "true"
+    page.click(oz)                                    # the example converts, and stays an example
+    assert page.input_value(box) == "153.6" and page.get_attribute(oz, "aria-pressed") == "true"
+    page.select_option("#profile", "pork-loin")
+    loin = page.input_value(box)
+    assert loin != "153.6" and float(loin) > 40       # another cut's example, in ounces too
+    page.fill(box, "66")                              # 4.125 lb, sent as 4.13 lb
+    page.click(lb)
+    assert page.input_value(box) == "4.13"
+    page.click(oz)
+    assert page.input_value(box) == "66"              # what was typed, not 66.1
+    page.click(lb)
+    page.fill(box, "76")                              # ounces typed as pounds: over the limit, so nothing to convert
+    assert page.get_attribute(box, "aria-invalid") == "true"
+    page.click(oz)
+    assert page.input_value(box) == "76" and page.inner_text("#weightHint") == "= 4.75 lb"
+    page.reload()
+    page.wait_for_selector("#profile:not([disabled])")
+    assert page.input_value(box) == "153.6"           # the unit is saved, the weight is not
+    page.click(".cog")                                # the settings have the same choice, and the page follows it
+    assert page.locator(".set-panel input[aria-label='Weight in ounces']").is_checked()
+    page.locator(".set-panel input[aria-label='Weight in pounds']").check()
+    page.keyboard.press("Escape")
+    assert page.input_value(box) == "9.6"
+    assert page.evaluate("JSON.parse(localStorage.getItem('rc-settings')).weightUnit") == "lb"
     assert not problems, problems
     page.close()
 
 
 def test_setup_does_not_plan_or_start_without_a_weight(browser, live_one_oven):
-    """No earlier or example weight stands in for boxes that are empty or impossible (#271 review)."""
+    """No earlier or example weight stands in for a box that is empty or impossible (#271 review)."""
     from roastcmd.limits import ROAST_LIMITS
     low, high = ROAST_LIMITS["weight_lb"]
     base = live_one_oven[0]
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.goto(f"{base}/setup.html?key={LIVE_KEY}")
     page.wait_for_selector("#startBtn:not([disabled])")
-
-    def enter(lb, oz):
-        page.fill("#weight", lb)
-        page.fill("#weightOz", oz)
-
-    for lb, oz in (("", ""), ("", "0"), ("", "7"), ("4", "-8"), ("-1", "76"), (str(high), "1")):
-        enter("4", "12")
+    for unit, lo, hi in (("lb", low, high), ("oz", low * 16, high * 16)):
+        lo, hi = f"{lo:g}", f"{hi:g}"
+        page.click(f"#weightUnit [data-u={unit}]")
+        for bad in ("", "0", "-8", f"{float(lo) * 0.8:g}", f"{float(hi) + 1:g}"):
+            page.fill("#weight", hi)                  # the limit itself is fine
+            page.wait_for_selector("#startBtn:not([disabled])")
+            assert "Enter the weight" not in page.inner_text("#msg")
+            page.fill("#weight", bad)
+            page.wait_for_selector("#startBtn[disabled]")
+            assert page.inner_text("#ans") == "--", (unit, bad)
+            assert page.inner_text("#weightHint") == f"Enter a weight from {lo} to {hi} {unit}", (unit, bad)
+            assert f"-- {unit}" in page.locator("#pic").text_content()
+            assert "Enter the weight" in page.inner_text("#msg")
+        page.fill("#weight", lo)
         page.wait_for_selector("#startBtn:not([disabled])")
-        enter(lb, oz)
-        page.wait_for_selector("#startBtn[disabled]")
-        assert page.inner_text("#ans") == "--", (lb, oz)
-        assert page.inner_text("#weightHint") == f"Enter a weight from {low} to {high} lb", (lb, oz)
-        assert "-- lb" in page.locator("#pic").text_content()
-        assert "Enter a weight" in page.inner_text("#msg")
-    for lb, oz in ((str(low), ""), ("", "8"), (str(high), "")):       # the limits themselves are fine
-        enter(lb, oz)
-        page.wait_for_selector("#startBtn:not([disabled])")
-        assert "Enter a weight" not in page.inner_text("#msg")
-    enter("", "")                                                     # both empty: another cut brings its example
+    page.fill("#weight", "")                          # empty: another cut brings its example
     page.select_option("#profile", "pork-loin")
     page.wait_for_selector("#startBtn:not([disabled])")
-    assert float(page.input_value("#weight")) > 0
+    assert float(page.input_value("#weight")) > 40    # in ounces, the unit chosen
     page.close()
 
 
-@pytest.mark.parametrize("width", [320, 390, 641, 700, 901, 1280, 1451, 1600])
-def test_setup_weight_boxes_show_the_whole_number(browser, site, width):
+@pytest.mark.parametrize("width", [320, 390, 521, 641, 701, 899, 901, 1151, 1271, 1280, 1600])
+def test_setup_weight_box_shows_the_whole_number(browser, site, width):
     page, _ = _open(browser, site, "setup.html", width, 900)
-    page.fill("#weight", "12.5")
-    page.fill("#weightOz", "12.5")
-    for box in ("#weight", "#weightOz"):
-        need, room = page.eval_on_selector(box, """el => {
-            const c = getComputedStyle(el), g = document.createElement('canvas').getContext('2d'); g.font = c.font;
-            return [g.measureText(el.value).width, el.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight)]; }""")
-        assert need <= room + 0.5, (box, width, need, room)
+    page.click("#weightUnit [data-u=oz]")
+    page.fill("#weight", "153.6")
+    need, room = page.eval_on_selector("#weight", """el => {
+        const c = getComputedStyle(el), g = document.createElement('canvas').getContext('2d'); g.font = c.font;
+        return [g.measureText(el.value).width, el.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight)]; }""")
+    assert need <= room + 0.5, (width, need, room)
     page.close()
 
 
