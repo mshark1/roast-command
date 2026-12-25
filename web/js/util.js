@@ -127,14 +127,14 @@ export function phaseTimes(st) {
   if (t.done == null && t.sear != null) t.done = t.sear + (plan.sear_min ?? 10) * MIN;
   return { t, actual };
 }
-// Headline "dinner ready": the schedule's done entry (the actual time once served), else
+// When dinner is ready: the schedule's done entry (the actual time once served), else
 // prediction.dinner_ready_time. The server computes both the same way.
 export function readyTime(st) {
   const d = (st.schedule || []).find(s => s.phase === 'done');
   return d ? T(d.start) : T((st.prediction || {}).dinner_ready_time);
 }
-// The line under the status word: the dinner time the cook set, or when it was served. The word itself says how far
-// ahead or behind the forecast is, so the forecast time is not repeated next to it.
+// The line under the status word: the dinner time the cook set, or when it was served. The forecast time is left
+// out because the two times together were misread; it is in the cook plan row and the phone's steps.
 export function dinnerLine(st, dinner) {
   if (st.phase === 'done') return `Served ${ampm(readyTime(st))}`;
   return dinner != null ? `Dinner at ${ampm(dinner)}` : 'No dinner time set';
