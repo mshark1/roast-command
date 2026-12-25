@@ -19,8 +19,9 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from .alerts import (BY_CLOCK, PULL_SOON, PULL_WARN_MIN, Kitchen, PullAlarm, ReadingRequests, active_alarm, ended_steps,
-                     first_reading_request, moved_alerts, no_meat_reading, possible_steps, pull_alerts, step_alerts)
+from .alerts import (BY_CLOCK, FIRST_READING, PULL_SOON, PULL_WARN_MIN, Kitchen, PullAlarm, ReadingRequests, active_alarm,
+                     ended_steps, first_reading_request, moved_alerts, no_meat_reading, possible_steps, pull_alerts,
+                     step_alerts)
 from .engine import STALE_AFTER, CookEngine
 from .limits import MINUTES, PULL_TEMP_F, SETPOINT_F, check_number
 from .models import Phase, PhaseEvent, Prediction, ProbeRole, Reading
@@ -311,10 +312,11 @@ class CookSession:
             pull_due = pull_alerts(p, self.eng.phase_at(now), self.alerts_fired, self.pull_alarms, self.eng.plan.pull_temp_f,
                                    no_meat_reading(self.eng, now))
             due = []
+            ask, asked_before = None, FIRST_READING in self.steps_up
             if self._steps_from is None or now >= self._steps_from:   # just after a resume no page may be there to hear it
-                ask = self._reading_request(self.eng.phase_at(now), now, p.pull_time, p.pull_time_lo)
+                ask = self._reading_request(now, p.pull_time, p.pull_time_lo)
                 if ask:
-                    due.append(("warn", ask))
+                    self.steps_up |= {FIRST_READING}
             if self.eng.phase_at(now) in (Phase.LOW_ROAST, Phase.REST):
                 due += moved_alerts(self.eng.probe_moves(now)[1], self.alerts_fired)
             if self.eng.phase_at(now) == Phase.SETUP:
@@ -329,18 +331,23 @@ class CookSession:
             self.emit({"type": "alarm_over", "pull_alarm": over})
         for level, text, alarm in pull_due:
             self.notice(text, level, **({"pull_alarm": alarm} if alarm else {"step_alert": PULL_SOON}))
+        if ask:
+            if asked_before:   # the new request replaces the old one
+                self.emit({"type": "alarm_over", "step_alert": FIRST_READING})
+            self.notice(ask, "warn", step_alert=FIRST_READING)
         for level, text in due:
             self.notice(text, level)
         self.check_steps(now)
         return p
 
-    def _reading_request(self, phase: Phase, now: datetime, pull: datetime | None, lo: datetime | None) -> str | None:
+    def _reading_request(self, now: datetime, pull: datetime | None, lo: datetime | None) -> str | None:
         """The request for a first meat reading that is due with this forecast, or None."""
-        if phase == Phase.SETUP:   # "in" was pressed too early and undone
-            self.reading_requests = ReadingRequests()
-        if phase != Phase.LOW_ROAST or self.eng.t_in is None:
+        t_in = self.eng.t_in
+        if t_in is None or self.eng.phase_at(now) != Phase.LOW_ROAST:
             return None
-        return first_reading_request(now, self.eng.t_in, pull, lo, no_meat_reading(self.eng, now), self.reading_requests)
+        if self.reading_requests.t_in != t_in:   # "in" was undone and pressed again: the requests start afresh
+            self.reading_requests = ReadingRequests(t_in)
+        return first_reading_request(now, t_in, pull, lo, no_meat_reading(self.eng, now), self.reading_requests)
 
     # ------------------------------------------------------------------ alerts after the pull
     def check_steps(self, now: datetime | None = None, wait: bool = True) -> None:
@@ -427,8 +434,7 @@ class CookSession:
                 self._last_alive = max(self._last_alive or times["computed_at"], times["computed_at"])
                 fitted = d.get("fitted_params") or {}
                 self._add_history({**times, "fitted_params": fitted})
-                self._reading_request(self.eng.phase_at(times["computed_at"]), times["computed_at"], times["pull_time"],
-                                      times["pull_time_lo"])
+                self._reading_request(times["computed_at"], times["pull_time"], times["pull_time_lo"])
             except (AttributeError, KeyError, TypeError, ValueError):
                 continue
 

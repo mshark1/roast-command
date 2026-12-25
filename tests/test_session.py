@@ -649,11 +649,49 @@ def test_a_resume_does_not_repeat_a_request_and_still_makes_a_missed_one(unread,
     assert len(before) + len(after) <= 2
 
 
-def test_going_in_again_after_an_undo_starts_the_requests_afresh(unread):
+def test_going_in_again_after_an_undo_starts_the_requests_afresh(unread, monkeypatch):
     s, clock, heard = unread
     assert _asked(s, clock, range(0, 60), heard) == [50]
     s.undo()                                   # it was not in yet
-    assert _asked(s, clock, [60], heard) == [] and s.reading_requests.over == 0
+    s.phase_change(Phase.LOW_ROAST, at(59))    # pressed again before any forecast ran
+    _forecast(s, monkeypatch, pull=200, lo=180)
+    assert _asked(s, clock, range(60, 190), heard) == [130, 165]
+
+
+def test_a_start_temperature_typed_just_after_in_does_not_count(unread):
+    s, clock, heard = unread
+    s.add_reading("m", 38, at(1))
+    out = []
+    for m in range(0, 90):
+        clock.t = at(m)
+        n = len(heard)
+        s.predict()
+        out += [m for t in heard[n:] if t.startswith("A meat temperature has been entered only in the first 20 min")]
+    assert out == [50, 65] and not any(t.startswith(ASK) for t in heard)
+
+
+def test_a_request_is_taken_down_by_a_reading_by_the_next_one_and_by_the_pull(unread):
+    s, clock, _ = unread
+    seen = []
+    s.add_listener(lambda ev: seen.append(("+" if ev["type"] == "notice" else "-") + ev["step_alert"])
+                   if ev["type"] in ("notice", "alarm_over") and ev.get("step_alert") == "first-reading" else None)
+
+    def go(m):
+        clock.t = at(m)
+        s.predict()
+        out = seen[:]
+        seen.clear()
+        return out
+    assert go(50) == ["+first-reading"] and "first-reading" in s.steps_up
+    s.add_reading("m", 38, at(1))              # only the start temperature: still asked for
+    assert go(60) == [] and go(65) == ["-first-reading", "+first-reading"]
+    s.add_reading("m", 90, at(66))
+    assert go(66) == ["-first-reading"] and "first-reading" not in s.steps_up
+    s.undo()
+    assert go(67) == []
+    s.steps_up |= {"first-reading"}
+    s.phase_change(Phase.REST, at(68))
+    assert go(68) == ["-first-reading"]
 
 
 def test_two_cooks_are_asked_apart(unread, cook, monkeypatch):

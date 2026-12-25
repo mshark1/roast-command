@@ -529,7 +529,7 @@ def requests(minutes, pull, lo=None, unread=lambda m: True, asks=None):
     pull_at = pull if callable(pull) else lambda m: pull
     lo_at = lo if callable(lo) else lambda m: pull_at(m) - 20 if lo is None else lo
     return [m for m in minutes
-            if first_reading_request(at(m), at(0), at(pull_at(m)), at(lo_at(m)), unread(m), asks) is not None]
+            if first_reading_request(at(m), at(0), at(pull_at(m)), at(lo_at(m)), "None yet." if unread(m) else None, asks) is not None]
 
 
 def test_a_first_reading_is_asked_for_halfway_and_before_the_early_end():   # #231
@@ -558,9 +558,15 @@ def test_no_request_while_there_is_a_reading_nor_at_once_when_it_is_removed():
 
 
 def test_a_request_never_reads_like_a_measurement_or_says_the_food_is_safe():
-    text = first_reading_request(at(50), at(0), at(100), at(80), True, ReadingRequests())
-    assert "thermometer" in text and "enter the reading" in text and "estimate" in text
-    assert " F" not in text and "safe" not in text.lower()
+    eng = cook()
+    for typed in (False, True):
+        if typed:
+            eng.add_reading(Reading(at(-89), "manual-meat-1", ProbeRole.MEAT, 38, "manual"))
+        text = first_reading_request(at(-40), at(-90), at(10), at(-10), no_meat_reading(eng, at(-40)), ReadingRequests())
+        assert "thermometer" in text and "enter the reading" in text and "estimate" in text
+        assert " F" not in text and "safe" not in text.lower()
+        assert ("No meat temperature has been entered" in text) is not typed   # it would not be true
+        assert ("entered only in the first 20 min" in text) is typed
 
 
 def test_what_counts_as_a_meat_reading():
@@ -568,21 +574,26 @@ def test_what_counts_as_a_meat_reading():
     now = at(-20)
     eng.add_reading(Reading(at(-95), "manual-meat-1", ProbeRole.MEAT, 38, "manual"))   # the start temperature
     eng.add_reading(Reading(at(-30), "tp12-0", ProbeRole.AMBIENT, 250, "rtl_433"))
-    assert no_meat_reading(eng, now)
-    eng.add_reading(Reading(at(-30), "tp08s-1", ProbeRole.MEAT, 70, "rtl_433"))        # heard once, silent since
-    assert not no_meat_reading(eng, now)
+    assert no_meat_reading(eng, now).startswith("No meat temperature")
+    eng.add_reading(Reading(at(-71), "manual-meat-1", ProbeRole.MEAT, 40, "manual"))   # typed 19 min in: still the start
+    assert no_meat_reading(eng, now).startswith("A meat temperature has been entered only in the first 20 min")
+    late = cook()
+    late.add_reading(Reading(at(-70), "manual-meat-1", ProbeRole.MEAT, 45, "manual"))
+    assert no_meat_reading(late, now) is None
+    eng.add_reading(Reading(at(-89), "tp08s-1", ProbeRole.MEAT, 38, "rtl_433"))        # a probe counts from the start
+    assert no_meat_reading(eng, now) is None
 
 
 def test_the_pull_warnings_say_that_no_temperature_was_entered():
-    for unread in (True, False):
+    for unread in ("No meat temperature has been entered.", None):
         fired = set()
         for left in (14, 4):
             (level, text, _), = pull_alerts(pred(left), Phase.LOW_ROAST, fired, {}, 118.0, unread)
             assert level == "warn" and f"{left} min to the pull" in text
-            assert ("No meat temperature has been entered" in text) is unread
+            assert ("No meat temperature has been entered" in text) is (unread is not None)
 
 
 def test_a_check_alarm_is_the_same_with_or_without_the_request():
-    for unread in (True, False):
+    for unread in ("None yet.", None):
         (level, _, alarm), = pull_alerts(due(0, est=161), Phase.LOW_ROAST, set(), {}, 160.0, unread)
         assert level == "alarm" and alarm.startswith("check-")
