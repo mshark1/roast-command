@@ -819,8 +819,9 @@ class CookEngine:
         mvt = None
         status = Status.ON_TRACK
         if plan.dinner_time:
-            # same sign convention as the low roast: + = ahead of (dinner - buffer)
-            mvt = (plan.dinner_time - ready).total_seconds() / 60.0 - plan.buffer_min
+            # + = ahead, as in the low roast, but of the dinner time itself: the buffer is slack for the
+            # roast, and that is over (#243)
+            mvt = (plan.dinner_time - ready).total_seconds() / 60.0
             status = planner.classify(mvt, 0.0, True)
         if meat:
             peak = max(r.temp_f for r in meat)

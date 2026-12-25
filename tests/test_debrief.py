@@ -137,7 +137,7 @@ def test_damaged_forecast_records_are_skipped(store):
 # ------------------------------------------------------------------ on time, phases
 
 def test_pull_dinner_and_phases(store):
-    plan = plan_for(dinner_time=at(270))  # rest 30, sear 10, buffer 20: planned pull at 210
+    plan = plan_for(dinner_time=at(270), buffer_min=20)  # rest 30, sear 10, buffer 20: planned pull at 210
     d = db.debrief(store, save(store, plan=plan))
     assert d["pull"]["target"] == at(210) and d["pull"]["late_min"] == -10.0
     assert d["dinner"]["t"] == at(240) and d["dinner"]["late_min"] == -30.0

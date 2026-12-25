@@ -82,7 +82,7 @@ in `roastcmd/limits.py`; they catch typos, so being inside them does not make a 
 | `rest_uncovered` | bool | Engine (heat loss), advice text | True for a bare rest that keeps the surface dry, False for tented with foil. |
 | `sear_min` | min, 0-600 | Everything | 0 means no sear: roast, rest, serve. |
 | `sear_oven_f`, `sear_preheat_min` | F, 60-700; min, 0-600 | Schedule, advice | Preheating overlaps the rest. Without a sear use `low_oven_f` and 0. |
-| `buffer_min` | min, default 20 | Planner | How early to aim for the pull. Less for a short cook: chicken uses 10. |
+| `buffer_min` | min, default 0 | Planner | How early to aim for the pull. 0 suits a long roast: the put-in time already allows for a slow one, and there is time for oven advice to catch up. Give a short cook, about 2 hours or less, some slack: chicken and tri-tip use 10. |
 | `convection` | bool, default False | Engine (surface heat) | False unless the method needs a fan. |
 | `cold_start` | bool, default False | Engine, advice | True if it goes into a cold oven that is then turned on. |
 | `cut` | id in `CUTS` | Everything | |

@@ -66,7 +66,10 @@ class Profile:
     sear_oven_f: float
     sear_preheat_min: float
     sear_min: float
-    buffer_min: float = 20.0
+    # Min early to aim for the pull. 0 for a long roast: the put-in time already allows for a slow one, and oven advice can
+    # win time back. A short cook has too little time left for that, so chicken and tri-tip set 10 (#243).
+    # Not CookPlan's own default, which stays 20 for plans saved without a buffer.
+    buffer_min: float = 0.0
     convection: bool = False
     cold_start: bool = False
     cut: str = "prime_rib"

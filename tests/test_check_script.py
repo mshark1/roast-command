@@ -30,7 +30,9 @@ def test_view_state_without_fixture_is_an_error():
     assert not _errors(["docs/VIEW_STATE.md", "web/fixtures/overview.json"])
     assert not _errors(["docs/VIEW_STATE.md", "web/fixtures/debrief.json"])
     assert not _errors(["docs/VIEW_STATE.md", "web/fixtures/awards.json"])
-    assert _errors(["docs/VIEW_STATE.md", "web/fixtures/cook_timeline.json"])   # some other fixture is not the one
+    # the live state through a whole cook, so also after the pull, where state.json has nothing to change
+    assert not _errors(["docs/VIEW_STATE.md", "web/fixtures/cook_timeline.json"])
+    assert _errors(["docs/VIEW_STATE.md", "web/fixtures/profiles.json"])   # some other fixture is not the one
 
 
 def test_vendor_and_local_data_are_errors_but_their_readme_and_gitkeep_are_not():
