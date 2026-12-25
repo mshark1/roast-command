@@ -12,7 +12,8 @@ It is not wired into the app.
 
 It follows the look of `../../preview_retro.png` and `web/roast3d`: the meat and fat cap of `roast_retro.glb`, the beef
 false-color scale in 10 °F bands, cyan wire, green grid, white brackets, the scan sweep and bloom. The twine is off, as
-in the viewer (`TWINE` in the script turns it on).
+in the viewer (`TWINE` in the script turns it on). No probes are drawn, so that nobody takes
+their position here as advice.
 
 | Time | What happens |
 |---|---|

@@ -2,6 +2,8 @@
 # Retro look of assets/preview_retro.png and web/roast3d: faceted meat on the false-color scale, cyan wire,
 # green grid, white brackets, bloom. Uses the meat, fat cap and twine of assets/roast_retro.glb unchanged.
 #
+# No probes are drawn, so that nobody takes their position here as advice on where to put them.
+#
 # Run headless in Blender 4.5 (see README.md here):
 #   blender --background --factory-startup --python build_oven_entry.py -- OUT_DIR [frames] [scale%] [options]
 #   frames: "1-180", "1,60,120" or "none"; options: "blend" saves OUT_DIR/oven_entry.blend,
@@ -356,13 +358,6 @@ pan = join([patch((-px, -py, 0.002), (2 * px, 0, 0), (0, 2 * py, 0), 10, 8)] +
 wire(mesh("Load_Pan", *pan, FILL, load), M_WIRE_DIM, 0.0009)
 tubes("Load_PanRim", [[(-px, -py, 0.022), (px, -py, 0.022), (px, py, 0.022), (-px, py, 0.022)]], 0.0016, M_WHITE, load, cyclic=True)
 
-M_GRIP = emission("Probe_Grip", (0.55, 0.62, 0.66), 0.8)
-for x, y, lx in ((-0.036, -0.02, -0.22), (0.04, 0.0, 0.2)):   # clear of the loops of twine
-    d = Vector((lx, -0.12, 1)).normalized()
-    tip = Vector((x, y, 0.075 + LIFT))
-    tubes("Load_Probe", [(tip, tip + d * 0.085)], 0.0016, M_WHITE, load)
-    tubes("Load_ProbeGrip", [(tip + d * 0.085, tip + d * 0.115)], 0.0036, M_GRIP, load)
-
 START_Y, REST_Y = -0.82, (FY + CB) / 2
 keys(load, "location", [(1, START_Y), (IN0, START_Y), (IN1, REST_Y)], index=1)
 keys(load, "location", [(1, 0.16), (12, 0.172), (24, 0.16), (IN0, 0.168), (IN0 + 14, 0.19), (IN1 - 12, 0.185), (IN1, RACK_Z + 0.001)], index=2)
@@ -403,7 +398,7 @@ def brackets(name, lo, hi, arm):
 
 
 # around the roast while it waits; then a second set closes in on the oven after the door shuts
-b = tubes("Brackets_Load", brackets("", (-0.16, -0.14, -0.012), (0.16, 0.14, 0.185), 0.035), 0.0012, M_BRACKET, load)
+b = tubes("Brackets_Load", brackets("", (-0.16, -0.14, -0.012), (0.16, 0.14, 0.155), 0.035), 0.0012, M_BRACKET, load)
 keys(b, "scale", [(IN0 + 6, 1.0), (IN0 + 20, 0.0)], index=0)
 keys(b, "scale", [(IN0 + 6, 1.0), (IN0 + 20, 0.0)], index=1)
 keys(b, "scale", [(IN0 + 6, 1.0), (IN0 + 20, 0.0)], index=2)
