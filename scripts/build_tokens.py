@@ -63,8 +63,12 @@ def build() -> str:
     lines.append("  /* old names */")
     lines += [f"  --{old}:var(--rc-{new});" for old, new in LEGACY.items()]
     lines.append("}")
+    # <span data-preview="night|day|contrast"> shows that theme's colors inside any page (Settings theme previews)
+    lines.append('[data-preview="night"]{')
+    lines += [f"  --rc-{'-'.join(path)}:{css_value(v)};" for path, v in walk(data["semantic"], ("semantic",))]
+    lines.append("}")
     for name, theme in data.get("themes", {}).items():
-        lines.append(f':root[data-theme="{name}"]{{')
+        lines.append(f':root[data-theme="{name}"],[data-preview="{name}"]{{')
         lines += [f"  --rc-{'-'.join(path)}:{css_value(v)};" for path, v in flat(theme)]
         lines.append("}")
     return "\n".join(lines) + "\n"

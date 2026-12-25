@@ -20,7 +20,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .. import notices as notices_mod
+from .. import device_models, notices as notices_mod
 from .. import planner, presim, presim_stories, profiles
 from ..alerts import STEP_PHASES, Kitchen, active_alarm
 from ..archive import own_cooks
@@ -531,9 +531,21 @@ class Hub:
         Without a radio the list is empty and says so."""
         r = self.radio
         rows = r.heard_devices() if r is not None else []
-        others = sum(1 for d in rows if not d["ours"])
-        return {"radio": r is not None, "running": bool(r and r.running), "full": full, "others": others,
-                "devices": rows if full else [d for d in rows if d["ours"]]}
+        ours = [d for d in rows if d["ours"]]
+        missing = r.not_heard(ours) if r is not None else []
+        # worst first: a mapped transmitter never heard, then lost, weak, connected; among equals one with a hint
+        rank = {"not_heard": 0, "lost": 1, "weak": 2, "connected": 3}
+        cands = [*missing, *ours]
+        worst = min(cands, key=lambda d: (rank[d["status"]], d["hint"] is None, -d["seconds_since"]), default=None)
+        return {"radio": r is not None, "running": bool(r and r.running), "full": full,
+                "devices": rows if full else ours,
+                # for the dashboard card. `ours` counts the transmitters in the probe map, heard or not; "connected" means the
+                # transmitter is heard, not that a probe is plugged in. `radio_silent`: rtl_433 itself has printed nothing.
+                "summary": {"ours": len(cands), "others": len(rows) - len(ours),
+                            **{k: sum(1 for d in cands if d["status"] == k) for k in rank},
+                            "radio_silent": bool(r and r.silent_since),
+                            "worst": None if worst is None else {k: worst[k] for k in ("transport", "model", "device_id", "name", "status", "hint")}},
+                "others": len(rows) - len(ours)}
 
     def answer_relink(self, body: dict) -> str:
         """Answer the radio's question after a battery change: {model, old_id, new_id, accept}.
@@ -985,10 +997,11 @@ def parse_dinner(raw: str | None, now: datetime) -> datetime | None:
 
 
 @lru_cache(maxsize=64)
-def _prior(roast_key: tuple, plan_key: tuple, oven_f: float):
+def _prior(roast_key: tuple, plan_key: tuple, oven_f: float, steered: bool):
     roast = Roast(**dict(roast_key))
     plan = CookPlan(**dict(plan_key))
-    return planner.prior_cook_minutes(roast, plan, oven_f)
+    prior = planner.prior_cook_minutes(roast, plan, oven_f)
+    return prior, planner.setup_range_minutes(roast, plan, oven_f, prior, steered)
 
 
 def _flag(v: str) -> bool:
@@ -1047,8 +1060,9 @@ def plan_preview(q: dict[str, str], now: datetime) -> dict[str, Any]:
     tgt = planner.target_pull_time(plan)
 
     def row(oven_f: float) -> dict[str, Any]:
-        p10, p50, p90 = _prior(rk, pk, float(oven_f))
-        put = tgt - timedelta(minutes=p50 + 0.5 * (p90 - p50)) if tgt else None
+        # The app only gives oven advice for a cook with a dinner time. The put-in time doesn't count on it.
+        (_, p50, slow), (p10, p90) = _prior(rk, pk, float(oven_f), tgt is not None)
+        put = tgt - timedelta(minutes=planner.slow_side_minutes(p50, slow)) if tgt else None
         return {"oven_f": oven_f, "p10": round(p10, 1), "p50": round(p50, 1), "p90": round(p90, 1),
                 "put_in_by": put}
     main = row(plan.low_oven_f)
@@ -1206,6 +1220,10 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
     @app.get("/api/radio/heard")
     async def get_heard(request: Request):
         return j(await asyncio.to_thread(hub.heard, has_key(key_of(request))))
+
+    @app.get("/api/radio/models")
+    async def get_radio_models():
+        return j(device_models.catalog())
 
     @app.post("/api/radio/relink")
     async def post_relink(request: Request):

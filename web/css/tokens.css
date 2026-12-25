@@ -126,7 +126,41 @@
   --font:var(--rc-font-sans);
   --mono:var(--rc-font-mono);
 }
-:root[data-theme="day"]{
+[data-preview="night"]{
+  --rc-bg-page:var(--rc-color-black);
+  --rc-bg-card:var(--rc-color-phosphor-950);
+  --rc-bg-raised:var(--rc-color-phosphor-900);
+  --rc-line:var(--rc-color-phosphor-800);
+  --rc-grid:var(--rc-color-phosphor-850);
+  --rc-text-primary:var(--rc-color-phosphor-300);
+  --rc-text-hi:var(--rc-color-phosphor-500);
+  --rc-text-secondary:var(--rc-color-phosphor-400);
+  --rc-text-muted:var(--rc-color-phosphor-600);
+  --rc-text-on-accent:#021208;
+  --rc-text-on-crit:var(--rc-color-white);
+  --rc-text-on-warn:#10151b;
+  --rc-accent:var(--rc-color-phosphor-500);
+  --rc-accent-solid:var(--rc-color-phosphor-500);
+  --rc-status-good:var(--rc-color-phosphor-500);
+  --rc-status-warn:var(--rc-color-amber-500);
+  --rc-status-crit:var(--rc-color-red-400);
+  --rc-status-crit-solid:var(--rc-color-red-700);
+  --rc-status-info:var(--rc-color-cyan-400);
+  --rc-series-probe1:var(--rc-color-phosphor-500);
+  --rc-series-probe2:var(--rc-color-cyan-400);
+  --rc-series-probe3:var(--rc-color-violet-400);
+  --rc-series-oven:var(--rc-color-orange-500);
+  --rc-series-pull:var(--rc-color-red-400);
+  --rc-tint-good:#0f2419;
+  --rc-tint-warn:#2a1f0a;
+  --rc-tint-crit:#3a0d10;
+  --rc-tint-info:#0c2a30;
+  --rc-edge-good:#1f5a3a;
+  --rc-edge-warn:#6b4a0e;
+  --rc-edge-crit:#8a2b22;
+  --rc-edge-info:#1f6b78;
+}
+:root[data-theme="day"],[data-preview="day"]{
   --rc-bg-page:var(--rc-color-sage-300);
   --rc-bg-card:var(--rc-color-sage-200);
   --rc-bg-raised:var(--rc-color-sage-100);
@@ -162,4 +196,41 @@
   --rc-edge-warn:#6b4200;
   --rc-edge-crit:#8f1912;
   --rc-edge-info:#06485a;
+}
+:root[data-theme="contrast"],[data-preview="contrast"]{
+  --rc-bg-page:#000000;
+  --rc-bg-card:#0a0a0a;
+  --rc-bg-raised:#171717;
+  --rc-line:#ffffff;
+  --rc-grid:#7a7a7a;
+  --rc-text-primary:#ffffff;
+  --rc-text-hi:#ffffff;
+  --rc-text-secondary:#f0f0f0;
+  --rc-text-muted:#d4d4d4;
+  --rc-text-on-accent:#000000;
+  --rc-text-on-crit:#ffffff;
+  --rc-text-on-warn:#000000;
+  --rc-accent:#ffe600;
+  --rc-accent-solid:#ffe600;
+  --rc-status-good:#5dff7a;
+  --rc-status-warn:#ffd400;
+  --rc-status-crit:#ff7b72;
+  --rc-status-crit-solid:#c40000;
+  --rc-status-info:#4fd8ff;
+  --rc-series-probe1:#5dff7a;
+  --rc-series-probe2:#4fd8ff;
+  --rc-series-probe3:#d9a8ff;
+  --rc-series-oven:#ffa34d;
+  --rc-series-pull:#ff7b72;
+  --rc-fx-glow:none;
+  --rc-fx-glow-text:none;
+  --rc-fx-overlay:none;
+  --rc-tint-good:#003d12;
+  --rc-tint-warn:#3d3000;
+  --rc-tint-crit:#4d0000;
+  --rc-tint-info:#00323d;
+  --rc-edge-good:#5dff7a;
+  --rc-edge-warn:#ffd400;
+  --rc-edge-crit:#ff7b72;
+  --rc-edge-info:#4fd8ff;
 }

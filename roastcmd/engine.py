@@ -221,9 +221,13 @@ class CookEngine:
         if serve is not None:
             plan.pull_temp_f = round(planner.prior_pull_temp_f(roast, plan, plan.low_oven_f, start_f), 1)
         q = planner.prior_cook_minutes(roast, plan, plan.low_oven_f, start_f)
+        tgt = planner.target_pull_time(plan)
+        # Too late for the planned put-in time: the advice is then another oven temperature, not this one steered.
+        steered = tgt is not None and now + timedelta(minutes=planner.slow_side_minutes(q[1], q[2])) <= tgt
+        lo, hi = planner.setup_range_minutes(roast, plan, plan.low_oven_f, q, steered, start_f)
         notes = [f"Not in the oven yet. Uncalibrated estimate at {plan.low_oven_f:.0f} F "
                  f"({planner.oven_start_text(plan)}): "
-                 f"{_hm(q[1])} (80% range {_hm(q[0])}-{_hm(q[2])}) from start temp "
+                 f"{_hm(q[1])} (80% range {_hm(lo)}-{_hm(hi)}{' if you follow the oven advice' if steered else ''}) from start temp "
                  f"{(start_f if start_f is not None else 38):.0f} F.",
                  oven_check(plan, self.readings, now)[1]]
         if serve is not None:
@@ -231,7 +235,6 @@ class CookEngine:
                          "This is worked out again all through the cook." + self._low_pull_text())
         pull = now + timedelta(minutes=q[1])
         rec = None
-        tgt = planner.target_pull_time(plan)
         mvt = None
         status = Status.INSUFFICIENT_DATA
         if tgt is not None:
@@ -244,8 +247,9 @@ class CookEngine:
                     action = (f"Put the roast in the cold oven and turn it on to {plan.low_oven_f:.0f} F at {put:%H:%M}"
                               if plan.cold_start else
                               f"Put the roast in at {put:%H:%M} at {plan.low_oven_f:.0f} F (preheated)")
+                    allow = planner.slow_side_minutes(pi["cook_min_p50"], pi["cook_min_p90"])
                     reason = (f"Plans on the slow side of the estimate ({_hm(pi['cook_min_p50'])} median, "
-                              f"{_hm(pi['cook_min_p90'])} slow case) to pull by {tgt:%H:%M}.")
+                              f"allowing {_hm(allow)}) to pull by {tgt:%H:%M}.")
                     rec = planner.Recommendation(plan.low_oven_f, action, reason)
                 else:
                     o = planner.oven_for_start(roast, plan, now)
@@ -259,7 +263,7 @@ class CookEngine:
                             if o["oven_f"] > plan.low_oven_f and planner.shows_gray_band(plan, self.roast.cut) else "")
         return Prediction(
             computed_at=now, status=status, pull_time=pull,
-            pull_time_lo=now + timedelta(minutes=q[0]), pull_time_hi=now + timedelta(minutes=q[2]),
+            pull_time_lo=now + timedelta(minutes=lo), pull_time_hi=now + timedelta(minutes=hi),
             dinner_ready_time=planner.dinner_ready_from_pull(plan, pull),
             minutes_vs_target=mvt, recommendation=rec, core_forecast=[],
             profile=[(d, float(start_f if start_f is not None else 38.0)) for d in np.linspace(0, 1, 11).round(2).tolist()],
@@ -815,8 +819,9 @@ class CookEngine:
         mvt = None
         status = Status.ON_TRACK
         if plan.dinner_time:
-            # same sign convention as the low roast: + = ahead of (dinner - buffer)
-            mvt = (plan.dinner_time - ready).total_seconds() / 60.0 - plan.buffer_min
+            # + = ahead, as in the low roast, but of the dinner time itself: the buffer is slack for the
+            # roast, and that is over (#243)
+            mvt = (plan.dinner_time - ready).total_seconds() / 60.0
             status = planner.classify(mvt, 0.0, True)
         if meat:
             peak = max(r.temp_f for r in meat)

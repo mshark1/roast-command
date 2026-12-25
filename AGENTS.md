@@ -30,7 +30,8 @@ Dashboard pages also load without a server from fixtures: add `?fixture=1` (or
 - **`roastcmd/models.py` is the shared data contract.** Do not change it without telling the
   lead, and update `CONTRACT.md` with it.
 - **`docs/VIEW_STATE.md` is the server-to-browser contract.** Change it deliberately, and update
-  the fixture it describes in the same change: `web/fixtures/state.json`, `overview.json`, `debrief.json` or `awards.json`.
+  the fixture it describes in the same change: `web/fixtures/state.json`, `overview.json`, `debrief.json`,
+  `awards.json` or `cook_timeline.json` (the live state through a whole cook, so also after the pull).
 - **Stay in your area.** The table in `CONTRACT.md` maps paths to owners. A change that crosses
   areas should say so in the PR.
 - **Units at module boundaries:** temperatures in degrees F (`_f`), lengths in inches (`_in`),

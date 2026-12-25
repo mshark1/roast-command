@@ -82,7 +82,7 @@ in `roastcmd/limits.py`; they catch typos, so being inside them does not make a 
 | `rest_uncovered` | bool | Engine (heat loss), advice text | True for a bare rest that keeps the surface dry, False for tented with foil. |
 | `sear_min` | min, 0-600 | Everything | 0 means no sear: roast, rest, serve. |
 | `sear_oven_f`, `sear_preheat_min` | F, 60-700; min, 0-600 | Schedule, advice | Preheating overlaps the rest. Without a sear use `low_oven_f` and 0. |
-| `buffer_min` | min, default 20 | Planner | How early to aim for the pull. Less for a short cook: chicken uses 10. |
+| `buffer_min` | min, default 0 | Planner | How early to aim for the pull. 0 suits a long roast: the put-in time already allows for a slow one, and there is time for oven advice to catch up. Give a short cook, about 2 hours or less, some slack: chicken and tri-tip use 10. |
 | `convection` | bool, default False | Engine (surface heat) | False unless the method needs a fan. |
 | `cold_start` | bool, default False | Engine, advice | True if it goes into a cold oven that is then turned on. |
 | `cut` | id in `CUTS` | Everything | |
@@ -103,6 +103,7 @@ at the end: the first one is the default.
 | `safe_spot` | Engine, pages | What has to reach `safe_temp_f`, as in "Check ... before carving". Default "the thickest part"; chicken says breast and thigh. |
 | `carryover_f` | Engine | F to count on during the rest, instead of the model's estimate. See step 4. |
 | `surface_h` | Engine | W/m²K. Starting surface heat, only if this cut has evidence that differs from `physics.H_CONVENTIONAL`. Chicken keeps 14: no bird has been logged. |
+| `timing_checked` | Planner | True once logged cooks, or simulated ones that follow the oven advice, back the roast times. Until then leave the default, False: the range of roast times shown before the cook stays cautious and wide. Prime rib is True from simulations alone; chicken is False. |
 | `serve_rise_share` | Engine | Share of the model's rise in the rest to count on when a cook is planned from a serving temperature, or `carryover_f` if that is more, but never more than the model's rise. Default None: no serving temperature for this cut. 1.0 for solid beef; 0.5 for pork (provisional, #128). Leave it out for a bird. |
 | `serve_min_pull_f` | Engine | F. The lowest pull the engine may choose for a serving temperature. Set it for any cut with both `safe_temp_f` and `serve_rise_share`; 135 for pork (provisional, #128). |
 | `probe_hint` | Setup page, CLI | Where the tip goes. It completes "Probe it before it goes in, ...". |

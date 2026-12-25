@@ -65,7 +65,7 @@
         <label data-sear>Sear oven<div class="in"><input id="searF" type="number" step="25" min="0"><span>°F</span></div></label>
         <label data-sear>Sear preheat<div class="in"><input id="pre" type="number" step="1" min="0"><span>min</span></div></label>
         <label data-sear>Sear<div class="in"><input id="sear" type="number" step="1" min="0"><span>min</span></div></label>
-        <label>Safety buffer<div class="in"><input id="buffer" type="number" step="5" min="0"><span>min</span></div><span class="hint">Aim to finish roasting this early</span></label>
+        <label>Safety buffer<div class="in"><input id="buffer" type="number" step="5" min="0"><span>min</span></div><span class="hint">Aim to finish roasting this early. 0 means aim for dinner on time.</span></label>
         <label>Convection<div class="seg" id="conv" role="group" aria-label="Convection"><button type="button" data-v="0">Off</button><button type="button" data-v="1">On</button></div></label>
       </div>
     </details>
@@ -89,6 +89,7 @@
     <div class="p">
       <h2>Time by oven set point <small style="color:var(--ink3);font-weight:400">· tap a row to use it</small></h2>
       <table class="tbl"><thead><tr><th>Oven</th><th>Median</th><th>80% range</th><th>Put in by</th></tr></thead><tbody id="tbl"></tbody></table>
+      <p class="tblnote" id="rangeNote"></p>
     </div>
     <div class="p">
       <h2>Back-planned schedule</h2>
