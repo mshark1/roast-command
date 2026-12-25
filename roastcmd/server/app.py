@@ -1074,7 +1074,8 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR)
         return r
 
     def has_key(req_key: str | None) -> bool:
-        return bool(req_key) and secrets.compare_digest(req_key, hub.key)
+        # bytes, not str: compare_digest raises TypeError on a str with a non-ASCII character, which was a 500 (#260)
+        return bool(req_key) and secrets.compare_digest(req_key.encode("utf-8", "surrogatepass"), hub.key.encode("utf-8", "surrogatepass"))
 
     def key_of(request: Request) -> str | None:
         return request.headers.get("x-roast-key") or request.query_params.get("key")
