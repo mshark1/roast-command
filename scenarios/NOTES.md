@@ -19,7 +19,7 @@ Run `py -3.14 simulate.py` for every cook, and `py -3.14 -m pytest tests` for th
 | Conductivity | 0.43 to 0.47 W/mK | Raw meat; lower with more fat |
 | Heat capacity | 3100 to 3400 J/kgK | Same |
 | Convection | 7 oven, 5 counter, W/m2K | Still air |
-| Surface wetness | 0.2 to 0.3 | Tuned. Gives 11 to 16% water loss, a normal amount |
+| Surface wetness | 0.2 to 0.3 | Tuned. Gives 10 to 21% water loss; the most is in roasts that stay in too long or are kept warm |
 | Oven walls, heat loss | 15 kJ/K, 5 W/K | Cools with a time constant near 50 minutes |
 | Oven vent | 1.5 L/s hot | A guess. It slows as the oven cools |
 

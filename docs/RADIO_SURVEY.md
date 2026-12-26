@@ -19,7 +19,8 @@ rtl_433 -M level -M time:iso:usec -F json:capture.jsonl
 
 - Leave out `-R`. Roast Command's own `-R 84 -R 97` would hide a new model.
 - `-M level` adds signal strength and `-M time:iso:usec` gives the timing the survey needs. Without
-  them the survey says it skipped the lines.
+  `-M level` the survey says the capture has no signal. Lines with no usable time are skipped and counted,
+  but times in whole seconds are accepted, and then the gaps and overlaps are only rough.
 - Press Ctrl+C to stop. Each capture is a file; name them for what they show.
 
 ## What the new kit should look like to the radio
@@ -31,14 +32,14 @@ Read the model off the transmitter or the box if in doubt; the capture below say
 | Model | Probes | `rtl_433` decoder | `model` in the JSON | Per probe |
 |---|---|---|---|---|
 | TP828B | **2** | `-R 267` | `ThermoPro-TP828b` | `temperature_N_C`, plus the alarm targets `temperature_N_LO_C` and `temperature_N_HI_C` |
-| TP829 / TP829B | **4** | `-R 259` | `ThermoPro-TP829b` (name not checked) | `temperature_N_C` only |
+| TP829 / TP829B | **4** | `-R 259` | `ThermoPro-TP829b` | `temperature_N_C` only |
 
 Facts from the decoder:
 
 - The transmitter sends an 8-bit id, its display unit (C or F) and a checksum. It is not the same radio format as
   the TP-08S and TP-07S, so it needs its own decoder entry in Roast Command. Nothing in the app reads it yet.
-- A jack with no probe in it is left out of the line, not sent as 320 C. The survey lists such a probe as having
-  no reading.
+- A jack with no probe in it is left out of the line, not sent as 320 C. The survey does not list such a
+  probe at all ("no reading" is for a TP-08S or TP-07S jack, which does send 320 C).
 - The alarm targets the person sets on the unit (LO and HI) are in the line too. Roast Command ignores them.
 - The band is **915 MHz** for the US TP-829B, not 433.92 MHz. mshark1's capture in #118 shows `freq1` 914.972 and
   `freq2` 915.028 (an FSK unit). The TP-08S and TP-07S are 433.92 MHz, so one dongle needs a different tuning for each.
@@ -56,8 +57,9 @@ A short capture with only the new transmitter on confirms it:
    us what the label says if that is silent too.
 
 Roast Command needs a decoder entry for the model before it can use these probes in a cook. That is a small
-change once we have the capture: add the model to `THERMOPRO_MODELS` with its probe count, and widen the
-`-R 84 -R 97` list that Roast Command starts `rtl_433` with.
+change once we have the capture: add the model to `MODELS` in `roastcmd/device_models.py` with its probe count,
+let it into `THERMOPRO_MODELS` in `roastcmd/ingest/rtl433.py` (which picks its models from that table by name), and
+widen the `-R 84 -R 97` list that Roast Command starts `rtl_433` with.
 
 ## The four captures
 

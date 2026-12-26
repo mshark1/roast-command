@@ -1,6 +1,6 @@
 # Design system
 
-The look of the dashboard, phone page and setup pages comes from one token file. Change a value there, run one
+The look of every page comes from one token file. Change a value there, run one
 command, and every page follows. A designer can take the same file into Figma, Penpot or Tokens Studio.
 
 ## Where things are
@@ -18,38 +18,39 @@ command, and every page follows. A designer can take the same file into Figma, P
 | How to hand the tokens to a designer | `web/tokens/README.md` |
 
 After editing `tokens.json`, run `python scripts/build_tokens.py`. `python scripts/build_tokens.py --check` exits 1 when
-the generated files are out of date, and a test runs it.
+the generated files are out of date, and `tests/test_tokens.py` makes the same check.
 
 ## Two tiers
 
-* **Core** tokens are raw values: the phosphor greens, the sage greys, the red, the amber. Pages never use them.
+* **Core** tokens are raw values: the phosphor greens, the sage grays, the red, the amber. Pages never use them.
 * **Semantic** tokens say what a value is for: `bg.page`, `text.secondary`, `status.crit`, `tint.warn`. Pages use only these,
-  as `--rc-*` custom properties. Day mode changes the semantic tokens and nothing else (`themes.day` in the file).
+  as `--rc-*` custom properties. A theme changes the semantic tokens (`themes.day` in the file). Day and High contrast
+  also change the `fx` tokens, for the glow and the overlay.
 
 The old names (`--bg`, `--panel`, `--ink`, `--p1`, `--warn` and so on) are still defined as aliases of the new ones, so
 older CSS keeps working. New CSS should use the `--rc-*` names.
 
 ## Night, Day and High contrast
 
-`<html data-theme="day">` or `data-theme="contrast"` switches the palette (Night is the default and has no attribute).
+`<html data-theme="day">`, `"contrast"` or `"mission"` switches the palette (Night is the default and has no attribute).
 `<html data-fx="off">` turns off scanlines and glow, and `<html data-motion="reduce">` turns off every animation and
-transition. Settings has a Look section (match this device, Night, Day, High contrast, and a Scanlines and glow
+transition. Settings has a Look section (match this device, Night, Day, High contrast, Mission Ops, and a Scanlines and glow
 checkbox) and a Comfort section (Reduce motion). Match this device picks Day when the device asks for a light screen
 and High contrast when it asks for more contrast. The choices are saved in this browser (`rc-theme`, `rc-fx`,
 `rc-motion`). `js/theme-boot.js` applies them before the page paints, so there is no flash. The 3D roast keeps its own
 colors in every theme and follows Reduce motion.
 
 The Settings page (`settings.html`) shows a sample of each theme's colors. A sample is any element with
-`data-preview="night|day|contrast"`: `css/tokens.css` defines every semantic token again under that attribute, so a
+`data-preview="night|day|contrast|mission"`: `css/tokens.css` defines every semantic token again under that attribute, so a
 theme can be shown inside a page that is in another theme. A new theme gets its sample from the same generator.
 
 Night, Day and High contrast are never locked. A theme changes colors only: alarm and warning words, shapes and
 meanings are the same in every theme. Mission Ops (cyan on blue-black) is the first unlockable theme (#258): the Record unlocks it
-at the rank of Senior Cook (8 counted cooks). The live server saves the unlock the first time it is earned, so it never locks again, and
-Settings shows it locked, with how to earn it, until then. Settings never changes a look you have already saved. Text size is left to the browser zoom,
+at the rank of Senior Cook (8 counted cooks). The live server saves the unlock the first time it is earned, so it never locks again (a demo
+or replay server saves nothing), and Settings shows it locked, with how to earn it, until then. Settings never changes a look you have already saved. Text size is left to the browser zoom,
 because the dashboard is laid out to fit the screen.
 
-A color is never the only signal: alarm states keep their words and icons in both themes.
+A color is never the only signal: alarm states keep their words and icons in every theme.
 
 ## Contrast
 
@@ -99,10 +100,12 @@ sits on it. It keeps its own names, because the look is its own. For a designer 
 
 ## Adding a theme
 
-Add a block under `themes` in `tokens.json` that overrides semantic tokens only, then run the build. The contrast test
+Add a block under `themes` in `tokens.json` that overrides semantic tokens only (and `fx`, if the glow or overlay changes), then run the build. The contrast test
 runs on it with no change, because it reads the theme names from the file. To make it unlockable, add it to `UNLOCKABLE` in
-`js/theme.js` and to `THEME_UNLOCKS` in `roastcmd/awards.py`, and to the allowed looks in `js/theme-boot.js`. A theme that is not in
-`THEME_UNLOCKS` is not offered.
+`js/theme.js` and to `THEME_UNLOCKS` in `roastcmd/awards.py`, and to the allowed looks in `js/theme-boot.js`. A theme that is in
+`UNLOCKABLE` but not in `THEME_UNLOCKS` is listed but stays locked. A theme that is never locked goes in `THEMES` and `LOOKS` in
+`js/theme.js` instead, and in `js/theme-boot.js`. Also add the name to the theme list in `web/styleguide.html` and to the theme lists
+in `tests/browser/test_pages.py`, which are typed in.
 
 ## Not covered yet
 
