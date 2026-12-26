@@ -3573,9 +3573,10 @@ def test_every_faq_question_has_an_id_and_its_link_opens_it(browser, site):
 def test_faq_answers_say_what_the_review_asked(browser, site):
     page, problems = _open(browser, site, "faq.html", 1280, 900)
     text = page.evaluate("document.querySelector('main').textContent")
-    for need in ("NOT SAFE YET", "no safety note at all", "another thermometer", "about 8 times in 10", "48 of 83",
-                 "no warning does not mean", "well before the forecast", "Measure both with care", "The moved probe's own reading does not count", "for some cuts",
-                 "Why do I pull the roast before", "running early or late"):
+    for need in ("another thermometer", "about 8 times in 10", "48 of 83",
+                 "no warning does not mean", "well before the forecast", "Measure both with care", "for some cuts",
+                 "Why do I pull the roast before", "running early or late",
+                 "remove the roast from the oven and reposition the probe", "instant-read thermometer in several places", "switch each transmitter off and on, one at a time"):
         assert need in text, need
     assert "more than weight" not in text and "Back to the setup page" not in text
     page.close()
