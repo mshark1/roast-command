@@ -3105,6 +3105,18 @@ def test_the_probe_pages_say_the_radio_is_silent_instead_of_calling_everything_l
     page.close()
     assert not problems, "\n".join(problems)
 
+
+def test_the_probe_pages_leave_out_the_switch_off_advice_while_the_receiver_has_an_error(browser, site):
+    def chg(fx):
+        fx["summary"].update(radio_silent=True, receiver_error="usb_claim_interface error -6")
+    page, problems = _heard_variant(browser, site, "probes.html", chg)
+    assert "not really lost" in page.inner_text("#ours") and "off and on" not in page.inner_text("#ours")
+    page.close()
+    page, _ = _heard_variant(browser, site, "cooks.html", chg)
+    assert "printed nothing" in page.inner_text("#pcMore") and "off and on" not in page.inner_text("#pcMore")
+    page.close()
+    assert not problems, "\n".join(problems)
+
 # ---------------------------------------------------------------- readable text in every theme (#259)
 # axe and the token test cannot see states that are not on screen (an alarm, a battery-change question, a tooltip), so
 # these put the real markup for each into the page and measure the text against what is actually behind it.

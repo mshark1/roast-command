@@ -661,6 +661,16 @@ def _silent_radio(told):
     return rs, clock
 
 
+def test_the_silence_notice_leaves_out_the_switch_off_advice_while_the_receiver_has_an_error():
+    told = []
+    rs, clock = _silent_radio(told)
+    t0 = clock["t"]
+    rs.last_heard, rs.receiver_error = t0, "usb_claim_interface error -6"
+    clock["t"] = t0 + timedelta(seconds=200)
+    rs.check_silence(t0)
+    assert len(told) == 1 and "heard nothing" in told[0][0] and "off and on" not in told[0][0]
+
+
 def test_radio_with_no_line_at_all_says_so_once_then_says_it_is_back():
     told = []
     rs, clock = _silent_radio(told)
