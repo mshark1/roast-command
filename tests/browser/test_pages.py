@@ -3044,13 +3044,34 @@ def test_chart_gives_the_meat_more_room_and_a_larger_view(browser, site, w, h):
     big = page.evaluate(_CHART_JS)
     assert big["lo"] <= 38 and big["perDeg"] > 3 and not big["hit"], big      # the whole cook, and still larger
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
-    assert page.inner_text("#bigBtn") == "SMALLER" and page.is_visible("#count")
+    assert _big_state(page) == ("Larger temperature chart of the whole cook", "true") and page.is_visible("#count")
+    assert page.locator("#bigBtn svg").count() == 1 and page.inner_text("#bigBtn") == ""
+    assert page.get_attribute("#bigBtn", "title") == "Back to the normal chart (Escape)"
     page.keyboard.press("Escape")
+    assert page.get_attribute("#bigBtn", "title") == "Larger chart of the whole cook"
     _chart_settled(page)
-    assert page.inner_text("#bigBtn") == "LARGER" and page.evaluate("document.activeElement.id") == "bigBtn"
+    assert _big_state(page) == ("Larger temperature chart of the whole cook", "false") and page.evaluate("document.activeElement.id") == "bigBtn"
     assert page.evaluate(_CHART_JS)["perDeg"] == pytest.approx(small["perDeg"])
     page.close()
     assert not problems, problems
+
+
+def test_enlarged_chart_does_not_turn_the_sound_icon_over(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    _fake_fullscreen(page)
+    page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
+    page.wait_for_selector(".snd svg")
+    page.click("#bigBtn")
+    assert page.get_attribute("#bigBtn", "aria-pressed") == "true"
+    assert page.locator(".snd").get_attribute("aria-pressed") == "true"
+    assert page.eval_on_selector(".snd svg", "e => getComputedStyle(e).transform") == "none"
+    assert page.eval_on_selector("#bigBtn svg", "e => getComputedStyle(e).transform") != "none"
+    assert not problems, problems
+    page.close()
+
+
+def _big_state(page):
+    return page.get_attribute("#bigBtn", "aria-label"), page.get_attribute("#bigBtn", "aria-pressed")
 
 
 @pytest.mark.parametrize("note,shown", [(PULL_NOW, ".alarmcard b"), (NOT_SAFE, "#notes .note span")])
@@ -3065,9 +3086,9 @@ def test_larger_chart_never_hides_an_alarm(browser, site, note, shown):
         page.wait_for_selector(top)
         page.keyboard.press("Escape")
         page.wait_for_selector(top, state="hidden")
-        assert page.inner_text("#bigBtn") == "SMALLER", opener
+        assert _big_state(page) == ("Larger temperature chart of the whole cook", "true"), opener
     page.keyboard.press("Escape")
-    assert page.inner_text("#bigBtn") == "LARGER"
+    assert _big_state(page) == ("Larger temperature chart of the whole cook", "false")
     page.close()
 
 
@@ -3126,6 +3147,7 @@ def test_chart_keeps_the_dot_of_a_reading_that_jumped_and_clips_lines(browser, s
     c = page.evaluate(_CHART_JS)
     assert c["dots"] == 3 and c["hi"] == 120, c
     assert page.locator("#tsvg .meatline[clip-path]").count() == 2 and page.locator("#earlier").count() == 1
+    assert page.text_content("#earlier") == "Earlier: expand"   # the button has no label now
     page.click("#bigBtn")
     _chart_settled(page)
     assert page.locator("#earlier").count() == 0
