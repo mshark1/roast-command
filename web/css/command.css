@@ -56,7 +56,7 @@ h2 small{font-weight:400;color:var(--ink3);font-size:1em}
 @keyframes load3d{to{transform:rotate(1turn)}}
 @media (prefers-reduced-motion:reduce){.load3d i{animation:none}}
 .tag3d{position:absolute;left:.6em;bottom:.5em;font:max(11px,calc(var(--u)*.68))/1.3 var(--mono);color:var(--ink3);background:color-mix(in srgb,var(--rc-bg-page) 80%,transparent);padding:.25em .5em;border-radius:3px;pointer-events:none}
-.figs{position:absolute;left:.5em;top:.45em;right:.5em;display:flex;flex-wrap:wrap;gap:.15em 1.1em;align-items:center;font:max(11px,calc(var(--u)*.74))/1.25 var(--mono);color:var(--ink3);pointer-events:none;text-shadow:0 0 4px #000,0 0 2px #000}
+.figs{position:absolute;left:.5em;top:0;right:.5em;display:flex;flex-wrap:wrap;gap:.15em 1.1em;align-items:center;font:max(11px,calc(var(--u)*.74))/1.25 var(--mono);color:var(--ink3);background:var(--rc-bg-page);padding:.2em .5em .1em;border-radius:3px;pointer-events:none}   /* solid: a see-through panel over the black 3D view is too dark for the Day text (#285) */
 .figs b{color:var(--ink);font-weight:600}
 .figs .g{flex:0 0 100%;height:max(6px,calc(var(--u)*.38));border-radius:2px;opacity:.9}
 
