@@ -1225,6 +1225,22 @@ def test_a_key_the_browser_cannot_send_leaves_the_pages_view_only(browser, live,
     assert not problems, problems
 
 
+@pytest.mark.parametrize("pad", ["%20", "%09", "%20%20"])
+def test_a_key_with_spaces_at_either_end_gives_control_on_every_page(browser, live, pad):
+    """#309: the browser trims the header but not the WebSocket's URL, so the pages disagreed about control."""
+    base, hub, post = live
+    post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/cooks.html?key={pad}{LIVE_KEY}{pad}")
+    page.wait_for_function("document.querySelectorAll('article.card').length === 1")
+    assert page.text_content("#ctlChip") == "Control"
+    page.goto(f"{base}/")                                   # the dashboard learns about control from the WebSocket
+    page.wait_for_function("document.querySelector('#mission').textContent.includes(',')")
+    page.wait_for_function("!document.getElementById('ctlBtn').hidden", timeout=10000)
+    assert not problems, problems
+    page.close()
+
+
 def test_two_live_cooks_each_page_shows_its_own(browser, live):
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})["cook_id"]
