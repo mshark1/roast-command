@@ -936,6 +936,26 @@ class AutoRelinker:
 # Source
 # --------------------------------------------------------------------------------------
 
+FAILED_START_S = 30.0   # an rtl_433 that ends sooner than this with no output did not get the receiver
+
+
+_USB_BUSY = re.compile(r"usb_(open|claim_interface)\b", re.I)
+_USB_MISSING = re.compile(r"no supported devices found|no matching devices found", re.I)
+
+
+def receiver_error_of(tail: list[str], returncode: int | None) -> tuple[str, str]:
+    """(kind, text) for a run of rtl_433 that ended at once without a line (#274). rtl_433 and librtlsdr say it in
+    different lines, and the last one is rarely it (after `usb_open error -3` comes "Please fix the device permissions"),
+    so look for the USB error line; without one, give the exit code."""
+    for line in reversed(tail):
+        if _USB_BUSY.search(line):
+            return "busy", line
+    for line in reversed(tail):
+        if _USB_MISSING.search(line):
+            return "missing", line
+    return "other", f"rtl_433 exited with code {returncode}"
+
+
 class Rtl433NotFound(RuntimeError):
     pass
 
@@ -1036,6 +1056,9 @@ class Rtl433Source:
         self.max_valid_c = max_valid_c
         self.restarts = 0
         self.watchdog_restarts = 0   # restarts because rtl_433 hung without printing (the radio reads it)
+        self.failed_starts = 0       # runs in a row that ended without printing one line (#274); any line resets it
+        self.last_error = ""         # what went wrong in the latest failed run, for the cook: the USB error line, else the exit code
+        self.error_kind = ""         # "busy" (usb_open / usb_claim_interface), "missing" (no supported device) or "other"
         self._stop = threading.Event()
         self._proc: subprocess.Popen[str] | None = None
         self._thread: threading.Thread | None = None
@@ -1097,19 +1120,31 @@ class Rtl433Source:
             t_err.start()
             assert proc.stdout is not None
             watch = _SilenceWatch(proc, self.silence_timeout_s, self._terminate)
+            printed, began = False, time.monotonic()
+            # a run still alive after FAILED_START_S has the receiver: earlier failures no longer count in a row
+            alive = threading.Timer(FAILED_START_S, self._opened, args=(proc,))
+            alive.daemon = True
+            alive.start()
             try:
                 for line in proc.stdout:
                     watch.heard()
+                    printed, self.failed_starts = True, 0
                     yield line, datetime.now().astimezone()
                     if self._stop.is_set():
                         break
             finally:
+                alive.cancel()
                 watch.close()
                 self._terminate(proc)
                 t_err.join(timeout=2)
                 self._proc = None
             if self._stop.is_set():
                 return
+            # it ended by itself, soon, without a word: it could not use the receiver (a quiet run that ran for a while is not)
+            if not printed and not watch.fired and time.monotonic() - began < FAILED_START_S:
+                # the error first, then the count: the radio's watch thread reads the count and then the error
+                self.error_kind, self.last_error = receiver_error_of(stderr_tail, proc.returncode)
+                self.failed_starts += 1
             if watch.fired:
                 self.watchdog_restarts += 1
                 log.warning("rtl_433 printed nothing for %.0f s after its last line; killed it to restart; last stderr: %s",
@@ -1124,6 +1159,10 @@ class Rtl433Source:
             # Dongle unplugged / USB hiccup: wait, then try again.
             if self._stop.wait(self.restart_delay_s):
                 return
+
+    def _opened(self, proc: subprocess.Popen[str]) -> None:
+        if proc.poll() is None:
+            self.failed_starts = 0
 
     @staticmethod
     def _drain_stderr(proc: subprocess.Popen[str], tail: list[str]) -> None:

@@ -153,7 +153,8 @@
       "hint": "Signal is 14 dB weaker than its best this run. It may be the distance, the oven door or the battery."
     },
     "not_heard": 0,
-    "radio_silent": false
+    "radio_silent": false,
+    "receiver_error": null
   },
   "full": true,
   "others": 2,

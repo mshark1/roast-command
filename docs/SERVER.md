@@ -60,12 +60,12 @@ probe (unchanged); the server says which cook holds each probe:
   minutes are than the best five minutes this run) and a `hint` when that drop is 10 dB or more (a guess for now: it
   says the distance, the oven door or the battery may be the cause, and leaves the battery out for a device that reports
   its own), and from the models table `name`, `tested` and `battery_reported` (null for a model not in it). The reply
-  also has `summary`: `{ours, others, connected, weak, lost, not_heard, radio_silent, worst}` for a dashboard card. It starts
+  also has `summary`: `{ours, others, connected, weak, lost, not_heard, radio_silent, receiver_error, worst}` for a dashboard card. It starts
   from the probe map: `ours` counts the map's transmitters, and `not_heard` is those nothing has been heard from since the
   server started (a flat battery at the start looks like this), which `worst` ranks first, then lost, weak and connected;
   among equals `worst` is one with a hint. "Connected" means the transmitter is heard, not that a probe is plugged in
   (an unplugged jack still counts). When rtl_433 itself prints nothing, every transmitter turns "lost", so the card should
-  check `radio_silent` first and say the radio is silent, as the pages do. A device that is not ours is named with "or a
+  check `radio_silent` first and say the radio is silent, as the pages do. `receiver_error` is what rtl_433 said when it keeps ending at once without printing (the `usb_open` or `usb_claim_interface` line when another program holds the USB receiver, "No supported devices found" when none is plugged in, otherwise its exit code; #274), otherwise null, and it clears when a run stays alive for 30 s or the radio is started again; the cook gets a notice too, and every `not_heard` row's hint says what is wrong with the receiver, not that the battery is flat. A device that is not ours is named with "or a
   similar model", because the TP12 decoder also covers other ThermoPro models. `unheard` lists those never-heard
   transmitters in the shape of a device (with `probes`), so a page can show them.
   The 10 dB hint is a guess. In 4,795 packets from our logs (Dec 20 to 23) nothing was weaker than -12.1 dB, which looks like
