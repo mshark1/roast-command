@@ -2818,13 +2818,18 @@ def test_chart_gives_the_meat_more_room_and_a_larger_view(browser, site, w, h):
     big = page.evaluate(_CHART_JS)
     assert big["lo"] <= 38 and big["perDeg"] > 3 and not big["hit"], big      # the whole cook, and still larger
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
-    assert page.inner_text("#bigBtn") == "SMALLER" and page.is_visible("#count")
+    assert _big_state(page) == ("Smaller temperature chart", "true") and page.is_visible("#count")
+    assert page.locator("#bigBtn svg").count() == 1 and page.inner_text("#bigBtn") == ""
     page.keyboard.press("Escape")
     _chart_settled(page)
-    assert page.inner_text("#bigBtn") == "LARGER" and page.evaluate("document.activeElement.id") == "bigBtn"
+    assert _big_state(page) == ("Larger temperature chart", "false") and page.evaluate("document.activeElement.id") == "bigBtn"
     assert page.evaluate(_CHART_JS)["perDeg"] == pytest.approx(small["perDeg"])
     page.close()
     assert not problems, problems
+
+
+def _big_state(page):
+    return page.get_attribute("#bigBtn", "aria-label"), page.get_attribute("#bigBtn", "aria-pressed")
 
 
 @pytest.mark.parametrize("note,shown", [(PULL_NOW, ".alarmcard b"), (NOT_SAFE, "#notes .note span")])
@@ -2839,9 +2844,9 @@ def test_larger_chart_never_hides_an_alarm(browser, site, note, shown):
         page.wait_for_selector(top)
         page.keyboard.press("Escape")
         page.wait_for_selector(top, state="hidden")
-        assert page.inner_text("#bigBtn") == "SMALLER", opener
+        assert _big_state(page) == ("Smaller temperature chart", "true"), opener
     page.keyboard.press("Escape")
-    assert page.inner_text("#bigBtn") == "LARGER"
+    assert _big_state(page) == ("Larger temperature chart", "false")
     page.close()
 
 
@@ -2900,6 +2905,7 @@ def test_chart_keeps_the_dot_of_a_reading_that_jumped_and_clips_lines(browser, s
     c = page.evaluate(_CHART_JS)
     assert c["dots"] == 3 and c["hi"] == 120, c
     assert page.locator("#tsvg .meatline[clip-path]").count() == 2 and page.locator("#earlier").count() == 1
+    assert page.text_content("#earlier") == "Earlier: expand"   # the button has no label now
     page.click("#bigBtn")
     _chart_settled(page)
     assert page.locator("#earlier").count() == 0
