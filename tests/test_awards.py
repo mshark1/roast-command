@@ -777,6 +777,35 @@ def test_a_look_is_not_unlocked_before_it_is_earned_and_a_broken_file_means_none
     assert not _mission(c)["unlocked"]
 
 
+def test_a_file_with_the_wrong_shape_counts_as_no_unlocks_not_an_error(tmp_path):
+    store = CookStore(tmp_path / "cooks")
+    save_cook(store)
+    c = TestClient(create_app(Hub(store, mode="live")))
+    for text in ('{"themes": null}', '{"themes": 5}', '{"themes": {"mission": true}}', "[1, 2]", "5"):
+        (store.root / awards.UNLOCKS_FILE).write_text(text, encoding="utf-8")
+        awards._cache.clear()
+        r = c.get("/api/awards")
+        assert r.status_code == 200 and not next(t for t in r.json()["themes"] if t["id"] == "mission")["unlocked"], text
+
+
+def test_earning_a_look_keeps_unknown_entries_and_sets_a_damaged_file_aside(tmp_path):
+    import json
+    store = CookStore(tmp_path / "cooks")
+    for _ in range(8):
+        save_cook(store)
+    path = store.root / awards.UNLOCKS_FILE
+    path.write_text('{"themes": ["a-later-look"]}', encoding="utf-8")        # written by a newer version
+    c = TestClient(create_app(Hub(store, mode="live")))
+    assert _mission(c)["unlocked"]
+    assert json.loads(path.read_text(encoding="utf-8"))["themes"] == ["mission", "a-later-look"]
+    path.unlink()
+    path.write_text("{not json", encoding="utf-8")
+    awards._cache.clear()
+    assert _mission(c)["unlocked"]
+    assert (store.root / (awards.UNLOCKS_FILE + ".bad")).read_text(encoding="utf-8") == "{not json"
+    assert json.loads(path.read_text(encoding="utf-8")) == {"themes": ["mission"]}
+
+
 def test_a_demo_server_neither_reads_nor_writes_the_saved_unlocks(tmp_path):
     store = CookStore(tmp_path / "cooks")
     for _ in range(8):

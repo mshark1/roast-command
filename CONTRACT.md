@@ -69,6 +69,9 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   not count as having reached the safe temperature until a hand check (`CookEngine.probe_moves`, also in the debrief).
 - Cook storage: `data/cooks/<cook_id>/` holding `roast.json`, `plan.json`, `readings.jsonl`,
   `events.jsonl`, `predictions.jsonl`, `notices.jsonl` (the alerts raised during the cook, from #203), and `notes.txt` once someone writes a note. Every cook gets logged so it can be replayed in the backtester.
+  `unlocks.json` in the cooks folder itself holds the looks the Record has unlocked (#258). A live server writes it the first time the
+  Record or Settings is read after a look is earned, not at the moment the cook ends. A demo or replay server never reads or writes it.
+  An unreadable file is kept as `unlocks.json.bad` and entries this version does not know are kept.
   Alerts that belong to no cook are in `app-notices.jsonl` in the cooks folder itself. Export and import carry a cook's
   `notices.jsonl`; the folder it is in, not the `cook_id` in its lines, says whose alerts they are.
   The raw rtl_433 log is shared by all cooks in `data/radio/rtl433_raw-YYYY-MM-DD.jsonl`; `archive.export_cook(raw=True)`
