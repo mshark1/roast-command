@@ -3575,7 +3575,8 @@ def test_faq_answers_say_what_the_review_asked(browser, site):
     text = page.evaluate("document.querySelector('main').textContent")
     for need in ("NOT SAFE YET", "no safety note at all", "another thermometer", "about 8 times in 10", "48 of 83",
                  "no warning does not mean", "well before the forecast", "Measure both with care", "The moved probe's own reading does not count", "for some cuts",
-                 "Why do I pull the roast before", "running early or late"):
+                 "Why do I pull the roast before", "running early or late",
+                 "Reposition the probe only if it is out of place", "leave the probe where it is", "switch each transmitter off and on, one at a time"):
         assert need in text, need
     assert "more than weight" not in text and "Back to the setup page" not in text
     page.close()
