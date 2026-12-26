@@ -140,6 +140,16 @@ def test_without_a_radio_the_list_is_empty_and_says_so(tmp_path):
             "unheard": []}
 
 
+def test_the_summary_carries_the_receiver_error_when_the_radio_has_one(tmp_path):
+    """#274: the dashboard card shows why the USB receiver can't be used."""
+    from roastcmd.server.demo import SimRadio
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key="k")
+    hub.radio = SimRadio({}, {})
+    hub.radio.receiver_error = "usb_claim_interface error -6"
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        assert c.get("/api/radio/heard", headers=KEY).json()["summary"]["receiver_error"] == "usb_claim_interface error -6"
+
+
 def test_the_two_cook_demo_answers_instead_of_failing(tmp_path):
     """The simulated radio of `--demo --cooks 2` hears nothing, but the route must not be a 500."""
     from roastcmd.server.demo import SimRadio
