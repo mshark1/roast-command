@@ -120,6 +120,7 @@
     "cut": "top_loin",
     "cut_name": "top loin roast",
     "safe_temp_f": null,
+    "safe_spot": "the thickest part",
     "visual": "top_loin"
    },
    "meat_f": 104.3,

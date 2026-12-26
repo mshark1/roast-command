@@ -135,7 +135,8 @@ It simulates the roast, rest and sear in 3D. Run it for a small, a typical and a
 - It is a simulation, without bones or a fat cap. A logged cook overrules it. It can't do a cut that is not solid,
   such as a bird: use published rests for those. For a solid cut with a `carryover_f` it checks that the simulated
   rise is at least that much.
-- It gives the piece one thickness from end to end. `tests/test_profile_check.py` runs it for every profile, so a cut
+- It gives the piece one thickness from end to end. `tests/test_profile_check.py` runs it for every profile
+  whose cut has no `probe2_hint` (so not chicken), so a cut
   that tapers needs a size there in `SIM_SIZE`, as tri-tip has.
 
 ## 4. Temperatures and food safety
@@ -256,9 +257,10 @@ boxes to a small and a large piece.
 
 ## 7. Fixtures and tests
 
-1. Run `python web/fixtures/make_fixtures.py`. Commit `web/fixtures/profiles.json`. Commit `state.json`,
-   `overview.json` and `cook_timeline.json` only if something other than the last digits changed (#42); otherwise
-   `git checkout web/fixtures/state.json web/fixtures/overview.json web/fixtures/cook_timeline.json`.
+1. Run `python web/fixtures/make_fixtures.py`. Commit `web/fixtures/profiles.json`. Commit `state.json` and
+   `cook_timeline.json` only if something other than the last digits changed (#42); otherwise
+   `git checkout web/fixtures/state.json web/fixtures/cook_timeline.json`. Always run
+   `git checkout web/fixtures/overview.json`: the script rewrites it without its sample alerts (`attention`).
 2. Add tests to `tests/test_engine.py`. `test_profile_is_valid` covers every profile by itself. For a
    variation, add to `test_profiles_differ_the_way_they_say`. For a new cut, write the equivalent of the
    `test_chicken_*` tests that apply:

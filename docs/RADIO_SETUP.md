@@ -88,12 +88,16 @@ port.
 1. Download `rtl_433-win-x64-<version>.zip` from
    https://github.com/merbanan/rtl_433/releases (version 25.12 at the time of writing). It
    includes `rtl_433.exe` and `librtlsdr.dll`. You can also use
-   `winget install BenjaminLarsson.Rtl_433.MSVC`, but then run `rtl_433-rtlsdr`: in that build the
-   plain `rtl_433.exe` has no RTL-SDR support.
+   `winget install BenjaminLarsson.Rtl_433.MSVC`, but in that build the plain `rtl_433.exe` has no
+   RTL-SDR support: run `rtl_433-rtlsdr`, and add `--exe rtl_433-rtlsdr` to every Roast Command radio
+   command (`discover`, `listen`, `roastcmd.server --radio`, `roastcmd.cli ... --radio`). `Roast Command.cmd`
+   does not pass `--exe`, so add it to the server line in your copy.
 2. Unzip it to `C:\rtl_433\`.
 3. **RTL-SDR Blog V4 only:** If step 4 finds the dongle but then stalls or decodes nothing,
    unzip `rtl_433-win-msvc-x64-<version>.zip` from the same page into `C:\rtl_433\` instead, and use
-   `rtl_433-rtlsdr.exe` wherever this guide says `rtl_433.exe`. (It loads `rtlsdr.dll`; the build in
+   `rtl_433-rtlsdr.exe` wherever this guide says `rtl_433.exe`. Add
+   `--exe C:\rtl_433\rtl_433-rtlsdr.exe` to every radio command, as in step 1; without it Roast Command
+   starts the plain `rtl_433.exe`. (The `-rtlsdr` program loads `rtlsdr.dll`; the build in
    step 1 loads `librtlsdr.dll`, so it would ignore the new file.) Then download the Windows release
    of the RTL-SDR Blog drivers from https://github.com/rtlsdrblog/rtl-sdr-blog/releases and copy its
    x64 `rtlsdr.dll` into `C:\rtl_433\`, overwriting the existing file (**VERIFY:** not tried with a V4).
@@ -123,7 +127,8 @@ rtl_433 -f 433.92M -R 84 -R 97 -F json -M time:iso:usec -M level -g 30
   readings, try `--gain 49.6` on the cook tool or the web server.
 
 To override the flags, pass `--rtl-args ...` as the **last** option of `discover` or `listen`
-(sections 5 and 6), or `args=` to `Rtl433Source`.
+(sections 5 and 6), or `args=` to `Rtl433Source`. The web server's `--radio-args` is for stand-in
+programs (`docs/SERVER.md`).
 
 ## 5. Discover your probes and write `data/probes.json`
 

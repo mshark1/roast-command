@@ -105,7 +105,7 @@ python -m roastcmd.server --demo --open</code></pre></div>
   <h2 id="honest-h">How accurate is it? Honestly.</h2>
   <ul class="plain">
     <li><strong>Mostly simulation so far.</strong> On 40 synthetic cooks, 87% of forecasts from the halfway point on were within 10 minutes of the true pull time. Early forecasts are much looser: in the first quarter of a cook the average miss was 45 minutes. You can reproduce it with <code>python -m roastcmd.backtest</code>.</li>
-    <li><strong>Five real roasts so far, which is not proof.</strong> A beef top loin, a pork rib roast, a pork loin and two tri-tips, over three cook days. The numbers and their limits are in the <a href="https://github.com/mshark1/roast-command#how-it-works">README</a>, and the engine was tuned on these same roasts.</li>
+    <li><strong>Tuned on five real roasts, which is not proof.</strong> A beef top loin, a pork rib roast, a pork loin and two tri-tips, over three cook days. The numbers and their limits are in the <a href="https://github.com/mshark1/roast-command#how-it-works">README</a>, and a roast it has not seen can miss by more.</li>
     <li><strong>Tri-tip, pork and chicken profiles are experimental</strong> until they have been checked against more real cooks. Prime rib is what the model was first built for.</li>
   </ul>
   <div class="safety" role="note">
