@@ -19,6 +19,8 @@ review changed.
 | **C. New cut, new shape** | Roast chicken (PR #29) | B, plus a model script, glb, cross-section JSON, `web/js/looks.js` and `web/roast3d/demo.html`. |
 | **D. Not a profile** | Brisket, pork butt, a smoker, two cooks in one oven | The engine can't describe it yet. Stop and open an issue, or add to #39. |
 
+A new cut can also have a small picture, under its cut id in `CUTS` in `web/js/icons.js`. It is optional.
+
 It is kind D if any of these is true:
 
 - **It stalls or is done by tenderness.** The heat model has no evaporative stall, and a cook ends at one

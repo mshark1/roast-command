@@ -1,4 +1,6 @@
 // Style guide (styleguide.html): reads the tokens the page was given and measures contrast in the browser.
+import { ICONS, CUTS, icon, cut } from './icons.js';
+
 const root = document.documentElement;
 const cs = getComputedStyle(root);
 const get = n => cs.getPropertyValue(n).trim();
@@ -37,3 +39,7 @@ document.getElementById('radii').append(...['sm', 'md', 'lg', 'pill'].map(n => e
 document.getElementById('shadows').append(...['overlay', 'sheet', 'ring'].map(n => el('div', {}, el('i', { style: `width:96px;height:56px;border-radius:var(--rc-radius-md);box-shadow:var(--rc-shadow-${n})` }), `shadow-${n}`)));
 document.getElementById('layers').textContent = ['base', 'raised', 'rail', 'sheet', 'overlay', 'banner', 'modal', 'toast'].map(n => `${n} ${get('--rc-z-' + n)}`).join(', ');
 document.getElementById('bps').textContent = ['phone', 'tablet', 'desktop'].map(n => `${n} ${get('--rc-breakpoint-' + n)}`).join(', ');
+
+const tile = (svg, name) => { const li = el('li', { innerHTML: svg }); li.append(el('span', {}, name)); return li; };
+document.getElementById('iconList').append(...Object.keys(ICONS).map(n => tile(icon(n), n)));
+document.getElementById('cutList').append(...Object.keys(CUTS).map(n => tile(cut(n), n)));
