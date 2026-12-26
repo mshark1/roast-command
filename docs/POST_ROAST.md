@@ -12,7 +12,8 @@ How to learn from a finished cook the same way every time. Do it soon: how it at
    The result is in `data/analysis/cooks/<cook_id>/`: `report.md`, `report.json` and `backup.zip`. All of it is local
    and gitignored, because a log shows when a household was home.
 3. **Ask the cook** the questions at the top of the report, all at once. Do not answer them from the readings alone.
-4. **Record the answers** in `data/analysis/real_cooks.json`: that the cook was real, which oven, and any corrections
+4. **Record the answers** in `data/analysis/real_cooks.json`: that the cook was real, which oven, whether to compare its heat
+   with other cooks (`"use": ["heat"]`; without it, later reports leave it out), and any corrections
    (a pull marked late, a button pressed by mistake, an oven setting nobody logged). The fields are described at the top
    of `scripts/real_cooks.py`. Then run the report again; the questions about the log should be gone. The last
    three are asked every time; their answers go in the write-up.

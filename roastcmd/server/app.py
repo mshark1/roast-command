@@ -1211,6 +1211,8 @@ def create_app(hub: Hub, web_dir: Path = WEB_DIR, assets_dir: Path = ASSETS_DIR,
         b = await body_of(request)
         try:
             cid, notes = await asyncio.to_thread(hub.resume_cook, b.get("cook_id"))
+        except json.JSONDecodeError as e:  # a ValueError, so it must come before the not-found case
+            return j({"ok": False, "message": f"cook could not be loaded: {e}"}, 400)
         except (ValueError, FileNotFoundError) as e:
             return j({"ok": False, "message": str(e)}, 404)
         except (TypeError, KeyError) as e:  # the cook's files are there but do not load

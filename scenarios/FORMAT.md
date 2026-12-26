@@ -9,9 +9,11 @@ kitchen, the food and the people, and nothing else.
 |---|---|
 | `id`, `title` | From the story file. `id` is the number its name starts with, or the whole name without `.md` if there is none |
 | `issue` | The same number, or `null` if there is none |
+| `cook`, `seed` | The cook's name, used as `who` for the actions, and a whole number that fixes the sensor noise |
 | `start`, `dinner` | Clock times, `HH:MM` 24-hour, as the cook plans them at the start |
 | `wants` | Doneness the cook wants, in their words, plus a final temperature in F and its source (story or assumption) |
 | `food` | List: `id`, `cut`, `weight_lb`, dimensions in inches, `start_f`, simplifying shape. Optional `starts_in`: `"fridge"` keeps it at `start_f` until it goes in; left out, it starts on the counter |
+| `kitchen` | `room_f`, `counter_h_w_m2k` (heat transfer on the counter) and `tent_factor` (the share of it left under loose foil) |
 | `cooker` | Kind, set temperature, and how it really behaves (offset, cycling, heat loss, door openings). Optional `starts_off`: `true` if it is cold and off until an `oven_on`; left out, it starts hot |
 | `thermometers` | List: `id`, where it is (food id and depth), error, and the times it moves or fails. Only ones the story gives the cook or that the cook must have |
 | `timeline` | List of `at`, `who`, `what`, `hidden`, and an optional machine-readable `effect`. `hidden: true` means the cook does not know it at that time. Only what happens in every version. An `unexplained` effect goes here too: see below |

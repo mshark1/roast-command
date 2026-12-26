@@ -114,7 +114,7 @@ hidden or the view is off screen. A clip that is playing when one of those start
 
 ## Performance
 
-The meshes total about 10k triangles. Tier 0 uses bloom, a HalfFloat target with 4x MSAA and a
+The largest model, the rib roast, has about 10k triangles. Tier 0 uses bloom, a HalfFloat target with 4x MSAA and a
 stencil buffer, and a device pixel ratio of up to 2. With `quality: 'auto'`, the viewer measures fps
 every 2 s. Below 40 fps it drops one tier: tier 1 turns off MSAA and lowers the pixel ratio to about
 1.25, tier 2 turns off bloom, and tier 3 renders at 0.75x resolution. Rendering pauses while the
@@ -135,7 +135,8 @@ The demo accepts these query parameters: `look=` (a name in `../js/looks.js`), `
 `stale2`, `clip=<name>` (play a clip; with `frame=1..180` it stays on that frame) and `hide=cap,...` (debug).
 
 Screenshots are produced by `node tools/shoot.mjs <demo-url> <outDir> name=query ...`. The script drives
-headless Edge or Chrome over CDP and needs Node 22+ for the built-in WebSocket. Env options: `W`/`H`
+headless Edge or Chrome over CDP and needs Node 22+ for the built-in WebSocket. Env options: `SHOOT_BROWSER`
+(path of the browser to use), `W`/`H`
 (viewport), `WAIT` (ms), `CLIP=x,y,w,h` + `SCALE`, `JPEG=quality`, `EVAL=<js to print>`. It also works
 for the dashboard (`node tools/shoot.mjs http://127.0.0.1:8433/ out index=v=1` with `W=1920 H=1080`). Example:
 
@@ -145,4 +146,5 @@ node tools/shoot.mjs http://127.0.0.1:8765/web/roast3d/demo.html screens "mid=st
 
 Don't use `msedge --screenshot --virtual-time-budget`: with bloom, its frames often come out blank.
 `screens/` holds early cook (t=0.08), mid cook (0.4), at pull (0.718) and sear (0.9), plus an inspect
-move mid-zoom (`inspect-zoom`) and its hold frame (`inspect-hold`), all at 1600x900.
+move mid-zoom (`inspect-zoom`) and its hold frame (`inspect-hold`), all at 1600x900 and of the rib roast. The
+pork loin and pork rack have a mid cook and an inspect shot each, at 960x540.
