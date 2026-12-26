@@ -2533,6 +2533,24 @@ def test_a_debrief_lists_the_alerts_that_were_kept_for_the_cook(browser, site):
     page.close()
 
 
+def test_alert_text_from_an_imported_cook_is_shown_as_text(browser, site):   # #220: a zip can come from anyone
+    evil = "<img src=x onerror='window.hit=1'><b>bold</b>"
+    fx = json.loads((ROOT / "web" / "fixtures" / "debrief.json").read_text(encoding="utf-8"))
+    cid = next(iter(fx["debriefs"]))
+    a = {"id": evil, "level": "warn", "text": evil, "t": "2026-12-24T15:55:00-08:00", "cook_id": cid, "cook_name": evil}
+    fx["debriefs"][cid]["alerts"] = [a]
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=fx))
+    page.route("**/fixtures/notices.json", lambda r: r.fulfill(json={"cooks": [a], "app": [], "truncated": False}))
+    for url, box in ((f"debrief.html?fixture=1&cook={cid}", "#alerts"), ("notifications.html?fixture=1", "#cookList"),
+                     (f"notifications.html?fixture=1&cook={cid}", "main")):
+        page.goto(f"{site}/{url}")
+        page.wait_for_function("([box, s]) => document.querySelector(box).innerText.includes(s)", arg=[box, evil])
+        assert page.locator(f"{box} img[src=x], {box} b:text-is('bold')").count() == 0
+        assert page.evaluate("window.hit") is None
+    page.close()
+
+
 def test_an_alert_of_a_running_cook_opens_the_live_screen_and_a_finished_one_the_debrief(browser, site):
     ov = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))["cooks"]
     page, _ = _open(browser, site, "notifications.html", 1280, 900)

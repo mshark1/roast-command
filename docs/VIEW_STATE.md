@@ -458,7 +458,10 @@ no file and no alerts. Reading needs no key.
 * `GET /api/cooks/{cook_id}/notices` returns `{cook_id, notices: [...]}`, oldest first. An unknown id is a 404.
 * The same notices are `alerts` in the cook's debrief (Past cooks, above).
 * The Notifications page asks for `?cook=<id>` through the cook's own endpoint, not the list above, so an older cook is never lost behind newer alerts.
-* Not carried yet: exporting a cook leaves its `notices.jsonl` out, and an imported cook has no alerts (#220).
+* Exporting a cook takes its `notices.jsonl` along, and an imported cook lists those alerts like any other (#220). `cook_id` is always the
+  id the cook has here, also when the import gave it a new one; `id` stays as it was sent. The app's own alerts are not exported. Importing
+  sends no `notice`, so nothing sounds. A zip without the file imports as a cook with no alerts. One with an alert that has an unknown level,
+  no text or more than 500 characters, or no time with a time zone is refused.
 
 ## Awards
 
