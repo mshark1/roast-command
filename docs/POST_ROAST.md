@@ -14,7 +14,8 @@ How to learn from a finished cook the same way every time. Do it soon: how it at
 3. **Ask the cook** the questions at the top of the report, all at once. Do not answer them from the readings alone.
 4. **Record the answers** in `data/analysis/real_cooks.json`: that the cook was real, which oven, and any corrections
    (a pull marked late, a button pressed by mistake, an oven setting nobody logged). The fields are described at the top
-   of `scripts/real_cooks.py`. Then run the report again; the answered questions should be gone.
+   of `scripts/real_cooks.py`. Then run the report again; the questions about the log should be gone. The last
+   three are asked every time; their answers go in the write-up.
 5. **Work out what happened,** with a number for each: dinner on time or not, when the forecast became good, heat against
    the other cooks, the rest against the model, and what the cook tasted against what the probes read.
 6. **Write it up** in an issue called "Post-mortem: <roast>, <date>", without names or addresses. File each bug separately.

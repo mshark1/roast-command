@@ -5,7 +5,7 @@ so only a cook on this list is compared with others. A JSON array with one entry
 
     {"path": "cooks/20261225-0923",     the cook's folder, relative to the data folder
      "name": "prime rib, Dec 25",
-     "oven": "bottom",                  which oven, in your own words, or null when nobody knows
+     "oven": "bottom",                  which oven, in your own words, or "unknown". Left out: the report asks
      "oven_from": "the cook, Dec 25",   who said so; required with "oven"
      "use": ["heat"],                   heat: compare its surface heat with other cooks
      "corrections": {                   all optional; the saved log itself is never changed
@@ -26,6 +26,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from roastcmd.engine import _note_kind  # noqa: E402
 from roastcmd.models import CookPlan, Phase, PhaseEvent, Reading, Roast  # noqa: E402
 from roastcmd.store import CookStore  # noqa: E402
 
@@ -71,7 +72,7 @@ def load_list(data: Path) -> list[RealCook]:
             raise ValueError(f"{where}: unknown {', '.join(sorted(bad))}")
         if not d.get("path") or not d.get("name") or not (data / d["path"]).exists():
             raise ValueError(f"{where}: needs a name and a path that exists")
-        if d.get("oven") and not d.get("oven_from"):
+        if d.get("oven") not in (None, "unknown") and not d.get("oven_from"):
             raise ValueError(f"{where}: oven needs oven_from, which says who said so")
         if set(d.get("use", [])) - {"heat", "oven"}:
             raise ValueError(f"{where}: use may hold heat and oven")
@@ -97,10 +98,19 @@ def load_cook(data: Path, cook: RealCook) -> tuple[Roast, CookPlan, list[Reading
             raise ValueError(f"{cook.id}: drop_events {text} must match exactly one event")
     events = [e for e in events if not any(e.t.isoformat().startswith(text) for text in drop)]
     if pull := cook.corrections.get("pull"):
-        first = next(e for e in events if e.phase in (Phase.REST, Phase.SEAR_PREHEAT))
-        events = sorted([replace(e, t=_time(pull, cook.id)) if e is first else e for e in events], key=lambda e: e.t)
+        t = _time(pull, cook.id)
+        rest = next((e for e in events if e.phase == Phase.REST and not is_marker(e)), None)
+        events = [e for e in events if e is not rest] + [replace(rest, t=t) if rest else PhaseEvent(t, Phase.REST)]
+        events.sort(key=lambda e: e.t)
     return roast, plan, readings, events
 
 
+def is_marker(e: PhaseEvent) -> bool:
+    """A door opening or set point change: logged under the phase it happened in, but not the start of one."""
+    return _note_kind(e) in ("door", "setpoint")
+
+
 def pull_time(events: list[PhaseEvent]) -> datetime | None:
-    return next((e.t for e in events if e.phase in (Phase.REST, Phase.SEAR_PREHEAT)), None)
+    """As in the engine: the rest, or the sear preheat when no rest was marked."""
+    return next((e.t for phase in (Phase.REST, Phase.SEAR_PREHEAT) for e in events
+                 if e.phase == phase and not is_marker(e)), None)
