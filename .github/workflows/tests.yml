@@ -62,7 +62,7 @@ jobs:
       - run: python -m pytest tests/browser -q
         env:
           BROWSER_SHOTS: browser-shots
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: browser-shots
