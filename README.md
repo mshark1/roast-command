@@ -13,7 +13,7 @@ It also has experimental profiles for top loin, tri-tip, pork rib roast, pork lo
 You need Python; it's developed and tested on 3.14.
 
 ```
-git clone https://github.com/mshark1/roast-command.git
+git clone https://github.com/hyperfocus-studios/roast-command.git
 cd roast-command
 python -m pip install -r requirements.txt
 python -m roastcmd.server --demo --open
