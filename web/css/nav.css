@@ -81,7 +81,7 @@ nav.rail .cog-t{display:none}   /* the cog says it without a word; the phone bar
 @media (max-width:600px){html.has-rail::before{display:none}nav.rail .tools{flex:1;padding:0}nav.rail .tools .cog{flex:1;width:auto}nav.rail .cog-t{display:inline}}
 /* six labels on a phone: each entry is as wide as its label needs. On a narrow one, two or three words take two lines.
    Probes is not on the bar (seven would be too tight at 360 px); the card on Home links to it */
-@media (max-width:600px){nav.rail a,nav.rail .tools,nav.rail .tools .cog{flex:1 1 auto}nav.rail a[data-section="probes"]{display:none}}
+@media (max-width:600px){nav.rail a,nav.rail .tools,nav.rail .tools .cog{flex:1 1 auto}nav.rail a[data-section="probes"],nav.rail a[data-section="faq"]{display:none}}
 @media (max-width:380px){
   nav.rail a,nav.rail button.cog{font-size:10px;line-height:1.1;padding:4px 1px;text-align:center}
   nav.rail a .t{white-space:normal;width:min-content}

@@ -21,6 +21,7 @@ select{font-size:18px}
 select option{background:var(--panel2)}
 .in span{display:flex;align-items:center;padding:0 12px;color:var(--ink3);font-weight:400;font-size:16px;border-left:1px solid var(--line)}
 .hint{font-weight:400;color:var(--ink3);font-size:14px}
+.hint a{color:var(--ink2);text-decoration:underline}
 .wide{grid-column:1/-1}
 .measure{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
 .measure svg{width:180px;height:auto}

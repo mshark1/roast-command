@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e12">
+<title>Roast Command FAQ</title>
+<script src="js/theme-boot.js"></script>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/look.css">
+<link rel="stylesheet" href="css/cooks.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/faq.css">
+<link rel="stylesheet" href="css/nav.css">
+<script src="js/rail-boot.js"></script>
+</head>
+<body>
+<header>
+  <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" class="lg-ring" stroke-width="2"/><path d="M7 14c2-5 8-6 10-2-1 3-6 5-10 2z" class="lg-flame"/><circle cx="12" cy="12" r="2" class="lg-core"/></svg>Roast Command</div>
+  <span class="hdr">FAQ</span>
+</header>
+<main>
+  <h1 class="pageh">FAQ</h1>
+  <p class="lede">Short answers about measuring, probes and the forecast. Tap a question to open it.</p>
+
+  <section aria-labelledby="sizeH">
+    <h2 id="sizeH">Weight and size</h2>
+    <details class="q" id="weight">
+      <summary>My roast lost weight in the fridge. Which weight do I enter?</summary>
+      <div class="a">
+        <p>The weight just before it goes in the oven, not the one on the store label. Take the length and girth then too. The app uses all three to work out how thick the roast is, and that sets the first forecast. Once the probes are reading, the forecast adjusts to your roast, so a small error matters less as the cook goes on.</p>
+        <p>How much it matters: running a 10.25 lb, 5-rib roast through the heat model (190 F, then 220 F, to 118 F in the center), one pound more or less moved the time by about 25 minutes. That is a calculation for one roast, not a measured result.</p>
+        <p><a data-page="setup.html" href="setup.html">Back to the setup page</a></p>
+      </div>
+    </details>
+    <details class="q" id="girth">
+      <summary>How do I measure girth, and what if I get it wrong?</summary>
+      <div class="a">
+        <p>Measure around the thickest part, with string or a tape, cold from the fridge just before it goes in. Girth drives the cook time more than weight does.</p>
+        <p>If the tape went over bone ends, measure around the meat only. The setup page shows what a roast of your weight and length is usually around, and warns you when your girth is far from that. If it does, check the girth, the weight and the length.</p>
+      </div>
+    </details>
+  </section>
+
+  <section aria-labelledby="probeH">
+    <h2 id="probeH">Probes</h2>
+    <details class="q" id="probe-spot">
+      <summary>Where does the probe tip go?</summary>
+      <div class="a">
+        <p>Put it in before the roast goes in the oven. For a prime rib, it goes in the center of the thickest part. For a pork rib roast, put it in the center of the thickest part of the meat, between two ribs and not touching bone. The setup page names the spot for the cut you chose.</p>
+        <p>A probe can sit in the wrong spot, touch bone, or read off, so check the final temperature yourself with another thermometer.</p>
+      </div>
+    </details>
+    <details class="q" id="probe-moved">
+      <summary>The app says a probe may have moved. What now?</summary>
+      <div class="a">
+        <p>It says this when a meat probe rises faster than meat can heat. Check that the probe is still in the center of the thickest part. The pull alarm still sounds, with what to check.</p>
+        <p>After the pull, the app does not count the roast as safe until you type in a reading from another thermometer. If that reading agrees with the probe (within 2 F), the probe counts again.</p>
+      </div>
+    </details>
+    <details class="q" id="probe-not-heard">
+      <summary>The app does not hear a probe. What do I check?</summary>
+      <div class="a">
+        <p>Check that the probes are on and that their batteries are in. A weak signal can come from the distance, the oven door or the battery. The <a data-page="probes.html" href="probes.html">Probes page</a> shows what the radio hears and how strong each signal is.</p>
+        <p>You can still type in readings during a cook. Until a meat reading is entered or heard, the forecast goes by the size of the roast alone.</p>
+      </div>
+    </details>
+  </section>
+
+  <section aria-labelledby="forecastH">
+    <h2 id="forecastH">The forecast</h2>
+    <details class="q" id="forecast-range">
+      <summary>What does the pull time range mean?</summary>
+      <div class="a">
+        <p>Each forecast gives a pull time with an 80% window, from the early end to the late end of the range. It comes from a heat model that is refitted to your probe readings as they arrive, so the forecast changes during the cook.</p>
+        <p>The times are estimates and can be wrong, most of all early in a cook.</p>
+      </div>
+    </details>
+    <details class="q" id="safe-to-eat">
+      <summary>Does the app tell me the roast is safe to eat?</summary>
+      <div class="a">
+        <p>No. A note that a probe reached a temperature reports that one reading. Before carving or serving, check the final temperature yourself with a thermometer you trust, in the thickest part and in more than one place.</p>
+        <p>Follow official guidance for safe minimum temperatures and holding times. Roast Command is a planning aid, not a food-safety device.</p>
+      </div>
+    </details>
+  </section>
+</main>
+<script type="module" src="js/faq.js"></script>
+<script type="module">import { mountNav } from "./js/nav.js"; mountNav("faq");</script>
+</body>
+</html>

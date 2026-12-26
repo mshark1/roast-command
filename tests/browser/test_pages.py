@@ -79,6 +79,8 @@ CASES = [
     ("sounds.html", 1280, 900),
     ("probes.html", 1280, 900),
     ("probes.html", 390, 844),
+    ("faq.html", 1280, 900),
+    ("faq.html", 390, 844),
     ("settings.html", 1280, 900),
     ("settings.html", 390, 844),
 ]
@@ -2033,7 +2035,7 @@ def test_the_menu_is_on_every_page_and_marks_where_you_are(browser, site, page_n
     page, problems = _open(browser, site, page_name, 1280, 900)
     links = _rail(page)
     texts = [t for t, _, _ in links]
-    assert texts[0] == "Home" and "Start a cook" in texts and texts[-3:] == ["Record", "Notifications", "Probes"]
+    assert texts[0] == "Home" and "Start a cook" in texts and texts[-4:] == ["Record", "Notifications", "Probes", "FAQ"]
     assert [t for t, _, c in links if c == "page"] == [here]
     assert all("fixture=1" in h for _, h, _ in links)        # the fixture mode rides along, like the key
     page.close()
@@ -2985,6 +2987,69 @@ def test_probes_page_on_a_phone_does_not_overflow(browser, site):
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def test_the_menu_links_to_the_faq_and_marks_it_when_there(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 1280, 900)
+    link = page.locator("nav.rail a[data-section='faq']")
+    assert link.inner_text().strip() == "FAQ" and "faq.html" in link.get_attribute("href")
+    page.close()
+    page, problems2 = _open(browser, site, "faq.html", 1280, 900)
+    assert page.inner_text("nav.rail a[aria-current=page] .t") == "FAQ"
+    page.close()
+    assert not problems and not problems2, "\n".join(problems + problems2)
+
+
+def test_every_faq_question_has_an_id_and_its_link_opens_it(browser, site):
+    page, problems = _open(browser, site, "faq.html", 1280, 900)
+    qs = page.locator("details.q")
+    ids = [qs.nth(i).get_attribute("id") for i in range(qs.count())]
+    assert len(ids) >= 5 and all(ids) and len(set(ids)) == len(ids)
+    assert "weight" in ids and "Which weight" in page.inner_text("#weight summary")
+    assert page.eval_on_selector_all("details.q", "els => els.every(e => !e.open)")
+    for i in ids:                                            # every question: its own link opens it, the others stay shut
+        page.goto("about:blank")                             # a fresh load each time: a changed #hash alone would not reload
+        page.goto(f"{site}/faq.html?fixture=1#{i}")
+        page.wait_for_function("id => document.getElementById(id).open", arg=i)
+        assert page.locator("details.q[open]").count() == 1
+    page.goto(f"{site}/faq.html?fixture=1")
+    page.focus("#weight summary")
+    page.keyboard.press("Enter")                             # keyboard: opens it and the address becomes its link
+    page.wait_for_function("location.hash === '#weight'")
+    assert page.evaluate("document.getElementById('weight').open")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_faq_on_a_phone_does_not_overflow_with_every_answer_open(browser, site):
+    page, problems = _open(browser, site, "faq.html", 390, 844)
+    page.evaluate("document.querySelectorAll('details.q').forEach(d => d.open = true)")
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+    assert page.evaluate("[...document.querySelectorAll('details.q summary')].every(s => s.getBoundingClientRect().height >= 44)")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_setup_weight_box_points_at_the_first_faq_answer(browser, site):
+    page, problems = _open(browser, site, "setup.html", 1280, 900)
+    href = page.get_attribute("#weightFaq", "href")
+    assert href.startswith("/faq.html") and "fixture=1" in href and href.endswith("#weight")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+def test_faq_text_and_links_are_readable_in_every_theme(browser, site, theme):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.goto(f"{site}/faq.html?fixture=1#weight")           # one answer open and marked as the target
+    page.wait_for_timeout(1000)
+    found = page.evaluate(CONTRAST_JS, "main")
+    ctx.close()
+    assert len(found) >= 5, found
+    bad = [f"{t} '{x}' {r}:1" for t, x, r in found if r < 4.5]
+    assert not bad, f"faq in {theme}: " + "; ".join(bad)
 
 
 def test_home_shows_a_one_line_probe_health_card_that_opens_the_probes_page(browser, site):
