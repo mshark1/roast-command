@@ -2,7 +2,9 @@
 <html lang="en-US">
 <head>
 <meta charset="utf-8">
-<link rel="icon" href="data:,">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b0e12">
 <title>Roast Command style guide</title>
@@ -10,6 +12,7 @@
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/look.css">
+<link rel="stylesheet" href="css/icons.css">
 <link rel="stylesheet" href="css/styleguide.css">
 </head>
 <body>
@@ -17,7 +20,7 @@
   <h1>Roast Command style guide</h1>
   <p class="lede">The Shuttle Cockpit design tokens, from <code>web/tokens/tokens.json</code> through the generated <code>css/tokens.css</code>, in a night, a day and a high contrast theme. The pages use them. Contrast numbers are measured here in your browser.</p>
   <p class="note"><label>Theme <select id="theme"><option value="night">Night</option><option value="day">Day</option><option value="contrast">High contrast</option></select></label></p>
-  <nav class="toc" aria-label="Sections"><a href="#color">Color</a><a href="#contrast">Contrast</a><a href="#type">Type</a><a href="#space">Space, radius, shadow</a><a href="#parts">Components</a></nav>
+  <nav class="toc" aria-label="Sections"><a href="#color">Color</a><a href="#contrast">Contrast</a><a href="#type">Type</a><a href="#space">Space, radius, shadow</a><a href="#icons">Icons</a><a href="#parts">Components</a></nav>
 
   <section id="color"><h2>Color</h2>
     <h3>Semantic (what components use)</h3><div class="sw" id="semantic"></div>
@@ -40,6 +43,15 @@
     <div class="row" id="radii"></div>
     <div class="row" id="shadows"></div>
     <p class="note">Layers: <span id="layers"></span>. Breakpoints: <span id="bps"></span>.</p>
+  </section>
+
+  <section id="icons"><h2>Icons <small>24 or 48 px, one color, next to a word</small></h2>
+    <p class="note">From <code>js/icons.js</code>: <code>icon('home')</code>. Each takes the text color around it, so it follows the theme.</p>
+    <ul class="icons" id="iconList"></ul>
+    <h3>Cuts <small>72 px and up</small></h3>
+    <ul class="icons cuts" id="cutList"></ul>
+    <h3>App icon and favicon</h3>
+    <p class="chips"><img src="icons/app-icon.svg" width="96" height="96" alt="App icon: a tied rib roast inside a 20-cell meter"> <img src="icons/favicon.svg" width="48" height="48" alt="Favicon: a small tied rib roast"></p>
   </section>
 
   <section id="parts"><h2>Components <small>built only from tokens</small></h2>

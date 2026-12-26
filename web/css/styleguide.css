@@ -40,3 +40,7 @@ td .demo{display:inline-block;padding:2px 10px;border-radius:var(--rc-radius-sm)
 .card{background:var(--rc-bg-card);border:1px solid var(--rc-line);border-radius:var(--rc-radius-md);padding:var(--rc-space-4);max-width:360px}
 .card h4{margin:0;font-size:var(--rc-type-md)}.card p{margin:var(--rc-space-1) 0 0}
 .card .big{font-size:var(--rc-type-display);font-weight:700;line-height:.95;letter-spacing:-.02em}
+
+.icons{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+.icons li{display:grid;justify-items:center;gap:8px;padding:12px 4px;background:var(--rc-bg-card);border:1px solid var(--rc-line);color:var(--rc-text-hi);text-align:center}
+.icons span{font-size:var(--rc-type-xs);color:var(--rc-text-secondary);overflow-wrap:anywhere}
