@@ -524,9 +524,10 @@ quarter is forgiven by itself: it does not break the run and does not count as a
 Monday is in. Two missing weeks in a row end the run. A second missing week in the same quarter also ends it, and the next run
 restarts just after the first missing week of that quarter, so an extra earlier cook never shortens the count that follows
 (weeks 2-5 and 7-9 give 7, and so do weeks 0, 2-5 and 7-9). `best` is the longest run (kept); `current` is the run that is still
-going: its last week is this week or the one before, or it is two weeks back and the one full week missed can still be forgiven
-(its quarter has no skip used yet), so a forgiven week never makes the run vanish. Otherwise `current` is 0 and the page shows
-only the best with no warning. `current` does not count the forgiven week.
+going: its last week is this week or the one before, or it is two weeks back and the one full week missed can still be forgiven,
+so a forgiven week never makes the run vanish. When that missed week's quarter has already used its skip, `current` counts from just
+after that skip, as the next cook will (cooks in weeks 0 and 2-5 show 4 in week 7, the same as weeks 2-5 alone). Otherwise `current`
+is 0 and the page shows only the best with no warning. `current` does not count the forgiven week.
 The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and 52 weeks. `rules_version` is 4.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
