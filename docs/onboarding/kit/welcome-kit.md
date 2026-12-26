@@ -11,7 +11,7 @@ Items 1, 2, 4, 6 and 7 can be printed: `print/README.md` says how. The rest is a
 5. Optional: two reusable probe-wire clips or silicone ties. Only if the kit is for someone who already has probes; do not imply they fit a particular brand.
 6. Mission log card: a single-sided card or small pad with lines for time, probe reading, oven setting, and a note. Fahrenheit labels. A box for dinner time and pull time.
 7. QR code to the public repo, printed on the quick-start card and the letter (generate it locally with a free offline tool; do not use a QR service that adds a redirect or tracking). Print the short URL beside it in text for anyone who cannot scan.
-8. Sticker or return label is not needed. Skip.
+8. A sticker, 3 in round, weatherproof vinyl, one in every kit. The patch (item 3) stays for people who have finished a cook. The design is not chosen; do a reverse image search on the final art before ordering. A return label is not needed.
 
 ## Rough cost per kit (estimate, not checked)
 
