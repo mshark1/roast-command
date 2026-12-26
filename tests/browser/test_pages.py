@@ -743,6 +743,34 @@ def test_an_overdue_pull_says_so_and_never_on_track(browser, site, page_name, st
     page.close()
 
 
+@pytest.mark.parametrize("page_name,status,w", [("index.html", "#status", 1512), ("phone.html", "#st", 390)])
+def test_status_line_gives_only_the_dinner_time(browser, site, page_name, status, w):
+    page, problems = _open(browser, site, page_name, w, 860)
+    page.wait_for_function("s => /^Dinner at \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+    page.evaluate("""async () => {
+      const s = await import('/js/state.js');
+      s.store.view.state.phase = 'done';
+      s.localNotice('info', 'poke');
+    }""")
+    page.wait_for_function("s => /^Served \\d+:\\d\\d [AP]M$/.test(document.querySelector(s + ' span').textContent)", arg=status)
+    assert not problems, problems
+    page.close()
+
+
+def test_cooks_page_says_roast_ready_then_served(browser, site):
+    overview = json.loads((ROOT / "web" / "fixtures" / "overview.json").read_text(encoding="utf-8"))
+    overview["cooks"][1]["phase"] = "done"
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/fixtures/overview.json*", lambda r: r.fulfill(json=overview))
+    page.goto(f"{site}/cooks.html?fixture=1")
+    cards = page.locator("article.card")
+    cards.nth(1).wait_for()
+    roasting, served = (cards.nth(i).locator(".stats").text_content() for i in (0, 1))
+    assert "Roast ready" in roasting and "Served" not in roasting
+    assert "Served" in served and "Roast ready" not in served
+    page.close()
+
+
 def test_a_probe_that_may_have_moved_says_check_the_probe(browser, site):
     page, _ = _open(browser, site, "phone.html", 390, 844)
     page.evaluate("""async () => {
@@ -1793,6 +1821,7 @@ def test_phone_says_target_not_set_without_a_dinner_time(browser, site):
     # #140: the phone showed "Target --" where the dashboard says "not set"
     page = _open_state(browser, site, "phone.html", 390, 844, _state(plan={"dinner_time": None}), "#plan")
     assert "Target not set" in page.inner_text("#steps") and "Target --" not in page.inner_text("body")
+    assert page.inner_text("#st span") == "No dinner time set"
     page.close()
     page = _open_state(browser, site, "phone.html", 390, 844, _state(), "#plan")   # with a dinner time it is unchanged
     assert "Target 7:00 PM" in page.inner_text("#steps")
