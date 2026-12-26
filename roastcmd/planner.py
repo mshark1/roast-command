@@ -38,6 +38,11 @@ AHEAD_SLACK_MIN = 10.0      # finishing early is cheap: the roast can rest/hold 
 # cook follows the oven advice), and all five roasts logged so far.
 SETUP_SD_SHARE = 0.55
 ADVICE_AT = 0.4             # share of the roast gone at the first oven change; median 0.39 in those simulations
+# A late start has almost no margin while the median beats dinner by less than this share of the slow side shown (p90 -
+# median). Over eight cooks of six cuts, dinner is then late in 40-53% of simulated roasts with the oven left alone. A
+# share of the buffer would not do: many plans have none, and with 15 min left a big rib roast is late in 42% but a
+# chicken in 26%.
+NO_MARGIN_SHARE = 0.15
 PRIOR_STEPS = 16 * 60       # minutes the uncalibrated model runs
 
 
@@ -355,7 +360,8 @@ def oven_for_start(roast: Roast, plan: CookPlan, start: datetime, start_f: float
     It goes by the median: the slow side would ask for a much hotter oven one minute after the planned one was still
     fine. ``late``: the planned oven would miss dinner. ``feasible``: the oven returned would not. Both are about dinner
     itself, so a late start may use up the buffer (``buffer_used_min``, at the planned oven). `recommend` aims at dinner
-    minus the buffer, so once the roast is in it can call the same start behind (#262).
+    minus the buffer, so once the roast is in it can call the same start behind (#262). ``no_margin``: not late, but
+    about an even chance of it if the oven stays as planned (`NO_MARGIN_SHARE`).
     """
     tgt = target_pull_time(plan)
     if tgt is None:
@@ -365,8 +371,12 @@ def oven_for_start(roast: Roast, plan: CookPlan, start: datetime, start_f: float
 
     def median(oven_f: float) -> float:
         return prior_cook_minutes(roast, plan, oven_f, start_f)[1]
-    at_planned = p50 = median(planned)
-    oven_f, late = planned, at_planned > avail
+    prior = prior_cook_minutes(roast, plan, planned, start_f)
+    at_planned = p50 = prior[1]
+    oven_f, late, no_margin = planned, at_planned > avail, False
+    if not late and avail - at_planned < NO_MARGIN_SHARE * (prior[2] - at_planned):    # the range shown is no wider
+        slow = setup_range_minutes(roast, plan, planned, prior, False, start_f)[1]
+        no_margin = avail - at_planned < NO_MARGIN_SHARE * (slow - at_planned)
     hotter = [s for s in np.arange(round5(planned), plan.oven_max_f + 0.1, 5.0).tolist() if s > planned]
     if late and hotter:
         oven_f, p50 = hotter[-1], median(hotter[-1])
@@ -379,6 +389,7 @@ def oven_for_start(roast: Roast, plan: CookPlan, start: datetime, start_f: float
             else:
                 lo = mid + 1
     return {"oven_f": oven_f, "available_min": avail, "cook_min_p50": p50, "late": late, "feasible": p50 <= avail,
+            "no_margin": no_margin,
             "buffer_used_min": min(plan.buffer_min, max(0.0, at_planned - (avail - plan.buffer_min))),
             "latest_start": start + timedelta(minutes=avail - at_planned)}
 
