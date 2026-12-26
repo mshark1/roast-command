@@ -9,4 +9,4 @@ section{margin-top:22px}
 .q .a a{color:var(--ink);text-decoration:underline}
 .q{scroll-margin-top:16px}
 /* the question a link points at is marked by a border and a tint, not by motion */
-.q:target{border-color:var(--ink);border-left-width:5px;background:var(--panel2)}
+.q.hit{border-color:var(--ink);border-left-width:5px;background:var(--panel2)}

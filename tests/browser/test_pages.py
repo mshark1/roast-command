@@ -3017,6 +3017,11 @@ def test_every_faq_question_has_an_id_and_its_link_opens_it(browser, site):
     page.keyboard.press("Enter")                             # keyboard: opens it and the address becomes its link
     page.wait_for_function("location.hash === '#weight'")
     assert page.evaluate("document.getElementById('weight').open")
+    other = next(i for i in ids if i != "weight")
+    page.focus(f"#{other} summary")
+    page.keyboard.press("Enter")                             # a second question takes the highlight from the first
+    page.wait_for_function("id => location.hash === '#' + id", arg=other)
+    assert page.eval_on_selector_all("details.q.hit", "els => els.map(e => e.id)") == [other]
     page.close()
     assert not problems, "\n".join(problems)
 
@@ -3043,7 +3048,7 @@ def test_faq_text_and_links_are_readable_in_every_theme(browser, site, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
     page = ctx.new_page()
-    page.goto(f"{site}/faq.html?fixture=1#weight")           # one answer open and marked as the target
+    page.goto(f"{site}/faq.html?fixture=1#weight")           # one answer open and marked (.hit)
     page.wait_for_timeout(1000)
     found = page.evaluate(CONTRAST_JS, "main")
     ctx.close()
