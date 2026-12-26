@@ -76,7 +76,8 @@ function renderStats(s) {
   const t = st.totals;
   $('tiles').innerHTML = [[num(t.cooks), 'counted cooks'], [num(t.hours), 'hours from roast in to pull'], [num(t.pounds), 'pounds roasted']]
     .map(([v, l]) => `<div><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join('');
-  $('byCut').innerHTML = st.by_cut.length ? st.by_cut.map(c => `<li><b>${esc(c.name)}</b><span>${plural(c.cooks, 'cook')} · ${num(c.pounds)} lb${c.avg_error_min == null ? '' : ` · forecast ${c.avg_error_min < 0.5 ? 'spot on' : `${num(c.avg_error_min)} min off`} on average`}</span></li>`).join('')
+  $('byCut').innerHTML = st.by_cut.length ? st.by_cut.map(c => `<li><b>${esc(c.name)}</b><span class="cut-n">${plural(c.cooks, 'cook')} · ${num(c.pounds)} lb</span>` +
+    (c.avg_error_min == null ? '' : `<span class="cut-d">forecast: average miss ${num(c.avg_error_min)} min (${plural(c.forecast_cooks, 'cook')})</span>`) + '</li>').join('')
     : '<li class="empty-note">No counted cooks yet.</li>';
   $('byMonth').innerHTML = st.by_month.length ? [...st.by_month].reverse().map(m => `<li><b>${esc(m.label)}</b><span>${plural(m.cooks, 'cook')}</span></li>`).join('')
     : '<li class="empty-note">No counted cooks yet.</li>';

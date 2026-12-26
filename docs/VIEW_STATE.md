@@ -510,8 +510,12 @@ The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, 
 ```
 
 `stats.records` are personal bests, each with the cook that set it (the earlier cook when two tie): `heaviest-roast`,
-`closest-forecast` (a full-method cook only, like the accuracy trophies), `longest-rest`, `longest-cook` (roast in to pull) and
-`busiest-month` (`earned_on` is the first of that month). They are never a miss, a low or a broken run.
+`closest-forecast` (a full-method cook only, like the accuracy trophies), `longest-rest` (a full-method cook only; a rest over
+2 hours is ignored, as it is a forgotten Done button) and `busiest-month` (`earned_on` is the first of that month; left out until
+a month has at least 2 cooks, and when two months tie the later one is shown). `heaviest-roast` text is in pounds and ounces.
+There is no longest-cook record: a longer cook is never rewarded. They are never a miss, a low or a broken run.
+`avg_error_min` is the average distance between the forecast pull time and the real pull, in minutes, over the `forecast_cooks`
+full-method cooks of that cut; the forecast used is the halfway one (the same `error_min` the accuracy trophies use).
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
 `completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.

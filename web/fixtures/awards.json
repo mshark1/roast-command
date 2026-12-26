@@ -1759,16 +1759,6 @@
     "label": "prime rib-10"
    },
    {
-    "id": "longest-cook",
-    "name": "Longest cook",
-    "value": 420.0,
-    "unit": "min",
-    "text": "7 h 0 min from roast in to pull",
-    "earned_on": "2026-09-05",
-    "cook_id": "20260905-0400-prime_rib-6",
-    "label": "prime rib-6"
-   },
-   {
     "id": "busiest-month",
     "name": "Busiest month",
     "value": 3,

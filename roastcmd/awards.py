@@ -23,6 +23,7 @@ The rules, and why:
 from __future__ import annotations
 
 import json
+import math
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -386,6 +387,20 @@ def _best(cooks: list[Facts], key: Callable[[Facts], float | None], high: bool =
     return best
 
 
+MAX_REST_RECORD_MIN = 120.0     # a rest longer than this is a forgotten Done button, not a rest held
+
+BUSIEST_MONTH_MIN = 2           # one cook in a month is not a busy month
+
+
+def _whole(x: float) -> int:
+    return int(math.floor(x + 0.5))       # halves round up, so 0.5 and 1.5 read as 1 and 2
+
+
+def _lb_text(lb: float) -> str:
+    lbs, oz = divmod(_whole(lb * 16), 16)
+    return f"{lbs} lb {oz} oz" if lbs and oz else f"{lbs} lb" if lbs else f"{oz} oz"
+
+
 def _hm(minutes: float) -> str:
     h, m = divmod(int(round(minutes)), 60)
     return f"{h} h {m} min" if h else f"{m} min"
@@ -418,16 +433,15 @@ def stats(counted: list[Facts]) -> dict:
     }
     recs = out["records"]
     if (b := _best(counted, lambda f: f.get("weight_lb"))) and b[1] > 0:
-        recs.append(_record("heaviest-roast", "Heaviest roast", b[0], b[1], "lb", f"{b[1]:g} lb"))
+        recs.append(_record("heaviest-roast", "Heaviest roast", b[0], b[1], "lb", _lb_text(b[1])))
     if b := _best([f for f in counted if _full(f)], lambda f: None if f["error_min"] is None else abs(f["error_min"]), high=False):
         recs.append(_record("closest-forecast", "Closest forecast", b[0], round(b[1], 1), "min",
-                            "Spot on" if b[1] < 0.5 else f"{b[1]:.0f} min off the forecast"))
-    if b := _best(counted, lambda f: f.get("rest_min")):
+                            "Spot on" if _whole(b[1]) == 0 else f"{_whole(b[1])} min off the forecast"))
+    if b := _best([f for f in counted if _full(f)],
+                  lambda f: f.get("rest_min") if (f.get("rest_min") or 0.0) <= MAX_REST_RECORD_MIN else None):
         recs.append(_record("longest-rest", "Longest rest held", b[0], round(b[1], 1), "min", _hm(b[1])))
-    if b := _best(counted, lambda f: f.get("roast_min")):
-        recs.append(_record("longest-cook", "Longest cook", b[0], round(b[1], 1), "min", _hm(b[1]) + " from roast in to pull"))
-    if months:
-        top = max(months, key=lambda k: (by_month[k], k))       # the later month wins a tie
+    top = max(months, key=lambda k: (by_month[k], k), default=None)      # the later month wins a tie
+    if top and by_month[top] >= BUSIEST_MONTH_MIN:
         first = next(f for f in counted if f["done_on"][:7] == top)
         recs.append({"id": "busiest-month", "name": "Busiest month", "value": by_month[top], "unit": "cooks",
                      "text": f"{by_month[top]} cook{'s' if by_month[top] != 1 else ''} in {_month_label(top)}", "earned_on": top + "-01",
