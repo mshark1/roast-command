@@ -1,6 +1,6 @@
 # Inviting people to Roast Command (draft)
 
-Drafts only, with one exception below. Nothing here is final, no invitation has been sent, and nothing has been ordered.
+Drafts only, with one exception below. Nothing here is final, no invitation has been sent, and only the stickers have been ordered (December 26, 2026).
 
 - `letter/`: the invitation letter (a straight-faced draft notice), a short text-message version, the voice rules (`tone.md`) and the open questions behind them.
 - `kit/`: the first-run flow (what works today and what does not), the welcome kit, a patch design brief
