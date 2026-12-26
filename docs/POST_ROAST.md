@@ -26,5 +26,6 @@ One cook never moves a default. Changing one takes several cook days that agree,
 
 "Best h" is the surface heat (W/m2K) that would have timed the roast right, given the measured oven air and the size and
 start temperature as entered. It also absorbs errors in the size and the probe's position, so use it to compare cooks,
-not as a measurement. The error at the default is negative when the model would have been ready too early. Two roasts in
-one oven count as one cook day.
+not as a measurement. The error at the default is negative when the model would have been ready too early; "never
+reached" means it would not have been ready even 10 hours after the real pull. If a cook is "not computed" because its
+log or its corrections are wrong, the reason is under the table. Two roasts in one oven count as one cook day.

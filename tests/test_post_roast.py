@@ -157,7 +157,12 @@ def test_an_early_backup_is_completed_and_a_changed_log_never_replaces_one(tmp_p
     edit(tmp_path, cid, readings[50:])
     assert post_roast.main(run) == 0 and post_roast.main(run) == 0
     assert set(backups(tmp_path, cid)) == {"backup.zip", "backup-2.zip"}
-    assert backups(tmp_path, cid)["backup.zip"] == whole["backup.zip"]
+    second = backups(tmp_path, cid)["backup-2.zip"]
+    edit(tmp_path, cid, readings[100:])
+    assert post_roast.main(run) == 0 and post_roast.main(run) == 0
+    kept = backups(tmp_path, cid)
+    assert set(kept) == {"backup.zip", "backup-2.zip", "backup-3.zip"}
+    assert kept["backup.zip"] == whole["backup.zip"] and kept["backup-2.zip"] == second
 
 
 def test_a_pull_that_was_never_logged_can_be_filled_in(tmp_path):
@@ -219,6 +224,64 @@ def test_the_surface_heat_that_made_the_cook_is_found(tmp_path):
                          if r.role == ProbeRole.MEAT else r for r in readings])
     got = post_roast.build(tmp_path, cid)[1]["heat"][cid]
     assert got["best_h"] == pytest.approx(7, abs=0.5) and got["error_at_default_min"] < -10
+
+
+def test_a_goal_the_default_never_reaches_is_said_in_words(tmp_path):
+    """45 min of high heat, then an oven at 90 F: enough for a high h, never enough at the default."""
+    cid = make_cook(tmp_path)
+    write_list(tmp_path, entry(cid))
+    *_, readings, events = saved(tmp_path, cid)
+    edit(tmp_path, cid, [replace(r, temp_f=350.0 if r.t < at(45) else 90.0) if r.role == ProbeRole.AMBIENT else r for r in readings],
+         [replace(events[0], oven_setpoint_f=90.0), *events[1:]])
+    text, facts = post_roast.build(tmp_path, cid)
+    got = facts["heat"][cid]
+    assert got["best_h"] > got["default_h"] and got["error_at_default_min"] is None
+    row, = [x for x in text.splitlines() if x.startswith(f"| **{cid}** |")]
+    assert row.endswith("| never reached |")
+
+
+def break_corrections(data, cid):
+    return {"corrections": {"drop_events": ["2026-01-02T03"]}}
+
+
+def break_log(data, cid):
+    (data / "cooks" / cid / "roast.json").unlink()
+    return {}
+
+
+@pytest.mark.parametrize("spoil, why", [(break_corrections, "must match exactly one event"), (break_log, "FileNotFoundError")])
+def test_another_cook_that_cannot_be_read_does_not_stop_the_report(tmp_path, spoil, why):
+    good, other = make_cook(tmp_path), make_cook(tmp_path, name="b")
+    write_list(tmp_path, entry(other, **spoil(tmp_path, other)), entry(good))
+    text, facts = post_roast.build(tmp_path, good)
+    assert facts["heat"][good]["best_h"] > 0 and why in facts["heat"][other]["problem"]
+    assert f"| {other} | - | not computed | - | - |" in text
+    line, = [x for x in text.splitlines() if x.startswith(f"- {other} was not computed.")]
+    assert why in line
+
+
+def test_a_problem_with_the_reported_cook_is_not_hidden(tmp_path, monkeypatch):
+    cid = make_cook(tmp_path)
+    write_list(tmp_path, entry(cid, **break_corrections(tmp_path, cid)))
+    with pytest.raises(ValueError, match="exactly one"):
+        post_roast.build(tmp_path, cid)
+    write_list(tmp_path, entry(cid))
+
+    def fail(eng):
+        raise ValueError("no heat")
+
+    monkeypatch.setattr(post_roast, "heat", fail)
+    with pytest.raises(ValueError, match="no heat"):
+        post_roast.build(tmp_path, cid)
+
+
+def test_free_text_stays_in_its_cell(tmp_path):
+    cid = make_cook(tmp_path)
+    events = saved(tmp_path, cid)[3]
+    edit(tmp_path, cid, events=[replace(events[0], note="fan | on\nrack 2"), *events[1:]])
+    write_list(tmp_path, entry(cid) | {"name": "rib | small"})
+    text = post_roast.build(tmp_path, cid)[0]
+    assert "low_roast fan \\| on rack 2 | 225 F |" in text and "| **rib \\| small** |" in text
 
 
 def test_the_model_rise_covers_the_same_rest(tmp_path, monkeypatch):

@@ -90,7 +90,7 @@ def heat(eng: CookEngine) -> dict | None:
     def miss(h: float) -> float:
         core = c2f(simulate(with_fit(eng.base, 1.0, h / eng.base.h), f2c(start), air, 60.0)[:, 0])
         if core.max() < goal:
-            return 600.0
+            return np.inf
         i = int(np.argmax(core >= goal))
         return i - 1 + (goal - core[i - 1]) / (core[i] - core[i - 1]) - real
 
@@ -100,8 +100,9 @@ def heat(eng: CookEngine) -> dict | None:
     for _ in range(25):
         mid = (lo + hi) / 2
         lo, hi = (mid, hi) if miss(mid) > 0 else (lo, mid)
+    error = miss(eng.base.h)       # None in the result: at the default the center never gets there
     return {"best_h": round((lo + hi) / 2, 1), "default_h": round(eng.base.h, 1),
-            "error_at_default_min": round(miss(eng.base.h)), "weight_lb": eng.roast.weight_lb}
+            "error_at_default_min": round(error) if np.isfinite(error) else None, "weight_lb": eng.roast.weight_lb}
 
 
 # ---------------------------------------------------------------- rest
@@ -209,8 +210,13 @@ ALWAYS = ["How was it: center, edge, evenness end to end? About how thick was th
 
 # ---------------------------------------------------------------- report
 
+def cell(value: object) -> str:
+    """Free text (a note, a cook's name) must not end the cell or the row."""
+    return " ".join(str(value).split()).replace("|", "\\|")
+
+
 def table(head: list[str], rows: list[list]) -> list[str]:
-    return ["| " + " | ".join(map(str, r)) + " |" for r in [head, ["---"] * len(head), *rows]] + [""]
+    return ["| " + " | ".join(map(cell, r)) + " |" for r in [head, ["---"] * len(head), *rows]] + [""]
 
 
 def corrected_debrief(data: Path, cook: RC.RealCook) -> dict:
@@ -266,13 +272,22 @@ def build(data: Path, cook_id: str) -> tuple[str, dict]:
     out += table(["Cook elapsed", "Made at", "Forecast pull", "Error, min (+ = too late)", "Range held the pull"], rows)
 
     out += ["## Surface heat, all real cooks", ""]
-    heats = {}
+    heats, broken = {}, []
     for c in cooks if listed and "heat" in cook.use else [*cooks, cook]:
         if (c is cook or "heat" in c.use) and c.id not in heats:
-            heats[c.id] = {"name": c.name, **(heat(eng if c is cook else engine(data, c)) or {})}
+            try:
+                found = heat(eng if c is cook else engine(data, c)) or {}
+            except Exception as e:      # whatever is wrong with another cook, this one still gets its report
+                if c is cook:
+                    raise
+                found = {"problem": f"{type(e).__name__}: {e}"}
+                broken.append(f"- {c.name} was not computed. {found['problem']}")
+            heats[c.id] = {"name": c.name, **found}
     rows = [[f"**{h['name']}**" if i == cook_id else h["name"], h.get("weight_lb", "-"), h.get("best_h", "not computed"),
-             h.get("default_h", "-"), h.get("error_at_default_min", "-")] for i, h in heats.items()]
+             h.get("default_h", "-"), "never reached" if h.get("error_at_default_min", "-") is None
+             else h.get("error_at_default_min", "-")] for i, h in heats.items()]
     out += table(["Cook", "lb", "Best h", "Default h", "Error at the default, min"], rows)
+    out += [*broken, ""] if broken else []
     fit = None
     if pull and eng.t_in and meat:
         fit = fitted_values(eng.roast, eng.plan, eng.events, eng.readings, pull)
@@ -343,14 +358,15 @@ def back_up(out: Path, new: bytes) -> None:
         if old == now:
             return
         if old is None or any(not now.get(n, b"").startswith(data) for n, data in old.items()):
-            n = 2
-            while (path := out / f"backup-{n}.zip").exists():
+            n, path = 2, out / "backup-2.zip"
+            while path.exists():
                 try:
                     if logs(path.read_bytes()) == now:
                         return
                 except zipfile.BadZipFile:
                     pass
                 n += 1
+                path = out / f"backup-{n}.zip"
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(new)
     os.replace(tmp, path)

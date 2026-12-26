@@ -753,6 +753,7 @@ class CookEngine:
             return f"Reached {safe:.0f} F at all {len(peaks)} meat probes."
         return f"Reached {safe:.0f} F at the probe." + (" Check the thigh too before carving." if two_spots(self.roast.cut) else "")
 
+    # scripts/post_roast.py also calls this: if you rename it or change what it returns, change it there too
     def _rest_model(self, pull: datetime) -> tuple[str, float, np.ndarray] | None:
         """(pull probe id, fitted temp F at that probe at the pull, model rise F a minute from the pull).
 
