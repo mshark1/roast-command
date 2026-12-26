@@ -29,6 +29,7 @@ from .oven import COOL_TAU_MIN, DOOR_DIP_FRAC, HEAT_RATE_F_PER_MIN, ROOM_F
 
 GAP_MIN = 1.0            # a longer silence ends a stretch (the probe sends every 12 s)
 MAX_PROBE_F = 600.0      # the TP07S reports 608 F for an unplugged or failed probe
+SATURATED_F = 589.0      # and never more than 590 F for a working one: the oven may be hotter
 CYCLE_PROMINENCE_F = 3.0  # a peak or trough counts once the air turns back by this much
 MIN_CLIMB_F = 15.0       # smaller set point rises say little about the climb
 MIN_COOL_MIN = 8.0
@@ -68,7 +69,8 @@ class Climb:
     peak_f: float
     overshoot_f: float
     over_min: float | None          # minutes more than SETTLE_BAND_F over the set point; None = the return was not seen
-    cut_short: bool                 # a door or command ended the climb: the true overshoot is at least this
+    cut_short: bool                 # a door, a command or the probe's own limit ended the climb: the true
+                                    # overshoot is at least this
 
 
 @dataclass
@@ -324,7 +326,7 @@ def _climb(c: Command, m: np.ndarray, f: np.ndarray, ended: bool) -> Climb | Non
     if len(hot) and len(after) and np.diff(m[hot[0]:peak + after[0] + 1]).max() <= GAP_MIN:
         over_min = float(m[peak + after[0]] - m[hot[0]])
     return Climb(c.m, float(f[base]), sp, rate, float(m[peak] - c.m), float(f[peak]), float(f[peak] - sp), over_min,
-                 cut_short=ended and m[-1] - m[peak] < 1.0)
+                 cut_short=bool(f[peak] >= SATURATED_F) or (ended and m[-1] - m[peak] < 1.0))
 
 
 def _hold(sp: float, m: np.ndarray, f: np.ndarray) -> Hold | None:
