@@ -100,7 +100,7 @@ function render() {
   if (!heard.radio) swap(box, [h('p', { class: 'empty-note' }, 'No radio is running, so there is nothing to show here. Readings can still be typed in during a cook. Start the server with ', h('code', {}, '--radio'), ' to hear the probes.')]);
   else if (stopped) swap(box, [h('p', { class: 'empty-note', role: 'status' }, 'The radio is not running, so nothing can be heard. Check that rtl_433 is installed and that the dongle is plugged in, then start the server again.')]);
   else if (!ours.length) swap(box, [h('p', { class: 'empty-note' }, 'The radio is running but none of our transmitters has been heard yet. Check that the probes are on, and that their batteries are in.')]);
-  else swap(box, [...(silent ? [h('p', { class: 'empty-note', role: 'status' }, 'The radio itself has printed nothing for a while, so the transmitters below are not really lost. Check the dongle and the antenna.')] : []), ...ours.map(tx)]);
+  else swap(box, [...(silent ? [h('p', { class: 'empty-note', role: 'status' }, 'The radio itself has printed nothing for a while, so the transmitters below are not really lost. Check the dongle and the antenna.' + (sm.receiver_error ? '' : ' If they are fine, switch each transmitter off and on, one at a time.'))] : []), ...ours.map(tx)]);
   // Neighbors' ids come only with the control key; without it the page says how many there are
   $('otherSec').hidden = !others.length && !(sm.others && !heard.full);
   swap($('others'), heard.full === false && sm.others ? [h('li', {}, `${sm.others} other transmitter${sm.others === 1 ? '' : 's'} heard nearby. Their ids are shown only with the control link.`)] : others.map(other));
