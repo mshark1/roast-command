@@ -1,5 +1,5 @@
 {
- "rules_version": 4,
+ "rules_version": 6,
  "counted_cooks": 13,
  "skipped": [
   {
@@ -99,7 +99,8 @@
    ],
    "progress": null,
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "service-medal",
@@ -145,7 +146,8 @@
     "detail": "13 of 25 cooks"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "months-aboard",
@@ -187,7 +189,8 @@
     "detail": "9 of 12 months"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "weekly-streak",
@@ -241,7 +244,8 @@
     "detail": "5 of 8 weeks"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "back-at-the-grill",
@@ -274,7 +278,8 @@
     "detail": "1 of 3 returns"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "forecast-commendation",
@@ -316,7 +321,8 @@
     "detail": "11 of 15 cooks"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "inside-the-window",
@@ -358,7 +364,8 @@
     "detail": "11 of 15 cooks"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "prompt-pull",
@@ -400,7 +407,8 @@
     "detail": "11 of 15 cooks"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "early-call",
@@ -432,7 +440,8 @@
    ],
    "progress": null,
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "final-call",
@@ -464,7 +473,8 @@
    ],
    "progress": null,
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "clean-sweep",
@@ -496,7 +506,8 @@
    ],
    "progress": null,
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "punctuality",
@@ -538,7 +549,8 @@
     "detail": "11 of 15 cooks"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "personal-best",
@@ -575,7 +587,8 @@
     "detail": "1 of 3 personal bests"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "steady-hand",
@@ -617,7 +630,8 @@
     "detail": "7 of 10 in a row"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "on-the-minute",
@@ -650,7 +664,8 @@
     "detail": "1 of 3 cooks"
    },
    "provisional": false,
-   "hidden": true
+   "hidden": true,
+   "veiled": false
   },
   {
    "id": "full-record",
@@ -682,7 +697,8 @@
    ],
    "progress": null,
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "field-notes",
@@ -724,7 +740,8 @@
     "detail": "6 of 15 cooks"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "second-opinion",
@@ -756,7 +773,8 @@
    ],
    "progress": null,
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "campaign-prime-rib",
@@ -797,7 +815,8 @@
    ],
    "progress": null,
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "campaign-chicken",
@@ -834,7 +853,8 @@
     "detail": "1 of 3 cooks"
    },
    "provisional": true,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "campaign-top-loin",
@@ -865,7 +885,8 @@
     "detail": "0 of 1 cooks"
    },
    "provisional": true,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "campaign-pork-rib-roast",
@@ -902,7 +923,8 @@
     "detail": "1 of 3 cooks"
    },
    "provisional": true,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "campaign-pork-loin",
@@ -939,7 +961,8 @@
     "detail": "1 of 3 cooks"
    },
    "provisional": true,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "campaign-tri-tip",
@@ -970,7 +993,8 @@
     "detail": "0 of 1 cooks"
    },
    "provisional": true,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "cold-start",
@@ -1002,7 +1026,8 @@
    ],
    "progress": null,
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "preheated",
@@ -1035,7 +1060,8 @@
     "detail": "2 of 5 cooks"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "heavy-lift",
@@ -1068,7 +1094,8 @@
     "detail": "2 of 5 cooks"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "dual-operations",
@@ -1095,7 +1122,160 @@
     "detail": "0 of 1 overlaps"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
+  },
+  {
+   "id": "operation-whole-hog",
+   "name": "Hidden trophy",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "Found by cooking well and never by rushing. It shows here once earned.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    }
+   ],
+   "earned": [],
+   "progress": null,
+   "provisional": false,
+   "hidden": true,
+   "veiled": true
+  },
+  {
+   "id": "heavy-ordnance",
+   "name": "Hidden trophy",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "Found by cooking well and never by rushing. It shows here once earned.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    }
+   ],
+   "earned": [],
+   "progress": null,
+   "provisional": false,
+   "hidden": true,
+   "veiled": true
+  },
+  {
+   "id": "light-duty",
+   "name": "Hidden trophy",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "Found by cooking well and never by rushing. It shows here once earned.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    }
+   ],
+   "earned": [],
+   "progress": null,
+   "provisional": false,
+   "hidden": true,
+   "veiled": true
+  },
+  {
+   "id": "second-helping",
+   "name": "Hidden trophy",
+   "group": "craft",
+   "kind": "permanent",
+   "rule_text": "Found by cooking well and never by rushing. It shows here once earned.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    }
+   ],
+   "earned": [],
+   "progress": null,
+   "provisional": false,
+   "hidden": true,
+   "veiled": true
+  },
+  {
+   "id": "bullseye",
+   "name": "Hidden trophy",
+   "group": "accuracy",
+   "kind": "permanent",
+   "rule_text": "Found by cooking well and never by rushing. It shows here once earned.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    }
+   ],
+   "earned": [],
+   "progress": null,
+   "provisional": false,
+   "hidden": true,
+   "veiled": true
+  },
+  {
+   "id": "intercalary-service",
+   "name": "Hidden trophy",
+   "group": "service",
+   "kind": "permanent",
+   "rule_text": "Found by cooking well and never by rushing. It shows here once earned.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    }
+   ],
+   "earned": [],
+   "progress": null,
+   "provisional": false,
+   "hidden": true,
+   "veiled": true
+  },
+  {
+   "id": "ill-omened-service",
+   "name": "Hidden trophy",
+   "group": "service",
+   "kind": "permanent",
+   "rule_text": "Found by cooking well and never by rushing. It shows here once earned.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    }
+   ],
+   "earned": [],
+   "progress": null,
+   "provisional": false,
+   "hidden": true,
+   "veiled": true
+  },
+  {
+   "id": "long-weekend-campaign",
+   "name": "Hidden trophy",
+   "group": "service",
+   "kind": "permanent",
+   "rule_text": "Found by cooking well and never by rushing. It shows here once earned.",
+   "levels": [
+    {
+     "level": 1,
+     "need": 1
+    },
+    {
+     "level": 2,
+     "need": 3
+    }
+   ],
+   "earned": [],
+   "progress": null,
+   "provisional": false,
+   "hidden": true,
+   "veiled": true
   },
   {
    "id": "full-muster",
@@ -1112,7 +1292,8 @@
    "earned": [],
    "progress": null,
    "provisional": false,
-   "hidden": true
+   "hidden": true,
+   "veiled": true
   },
   {
    "id": "safe-confirmed",
@@ -1149,7 +1330,8 @@
     "detail": "3 of 5 cooks"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "every-probe-confirmed",
@@ -1182,7 +1364,8 @@
     "detail": "3 of 5 cooks"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   },
   {
    "id": "full-rest",
@@ -1224,7 +1407,8 @@
     "detail": "13 of 15 cooks"
    },
    "provisional": false,
-   "hidden": false
+   "hidden": false,
+   "veiled": false
   }
  ],
  "recurring": [
