@@ -687,14 +687,14 @@ class CookEngine:
         return *sear_oven_state(self.readings, since, target, now), target
 
     def rest_oven(self, now: datetime) -> dict[str, str | bool | float | None] | None:
-        """What to do about the sear oven during the rest, or None in any other phase and for a cook with no sear.
+        """What to do about the sear oven in the rest and the preheat, or None in any other phase and for a cook with no sear.
 
         The one answer behind the rest note and the pages (state `rest_oven`), from `sear_oven`. `step`:
         "in" (at sear temperature: roast in when the rest ends, or now if `rest_over`), "check" (the rest is over with no
         recent oven reading, so it may be there already), "heating" (not there, preheat marked), "heat" (not there).
         """
         pull = self.phase_start(Phase.REST)
-        if self.phase_at(now) != Phase.REST or pull is None or not planner.has_sear(self.plan):
+        if self.phase_at(now) not in (Phase.REST, Phase.SEAR_PREHEAT) or pull is None or not planner.has_sear(self.plan):
             return None
         over = now >= pull + timedelta(minutes=self.plan.rest_min)
         marked = self.phase_start(Phase.SEAR_PREHEAT) is not None

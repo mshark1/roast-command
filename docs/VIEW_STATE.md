@@ -230,7 +230,7 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
                                      // server restart it may name one that was never raised
   "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, for chicken,
                                      // and for pork until it has risen in the rest (see below)
-  "rest_oven": null                  // in the rest of a cook with a sear: what to do about the sear oven, e.g.
+  "rest_oven": null                  // in the rest and the preheat of a cook with a sear: what to do about the sear oven, e.g.
                                      // {"step": "heat", "rest_over": false, "marked": false, "target_f": 550, "oven_f": 252.1}
 }
 ```
@@ -250,10 +250,10 @@ Notes for page builders:
   start when the rest ends, or now if it has. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
 * `rest_oven` is the engine's answer (`CookEngine.rest_oven`) to what the cook should do about the sear oven. It is null
-  outside the `rest` phase and for a cook with no sear. The rest note in `prediction.notes` says the same, and it goes by
+  outside the `rest` and `sear_preheat` phases and for a cook with no sear. The rest note in `prediction.notes` says the same, and it goes by
   the same check as the "Roast in for the sear now" alarm, so don't judge the oven probe again in a page
   (`web/js/rest-oven.js` has the words). It is worked out for each State, so it can be up to one forecast (30 s) newer than the note.
-  `rest_over`: the planned rest has ended. `marked`: the preheat was marked before the pull. `target_f`: the sear
+  `rest_over`: the planned rest has ended. `marked`: the preheat was marked (always true in `sear_preheat`). `target_f`: the sear
   temperature, the one logged with the preheat if there is one. `oven_f`: the last oven reading, null with no recent one.
   `step`: `in` (the oven is at sear temperature: roast in when the rest ends, or now if `rest_over`), `heat` (it is not:
   heat it now), `heating` (it is not, but the preheat is marked) or `check` (the rest is over and there is no recent

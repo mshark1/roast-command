@@ -652,6 +652,18 @@ def test_a_preheat_marked_before_the_pull():
     assert "roast in now" in forecast(eng, 22)[0] and "the oven is hot" in steps(eng, [22])[0][2]
 
 
+def test_rest_oven_also_answers_in_the_preheat_phase():   # #298
+    eng = cook(rest=20, pull=None)
+    mark(eng, Phase.REST, 0)
+    mark(eng, Phase.SEAR_PREHEAT, 5, 450)
+    assert eng.rest_oven(at(6)) == {"step": "heating", "rest_over": False, "marked": True, "target_f": 450, "oven_f": None}
+    air(eng, 7, 445)
+    assert eng.rest_oven(at(8))["step"] == "in" and eng.rest_oven(at(8))["target_f"] == 450
+    assert eng.rest_oven(at(25))["rest_over"] is True
+    mark(eng, Phase.SEAR, 26)
+    assert eng.rest_oven(at(27)) is None
+
+
 def test_an_oven_that_was_hot_and_has_cooled_is_to_be_heated():
     eng = cook()
     air(eng, 14, 495)
@@ -664,7 +676,7 @@ def test_rest_oven_is_only_for_the_rest_of_a_cook_with_a_sear():
     assert cook(sear=0).rest_oven(at(5)) is None and cook(pull=None).rest_oven(at(5)) is None
     eng = cook(cut="pork_loin")
     assert eng.rest_oven(at(5))["step"] == "heat" and any(n.startswith("NOT SAFE YET") for n in eng.predict(at(5)).notes)
-    mark(eng, Phase.SEAR_PREHEAT, 6)
+    mark(eng, Phase.SEAR, 6)
     assert eng.rest_oven(at(7)) is None
 
 
