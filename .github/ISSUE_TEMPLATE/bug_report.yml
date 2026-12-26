@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for the report. Do not post private data (addresses, probe IDs you want to keep
-        private). For a vulnerability, see SECURITY.md instead.
+        private). For a vulnerability, see [SECURITY.md](https://github.com/hyperfocus-studios/roast-command/blob/master/SECURITY.md) instead.
   - type: textarea
     id: steps
     attributes:
@@ -37,19 +37,29 @@ body:
     validations:
       required: true
   - type: input
+    id: version
+    attributes:
+      label: Roast Command version or commit
+      description: "`__version__` in roastcmd/__init__.py, or the commit you cloned (`git rev-parse --short HEAD`)."
+    validations:
+      required: true
+  - type: input
     id: os
     attributes:
-      label: Operating system
+      label: Operating system of the computer running the server
       placeholder: Windows 11, macOS 15, Ubuntu 24.04
     validations:
       required: true
   - type: input
     id: python
     attributes:
-      label: Python version
+      label: Python version (optional)
       placeholder: "3.14.0"
-    validations:
-      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device (optional, for page bugs)
+      placeholder: Safari on iPhone 15, Chrome on Windows
   - type: textarea
     id: log
     attributes:

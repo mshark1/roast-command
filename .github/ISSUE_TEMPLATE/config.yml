@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/mshark1/roast-command/blob/master/SECURITY.md
+    url: https://github.com/hyperfocus-studios/roast-command/blob/master/SECURITY.md
     about: Please report vulnerabilities privately, as described in SECURITY.md.
   - name: Food safety and using Roast Command
-    url: https://github.com/mshark1/roast-command#safety-roast-at-your-own-risk
+    url: https://github.com/hyperfocus-studios/roast-command#safety-roast-at-your-own-risk
     about: Times are estimates. Read the safety section before relying on a forecast.
