@@ -10,3 +10,6 @@ data/radio/
 data/analysis/
 cook-*.zip
 _site/
+
+# Self-hosting: the control key for compose (docs/SELF_HOSTING.md)
+.env

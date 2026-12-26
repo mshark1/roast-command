@@ -35,6 +35,11 @@ The server prints two links: a view link for any TV, laptop or phone on your Wi-
 link with a key that can change the cook. It uses plain HTTP and is meant for a home network, so
 don't expose it to the internet.
 
+### Self-host it
+
+To leave it running on a home server, there is a Dockerfile and `compose.yaml`: run `docker compose up -d`
+and see [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for the control key, backups and updating.
+
 ### Probe hardware
 
 Live readings need an RTL-SDR USB dongle and [rtl_433](https://github.com/merbanan/rtl_433).

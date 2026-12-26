@@ -1,0 +1,28 @@
+# Roast Command, self-hosted. `docker compose up -d`, then open http://localhost:8433/.
+# Read docs/SELF_HOSTING.md first: the control key, backups and the radio are explained there.
+services:
+  roast:
+    build: .
+    # Plain HTTP with a control key, meant for a home network. 127.0.0.1 keeps it on this machine.
+    # To reach it from your phone, change to "8433:8433" (all interfaces) or your LAN address
+    # ("192.168.1.23:8433:8433"). Never publish it to the internet without a TLS proxy in front.
+    ports:
+      - "127.0.0.1:8433:8433"
+    # Typed readings, no hardware. Put your own control key in a .env file (ROAST_KEY=...);
+    # left empty, a new key is made on every start and printed in `docker compose logs`.
+    command: ["--data", "/data/cooks", "--allow-sleep", "--key", "${ROAST_KEY:-}"]
+    # A simulated cook for a first look (nothing is saved to the volume):
+    # command: ["--demo", "--loop", "--key", "${ROAST_KEY:-}"]
+    volumes:
+      - roast-data:/data
+    restart: unless-stopped
+
+    # Live probes (the RTL-SDR radio). Linux hosts only: Docker Desktop on Windows and macOS cannot pass USB
+    # through, so there run the server on the host instead (docs/RADIO_SETUP.md). The image does not
+    # contain rtl_433; you would need to add it to the image first (see docs/SELF_HOSTING.md).
+    # devices:
+    #   - /dev/bus/usb:/dev/bus/usb
+    # command: ["--radio", "--exe", "rtl_433", "--probes", "/data/probes.json", "--data", "/data/cooks", "--allow-sleep", "--key", "${ROAST_KEY:-}"]
+
+volumes:
+  roast-data:
