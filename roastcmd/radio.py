@@ -460,7 +460,10 @@ class RadioService:
             self.notice(f"The radio has heard nothing for {max(1, round(age / 60))} min. "
                         + (f"rtl_433 was restarted {restarted} time{'s' if restarted != 1 else ''} in case it had hung, "
                            "and still hears nothing. " if restarted else "")
-                        + "Check the USB receiver, or that a probe is on.", "warn")
+                        + "Check the USB receiver, or that a probe is on."
+                        # a receiver that cannot be opened has its own notice (#274); switching probes would mislead
+                        + ("" if self.receiver_error is not None else
+                           " If that does not help, switch each transmitter off and on, a minute apart."), "warn")
 
     def check_receiver(self) -> None:
         """Say once when rtl_433 keeps ending at once without printing, which is what it does when another program holds

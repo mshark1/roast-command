@@ -3,7 +3,7 @@
 const PREF = 'rc-settings';
 // The alarm has no switch and no volume below this: a setting must never leave a pull alarm silent.
 export const ALARM_FLOOR = 30;
-export const DEFAULTS = { volume: 80, levels: { info: false, warn: true }, vibrate: true, revealHidden: false };
+export const DEFAULTS = { volume: 80, levels: { info: false, warn: true }, vibrate: true, revealHidden: false, weightUnit: 'lb' };
 
 function load() {
   try {
@@ -16,6 +16,7 @@ function load() {
       levels,
       vibrate: typeof s.vibrate === 'boolean' ? s.vibrate : DEFAULTS.vibrate,
       revealHidden: s.revealHidden === true,   // only an explicit yes, after the spoiler question in Settings
+      weightUnit: s.weightUnit === 'lb_oz' ? 'lb_oz' : DEFAULTS.weightUnit,
     };
   } catch (e) { return structuredClone(DEFAULTS); }   // storage blocked or hand-edited
 }

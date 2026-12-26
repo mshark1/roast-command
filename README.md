@@ -120,6 +120,7 @@ opens the view link can see the cook; start it with `--host 127.0.0.1` to preven
 | `mockups/` | Early design directions |
 | `docs/VIEW_STATE.md` | Server-to-browser data format |
 | `docs/NEW_PROFILE.md` | How to add a cook profile and its 3D model |
+| `docs/POST_ROAST.md` | What to do after a roast: report, questions, write-up |
 
 Run the tests with `python -m pytest`. Cook logs and your probe map stay in `data/`, which git
 ignores.

@@ -27,6 +27,7 @@ const ICON = {
   record: '<circle cx="12" cy="9" r="5"/><path d="M9 13.5 7.5 21 12 18.5l4.5 2.5L15 13.5"/>',
   bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z"/><path d="M10 21h4"/>',
   probes: '<path d="M5 19V15M10 19V11M15 19V7M20 19V3"/>',
+  faq: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7"/><path d="M12 17v.1"/>',
   gear: '<path d="M9.5 4.4 L10.0 1.7 L14.0 1.7 L14.5 4.4 L15.6 4.9 L17.9 3.3 L20.7 6.1 L19.1 8.4 L19.6 9.5 L22.3 10.0 L22.3 14.0 L19.6 14.5 L19.1 15.6 L20.7 17.9 L17.9 20.7 L15.6 19.1 L14.5 19.6 L14.0 22.3 L10.0 22.3 L9.5 19.6 L8.4 19.1 L6.1 20.7 L3.3 17.9 L4.9 15.6 L4.4 14.5 L1.7 14.0 L1.7 10.0 L4.4 9.5 L4.9 8.4 L3.3 6.1 L6.1 3.3 L8.4 4.9Z"/><circle cx="12" cy="12" r="3.2"/>',
   panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
 };
@@ -107,6 +108,7 @@ export function mountNav(here, mount = document.body) {
       item('record', 'Record', 'record', 'record.html', here) +
       item('notifications', 'Notifications', 'bell', 'notifications.html', here) +
       item('probes', 'Probes', 'probes', 'probes.html', here) +
+      item('faq', 'FAQ', 'faq', 'faq.html', here) +
       `<span class="gap"></span>` +
       '';
     nav.append(tools);                                      // the tools row outlives every redraw: the sound key lives in it

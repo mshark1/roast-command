@@ -41,3 +41,5 @@ async function cooks() {
 }
 
 cooks().then(render, () => { $('kitchen').innerHTML = ''; $('kitchenSec').hidden = true; });
+
+$('faqLink').href = withKey('faq.html');   // keeps the fixture parameters, like the menu

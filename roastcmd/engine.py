@@ -222,7 +222,7 @@ class CookEngine:
             plan.pull_temp_f = round(planner.prior_pull_temp_f(roast, plan, plan.low_oven_f, start_f), 1)
         q = planner.prior_cook_minutes(roast, plan, plan.low_oven_f, start_f)
         tgt = planner.target_pull_time(plan)
-        # Too late for the planned put-in time: the advice is then another oven temperature, not this one steered.
+        # Too late for the planned put-in time: the range for a steered cook counts on going in by then.
         steered = tgt is not None and now + timedelta(minutes=planner.slow_side_minutes(q[1], q[2])) <= tgt
         lo, hi = planner.setup_range_minutes(roast, plan, plan.low_oven_f, q, steered, start_f)
         notes = [f"Not in the oven yet. Uncalibrated estimate at {plan.low_oven_f:.0f} F "
@@ -252,13 +252,36 @@ class CookEngine:
                               f"allowing {_hm(allow)}) to pull by {tgt:%H:%M}.")
                     rec = planner.Recommendation(plan.low_oven_f, action, reason)
                 else:
-                    o = planner.oven_for_start(roast, plan, now)
-                    if o:
+                    # The colder of the reading and the planned start temp: a probe still in room air reads warm, and
+                    # would make a late cook look on time.
+                    planned_f = roast.start_temp_f if roast.start_temp_f is not None else 38.0
+                    o = planner.oven_for_start(roast, plan, now, planned_f if start_f is None else min(start_f, planned_f))
+                    # the forecast shown does count the warmer reading, so say why this can differ from it
+                    basis = (f", counting from the planned {planned_f:.0f} F start,"
+                             if start_f is not None and start_f > planned_f else "")
+                    if o and not o["late"]:
+                        used = round(o["buffer_used_min"])
+                        action = (f"Put the roast in the cold oven now and turn it on to {o['oven_f']:.0f} F"
+                                  if plan.cold_start else f"Put the roast in now at {o['oven_f']:.0f} F (preheated)")
+                        warning = ""
+                        if o["no_margin"]:
+                            # in the action too: a page that dismissed the calm advice shows it again when that changes
+                            action += ": almost no margin left"
+                            warning = f"About an even chance dinner is late if the oven stays at {o['oven_f']:.0f} F" + (
+                                ", and the plan has no hotter oven to catch up with. "
+                                if plan.oven_max_f - o["oven_f"] < planner.MIN_CHANGE_F else ". ")
+                        rec = planner.Recommendation(
+                            o["oven_f"], action,
+                            f"{warning}It is past the planned put-in time ({put:%H:%M}), but the most likely "
+                            f"time{basis} still makes dinner if it goes in by {o['latest_start']:%H:%M}."
+                            + (f" Going in now uses {used} min of your {plan.buffer_min:.0f} min buffer." if used else ""))
+                    elif o:
                         ok = "" if o["feasible"] else " (cannot fully make up the time; expect a late dinner or short rest)"
                         rec = planner.Recommendation(
                             o["oven_f"], f"Running late: put it in NOW at {o['oven_f']:.0f} F"
                             f"{' (turn the oven on now)' if plan.cold_start else ''}{ok}",
-                            f"At {plan.low_oven_f:.0f} F you'd need to have started at {put:%H:%M}.",
+                            f"At {plan.low_oven_f:.0f} F it most likely had to go in by {o['latest_start']:%H:%M} to make "
+                            f"dinner{basis.rstrip(',')}.",
                             "Hotter oven = thicker gray (overcooked) band under the crust."
                             if o["oven_f"] > plan.low_oven_f and planner.shows_gray_band(plan, self.roast.cut) else "")
         return Prediction(
@@ -753,6 +776,7 @@ class CookEngine:
             return f"Reached {safe:.0f} F at all {len(peaks)} meat probes."
         return f"Reached {safe:.0f} F at the probe." + (" Check the thigh too before carving." if two_spots(self.roast.cut) else "")
 
+    # scripts/post_roast.py also calls this: if you rename it or change what it returns, change it there too
     def _rest_model(self, pull: datetime) -> tuple[str, float, np.ndarray] | None:
         """(pull probe id, fitted temp F at that probe at the pull, model rise F a minute from the pull).
 
