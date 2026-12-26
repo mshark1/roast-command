@@ -1,0 +1,58 @@
+name: Bug report
+description: Something does not work, or a forecast or reading looks wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Do not post private data (addresses, probe IDs you want to keep
+        private). For a vulnerability, see SECURITY.md instead.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: dropdown
+    id: run-mode
+    attributes:
+      label: How it was run
+      options:
+        - Demo (--demo)
+        - Typed readings
+        - Radio probes (--radio)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11, macOS 15, Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      placeholder: "3.14.0"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Cook id or log
+      description: The cook id, or the relevant lines of the server log. Remove anything private first.
+      render: text
