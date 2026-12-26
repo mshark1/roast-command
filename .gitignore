@@ -6,5 +6,7 @@ data/cooks/*
 *.blend1
 data/probes.json
 data/radio/
+# Post-roast reports, backups and the list of real cooks (docs/POST_ROAST.md)
+data/analysis/
 cook-*.zip
 _site/
