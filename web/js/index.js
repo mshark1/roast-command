@@ -95,7 +95,7 @@ function countTarget(d) {
       return ['Pull from oven in', pull, `Pull at <span class="v">${ampm(pull)}</span> <span>at</span> ${f0(plan.pull_temp_f)}°F`];
     case 'rest': if (hasSear(plan)) { const end = restEnd(d.st, pt), r = restOvenText(d.st, end); return [r.label, end, r.line + expectedPeak(d.st)]; }
       return ['Rest ends in', restEnd(d.st, pt), `Resting ${restStyle(plan)} · ` + (d.st.profile?.safe_temp_f ? `check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'then carve and serve') + expectedPeak(d.st, true)];
-    case 'sear_preheat': return ['Roast back in for the sear in', pt.t.sear, `Oven heating to ${f0(plan.sear_oven_f)}°F` + expectedPeak(d.st)];
+    case 'sear_preheat': return ['Roast back in for the sear in', pt.t.sear, (d.st.rest_oven ? restOvenText(d.st, pt.t.sear).line : `Oven heating to ${f0(plan.sear_oven_f)}°F`) + expectedPeak(d.st)];
     case 'sear': return ['Out of the oven in', pt.t.done ?? T(P.dinner_ready_time), `Searing at ${f0(plan.sear_oven_f)}°F · ${f0(plan.sear_min)} min`];
     case 'done': return ['Served', null, (notYetSafe(d.st) ? `Check for ${f0(d.st.profile.safe_temp_f)}°F before carving` : 'Carve and enjoy')
       + (pt.actual.sear == null ? expectedPeak(d.st, true) : '')];

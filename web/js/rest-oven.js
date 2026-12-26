@@ -1,8 +1,8 @@
-// What the phone and the main page say about the sear oven during the rest (#229). The answer is the engine's (State
-// `rest_oven`, docs/VIEW_STATE.md); only the words are here, so the pages agree with the rest note and the alarms.
+// What the phone and the main page say about the sear oven during the rest and the sear preheat (#229, #298). The answer is the engine's (State
+// `rest_oven`, docs/VIEW_STATE.md); only the words are here, so the pages agree with the oven note and the alarms.
 import { ampm, f0, restStyle } from './util.js';
 
-// For a resting cook with a sear, whose rest ends at `end` (ms): {head, why} for the phone, `line` for the main page,
+// For a resting or preheating cook with a sear, whose rest ends at `end` (ms): {head, why} for the phone, `line` for the main page,
 // and the countdown's `label` for both.
 export function restOvenText(st, end) {
   const plan = st.plan || {}, how = restStyle(plan);
@@ -20,7 +20,8 @@ export function restOvenText(st, end) {
       `check the oven, roast in now if it is at ${sear}`);
   }
   if (step === 'heating') {
-    return say(`Keep the oven heating to ${sear}`, `${over ? 'The rest is over. The roast goes in when the oven is there, or now if it has stopped climbing.' : `The roast rests ${how} meanwhile, probe in.`} ${probe}`, `keep the oven heating to ${sear}${over ? ', or sear now if it has stopped climbing' : ''}`);
+    const stalls = over && st.rest_oven?.oven_f != null;   // with no oven reading there is nothing to see climbing
+    return say(`Keep the oven heating to ${sear}`, `${over ? `The rest is over. The roast goes in when the oven is there${stalls ? ', or now if it has stopped climbing' : ''}.` : `The roast rests ${how} meanwhile, probe in.`} ${probe}`, `keep the oven heating to ${sear}${stalls ? ', or sear now if it has stopped climbing' : ''}`);
   }
   return say(`Heat the oven to ${sear} now`, over ? `The rest is over. The oven takes ${takes}, then the roast goes in. ${probe}` : `It preheats while the roast rests ${how}, probe in. ${probe}`,
     `heat the oven to ${sear}${over ? ' now' : ''}`);

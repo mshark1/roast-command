@@ -4353,6 +4353,12 @@ def test_a_saved_look_is_never_changed_even_when_the_server_says_it_is_locked(br
     ctx.close()
 
 
+def _preheating(ago: int, **rest_oven) -> str:
+    """JS: as _resting, but the preheat is marked too (phase sear_preheat)."""
+    return (_resting(ago, marked=True, **rest_oven) + " st.phase = 'sear_preheat'; st.events = st.events.filter(e => e.phase !== 'sear_preheat'); "
+            "st.events.push({t: new Date(new Date(st.now).getTime() - 5 * 60000).toISOString(), phase: 'sear_preheat', oven_setpoint_f: 450, note: ''});")
+
+
 def _resting(ago: int, **rest_oven) -> str:
     """JS: a cook pulled `ago` minutes ago (30 min rest), with what the engine says about the oven."""
     ro = {"step": "heat", "rest_over": ago >= 30, "marked": False, "target_f": 500, "oven_f": None, **rest_oven}
@@ -4389,4 +4395,35 @@ def test_the_rest_text_goes_by_the_engines_oven_answer(browser, site, page_name,
     _change(page, "st.plan.sear_min = 0; st.rest_oven = null;")
     t = page.inner_text(sel)
     assert "oven to" not in t and ("then carve" in t if phone else "check for 145°F before carving" in t)
+    page.close()
+
+
+def test_the_phone_preheat_advice_says_the_safe_temperature_like_the_rest(browser, site):   # #324
+    page = _open_state(browser, site, "phone.html", 390, 844, _state(profile={"safe_temp_f": 145.0, "safe_spot": "the thickest part"}), "#rec")
+    for ro in ("step: 'heating', marked: true, rest_over: false, target_f: 450, oven_f: 300", None):   # None: an older server
+        _change(page, _preheating(10) + f" st.rest_oven = {'{' + ro + '}' if ro else 'undefined'};")
+        assert "The thickest part must read 145°F before carving." in page.inner_text("#rec")
+    _change(page, "st.profile = {safe_temp_f: null};")        # beef: no safe temperature, nothing added
+    assert "before carving" not in page.inner_text("#rec")
+    page.close()
+
+
+@pytest.mark.parametrize("page_name,w,h,sel", [("phone.html", 390, 844, "#rec"), ("index.html", 1512, 860, "#pullat")])
+def test_the_preheat_text_goes_by_the_engines_oven_answer(browser, site, page_name, w, h, sel):   # #298
+    page = _open_state(browser, site, page_name, w, h, _state(), sel)
+
+    def text(ago, **ro):
+        _change(page, _preheating(ago, **ro))
+        return page.inner_text(sel)
+
+    t = text(10, step="in", oven_f=445, target_f=450)
+    assert "at sear temperature" in t and "heating" not in t.lower() and "when the oven reaches" not in t
+    t = text(35, step="in", oven_f=445, target_f=450)
+    assert "roast in for the sear now" in t.lower() and "heating" not in t.lower()
+    t = text(10, step="heating", oven_f=300, target_f=450)    # the temperature logged with the preheat, not the plan's
+    assert "heating to 450°f" in t.lower() and "500" not in t
+    t = text(35, step="check", target_f=450)
+    assert "check the oven" in t.lower() and "450°F" in t
+    _change(page, "st.rest_oven = undefined;")                # an older server does not send the field
+    assert "NaN" not in page.inner_text(sel) and "undefined" not in page.inner_text(sel)
     page.close()
