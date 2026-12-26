@@ -282,6 +282,26 @@ def test_debrief_names_a_hand_check_only_when_it_was_not_counted(browser, site, 
     assert not problems, "\n".join(problems)
 
 
+def test_debrief_with_no_settled_oven_reading_shows_the_reason_not_a_number(browser, site):   # #136
+    page, problems = _open(browser, site, "debrief.html", 1440, 900)
+    why = "Every settled oven reading was just after a door opening."
+
+    def doors(fixture):
+        for d in fixture["debriefs"].values():
+            d["oven"]["offset_f"] = None
+            for p in d["oven"]["periods"]:
+                p.update(read_f=None, why=why)
+        return fixture
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=doors(r.fetch().json())))
+    page.reload()
+    page.locator("#list a").first.click()
+    page.wait_for_selector("#debrief:not([hidden])")
+    text = page.inner_text("#oven")
+    assert why in text and "--" in text and "Against the dial" not in text and "read " not in text
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def _moved_probe(fixture):
     for d in fixture["debriefs"].values():
         d["temps"].update(safe_temp_f=145, reached_safe=None, safe_why="tp08s-1 jumped 23 F at 17:30 and may have moved.")
