@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from roastcmd import archive, cli, debrief
+from roastcmd import archive, cli, debrief, notices
 from roastcmd.archive import ArchiveError, TooLarge, export_cook, import_cook, is_imported, own_cooks
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
 from roastcmd.profiles import plan_for
@@ -40,11 +40,19 @@ def make_cook(store, when=T0, label="xmas"):
     return cid
 
 
+def alert(cid, text="Pull in 15 minutes", level="warn", t=T0, **kw):
+    """A notice as the server hands it over to be kept."""
+    return {"type": "notice", "id": f"{cid}/n1", "level": level, "text": text, "t": t, "cook_id": cid,
+            "cook_name": "Prime rib", **kw}
+
+
 @pytest.fixture(scope="module")
 def good(tmp_path_factory):
     """(files, zip) of one exported cook. Tests copy `files` before changing it."""
     store = CookStore(tmp_path_factory.mktemp("src"))
-    data = export_cook(store, make_cook(store), raw=True)
+    cid = make_cook(store)
+    assert notices.record(store, alert(cid))
+    data = export_cook(store, cid, raw=True)
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         return {n: z.read(n) for n in z.namelist()}, data
 
@@ -152,6 +160,81 @@ def test_notes_travel_with_the_cook(tmp_path):
 
 def test_notes_that_are_not_text_are_refused(tmp_path, good):
     refused(tmp_path, zipped({**good[0], archive.NOTES: b"\xff"}), "notes.txt")
+
+
+# ---------------------------------------------------------------------- kept alerts (#220)
+
+def test_alerts_travel_with_the_cook(tmp_path):
+    src, dst = CookStore(tmp_path / "a"), CookStore(tmp_path / "b")
+    cid = make_cook(src)
+    assert archive.ALERTS not in zipfile.ZipFile(io.BytesIO(export_cook(src, cid))).namelist()   # none kept yet
+    for n in (alert(cid), alert(cid, "PULL NOW\u2028120 °F", "alarm", pull_alarm="pull-now-1"),
+              {**alert(cid, "x" * 900, "info"), "cook_name": None}):
+        assert notices.record(src, n)
+    import_cook(dst, export_cook(src, cid))
+    kept = notices.read_cook(src.path(cid))
+    assert len(kept) == 3 and kept[1]["pull_alarm"] == "pull-now-1" and "\u2028" in kept[1]["text"]
+    assert notices.read_cook(dst.path(cid)) == debrief.debrief(dst, cid)["alerts"] == kept
+    assert notices.read_all(dst) == notices.read_all(src)
+    assert import_cook(CookStore(tmp_path / "c"), export_cook(dst, cid)).cook_id == cid   # and can be passed on
+
+
+def test_alerts_of_a_cook_that_got_a_new_id_are_that_cooks(tmp_path):
+    """Its lines hold the old id, which is another cook here: listed under it, they would open the wrong debrief."""
+    store = CookStore(tmp_path)
+    cid = make_cook(store)
+    notices.record(store, alert(cid))
+    new = import_cook(store, export_cook(store, cid)).cook_id
+    assert new != cid
+    assert [a["cook_id"] for a in debrief.debrief(store, new)["alerts"]] == [new]
+    assert sorted(n["cook_id"] for n in notices.read_all(store)["cooks"]) == [cid, new]
+
+
+def test_a_zip_without_alerts_has_none(tmp_path, good):
+    store = CookStore(tmp_path)
+    cid = import_cook(store, zipped({k: v for k, v in good[0].items() if k != archive.ALERTS})).cook_id
+    assert debrief.debrief(store, cid)["alerts"] == [] and not (store.path(cid) / archive.ALERTS).exists()
+
+
+def test_damaged_alerts_do_not_stop_the_export(tmp_path):
+    src, dst = CookStore(tmp_path / "a"), CookStore(tmp_path / "b")
+    cid = make_cook(src)
+    notices.record(src, alert(cid))
+    good_line = (src.path(cid) / archive.ALERTS).read_bytes()
+    with open(src.path(cid) / archive.ALERTS, "ab") as f:
+        f.write(b'\n[1]\n{"level": "warn", "text": "no time"}\n' + good_line.replace(b"warn", b"loud")
+                + good_line.replace(b"Pull", b"\xff") + b'{"level": "warn", "te')
+    import_cook(dst, export_cook(src, cid))
+    assert (dst.path(cid) / archive.ALERTS).read_bytes() == good_line
+
+
+def test_alert_times_are_not_part_of_the_cook(tmp_path, good):
+    """An alert can come long after the cook, when it is opened again, or before its first reading."""
+    line = json.loads(good[0][archive.ALERTS])
+    files = {k: v for k, v in good[0].items() if k != archive.MANIFEST}   # so that the id comes from when it began
+    files[archive.ALERTS] = b"".join(json.dumps({**line, "t": (T0 + timedelta(days=d)).isoformat()}).encode() + b"\n"
+                                     for d in (-30, 0))
+    store = CookStore(tmp_path)
+    cid = import_cook(store, zipped(files), now=NOW).cook_id
+    assert cid == T0.strftime("%Y%m%d-%H%M-imported") and len(debrief.debrief(store, cid)["alerts"]) == 2
+
+
+def test_a_cooks_alerts_at_their_ceiling_still_export(tmp_path):
+    assert archive.MAX_FILE[archive.ALERTS] > notices.COOK_MAX_BYTES + 10_000   # the last line may go past it
+
+
+def test_export_waits_for_an_alert_being_written(tmp_path):
+    store = CookStore(tmp_path)
+    cid = make_cook(store)
+    notices.record(store, alert(cid))
+    got = []
+    with notices._lock:
+        t = threading.Thread(target=lambda: got.append(export_cook(store, cid)))
+        t.start()
+        t.join(0.5)
+        assert got == []
+    t.join(20)
+    assert len(got) == 1
 
 
 def test_export_while_the_cook_is_being_logged(tmp_path):
@@ -376,13 +459,31 @@ NAIVE = "2026-12-19T12:00:00"
     ("export.json", {"cook_id": "x" * 65}, "not a cook id"),
     ("export.json", {"cook_id": 5}, "not a cook id"),
     ("rtl433_raw.jsonl", {"id": float("nan")}, "NaN"),
+    ("notices.jsonl", {"level": "loud"}, "notices.jsonl line 1: level must be"),
+    ("notices.jsonl", {"level": ["warn"]}, "level must be"),
+    ("notices.jsonl", {"level": ...}, "'level' is missing"),
+    ("notices.jsonl", {"text": ...}, "'text' is missing"),
+    ("notices.jsonl", {"text": " "}, "text must be"),
+    ("notices.jsonl", {"text": 5}, "text must be"),
+    ("notices.jsonl", {"text": "x" * 501}, "text must be"),
+    ("notices.jsonl", {"t": ...}, "'t' is missing"),
+    ("notices.jsonl", {"t": None}, "notices.jsonl line 1"),
+    ("notices.jsonl", {"t": 5}, "notices.jsonl line 1"),
+    ("notices.jsonl", {"t": "<b>now</b>"}, "notices.jsonl line 1"),
+    ("notices.jsonl", {"t": NAIVE}, "no time zone"),
+    ("notices.jsonl", {"t": "2099-01-01T00:00:00+00:00"}, "in the future"),
+    ("notices.jsonl", {"id": {"a": 1}}, "id must be"),
+    ("notices.jsonl", {"cook_id": 5}, "cook_id must be"),
+    ("notices.jsonl", {"cook_name": "x" * 2000}, "cook_name must be"),
+    ("notices.jsonl", {"pull_alarm": [1]}, "pull_alarm must be"),
+    ("notices.jsonl", {"extra": float("nan")}, "NaN"),
 ])
 def test_bad_contents(tmp_path, good, name, kw, match):
     refused(tmp_path, zipped(change(good[0], name, **kw)), match)
 
 
 @pytest.mark.parametrize("name", ["roast.json", "plan.json", "readings.jsonl", "events.jsonl", "predictions.jsonl",
-                                  "rtl433_raw.jsonl", "export.json"])
+                                  "rtl433_raw.jsonl", "export.json", "notices.jsonl"])
 @pytest.mark.parametrize("data", [b"[1]", b"5", b"{", b"\xff\xfe{}", b'{"a": 1e999}', b'{"a":' + b"[" * 30000],
                          ids=["list", "number", "torn", "not-utf8", "overflow", "deep"])
 def test_bad_json_in_any_file(tmp_path, good, name, data):
@@ -496,6 +597,18 @@ def test_import_leaves_the_live_cook_alone(live, good):
     assert hub.session is s and hub.store.load(cid) == before
     assert c.get("/api/state").json()["cook_id"] == cid
     assert c.post("/api/cook/resume", json={}, headers=AUTH).json()["cook_id"] == cid
+
+
+def test_importing_alerts_sends_and_sounds_nothing(live, good):
+    c, hub = live
+    cid = make_cook(hub.store)
+    hub.resume(cid)
+    queued = list(hub._notices)   # what the next tick sends to the pages, and keeps
+    new = c.post("/api/cooks/import", content=good[1], headers=AUTH).json()["cook_id"]
+    assert hub._notices == queued and hub.slots[cid].attention is None
+    r = c.get("/api/notices").json()
+    assert [(n["cook_id"], n["text"]) for n in r["cooks"]] == [(new, "Pull in 15 minutes")] and r["app"] == []
+    assert [n["cook_id"] for n in c.get(f"/api/cooks/{new}/notices").json()["notices"]] == [new]
 
 
 def test_live_export_waits_for_the_session(live):

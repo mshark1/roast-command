@@ -216,6 +216,7 @@ class SimRadio:
         self.started: datetime | None = None
         self.last_packet: datetime | None = None
         self.silent_since: datetime | None = None   # a simulated radio never goes silent
+        self.receiver_error: str | None = None      # nor does it lose its receiver
         self._on = None
 
     def check_silence(self, waiting_since) -> None:

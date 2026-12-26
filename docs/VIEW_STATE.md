@@ -230,6 +230,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
                                      // server restart it may name one that was never raised
   "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, for chicken,
                                      // and for pork until it has risen in the rest (see below)
+  "rest_oven": null                  // in the rest of a cook with a sear: what to do about the sear oven, e.g.
+                                     // {"step": "heat", "rest_over": false, "marked": false, "target_f": 550, "oven_f": 252.1}
 }
 ```
 
@@ -247,6 +249,17 @@ Notes for page builders:
   sear_min` after the pull. An oven probe that reads sear temperature after the pull removes the preheat: the sear can
   start when the rest ends, or now if it has. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
+* `rest_oven` is the engine's answer (`CookEngine.rest_oven`) to what the cook should do about the sear oven. It is null
+  outside the `rest` phase and for a cook with no sear. The rest note in `prediction.notes` says the same, and it goes by
+  the same check as the "Roast in for the sear now" alarm, so don't judge the oven probe again in a page
+  (`web/js/rest-oven.js` has the words). It is worked out for each State, so it can be up to one forecast (30 s) newer than the note.
+  `rest_over`: the planned rest has ended. `marked`: the preheat was marked before the pull. `target_f`: the sear
+  temperature, the one logged with the preheat if there is one. `oven_f`: the last oven reading, null with no recent one.
+  `step`: `in` (the oven is at sear temperature: roast in when the rest ends, or now if `rest_over`), `heat` (it is not:
+  heat it now), `heating` (it is not, but the preheat is marked) or `check` (the rest is over and there is no recent
+  oven reading: it may be there already, so look first). An older server does not send the field.
+  An alarm that is already up can outlast the answer: if the oven cools or its probe goes silent after "Roast in for the
+  sear now", `step` changes and the alarm stays until the next step is marked.
 * `prediction.profile` is `[[depth_fraction, temp_f], ...]` with 0 = surface and
   1 = thermal center. The 3D cutaway colors from it. The fraction is of the model's effective radius,
   `prediction.fitted_params.effective_radius_in`, not of `roast.girth_in / 2π`: depth in inches =
@@ -446,7 +459,10 @@ no file and no alerts. Reading needs no key.
 * `GET /api/cooks/{cook_id}/notices` returns `{cook_id, notices: [...]}`, oldest first. An unknown id is a 404.
 * The same notices are `alerts` in the cook's debrief (Past cooks, above).
 * The Notifications page asks for `?cook=<id>` through the cook's own endpoint, not the list above, so an older cook is never lost behind newer alerts.
-* Not carried yet: exporting a cook leaves its `notices.jsonl` out, and an imported cook has no alerts (#220).
+* Exporting a cook takes its `notices.jsonl` along, and an imported cook lists those alerts like any other (#220). `cook_id` is always the
+  id the cook has here, also when the import gave it a new one; `id` stays as it was sent. The app's own alerts are not exported. Importing
+  sends no `notice`, so nothing sounds. A zip without the file imports as a cook with no alerts. One with an alert that has an unknown level,
+  no text or more than 500 characters, or no time with a time zone is refused.
 
 ## Awards
 

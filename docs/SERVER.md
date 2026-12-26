@@ -60,12 +60,12 @@ probe (unchanged); the server says which cook holds each probe:
   minutes are than the best five minutes this run) and a `hint` when that drop is 10 dB or more (a guess for now: it
   says the distance, the oven door or the battery may be the cause, and leaves the battery out for a device that reports
   its own), and from the models table `name`, `tested` and `battery_reported` (null for a model not in it). The reply
-  also has `summary`: `{ours, others, connected, weak, lost, not_heard, radio_silent, worst}` for a dashboard card. It starts
+  also has `summary`: `{ours, others, connected, weak, lost, not_heard, radio_silent, receiver_error, worst}` for a dashboard card. It starts
   from the probe map: `ours` counts the map's transmitters, and `not_heard` is those nothing has been heard from since the
   server started (a flat battery at the start looks like this), which `worst` ranks first, then lost, weak and connected;
   among equals `worst` is one with a hint. "Connected" means the transmitter is heard, not that a probe is plugged in
   (an unplugged jack still counts). When rtl_433 itself prints nothing, every transmitter turns "lost", so the card should
-  check `radio_silent` first and say the radio is silent, as the pages do. A device that is not ours is named with "or a
+  check `radio_silent` first and say the radio is silent, as the pages do. `receiver_error` is what rtl_433 said when it keeps ending at once without printing (the `usb_open` or `usb_claim_interface` line when another program holds the USB receiver, "No supported devices found" when none is plugged in, otherwise its exit code; #274), otherwise null, and it clears when a run stays alive for 30 s or the radio is started again; the cook gets a notice too, and every `not_heard` row's hint says what is wrong with the receiver, not that the battery is flat. A device that is not ours is named with "or a
   similar model", because the TP12 decoder also covers other ThermoPro models. `unheard` lists those never-heard
   transmitters in the shape of a device (with `probes`), so a page can show them.
   The 10 dB hint is a guess. In 4,795 packets from our logs (Dec 20 to 23) nothing was weaker than -12.1 dB, which looks like
@@ -90,8 +90,8 @@ Each cook warns about its own probes going quiet; a stopped radio is one notice 
 forecast, and need no new readings. They are ordinary notices (`docs/VIEW_STATE.md` "Transport"). Marking the next step takes
 an alert down on every page and stops its sound (`alerts.ended_steps`, `alarm_over`).
 
-Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast and
-its notes use too.
+Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast,
+its notes and the pages' text in the rest (State `rest_oven`) use too.
 
 | Alert | Level | When |
 |---|---|---|
@@ -224,7 +224,8 @@ control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 * The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it holds every nearby
   thermometer heard during the cook, not only yours, with their ids, so look before you share it. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
   reading or event to 5 min after its last), or from the cook's folder for a cook from before. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
-* The cook's notes from the past cooks page (`notes.txt`) go with it.
+* The cook's notes from the past cooks page (`notes.txt`) and its kept alerts (`notices.jsonl`) go with it. A version from
+  before alerts were exported refuses a zip that has them.
 * An import never replaces or merges with a cook. If the id is taken, the cook gets a new one (`...-2`).
 * An imported cook has an `imported.json` in its folder, with its original id and the import time. "Resume
   the latest cook" (`--resume`, `--ask-resume`, the API and the CLI) skips it; replay it, or resume it by id.
@@ -273,7 +274,8 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
 
 ## Behavior notes
 
-* Predictions, for each cook on its own: live, at most every 30 s or right after a command. Demo and replay, every
+* Predictions, for each cook on its own: live, at most every 30 s, or right after a command, a typed
+  reading or an alert in the rest. Demo and replay, every
   virtual minute. `prediction_history` keeps one point per 5 (virtual) minutes. Resuming a cook
   refills it from `predictions.jsonl`. Nothing is added once the cook is done.
 * Readings go out in batches, at most once a second. `state` goes out on every change and at
