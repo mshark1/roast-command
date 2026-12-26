@@ -20,7 +20,7 @@
     <a href="#try">Try it</a>
     <a href="#honest">How accurate</a>
     <a href="#contribute">Contribute</a>
-    <a class="gh" href="https://github.com/mshark1/roast-command">GitHub</a>
+    <a class="gh" href="https://github.com/hyperfocus-studios/roast-command">GitHub</a>
   </nav>
 </header>
 
@@ -32,9 +32,9 @@
     <p class="lead">Roast Command predicts when your roast will reach its pull temperature, plans back from the time you want to eat, and tells you when to change the oven. It reads wireless ThermoPro probes live, or you type readings in. No account, no cloud, no subscription.</p>
     <p class="cta">
       <a class="btn pri" href="#try">Try the demo</a>
-      <a class="btn" href="https://github.com/mshark1/roast-command">View on GitHub</a>
+      <a class="btn" href="https://github.com/hyperfocus-studios/roast-command">View on GitHub</a>
     </p>
-    <p class="fine">Built for a reverse-seared prime rib. It also has experimental profiles for tri-tip, pork and chicken.</p>
+    <p class="fine">Built for a reverse-seared prime rib. It also has experimental profiles for top loin, tri-tip, pork and chicken.</p>
   </div>
   <figure class="hero-shot">
     <img src="screens/index-live.png" width="1920" height="1080" alt="The command center during a demo cook: a countdown to the pull time, temperature chart, plan and a 3D roast with its heat map.">
@@ -83,7 +83,7 @@
 <section id="try" aria-labelledby="try-h">
   <h2 id="try-h">Try it, no hardware needed</h2>
   <p class="sec-lead">You need Python (developed on 3.14) and git. The demo plays a simulated cook at 60x speed in your browser.</p>
-  <div class="code"><button class="copy" data-copy="try-code" type="button">Copy</button><pre id="try-code"><code>git clone https://github.com/mshark1/roast-command.git
+  <div class="code"><button class="copy" data-copy="try-code" type="button">Copy</button><pre id="try-code"><code>git clone https://github.com/hyperfocus-studios/roast-command.git
 cd roast-command
 python -m pip install -r requirements.txt
 python -m roastcmd.server --demo --open</code></pre></div>
@@ -98,14 +98,14 @@ python -m roastcmd.server --demo --open</code></pre></div>
   </table>
   <p>The server prints a view link and a control link. It uses plain HTTP and is meant for a home network, so don't expose it to the internet. Add <code>--host 127.0.0.1</code> to keep it on one machine.</p>
   <h3>Probe hardware</h3>
-  <p>Live readings need an RTL-SDR USB dongle and rtl_433. Tested on Windows 11 with a Nooelec NESDR Smart v5, a ThermoPro TP-08S (two meat probes) and a TP-07S (oven air). Steps are in the <a href="https://github.com/mshark1/roast-command/blob/master/docs/RADIO_SETUP.md">radio setup guide</a>. Not affiliated with ThermoPro.</p>
+  <p>Live readings need an RTL-SDR USB dongle and rtl_433. Tested on Windows 11 with a Nooelec NESDR Smart v5, a ThermoPro TP-08S (two meat probes) and a TP-07S (oven air). Steps are in the <a href="https://github.com/hyperfocus-studios/roast-command/blob/master/docs/RADIO_SETUP.md">radio setup guide</a>. Not affiliated with ThermoPro.</p>
 </section>
 
 <section id="honest" aria-labelledby="honest-h">
   <h2 id="honest-h">How accurate is it? Honestly.</h2>
   <ul class="plain">
     <li><strong>Mostly simulation so far.</strong> On 40 synthetic cooks, 87% of forecasts from the halfway point on were within 10 minutes of the true pull time. Early forecasts are much looser: in the first quarter of a cook the average miss was 45 minutes. You can reproduce it with <code>python -m roastcmd.backtest</code>.</li>
-    <li><strong>Tuned on five real roasts, which is not proof.</strong> A beef top loin, a pork rib roast, a pork loin and two tri-tips, over three cook days. The numbers and their limits are in the <a href="https://github.com/mshark1/roast-command#how-it-works">README</a>, and a roast it has not seen can miss by more.</li>
+    <li><strong>Tuned on five real roasts, which is not proof.</strong> A beef top loin, a pork rib roast, a pork loin and two tri-tips, over three cook days. The numbers and their limits are in the <a href="https://github.com/hyperfocus-studios/roast-command#how-it-works">README</a>, and a roast it has not seen can miss by more.</li>
     <li><strong>Tri-tip, pork and chicken profiles are experimental</strong> until they have been checked against more real cooks. Prime rib is what the model was first built for.</li>
   </ul>
   <div class="safety" role="note">
@@ -119,15 +119,15 @@ python -m roastcmd.server --demo --open</code></pre></div>
   <p class="sec-lead">MIT licensed. Run it at home and never talk to us, or send a fix. Most of the code can be worked on without any hardware.</p>
   <div class="cards">
     <article><h3>Run it yourself</h3><p>Clone it and start the server. Cook data stays in a <code>data/</code> folder on your computer and goes to no online service.</p></article>
-    <article><h3>Fork it</h3><p>Add a cut: <a href="https://github.com/mshark1/roast-command/blob/master/docs/NEW_PROFILE.md">a profile, a 3D model and a test</a>. Models are built with Blender scripts in <code>assets/</code>.</p></article>
-    <article><h3>Contribute</h3><p>Read <a href="https://github.com/mshark1/roast-command/blob/master/CONTRIBUTING.md">CONTRIBUTING.md</a>, then open an issue or a pull request. Cooks that went well or badly, with the log, are the most useful thing you can send.</p></article>
+    <article><h3>Fork it</h3><p>Add a cut: <a href="https://github.com/hyperfocus-studios/roast-command/blob/master/docs/NEW_PROFILE.md">a profile, a 3D model and a test</a>. Models are built with Blender scripts in <code>assets/</code>.</p></article>
+    <article><h3>Contribute</h3><p>Read <a href="https://github.com/hyperfocus-studios/roast-command/blob/master/CONTRIBUTING.md">CONTRIBUTING.md</a>, then open an issue or a pull request. Cooks that went well or badly, with the log, are the most useful thing you can send.</p></article>
   </div>
-  <p class="cta"><a class="btn pri" href="https://github.com/mshark1/roast-command">Open the repository</a> <a class="btn" href="https://github.com/mshark1/roast-command/issues">Issues</a> <a class="btn" href="https://github.com/mshark1/roast-command/releases">Releases</a></p>
+  <p class="cta"><a class="btn pri" href="https://github.com/hyperfocus-studios/roast-command">Open the repository</a> <a class="btn" href="https://github.com/hyperfocus-studios/roast-command/issues">Issues</a> <a class="btn" href="https://github.com/hyperfocus-studios/roast-command/releases">Releases</a></p>
 </section>
 </main>
 
 <footer>
-  <p>Roast Command is <a href="https://github.com/mshark1/roast-command/blob/master/LICENSE">MIT licensed</a>. The 3D view uses <a href="https://threejs.org/">three.js</a> (MIT). Not affiliated with ThermoPro.</p>
+  <p>Roast Command is <a href="https://github.com/hyperfocus-studios/roast-command/blob/master/LICENSE">MIT licensed</a>. The 3D view uses <a href="https://threejs.org/">three.js</a> (MIT). Not affiliated with ThermoPro.</p>
 </footer>
 <script type="module" src="site.js"></script>
 </body>
