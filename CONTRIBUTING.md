@@ -10,6 +10,9 @@
 No hardware is needed for most work: `python -m roastcmd.server --demo --open` plays a simulated
 cook, and the dashboard pages load from fixtures with `?fixture=1`.
 
+`python scripts/check.py` runs lint and the unit tests (it needs `ruff`, which `requirements.txt` does not
+install). Add `--all` for the browser tests and the backtest that CI also runs.
+
 Found a problem you are not fixing? Open an issue with the steps to reproduce it.
 
 ## Releasing
