@@ -168,59 +168,70 @@ def _best_run(cooks: list[Facts]) -> list[str]:
     return best
 
 
-def _week(day: str) -> date:
-    d = date.fromisoformat(day)
-    return d - timedelta(days=d.weekday())          # the Monday of the week the dinner was finished
+def _week(day: date) -> date:
+    return day - timedelta(days=day.weekday())          # the Monday of the week the dinner was finished
 
 
 def _quarter(week: date) -> tuple[int, int]:
     return week.year, (week.month - 1) // 3
 
 
-def _weekly_runs(cooks: list[Facts]) -> list[list[str]]:
+def _weekly_runs(cooks: list[Facts]) -> tuple[list[list[str]], dict[tuple[int, int], int]]:
     """Runs of weeks, Monday to Sunday, with at least one counted cook each, as the id of the first cook in each week.
-    One missing week in a calendar quarter is forgiven by itself: it does not break the run and does not count as a
-    week. Two missing weeks in a row, or a second one in the same quarter, end it. Nothing is bought or asked for."""
+    A dinner finished before 3 am belongs to the evening before, as it does for a holiday. One missing week in a calendar
+    quarter is forgiven by itself: it does not break the run and does not count as a week. A missed week belongs to the
+    quarter its Monday is in. Two missing weeks in a row end the run. A second missing week in the same quarter also ends
+    it, and the next run restarts just after the first one, so an extra earlier cook can never shorten what came after.
+    Nothing is bought or asked for. Also returns the quarters used in the last run, each with where its skip falls."""
     first: dict[date, str] = {}
     for f in cooks:
-        first.setdefault(_week(f["done_on"]), f["id"])
+        first.setdefault(_week(_holiday_day(f)), f["id"])
     runs: list[list[str]] = []
     run: list[str] = []
-    used: set[tuple[int, int]] = set()
+    skipped: dict[tuple[int, int], int] = {}       # quarter -> how many weeks of the run came before its forgiven skip
     prev: date | None = None
     for w in sorted(first):
         if prev is not None:
             gap = (w - prev).days // 7 - 1
-            if gap == 1 and _quarter(prev + timedelta(days=7)) not in used:
-                used.add(_quarter(prev + timedelta(days=7)))
+            q = _quarter(prev + timedelta(days=7))
+            if gap == 1:
+                if q in skipped:
+                    runs.append(run)
+                    run = run[skipped[q]:]
+                    skipped = {}
+                skipped[q] = len(run)
             elif gap > 0:
                 runs.append(run)
-                run, used = [], set()
+                run, skipped = [], {}
         run.append(first[w])
         prev = w
     if run:
         runs.append(run)
-    return runs
+    return runs, skipped
 
 
 def _weekly_streak(cooks: list[Facts]) -> list[str]:
     """The longest run of weeks (the earliest when two tie). The best run is kept, like Steady Hand."""
     best: list[str] = []
-    for r in _weekly_runs(cooks):
+    for r in _weekly_runs(cooks)[0]:
         if len(r) > len(best):
             best = r
     return best
 
 
 def streak_now(cooks: list[Facts], today: date) -> int:
-    """Weeks in the run that is still going: the last run, if its last week is this week or the one before. 0 when there
-    is none; the page then shows only the best, with no warning that anything ended."""
-    runs = _weekly_runs(cooks)
+    """Weeks in the run that is still going. The run shows while its last week is this week or the one before, and also
+    while the only full week missed since can still be forgiven (this week is the second one after the last cook, and that
+    missed week's quarter has no skip used yet). 0 when there is none; the page then shows only the best, with no warning
+    that anything ended."""
+    runs, skipped = _weekly_runs(cooks)
     if not runs or not runs[-1]:
         return 0
-    last = _week(max(f["done_on"] for f in cooks))
-    away = (_week(today.isoformat()) - last).days // 7
-    return len(runs[-1]) if away <= 1 else 0
+    last = max(_week(_holiday_day(f)) for f in cooks)
+    away = (_week(today) - last).days // 7
+    if away <= 1 or (away == 2 and _quarter(last + timedelta(days=7)) not in skipped):
+        return len(runs[-1])
+    return 0
 
 
 def _out_of_oven(f: Facts):
@@ -464,7 +475,7 @@ def _hm(minutes: float) -> str:
     return f"{h} h {m} min" if h else f"{m} min"
 
 
-def stats(counted: list[Facts], today: date | None = None) -> dict:
+def stats(counted: list[Facts], today: date) -> dict:
     """Numbers behind the Record page, from counted cooks only, and personal records. A record is only ever a best:
     nothing here is a miss, a low or a streak that ended. The forecast record needs a full-method cook, like the
     accuracy trophies, so a cook pulled early or with the rest cut short can never hold it."""
@@ -488,7 +499,7 @@ def stats(counted: list[Facts], today: date | None = None) -> dict:
                           "forecast_cooks": len(c["errs"])} for c in by_cut.values()), key=lambda c: (-c["cooks"], c["name"])),
         "by_month": [{"key": k, "label": _month_label(k), "cooks": by_month[k]} for k in months[-MONTHS_SHOWN:]],
         "records": [],
-        "streak": {"best": len(_weekly_streak(counted)), "current": streak_now(counted, today or date.today()) if counted else 0},
+        "streak": {"best": len(_weekly_streak(counted)), "current": streak_now(counted, today) if counted else 0},
     }
     recs = out["records"]
     if (b := _best(counted, lambda f: f.get("weight_lb"))) and b[1] > 0:

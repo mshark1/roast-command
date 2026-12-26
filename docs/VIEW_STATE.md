@@ -518,10 +518,15 @@ There is no longest-cook record: a longer cook is never rewarded. They are never
 `avg_error_min` is the average distance between the forecast pull time and the real pull, in minutes, over the `forecast_cooks`
 full-method cooks of that cut; the forecast used is the halfway one (the same `error_min` the accuracy trophies use).
 
-`stats.streak` counts weeks in a row (Monday to Sunday) with at least one counted cook. One missing week in each calendar quarter is
-forgiven by itself: it does not break the run and does not count as a week. `best` is the longest run (kept); `current` is the run
-that is still going (its last week is this week or the one before), else 0, and the page then shows only the best with no warning.
-`current` does not use the forgiven week, so after one skipped week it reads 0 while `best` may still count through the gap.
+`stats.streak` counts weeks in a row (Monday to Sunday) with at least one counted cook. A dinner finished before 3 am belongs to the
+evening before, so a Sunday dinner finished at 12:30 am still counts for that Sunday's week. One missing week in each calendar
+quarter is forgiven by itself: it does not break the run and does not count as a week. A missed week belongs to the quarter its
+Monday is in. Two missing weeks in a row end the run. A second missing week in the same quarter also ends it, and the next run
+restarts just after the first missing week of that quarter, so an extra earlier cook never shortens the count that follows
+(weeks 2-5 and 7-9 give 7, and so do weeks 0, 2-5 and 7-9). `best` is the longest run (kept); `current` is the run that is still
+going: its last week is this week or the one before, or it is two weeks back and the one full week missed can still be forgiven
+(its quarter has no skip used yet), so a forgiven week never makes the run vanish. Otherwise `current` is 0 and the page shows
+only the best with no warning. `current` does not count the forgiven week.
 The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and 52 weeks. `rules_version` is 4.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,

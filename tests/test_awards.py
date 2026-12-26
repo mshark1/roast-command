@@ -658,6 +658,61 @@ def test_the_current_run_is_shown_only_while_it_is_going_and_never_as_a_loss():
     assert quiet == {"best": 2, "current": 0}
 
 
+def at(*days: str, **kw) -> list[dict]:
+    return [cook(i, d, **kw) for i, d in enumerate(days, 1)]
+
+
+def monday(k: int) -> str:
+    """Monday of week k, counted from 2026-10-05 (every week from 0 to 12 is in the fourth quarter)."""
+    return (date(2026, 10, 5) + timedelta(days=7 * k)).isoformat()
+
+
+def weeks(*ks: int) -> list[dict]:
+    return at(*(monday(k) for k in ks))
+
+
+def test_exactly_two_skipped_weeks_in_a_row_end_the_run_across_a_quarter_end():
+    # Sep 14 and Sep 21 cooked; Sep 28 (third quarter) and Oct 5 (fourth quarter) skipped; Oct 12 and Oct 19 cooked
+    res = awards.evaluate(at("2026-09-15", "2026-09-22", "2026-10-13", "2026-10-20"), TODAY)
+    assert res["stats"]["streak"]["best"] == 2
+    # the same two skips inside one quarter
+    assert streak_weeks(weeks(0, 1, 4, 5)) == 2
+
+
+def test_an_extra_earlier_cook_never_shortens_the_streak():
+    assert streak_weeks(weeks(2, 3, 4, 5, 7, 8, 9)) == 7                 # week 6 is the one forgiven skip
+    # week 0 added: weeks 1 and 6 are both skipped in one quarter, so the run through week 5 ends and the next one
+    # restarts just after the first skip, weeks 2-5 and 7-9
+    res = awards.evaluate(weeks(0, 2, 3, 4, 5, 7, 8, 9), date(2026, 12, 10))
+    assert res["stats"]["streak"] == {"best": 7, "current": 7}
+    assert streak_weeks(weeks(0, 2, 3, 4, 5, 7, 8, 9)) >= streak_weeks(weeks(2, 3, 4, 5, 7, 8, 9))
+
+
+def test_the_current_run_shows_one_and_two_weeks_after_its_last_cook():
+    facts = weeks(0, 1, 2, 3, 4, 5)                                      # last cook in the week of Nov 9
+    now = lambda today: awards.evaluate(facts, today)["stats"]["streak"]["current"]      # noqa: E731
+    assert now(date(2026, 11, 10)) == 6                                  # the same week
+    assert now(date(2026, 11, 17)) == 6                                  # one week after: still going
+    assert now(date(2026, 11, 23)) == 6                                  # two weeks after: the skipped week is still forgivable
+    assert now(date(2026, 11, 30)) == 0                                  # three weeks after: the run is only in best
+
+
+def test_the_current_run_hides_when_the_missed_week_cannot_be_forgiven():
+    facts = weeks(0, 2, 3, 4, 5)                                         # week 1 is already this quarter's forgiven skip
+    streak = awards.evaluate(facts, date(2026, 11, 23))["stats"]["streak"]
+    assert streak == {"best": 5, "current": 0}
+    assert awards.evaluate(facts, date(2026, 11, 17))["stats"]["streak"]["current"] == 5
+
+
+def test_a_dinner_finished_before_3_am_belongs_to_the_evening_before_for_the_week():
+    late = at("2026-11-03", "2026-11-09")                                # Sunday dinner finished at 00:30 on Monday
+    late[1]["done"] = datetime(2026, 11, 9, 0, 30, tzinfo=timezone.utc)
+    assert streak_weeks(late) == 1
+    normal = at("2026-11-03", "2026-11-09")
+    normal[1]["done"] = datetime(2026, 11, 9, 3, 30, tzinfo=timezone.utc)
+    assert streak_weeks(normal) == 2
+
+
 def test_by_cut_has_the_average_forecast_error_of_full_method_cooks_only():
     facts = [cook(1, "2026-10-05", error_min=-6.0), cook(2, "2026-11-05", error_min=2.0),
              cook(3, "2026-11-20", error_min=0.1, full_method=False),            # pulled early or rest cut short: not a forecast result
