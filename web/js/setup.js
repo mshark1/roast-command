@@ -432,6 +432,7 @@ function body() {
   };
 }
 // A new cook runs alongside the others (a cook already done is closed); then open its dashboard.
+$('weightFaq').href = withKey('faq.html') + '#weight';   // keeps the fixture parameters, like the menu
 const cookPage = id => withKey('./?cook=' + encodeURIComponent(id));
 $('startBtn').addEventListener('click', async () => {
   $('startBtn').textContent = 'Starting…'; $('startBtn').disabled = true;

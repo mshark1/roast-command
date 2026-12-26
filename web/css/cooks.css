@@ -100,3 +100,4 @@ h2 small{text-transform:none;letter-spacing:.04em;color:var(--rc-text-muted)}
 main .btn,main button,header .btn{border-radius:var(--rc-radius-md);text-transform:uppercase;letter-spacing:.1em;font-size:14px}
 .btn.pri{clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
 .chip{border-radius:var(--rc-radius-md);text-transform:uppercase;letter-spacing:.12em}
+.faqlink{margin:24px 0 0;font-size:14px;color:var(--ink3)}.faqlink a{color:var(--ink2);text-decoration:underline}
