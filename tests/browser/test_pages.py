@@ -2858,12 +2858,28 @@ def test_chart_gives_the_meat_more_room_and_a_larger_view(browser, site, w, h):
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
     assert _big_state(page) == ("Larger temperature chart of the whole cook", "true") and page.is_visible("#count")
     assert page.locator("#bigBtn svg").count() == 1 and page.inner_text("#bigBtn") == ""
+    assert page.get_attribute("#bigBtn", "title") == "Back to the normal chart (Escape)"
     page.keyboard.press("Escape")
+    assert page.get_attribute("#bigBtn", "title") == "Larger chart of the whole cook"
     _chart_settled(page)
     assert _big_state(page) == ("Larger temperature chart of the whole cook", "false") and page.evaluate("document.activeElement.id") == "bigBtn"
     assert page.evaluate(_CHART_JS)["perDeg"] == pytest.approx(small["perDeg"])
     page.close()
     assert not problems, problems
+
+
+def test_enlarged_chart_does_not_turn_the_sound_icon_over(browser, site):
+    page, problems = _open(browser, site, "index.html", 1512, 860)
+    _fake_fullscreen(page)
+    page.evaluate("import('/js/alerts.js').then(a => a.soundApi.set(true))")
+    page.wait_for_selector(".snd svg")
+    page.click("#bigBtn")
+    assert page.get_attribute("#bigBtn", "aria-pressed") == "true"
+    assert page.locator(".snd").get_attribute("aria-pressed") == "true"
+    assert page.eval_on_selector(".snd svg", "e => getComputedStyle(e).transform") == "none"
+    assert page.eval_on_selector("#bigBtn svg", "e => getComputedStyle(e).transform") != "none"
+    assert not problems, problems
+    page.close()
 
 
 def _big_state(page):

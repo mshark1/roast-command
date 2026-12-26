@@ -396,7 +396,7 @@ function setBigChart(on) {
   document.querySelector('.app').classList.toggle('bigchart', on);
   const b = $('bigBtn');   // the chevron points down to expand and flips up to shrink (CSS, on aria-pressed)
   b.setAttribute('aria-pressed', on);
-  b.title = on ? 'Smaller chart (Escape to close)' : 'Larger chart of the whole cook';
+  b.title = on ? 'Back to the normal chart (Escape)' : 'Larger chart of the whole cook';
   $('tip').style.display = 'none';
   drawT(); drawE();
 }
