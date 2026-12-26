@@ -20,7 +20,7 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
 | `roastcmd/ingest/` | ingest agent | `rtl_433` reader → `Reading` objects |
 | `assets/` | blender agent | 3D models, their build scripts and the spec (`ROAST_MODEL.md`) |
 | `mockups/` | UI agent | Static HTML mock-ups of the command center |
-| `roastcmd/session.py`, `roastcmd/alerts.py`, `roastcmd/radio.py`, `roastcmd/heard.py`, `roastcmd/device_models.py`, `roastcmd/radio_survey.py`, `roastcmd/ble_survey.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session, alert rules and radio (CLI + server), supported probe models, cook export and import, local web server, demo mode |
+| `roastcmd/cookers.py`, `roastcmd/session.py`, `roastcmd/alerts.py`, `roastcmd/radio.py`, `roastcmd/heard.py`, `roastcmd/device_models.py`, `roastcmd/radio_survey.py`, `roastcmd/ble_survey.py`, `roastcmd/limits.py`, `roastcmd/archive.py`, `roastcmd/server/` | server agent | Shared cook session, alert rules and radio (CLI + server), supported probe models, cook export and import, local web server, demo mode |
 | `roastcmd/debrief.py`, `roastcmd/server/debrief_routes.py` | server agent | Past cooks: list, debrief computed from a saved cook, notes |
 | `roastcmd/notices.py`, `roastcmd/server/notices_routes.py` | server agent | Kept alerts: `notices.jsonl` per cook, `app-notices.jsonl`, `GET /api/notices` (`docs/VIEW_STATE.md` "Alerts") |
 | `roastcmd/awards.py`, `roastcmd/server/awards_routes.py` | server agent | Rank and trophies (`GET /api/awards`), computed from finished cooks; rules in `docs/VIEW_STATE.md` "Awards" |
@@ -44,8 +44,11 @@ Intended setup: 2 meat probes (different spots) + 1 ambient probe. Readings arri
   temp clears it (`CookSession.set_pull_temp`). `limits.check_cook` refuses one below the cut's safe temperature.
 - Cookers: `Cooker` is an oven, smoker or grill. A cook can use several: `CookPlan.cookers` pairs each phase spent
   in a cooker with a cooker id, saved in `plan.json` as `{"low_roast": "smoker", "sear": "kitchen-oven"}` and
-  left out when empty (one unnamed oven). Model only so far: nothing stores `Cooker` records, the engine ignores
-  `cookers`, and `limits.check_cook` refuses it on a new cook. #22 builds the rest.
+  left out when empty (one unnamed oven). `cookers.CookerStore` saves the user's ovens in `data/cookers/<id>/cooker.json`
+  (gitignored). `limits.check_cook` takes only saved ids, on `low_roast`, `sear_preheat` and `sear`; when `sear_preheat`
+  names none, it is in the sear's cooker. So far this only records which oven a cook used (for #135): the engine ignores
+  `cookers`, and cooks do not share a cooker's set point or readings. #22 builds the rest. An id means something only on
+  the computer that saved it: do not match an imported cook's to a local oven.
 - Engine entry point (engine agent defines it, everyone else consumes it):
   `CookEngine(roast, plan)`, `.add_reading(r)`, `.add_event(e)`, `.predict(now) -> Prediction`.
 - Ingest sources yield `Reading`s; any source must be pluggable into `CookEngine.add_reading`.

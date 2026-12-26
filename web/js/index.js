@@ -216,7 +216,7 @@ function renderRoast(d, full) {
     try {
       const probes = d.probes.map(p => ({ ...p, temp_f: d.lastOf(p.probe_id), color: d.col[p.probe_id] }));
       if (full) viewer.update({ roast: { length_in: roast.length_in, girth_in: roast.girth_in }, profile: prof, pullTempF: pt, phase: d.phase, probes,
-        cookId: d.st.cook_id, phaseNames: { ...PHASE_NAME, low_roast: roastName(plan) }, ovenCook: Object.values(plan.cookers || {}).every(c => /oven/i.test(c)) });
+        cookId: d.st.cook_id, phaseNames: { ...PHASE_NAME, low_roast: roastName(plan) }, ovenCook: Object.values(plan.cookers || {}).every(c => (d.st.cookers?.[c] ? d.st.cookers[c].kind === 'oven' : /oven/i.test(c))) });
       else viewer.update({ probes });
       // a sensor sweep when a fresh prediction lands (at most every 2 min of wall time)
       if (full && P.computed_at && P.computed_at !== renderRoast.lastScan && Date.now() - (renderRoast.scanAt || 0) > 120000) { renderRoast.lastScan = P.computed_at; renderRoast.scanAt = Date.now(); viewer.scan && viewer.scan(); }

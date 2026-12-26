@@ -91,7 +91,8 @@ export const restStyle = plan => plan.rest_uncovered === false ? 'tented with fo
 export function planPieces(st) {
   const plan = st?.plan || {};
   if (plan.pull_temp_f == null) return [];
-  const cooker = ph => (plan.cookers && plan.cookers[ph] ? String(plan.cookers[ph]).replace(/[-_]+/g, ' ') : null);
+  // the saved cooker's name; its id when this server has no record of it (a cook from another computer)
+  const cooker = ph => { const id = plan.cookers?.[ph]; return id ? st.cookers?.[id]?.name || String(id).replace(/[-_]+/g, ' ') : null; };
   const out = [plan.cold_start ? 'Cold start' : 'Preheated oven'];
   const lowIn = cooker('low_roast');
   out.push(`${roastName(plan).toLowerCase()} ${Math.round(plan.low_oven_f)}°F to ${Math.round(plan.pull_temp_f)}°F${lowIn ? ' in ' + lowIn : ''}`);
