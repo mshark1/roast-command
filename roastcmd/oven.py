@@ -81,6 +81,12 @@ class OvenSchedule:
         return OvenSchedule(self.t_in, pts, list(self.doors), list(self.ambient), self.preheated)
 
 
+def door_recovery(sp_f: float) -> timedelta:
+    """How long the model's oven, holding `sp_f`, takes to climb back after one door opening: about 4.5 min at
+    250 F and 11 min at 500 F. A real oven can be slower."""
+    return timedelta(minutes=max(0.0, DOOR_DIP_FRAC * (sp_f - ROOM_F) / HEAT_RATE_F_PER_MIN))
+
+
 def nominal_air(s: OvenSchedule, steps: int, dt_s: float = 60.0, walls: bool = False,
                 heat_rate: float | None = None) -> np.ndarray:
     """Setpoint-driven air temperature for each step starting at s.t_in (deg F).

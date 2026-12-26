@@ -54,13 +54,13 @@
    "number": 172,
    "title": "Too late to fix",
    "status": "partial",
-   "gaps": "Run through the app ([result](https://github.com/mshark1/roast-command/blob/master/scenarios/results/172-too-late-to-fix.md)): with probes it warned in time, but nothing says that the meat is overdone or how to keep it warm for 70 minutes. With typed readings the pull time passes in silence. The peak after the pull is tracked and tested."
+   "gaps": "Run through the app ([result](https://github.com/mshark1/roast-command/blob/master/scenarios/results/172-too-late-to-fix.md)): with probes it warned in time, but nothing says that the meat is overdone or how to keep it warm for 70 minutes. With typed readings the pull time passed in silence. Changed since that run: with no reading entered, the app asks for one about halfway to the forecast pull, and the warnings before the pull say that none was entered (#231). The peak after the pull is tracked and tested."
   },
   {
    "number": 173,
    "title": "The beep nobody heard",
    "status": "partial",
-   "gaps": "Run through the app ([result](https://github.com/mshark1/roast-command/blob/master/scenarios/results/173-the-beep-nobody-heard.md)): the pull alarm came on time with probes, but once only, and the status stayed \"On track\" while the bird overcooked. With no readings it never asked for a check. Changed since that run: the alarm repeats with the reading until the bird is out or the alarm is silenced, and the status says how far past the pull it is (#196). With no reading at all the app asks for a check once its own estimate is due (#195), about 25 minutes late in this story. The banner, silence key and an alarm that stays on when every probe goes silent are tested. Vibration is never asserted, audibility on a real phone is manual, and there is no spoken or pushed alert when the page is closed."
+   "gaps": "Run through the app ([result](https://github.com/mshark1/roast-command/blob/master/scenarios/results/173-the-beep-nobody-heard.md)): the pull alarm came on time with probes, but once only, and the status stayed \"On track\" while the bird overcooked. With no readings it never asked for a check. Changed since that run: the alarm repeats with the reading until the bird is out or the alarm is silenced, and the status says how far past the pull it is (#196). With no reading at all the app asks for a first one twice before the bird is truly at its pull (#231), and for a check once its own estimate is due (#195), about 25 minutes late in this story. The banner, silence key and an alarm that stays on when every probe goes silent are tested. Vibration is never asserted, audibility on a real phone is manual, and there is no spoken or pushed alert when the page is closed."
   },
   {
    "number": 174,
