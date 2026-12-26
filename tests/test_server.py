@@ -266,6 +266,16 @@ def test_resume_reports_a_cook_that_does_not_load(live):
     assert r.status_code == 400 and r.json()["ok"] is False and hub.session is None
 
 
+def test_resume_reports_a_cook_whose_file_is_not_json(live):
+    c, hub = live
+    h = {"X-Roast-Key": KEY}
+    cid = c.post("/api/cook", json=COOK, headers=h).json()["cook_id"]
+    hub.set_session(None)
+    (hub.store.path(cid) / "roast.json").write_text("{broken", encoding="utf-8")
+    r = c.post("/api/cook/resume", json={}, headers=h)
+    assert r.status_code == 400 and "could not be loaded" in r.json()["message"] and hub.session is None
+
+
 def test_plan_preview(live):
     c, _ = live
     q = dict(weight_lb=9, length_in=9, girth_in=19, ribs=4, start_temp_f=38, low_oven_f=250,

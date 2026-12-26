@@ -53,7 +53,7 @@ function audio() {
       window.dispatchEvent(new Event('rc-audio'));   // the Settings switch follows
     };
   }
-  if (ctx.state === 'suspended') ctx.resume();
+  if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume();   // Safari says 'interrupted' after a call
   return ctx;
 }
 const ready = () => !!ctx && ctx.state === 'running';
