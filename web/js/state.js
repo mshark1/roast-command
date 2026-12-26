@@ -19,7 +19,11 @@ if (q.get('key')) {
   q.delete('key');
   history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
 }
-export const KEY = sessionStorage.getItem('roastKey') || '';
+// fetch() throws before sending when a header has a character outside Latin-1 (an emoji, or a curly
+// quote from a phone keyboard), and the key travels in the X-Roast-Key header. Such a key cannot
+// match anyway, so treat it as no key: the pages load and are view-only, like with any wrong key.
+const stored = sessionStorage.getItem('roastKey') || '';
+export const KEY = /^[\t\x20-\x7e\x80-\xff]*$/.test(stored) ? stored : '';
 export const FIXTURE = q.get('fixture') === '1';
 export const PLAY = FIXTURE && q.get('play') === '1';
 // the cook this page follows; '' = the only active cook

@@ -1181,6 +1181,21 @@ def _live_page(browser, w=1512, h=860):
     return page, problems
 
 
+@pytest.mark.parametrize("key", ["%F0%9F%94%A5", "%E2%80%99", "caf%C3%A9", "a%0Ab", "a%0Db", "a%00b"])
+def test_a_key_the_browser_cannot_send_leaves_the_pages_view_only(browser, live, key):
+    """#282: fetch() throws on a header outside Latin-1, which made the pages act as if the server was down."""
+    base, hub, post = live
+    post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/cooks.html?key={key}")
+    page.wait_for_function("document.querySelectorAll('article.card').length === 1")
+    assert page.text_content("#ctlChip") != "Control"
+    assert "retrying" not in page.inner_text("body").lower()
+    page.goto(f"{base}/setup.html")
+    page.wait_for_function("document.querySelector('body').innerText.length > 50")
+    assert not problems, problems
+
+
 def test_two_live_cooks_each_page_shows_its_own(browser, live):
     base, hub, post = live
     a = post("/api/cook", {**RIB, "probes": ["rib-1", "rib-2", "air-a"]})["cook_id"]
