@@ -18,6 +18,7 @@ from __future__ import annotations
 import http.server
 import json
 import os
+import re
 import threading
 from datetime import datetime, timedelta
 from functools import partial
@@ -2654,6 +2655,38 @@ def test_record_page_shows_rank_trophies_and_how_a_cook_counts(browser, site):
     assert page.evaluate("document.documentElement.scrollWidth") <= 1440 + 1
     # meaning is never by color alone: every locked trophy says so in words
     assert all("Not yet earned" in t for t in page.eval_on_selector_all(".trophies .trophy.locked", "els => els.map(e => e.innerText)"))
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_record_page_shows_totals_by_cut_and_month_and_personal_records(browser, site):
+    page, problems = _open(browser, site, "record.html", 1440, 900)
+    st = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))["stats"]
+    tiles = page.eval_on_selector_all("#tiles div", "els => els.map(e => [e.querySelector('dt').innerText, e.querySelector('dd').innerText])")
+    assert [v for _, v in tiles][0] == str(st["totals"]["cooks"]) and [k for k, _ in tiles] == [
+        "counted cooks", "hours from roast in to pull", "pounds roasted"]
+    assert "average miss" in page.locator("#byCut li").first.inner_text()      # the forecast's average miss for the cut (#66)
+    assert re.search(r"average miss [\d.]+ min \(\d+ cooks?\)", page.locator("#byCut li").first.inner_text())
+    assert page.locator("#byCut li").count() == len(st["by_cut"]) and page.locator("#byMonth li").count() == len(st["by_month"])
+    assert page.locator("#byMonth li b").first.inner_text() == st["by_month"][-1]["label"]      # newest month first
+    assert page.locator("#bests li").count() == len(st["records"])
+    heaviest = page.locator("#bests li", has_text="Heaviest roast")
+    assert "lb" in heaviest.inner_text() and "debrief.html?cook=" in heaviest.locator("a").get_attribute("href")
+    # nothing here reads as a loss
+    text = page.inner_text("#numSec").lower() + page.inner_text("#bestSec").lower()
+    assert not any(w in text for w in ("missed", "worst", "lost", "broken"))
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_by_cut_rows_do_not_overlap(browser, site, width):
+    page, problems = _open(browser, site, "record.html", width, 900)
+    rows = page.eval_on_selector_all("#byCut li *", "els => els.map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })")
+    assert rows
+    for i, a in enumerate(rows):
+        for b in rows[i + 1:]:
+            assert a[2] <= b[0] + 1 or b[2] <= a[0] + 1 or a[3] <= b[1] + 1 or b[3] <= a[1] + 1, (a, b)
     page.close()
     assert not problems, "\n".join(problems)
 

@@ -502,8 +502,20 @@ The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, 
              editions: [{label, year, earned_on, cook_id}]}],                          // every edition earned, kept
  recurring: [{id, name, group, period: {kind: "month"|"quarter"|"year", key, label}, rule_text, top,
               this_period: {level, earned, detail}, history: [{key, label, level, earned_on, cook_id}], periods_earned}],
- in_progress: [trophy, ...]}                                                       // closest to the next level, at most 3
+ in_progress: [trophy, ...],                                                       // closest to the next level, at most 3
+ stats: {totals: {cooks, hours, pounds},                                           // counted cooks only; hours = roast in to pull
+         by_cut: [{cut, name, cooks, pounds, avg_error_min, forecast_cooks}],      // most cooks first; the average miss is full-method cooks only, null with none
+         by_month: [{key: "YYYY-MM", label, cooks}],                               // oldest first, the latest 12 months
+         records: [{id, name, value, unit, text, earned_on, cook_id, label}]}}     // a record is left out when there is no data
 ```
+
+`stats.records` are personal bests, each with the cook that set it (the earlier cook when two tie): `heaviest-roast`,
+`closest-forecast` (a full-method cook only, like the accuracy trophies), `longest-rest` (a full-method cook only; a rest over
+2 hours is ignored, as it is a forgotten Done button) and `busiest-month` (`earned_on` is the first of that month; left out until
+a month has at least 2 cooks, and when two months tie the later one is shown). `heaviest-roast` text is in pounds and ounces.
+There is no longest-cook record: a longer cook is never rewarded. They are never a miss, a low or a broken run.
+`avg_error_min` is the average distance between the forecast pull time and the real pull, in minutes, over the `forecast_cooks`
+full-method cooks of that cut; the forecast used is the halfway one (the same `error_min` the accuracy trophies use).
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
 `completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.
