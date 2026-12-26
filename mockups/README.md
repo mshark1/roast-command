@@ -1,8 +1,12 @@
 # Roast Command UI mock-ups
 
+**Historical.** These are design studies from before the app was built, kept for reference. The real pages are in
+`web/`; direction A became the command center. Their data format is in `docs/VIEW_STATE.md`, and the notes and
+proposals below may since have been built, changed or dropped.
+
 Static, self-contained HTML mock-ups (inline CSS/JS/SVG, no network) for the live prime-rib
-dashboard. Open `index.html` in a browser for a gallery. Every page reads the same sample
-cook from an embedded `<script id="mock-data" type="application/json">` block, and the
+dashboard. Open `index.html` in a browser for a gallery. Every mock-up except `nav-rail.html`
+reads the same sample cook from an embedded `<script id="mock-data" type="application/json">` block, and the
 countdowns tick in real time from the sample "now".
 
 Sample scenario: Christmas 2026, 4-bone 9.6 lb roast, 14 in long, 23 in girth, 38 °F start.
@@ -14,13 +18,14 @@ The planner recommends raising the oven to 225 °F, and meat probe 2 reads 6 °F
 
 | File | What it is |
 |---|---|
-| `index.html` | Gallery linking every mock-up |
+| `index.html` | Gallery linking every mock-up except `nav-rail.html` |
 | `command-center.html` | **Main live screen, direction A: Mission control.** Modern flight-director console for a TV or laptop at 16:9 |
 | `command-center-crt.html` | Main screen, direction B: **Phosphor console.** Cold War green-CRT war room |
 | `command-center-reactor.html` | Main screen, direction C: **Reactor panel.** 1970s plant control board, light painted-steel panel |
 | `setup.html` | Pre-cook planner: measurements (with a string-girth diagram), pull temp, dinner time, and the answer "put it in at 1:40 PM at 200 °F", plus the back-planned schedule. Inputs are live, using a stand-in formula |
 | `mobile.html` | Phone status view for checking from the couch |
-| `tools/make_mock_data.py` | Builds the mock bundle from real `roastcmd.models` objects (so `prediction` is exactly `Prediction.to_dict()`) and writes it into every page. Run `python mockups/tools/make_mock_data.py` from the project root |
+| `nav-rail.html` | Side menu (#56), added later. The menu as built is in `docs/NAVIGATION.md` |
+| `tools/make_mock_data.py` | Builds the mock bundle from real `roastcmd.models` objects (so `prediction` is exactly `Prediction.to_dict()`) and writes it into every page that has a mock-data block. Run `python mockups/tools/make_mock_data.py` from the project root |
 
 All three main-screen directions show the same things: a giant pull countdown, the pull ETA
 with its 80% window and the "latest pull for an on-time dinner" marker, ahead/behind status,

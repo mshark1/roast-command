@@ -4,6 +4,8 @@ Mission control for a reverse-seared prime rib. Roast Command predicts when the 
 its pull temperature, plans back from your dinner time, and recommends oven changes when you're
 running early or late. It reads wireless ThermoPro probes live, or you can type readings in.
 
+It also has experimental profiles for top loin, tri-tip, pork rib roast, pork loin and chicken.
+
 ![Command center during a demo cook](web/screens/index-live.png)
 
 ## Try it (no hardware needed)
@@ -115,9 +117,12 @@ opens the view link can see the cook; start it with `--host 127.0.0.1` to preven
 | `roastcmd/` | Heat model, fitter, planner, simulator, CLI |
 | `roastcmd/ingest/` | rtl_433 probe reader |
 | `roastcmd/server/` | Local web server, demo and replay modes ([docs](docs/SERVER.md)) |
-| `web/` | Dashboard, setup and phone pages, and the three.js roast |
+| `web/` | The pages (home, dashboard, phone, setup, past cooks and more, listed in [docs/NAVIGATION.md](docs/NAVIGATION.md)) and the three.js roast |
 | `assets/` | 3D roast models and the Blender scripts that build them |
 | `mockups/` | Early design directions |
+| `site/` | The public landing page ([how to build it](site/README.md)) |
+| `scenarios/` | Cooking stories and simulated cooks for testing the app ([docs](scenarios/README.md)) |
+| `scripts/` | Repo checks, the post-roast report and the design token build |
 | `docs/VIEW_STATE.md` | Server-to-browser data format |
 | `docs/NEW_PROFILE.md` | How to add a cook profile and its 3D model |
 | `docs/POST_ROAST.md` | What to do after a roast: report, questions, write-up |

@@ -8,6 +8,7 @@
   "running": true,
   "gain": 30,
   "last_packet": "2026-12-24T16:12:00-08:00",
+  "silent_since": null,
   "relink": []
  },
  "probes": [
@@ -91,6 +92,7 @@
     "cut": "prime_rib",
     "cut_name": "prime rib",
     "safe_temp_f": null,
+    "safe_spot": "the thickest part",
     "visual": "rib_roast"
    },
    "meat_f": 85.7,
@@ -118,6 +120,7 @@
     "cut": "top_loin",
     "cut_name": "top loin roast",
     "safe_temp_f": null,
+    "safe_spot": "the thickest part",
     "visual": "top_loin"
    },
    "meat_f": 104.3,

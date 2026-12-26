@@ -34,7 +34,7 @@ holding one without changing its files.
 
 The dashboard and phone pages take a cook id (`/?cook=<id>`, `/phone.html?cook=<id>`). Opened without
 one they work as before while one cook is active; with two they go to the overview, `/cooks.html`,
-which links to each cook's pages. The setup page picks the new cook's probes when other cooks are running.
+which links to each cook's pages. The setup page lets you pick the new cook's probes.
 
 ### One radio, probes assigned to cooks
 
@@ -67,15 +67,15 @@ probe (unchanged); the server says which cook holds each probe:
   (an unplugged jack still counts). When rtl_433 itself prints nothing, every transmitter turns "lost", so the card should
   check `radio_silent` first and say the radio is silent, as the pages do. `receiver_error` is what rtl_433 said when it keeps ending at once without printing (the `usb_open` or `usb_claim_interface` line when another program holds the USB receiver, "No supported devices found" when none is plugged in, otherwise its exit code; #274), otherwise null, and it clears when a run stays alive for 30 s or the radio is started again; the cook gets a notice too, and while it is set the silence notice, the Probes page and the home card leave out the advice to switch each transmitter off and on (the receiver message is the only advice), and every `not_heard` row's hint says what is wrong with the receiver, not that the battery is flat. A device that is not ours is named with "or a
   similar model", because the TP12 decoder also covers other ThermoPro models. `unheard` lists those never-heard
-  transmitters in the shape of a device (with `probes`), so a page can show them.
+  transmitters in the shape of a device (with `probes`, `hint` and status `not_heard`, but no signal, first or last heard, or packet fields; `seconds_since` is a placeholder), so a page can show them.
   The 10 dB hint is a guess. In 4,795 packets from our logs (Dec 20 to 23) nothing was weaker than -12.1 dB, which looks like
   rtl_433's detection floor, and our best five-minute averages are -2.3 to +1.4 dB, so the hint can only fire when a probe is
   almost out of range. The logs hold no battery change, so they cannot say whether signal follows a dying battery. The
   simulated `fading` scenario goes to -34 dB, well past what can be received, so it makes the hint look more useful than it is.
   Each of our devices carries `probes`: `{probe_id, probe, label, role, cook_ids, temp_f, read_at}` for
   the probes mapped to it, with the cooks that hold them. Other devices carry `[]`. The Probes page and the Home card read this.
-* `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `{transport, model, name, band,
-  probes, battery_reported, tested, note}`. `tested` is `real cooks`, `decoder only` or `untested`.
+* `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `[{transport, model, name, band,
+  probes, battery_reported, tested, note}]`. `tested` is `real cooks`, `decoder only` or `untested`.
 * `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`
   changes one during a cook. Readings already logged stay with the cook that had the probe then: they
   stay in its fit and chart, but from the move on its pull no longer waits for that probe, and it gives
@@ -131,8 +131,8 @@ own oven air probe.
    `loin-1`, `loin-2`, `air-loin`.
 2. **Start the server** with the launcher, `Roast Command.cmd`. It starts the radio and opens the
    control page. Keep its window open for the whole cook.
-3. **Check the overview** (`/cooks.html`, from the pages work in #109): all six probes should show a
-   temperature, each marked unassigned for now. If one is missing, check that its transmitter is on.
+3. **Check the overview** (`/cooks.html`): all six probes should show a
+   temperature, each marked "Not in any cook" for now. If one is missing, check that its transmitter is on.
 4. **Set up the first cook** on the setup page. Under probes, select only its three: `rib-1`, `rib-2`
    and `air-rib`. (With more than one air probe in the map, the setup page starts with nothing selected,
    so you choose; #109.) Start it.
@@ -142,8 +142,8 @@ own oven air probe.
 6. **Phones:** open the overview on each phone and tap its cook, or open `/phone.html?cook=<id>`.
    Alarms from either cook show on every page, with the cook's name.
 7. **If a probe moves** (you put `rib-2` into the loin), reassign it: `POST /api/probes/assign` with
-   `{"probe_id": "rib-2", "cook_id": "<loin's id>", "action": "move"}`, or from the overview once the
-   pages offer it. Its earlier readings stay with the rib roast, and the rib roast's pull no longer
+   `{"probe_id": "rib-2", "cook_id": "<loin's id>", "action": "move"}`, or from the
+   overview (`/cooks.html`). Its earlier readings stay with the rib roast, and the rib roast's pull no longer
    waits for it.
 8. **After a restart** (the PC rebooted, the window was closed): run the launcher again and answer
    `y`. It offers every unfinished cook from the last 24 h, and each cook gets back exactly the
@@ -167,7 +167,7 @@ cook. Both are made by `sim.make_cook`; nothing in them was measured.
 | `demo-rib` | `prime-rib-cold-start`, 4 ribs | `rib-1`, `rib-2`, oven air `rib-air` |
 | `demo-loin` | `top-loin-low-slow` (the simulated roast is made boneless, `top_loin`) | `loin-1`, `loin-2`, oven air `loin-air` |
 
-The pork rib roast and pork loin profiles are not on this branch, so the demo uses these two.
+The demo uses these two, not the pork rib roast and pork loin profiles.
 The readings go through a simulated radio (`demo.SimRadio`) and the same routing as rtl_433:
 each probe is assigned to its cook, and `GET /api/overview` lists both cooks with their probes.
 `--cooks 1` (the default) is the one-cook demo above, unchanged.
@@ -256,7 +256,7 @@ At startup the server prints:
 Open the control URL on the device you will command from (the laptop or your phone). Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
 `--key` to fix it. Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
-`/debrief.html` (past cooks), `/assets/...`.
+`/debrief.html` (past cooks), `/record.html`, `/notifications.html`, `/probes.html`, `/settings.html`, `/faq.html`, `/assets/...`.
 
 ## Phones on the LAN, and Windows Firewall
 
@@ -296,4 +296,5 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
   after `done` count when no sear was logged, and the server keeps predicting for a done cook while such a
   rest may still be rising (`CookEngine.rest_rising`: up to `rest_min` + 45 min after the pull). Pages keep
   the safe temperature next to the peak while a "NOT SAFE" note is out (`notYetSafe` in `web/js/util.js`).
-* Example of real demo output mid-cook: `docs/examples/state_demo.json`.
+* Example of real demo output mid-cook: `docs/examples/state_demo.json` (from an older version: it lacks fields added since,
+  such as `cook_name`, `profile`, `step_alerts` and `rest_oven`).
