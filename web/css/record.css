@@ -55,5 +55,6 @@ main h2 small{color:var(--ink3);font-weight:400;font-size:14px;margin-left:8px}
 .tally li span{color:var(--ink2);font-variant-numeric:tabular-nums;text-align:right}
 .bests li{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 9em}
 @media (max-width:560px){.latestlist li,.bests li{grid-template-columns:minmax(0,1fr)}.latestlist li>span{text-align:left}}
+.streakline{margin:10px 0 0;color:var(--ink2)}
 #byCut li{grid-template-columns:minmax(0,1fr) auto}
 #byCut .cut-d{grid-column:1/-1;text-align:left;font-size:14px}

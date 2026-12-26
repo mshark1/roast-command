@@ -506,7 +506,8 @@ The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, 
  stats: {totals: {cooks, hours, pounds},                                           // counted cooks only; hours = roast in to pull
          by_cut: [{cut, name, cooks, pounds, avg_error_min, forecast_cooks}],      // most cooks first; the average miss is full-method cooks only, null with none
          by_month: [{key: "YYYY-MM", label, cooks}],                               // oldest first, the latest 12 months
-         records: [{id, name, value, unit, text, earned_on, cook_id, label}]}}     // a record is left out when there is no data
+         records: [{id, name, value, unit, text, earned_on, cook_id, label}],     // a record is left out when there is no data
+         streak: {best, current}}}                                                 // weeks in a row; current is 0 when none is going
 ```
 
 `stats.records` are personal bests, each with the cook that set it (the earlier cook when two tie): `heaviest-roast`,
@@ -516,6 +517,18 @@ a month has at least 2 cooks, and when two months tie the later one is shown). `
 There is no longest-cook record: a longer cook is never rewarded. They are never a miss, a low or a broken run.
 `avg_error_min` is the average distance between the forecast pull time and the real pull, in minutes, over the `forecast_cooks`
 full-method cooks of that cut; the forecast used is the halfway one (the same `error_min` the accuracy trophies use).
+
+`stats.streak` counts weeks in a row (Monday to Sunday) with at least one counted cook. A dinner finished before 3 am belongs to the
+evening before, so a Sunday dinner finished at 12:30 am still counts for that Sunday's week. One missing week in each calendar
+quarter is forgiven by itself: it does not break the run and does not count as a week. A missed week belongs to the quarter its
+Monday is in. Two missing weeks in a row end the run. A second missing week in the same quarter also ends it, and the next run
+restarts just after the first missing week of that quarter, so an extra earlier cook never shortens the count that follows
+(weeks 2-5 and 7-9 give 7, and so do weeks 0, 2-5 and 7-9). `best` is the longest run (kept); `current` is the run that is still
+going: its last week is this week or the one before, or it is two weeks back and the one full week missed can still be forgiven,
+so a forgiven week never makes the run vanish. When that missed week's quarter has already used its skip, `current` counts from just
+after that skip, as the next cook will (cooks in weeks 0 and 2-5 show 4 in week 7, the same as weeks 2-5 alone). Otherwise `current`
+is 0 and the page shows only the best with no warning. `current` does not count the forgiven week.
+The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and 52 weeks. `rules_version` is 4.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
 `completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.
