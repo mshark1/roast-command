@@ -490,8 +490,8 @@ The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, 
  stats: {totals: {cooks, hours, pounds},                                           // counted cooks only; hours = roast in to pull
          by_cut: [{cut, name, cooks, pounds, avg_error_min, forecast_cooks}],      // most cooks first; the average miss is full-method cooks only, null with none
          by_month: [{key: "YYYY-MM", label, cooks}],                               // oldest first, the latest 12 months
-         records: [{id, name, value, unit, text, earned_on, cook_id, label}],
-         streak: {best, current}}}                                                 // weeks in a row; current is 0 when none is going     // a record is left out when there is no data
+         records: [{id, name, value, unit, text, earned_on, cook_id, label}],     // a record is left out when there is no data
+         streak: {best, current}}}                                                 // weeks in a row; current is 0 when none is going
 ```
 
 `stats.records` are personal bests, each with the cook that set it (the earlier cook when two tie): `heaviest-roast`,
@@ -501,6 +501,7 @@ The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, 
 `stats.streak` counts weeks in a row (Monday to Sunday) with at least one counted cook. One missing week in each calendar quarter is
 forgiven by itself: it does not break the run and does not count as a week. `best` is the longest run (kept); `current` is the run
 that is still going (its last week is this week or the one before), else 0, and the page then shows only the best with no warning.
+`current` does not use the forgiven week, so after one skipped week it reads 0 while `best` may still count through the gap.
 The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and 52 weeks. `rules_version` is 4.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
