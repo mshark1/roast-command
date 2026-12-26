@@ -2918,13 +2918,13 @@ def test_no_earlier_note_for_one_bad_packet(browser, site):
 
 
 # ---- phase-change clips (web/roast3d/transitions.js)
-def _viewer(browser, site, query="", **context):
+def _viewer(browser, site, query="", quality="low", **context):
     """The viewer's demo page, with step(phase, more) to move the cook on; returns the clip that then plays, or null."""
     page = browser.new_page(viewport={"width": 480, "height": 320}, **context)
     problems: list[str] = []
     page.on("pageerror", lambda e: problems.append(str(e)))
     page.on("console", lambda m: problems.append(m.text) if m.type == "error" and "favicon" not in m.location.get("url", "") else None)
-    page.goto(f"{site}/roast3d/demo.html?bare=1&quality=low&phase=setup{query}")
+    page.goto(f"{site}/roast3d/demo.html?bare=1&quality={quality}&phase=setup{query}")
     page.wait_for_function("window.viewer && document.getElementById('hud').textContent")
     page.evaluate("window.step = (phase, more) => { viewer.update({ phase, ...more }); return viewer.transition; }; null")   # null: a function here would be called
     return page, problems
@@ -2992,6 +2992,97 @@ def test_a_clip_ends_when_the_view_goes_off_screen(browser, site):
     page.wait_for_function("viewer.transition === null", timeout=3000)   # a clip left alone runs for six seconds
     page.close()
     assert not problems, "\n".join(problems)
+
+
+# what is on the 3D canvas, as the mean red, green and blue (0-255) of 48 x 32 blocks. Read right after the viewer has
+# drawn (its own frame callback is ahead of this one), since the canvas is empty again once the frame is shown.
+PIXELS = """() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+  const c = document.createElement('canvas'); c.width = 48; c.height = 32;
+  const g = c.getContext('2d'); g.drawImage(viewer._internals.renderer.domElement, 0, 0, 48, 32);
+  done([...g.getImageData(0, 0, 48, 32).data].filter((_, i) => i % 4 < 3)); })))"""
+
+
+def _apart(a, b) -> float:
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+
+
+def test_a_clip_is_drawn_with_bloom_and_hands_back_to_the_cutaway(browser, site):
+    # "high" is the default quality without its automatic step down, which a slow test machine would trigger
+    page, problems = _viewer(browser, site, "&still&noscan", quality="high")
+    assert page.evaluate("viewer.stats.bloom") is True
+    cutaway = page.evaluate(PIXELS)
+    page.evaluate("viewer._internals.holdClip('pull', 20)")
+    clip = page.evaluate(PIXELS)
+    assert _apart(clip, cutaway) > 20, "the cutaway was still on screen during the clip"
+    page.set_viewport_size({"width": 640, "height": 400})
+    page.wait_for_function("viewer._internals.renderer.domElement.clientWidth === 640")
+    assert _apart(page.evaluate(PIXELS), cutaway) > 20 and page.evaluate("viewer.stats.bloom") is True
+    page.set_viewport_size({"width": 480, "height": 320})
+    page.wait_for_function("viewer._internals.renderer.domElement.clientWidth === 480")
+    page.evaluate("viewer.skipTransition()")
+    assert _apart(page.evaluate(PIXELS), cutaway) < 5, "the cutaway did not come back as it was"
+    page.close()
+    page, more = _viewer(browser, site, "&still&noscan")   # the same frame without bloom
+    page.evaluate("viewer._internals.holdClip('pull', 20)")
+    plain = page.evaluate(PIXELS)
+    page.close()
+    assert sum(clip) / sum(plain) < 2.7, "the bloom washes the clip out"   # 2.0 as set for the clips, 3.5 at the strength of the cutaway
+    assert not problems + more, "\n".join(problems + more)
+
+
+# headless pages are never hidden, so say so as the browser does when another tab comes to the front
+HIDE = """hidden => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  document.dispatchEvent(new Event('visibilitychange')); }"""
+
+
+def test_a_clip_ends_when_the_tab_is_hidden(browser, site):
+    page, problems = _viewer(browser, site)
+    assert page.evaluate("step('low_roast')") == "oven_entry"
+    assert page.evaluate(f"({HIDE})(true); viewer.transition") is None
+    page.evaluate(HIDE, False)
+    assert page.evaluate("viewer.transition") is None, "the clip came back with the tab"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_no_clip_for_a_phase_change_in_a_hidden_tab(browser, site):
+    page, problems = _viewer(browser, site)
+    page.evaluate(HIDE, True)
+    assert page.evaluate("step('low_roast')") is None
+    page.evaluate(HIDE, False)
+    assert page.evaluate("viewer.transition") is None, "a missed clip played late"
+    assert page.evaluate("step('rest')") == "pull"   # the next step plays as usual
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("cookers, clip", [
+    ({"low_roast": "backyard-smoker", "sear": "backyard-smoker"}, None),
+    ({"low_roast": "backyard-smoker", "sear": "kitchen-oven"}, None),   # one oven is not enough
+    ({"low_roast": "Top Oven", "sear": "bottom-oven"}, "pull"),
+    (None, "pull"),   # no cooker named: an oven cook on purpose, until cookers have a type (#22)
+])
+def test_the_dashboard_plays_clips_only_for_an_oven_cook(browser, site, cookers, clip):
+    # the real page and the real viewer: from the cooker ids in the state to the clip
+    st = _state(phase="low_roast")
+    st["plan"].pop("cookers", None)
+    if cookers:
+        st["plan"]["cookers"] = cookers
+    page = browser.new_page(viewport={"width": 1280, "height": 720})
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
+    page.route("**/roast3d/roast3d.js", lambda r: r.fulfill(content_type="text/javascript", body="""
+      import * as real from '/roast3d/roast3d.js?real';
+      export const createRoastViewer = async (el, opts) => {
+        const v = await real.createRoastViewer(el, { ...opts, quality: 'low' }), update = v.update;
+        v.update = s => { update(s); if (s.phase) window.__drawn = { phase: s.phase, clip: v.transition }; };
+        return v; };"""))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("window.__drawn && document.querySelector('#count').textContent !== '-:--:--'")
+    assert page.evaluate("__drawn") == {"phase": "low_roast", "clip": None}
+    _change(page, "st.phase = 'rest';")
+    page.wait_for_function("__drawn.phase === 'rest'")
+    assert page.evaluate("__drawn.clip") == clip
+    page.close()
 
 
 @pytest.mark.parametrize("look", ["rib_roast", "top_loin", "tri_tip", "pork_rack", "pork_loin", "chicken"])
