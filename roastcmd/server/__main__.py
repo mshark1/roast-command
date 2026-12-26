@@ -111,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.demo or a.replay:
         from .demo import demo_driver, multi_demo_driver, replay_driver
         tmp = tempfile.mkdtemp(prefix="roastcmd-")
-        store = CookStore(a.data if a.demo and a.data else tmp)
+        store = CookStore(a.data if a.demo and a.data else Path(tmp) / "cooks")   # ovens are saved beside the cooks folder
         hub = Hub(store, mode="demo" if a.demo else "replay", key=a.key)
         if a.demo and a.cooks > 1:
             hub.driver = multi_demo_driver(hub, store, a.seed, a.speed, a.loop, a.shared_oven)

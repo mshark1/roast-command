@@ -5,6 +5,7 @@ data/cooks/*
 !data/cooks/.gitkeep
 *.blend1
 data/probes.json
+data/cookers/
 data/radio/
 # Post-roast reports, backups and the list of real cooks (docs/POST_ROAST.md)
 data/analysis/

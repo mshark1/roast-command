@@ -7,10 +7,11 @@ always resumes.
 from __future__ import annotations
 
 import math
+from collections.abc import Collection
 from datetime import datetime, timedelta
 from typing import Any
 
-from .models import CookPlan, Roast
+from .models import CookPlan, Phase, Roast
 from .profiles import CUTS, cut_name, safe_temp_f, serve_rise_share
 
 PULL_TEMP_F = (90, 210)
@@ -24,6 +25,7 @@ ROAST_LIMITS = {"weight_lb": (0.5, 60), "length_in": (1, 60), "girth_in": (4, 80
 PLAN_LIMITS = {"pull_temp_f": PULL_TEMP_F, "serve_temp_f": PULL_TEMP_F, "low_oven_f": SETPOINT_F,
                "oven_min_f": SETPOINT_F, "oven_max_f": SETPOINT_F, "sear_oven_f": SETPOINT_F, "rest_min": MINUTES,
                "sear_preheat_min": MINUTES, "sear_min": MINUTES, "buffer_min": MINUTES}
+COOKER_PHASES = (Phase.LOW_ROAST, Phase.SEAR_PREHEAT, Phase.SEAR)   # the phases that can name a cooker
 OPTIONAL = ("ribs", "start_temp_f", "serve_temp_f")
 
 
@@ -37,8 +39,8 @@ def check_number(name: str, v: Any, limits: tuple[float, float]) -> None:
                          else f"{name} must be a finite number")
 
 
-def check_cook(roast: Roast, plan: CookPlan) -> None:
-    """Raise ValueError, naming the field, if these cannot describe a new cook."""
+def check_cook(roast: Roast, plan: CookPlan, cooker_ids: Collection[str] = ()) -> None:
+    """Raise ValueError, naming the field, if these cannot describe a new cook. `cooker_ids`: the saved cookers."""
     for obj, limits in ((roast, ROAST_LIMITS), (plan, PLAN_LIMITS)):
         for name, lim in limits.items():
             v = getattr(obj, name)
@@ -54,8 +56,11 @@ def check_cook(roast: Roast, plan: CookPlan) -> None:
         raise ValueError("oven_min_f is above oven_max_f")
     if plan.dinner_time is not None and not isinstance(plan.dinner_time, datetime):
         raise ValueError("dinner_time must be a time")
-    if plan.cookers != ():  # no cooker records to check the ids against yet (#22)
-        raise ValueError("cookers cannot be set yet")
+    for phase, cooker_id in plan.cookers:
+        if phase not in COOKER_PHASES:
+            raise ValueError(f"cookers: {phase.value} is not spent in a cooker")
+        if cooker_id not in cooker_ids:
+            raise ValueError(f"cookers: there is no saved cooker {cooker_id!r}")
 
 
 def check_serve_temp(cut: str, f: float) -> None:

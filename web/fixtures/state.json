@@ -464,6 +464,7 @@
  "pull_alarm": null,
  "step_alerts": [],
  "rest_oven": null,
+ "cookers": {},
  "readings": [
   {
    "t": "2026-12-24T13:40:00-08:00",

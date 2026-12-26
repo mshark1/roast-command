@@ -2014,6 +2014,70 @@ def test_setup_takes_the_weight_in_pounds_and_ounces(browser, live_one_oven, lb,
     page.close()
 
 
+def test_setup_saves_an_oven_and_records_it_with_the_cook(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    page, problems = _live_page(browser, 1280, 1000)
+    bodies: list[dict] = []
+    page.on("request", lambda r: bodies.append(json.loads(r.post_data)) if r.url.endswith("/api/cook") and r.method == "POST" else None)
+
+    def open_setup():
+        page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+        page.wait_for_selector("#profile:not([disabled])")
+        page.wait_for_selector("#cooker")
+
+    def start():
+        page.wait_for_selector("#startBtn:not([disabled])")
+        page.click("#startBtn")
+        page.wait_for_url("**/?cook=*", timeout=15000)
+
+    # no saved oven: Start does not wait for one
+    open_setup()
+    page.wait_for_selector("#startBtn:not([disabled])")
+    assert page.input_value("#cooker") == "none" and page.is_hidden("#cookerAdd")
+    page.select_option("#cooker", "add")
+    assert not page.is_enabled("#startBtn") and "Choose which oven" in page.inner_text("#msg")
+    page.click("#cookerSave")
+    page.wait_for_function("document.querySelector('#cookerHint').textContent.startsWith('Not saved')")
+    page.fill("#cookerName", "Top")
+    page.press("#cookerName", "Enter")
+    page.wait_for_function("document.querySelector('#cooker').value === 'top-oven'")
+    assert page.is_hidden("#cookerAdd") and page.inner_text("#msg") == ""
+    with page.expect_response(lambda r: "/api/plan_preview" in r.url) as got:   # the plan still works with an oven chosen
+        page.fill("#start", "39")
+    assert got.value.ok
+    start()
+    assert bodies[-1]["plan"]["cookers"] == {"low_roast": "top-oven", "sear": "top-oven"}
+    page.wait_for_function("document.querySelector('#planLine').textContent.includes(' in Top')")
+
+    # one saved oven is chosen already; with two, Start waits
+    open_setup()
+    page.wait_for_function("document.querySelector('#cooker').value === 'top-oven'")
+    post("/api/cookers", {"name": "Bottom"})
+    open_setup()
+    page.wait_for_function("document.querySelectorAll('#cooker option').length === 5")
+    assert page.input_value("#cooker") == "" and not page.is_enabled("#startBtn")
+    page.check("#pk-none")
+    assert not page.is_enabled("#startBtn") and "Choose which oven" in page.inner_text("#msg")
+    page.select_option("#profile", "top-loin-low-slow")
+    page.select_option("#cooker", "none")
+    start()
+    assert "cookers" not in bodies[-1]["plan"]
+    assert not problems, problems
+    page.close()
+
+
+def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    hub.cookers.add_oven("Top")
+    page, _ = _live_page(browser)
+    page.route("**/api/cookers", lambda r: r.fulfill(status=500, body="{}"))
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("document.querySelector('#cookerHint').textContent.includes('could not be loaded')")
+    page.wait_for_selector("#startBtn:not([disabled])")   # it can still start, without an oven
+    assert page.is_visible("#cookerHint") and page.input_value("#cooker") == "none"
+    page.close()
+
+
 def test_setup_weight_unit_converts_and_is_remembered(browser, site):
     page, problems = _open(browser, site, "setup.html", 1280, 900)
     lb, lb_oz = "#weightUnit [data-u=lb]", "#weightUnit [data-u=lb_oz]"
@@ -3353,18 +3417,21 @@ def test_no_clip_for_a_phase_change_in_a_hidden_tab(browser, site):
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.parametrize("cookers, clip", [
-    ({"low_roast": "backyard-smoker", "sear": "backyard-smoker"}, None),
-    ({"low_roast": "backyard-smoker", "sear": "kitchen-oven"}, None),   # one oven is not enough
-    ({"low_roast": "Top Oven", "sear": "bottom-oven"}, "pull"),
-    (None, "pull"),   # no cooker named: an oven cook on purpose, until cookers have a type (#22)
+@pytest.mark.parametrize("cookers, kinds, clip", [
+    ({"low_roast": "backyard-smoker", "sear": "backyard-smoker"}, {}, None),
+    ({"low_roast": "backyard-smoker", "sear": "kitchen-oven"}, {}, None),   # one oven is not enough
+    ({"low_roast": "Top Oven", "sear": "bottom-oven"}, {}, "pull"),
+    ({"low_roast": "upstairs"}, {"upstairs": "oven"}, "pull"),          # a saved cooker goes by its kind, not its id
+    ({"low_roast": "pizza-oven"}, {"pizza-oven": "grill"}, None),
+    (None, {}, "pull"),   # no cooker named: an oven cook on purpose
 ])
-def test_the_dashboard_plays_clips_only_for_an_oven_cook(browser, site, cookers, clip):
+def test_the_dashboard_plays_clips_only_for_an_oven_cook(browser, site, cookers, kinds, clip):
     # the real page and the real viewer: from the cooker ids in the state to the clip
     st = _state(phase="low_roast")
     st["plan"].pop("cookers", None)
     if cookers:
         st["plan"]["cookers"] = cookers
+    st["cookers"] = {k: {"name": k, "kind": v} for k, v in kinds.items()}
     page = browser.new_page(viewport={"width": 1280, "height": 720})
     page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
     page.route("**/roast3d/roast3d.js", lambda r: r.fulfill(content_type="text/javascript", body="""

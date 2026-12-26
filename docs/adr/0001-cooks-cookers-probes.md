@@ -1,8 +1,8 @@
 # 0001: Cooks, cookers and probes
 
 Status: proposed, partly built (checked 2026-12-26). Several cooks at once, their routes, the overview and probe
-assignment are built; separate cooker records (`data/cookers/`, `/api/cookers`) are not. The text below is as written
-before that work. Tracks #20; the work it describes is #21 to #24.
+assignment are built; of separate cooker records, only saving an oven and naming it in a cook is built
+(`data/cookers/<id>/cooker.json`, `/api/cookers`). The text below is as written before that work. Tracks #20; the work it describes is #21 to #24.
 
 ## Why
 

@@ -108,6 +108,9 @@ resume, alerts from before the stop are not replayed. One that came due in the l
 down is raised 20 s after the resume, when the pages have connected again. The CLI checks every 20 s while its radio runs,
 otherwise each time it shows the status.
 
+Saved ovens are in `data/cookers/` (gitignored). Like `data/radio/`, it sits next to the cooks folder: with
+`--data /x/cooks` it is `/x/cookers/`. Back up the parent folder to keep both.
+
 Files in `data/radio/` (gitignored, next to `data/cooks/`):
 
 | File | What |

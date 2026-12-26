@@ -306,7 +306,7 @@ def _check_text(d: dict[str, Any], *names: str) -> None:
 def _check_roast_and_plan(roast_d: dict[str, Any], plan_d: dict[str, Any]) -> None:
     roast, plan = roast_from_dict(roast_d), plan_from_dict(plan_d)
     check_cut(roast.cut)
-    check_cook(roast, replace(plan, cookers=()))   # check_cook refuses cookers on a new cook; a saved one may have them
+    check_cook(roast, replace(plan, cookers=()))   # check_cook takes only this computer's cookers; a saved cook may have others
     if plan.profile is not None:
         _check_text(plan_d, "profile")
     _check_text(plan_d.get("cookers") or {}, *(phase.value for phase, _ in plan.cookers))

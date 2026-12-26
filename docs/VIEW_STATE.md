@@ -232,8 +232,9 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
                                      // server restart it may name one that was never raised
   "peak_temp_f": null,               // predicted carryover peak; null without meat readings or a logged pull, for chicken,
                                      // and for pork until it has risen in the rest (see below)
-  "rest_oven": null                  // in the rest and the preheat of a cook with a sear: what to do about the sear oven, e.g.
+  "rest_oven": null,                 // in the rest and the preheat of a cook with a sear: what to do about the sear oven, e.g.
                                      // {"step": "heat", "rest_over": false, "marked": false, "target_f": 550, "oven_f": 252.1}
+  "cookers": {}                      // the saved cookers plan.cookers names, by id: {"top-oven": {"name": "Top oven", "kind": "oven"}}
 }
 ```
 
@@ -245,8 +246,9 @@ Notes for page builders:
   always show the latest, as "about". It stops changing at the pull. A `pulltemp` command clears `serve_temp_f`. If a new
   cook sends both, `serve_temp_f` wins. For
   these cooks `prediction.fitted_params.carryover_f` is the rise counted on. No page uses it yet (#128).
-* `plan.cookers` maps a phase to a cooker id. It is left out when the cook names no cookers, which is
-  every cook until #22.
+* `plan.cookers` maps a phase to a cooker id. It is left out when the cook names no cookers.
+  Show the name from `cookers`, and go by its `kind` (`oven`, `smoker` or `grill`), not by words in the id. An id is
+  missing from `cookers` when this server has no record of it, e.g. for a cook from another computer: show the id then.
 * The oven preheats for the sear during the rest, so dinner is ready `max(rest_min, sear_preheat_min) +
   sear_min` after the pull. An oven probe that reads sear temperature after the pull removes the preheat: the sear can
   start when the rest ends, or now if it has. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
@@ -380,6 +382,11 @@ Other endpoints:
   `length_hint` and `girth_hint` (null, or how to measure this cut), `example: [weight_lb, length_in, girth_in]`,
   `pull_options: [[temp_f, text], ...]` and the default for each `CookPlan` field it sets. No key needed.
   Fixture mode reads the same object from `web/fixtures/profiles.json`.
+* Cookers: `GET /api/cookers` returns the user's saved ovens, `{cookers: [{id, name, kind, temp_min_f, temp_max_f,
+  convection}]}`, by name. No key needed. `POST /api/cookers` (control key) with `{"name": str}` saves an oven and
+  returns `{ok, message, cooker}`; 400 for a missing or bad name (1 to 40 characters), 409 for one already used.
+  `plan.cookers` of `POST /api/cook`, e.g. `{"low_roast": "top-oven", "sear": "top-oven"}`, records which one a cook
+  uses; an id that is not saved is a 400. No estimate depends on it yet.
 * `POST /api/cook/resume` with `{"cook_id"?: str}` resumes a cook alongside any active cooks (a cook
   that is already active is left as it is); the default is the most recent one recorded on this
   machine. An imported cook is resumed only by its id. The response has `probe_notes`: probes the cook does

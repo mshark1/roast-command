@@ -12,6 +12,7 @@ from roastcmd.engine import CookEngine
 from roastcmd.models import Phase, PhaseEvent, Roast
 from roastcmd.profiles import DEFAULT_PROFILE, catalog, plan_for
 from roastcmd.server.app import Hub, create_app, schedule_for
+from roastcmd.archive import export_cook, import_cook
 from roastcmd.server.demo import demo_driver
 from roastcmd.store import CookStore
 
@@ -21,7 +22,7 @@ TOP = {"now": str, "speed": (int, float), "mode": str, "can_control": bool, "coo
        "phase": str, "oven_setpoint_f": (int, float, type(None)), "roast": (dict, type(None)),
        "plan": (dict, type(None)), "profile": (dict, type(None)), "events": list, "readings": list, "prediction": (dict, type(None)),
        "prediction_history": list, "probes": list, "schedule": list, "radio": dict,
-       "peak_temp_f": (int, float, type(None)), "pull_alarm": (str, type(None)), "step_alerts": list, "rest_oven": (dict, type(None))}
+       "peak_temp_f": (int, float, type(None)), "pull_alarm": (str, type(None)), "step_alerts": list, "rest_oven": (dict, type(None)), "cookers": dict}
 PHASES = {"setup", "low_roast", "rest", "sear_preheat", "sear", "done"}
 
 
@@ -480,14 +481,66 @@ def test_demo_advances_and_predicts(tmp_path):
         assert st["schedule"] and st["schedule"][0]["phase"] == "low_roast"
 
 
-@pytest.mark.parametrize("cookers", [{"low_roast": "smoker"}, 0, False, "", [], {}])
-def test_new_cook_cannot_name_cookers_yet(live, cookers):
-    c, hub = live
-    before = set(hub.store.root.iterdir())
+@pytest.fixture
+def kitchen(tmp_path):
+    """A live server with a data folder of its own: ovens are saved beside the cooks folder."""
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live", key=KEY)
+    with TestClient(create_app(hub, web_dir=tmp_path / "web")) as c:
+        yield c, hub
+
+
+HEAD = {"X-Roast-Key": KEY}
+
+
+def test_a_cook_records_the_oven_it_uses(kitchen):
+    c, hub = kitchen
+    assert c.get("/api/cookers").json() == {"cookers": []}
+    oven = c.post("/api/cookers", json={"name": "Top"}, headers=HEAD).json()["cooker"]
+    assert (oven["id"], oven["name"], oven["kind"]) == ("top-oven", "Top", "oven")
+    assert c.get("/api/cookers").json() == {"cookers": [oven]}
+    used = {"low_roast": "top-oven", "sear": "top-oven"}
+    r = c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], "cookers": used}}, headers=HEAD)
+    cid = r.json()["cook_id"]
+    assert json.loads((hub.store.path(cid) / "plan.json").read_text(encoding="utf-8"))["cookers"] == used
+    c.post("/api/command", json={"cmd": "pulltemp", "args": {"temp_f": 120}}, headers=HEAD)   # rewrites plan.json
+    c.post(f"/api/cooks/{cid}/close", headers=HEAD)
+    c.post("/api/cook/resume", json={"cook_id": cid}, headers=HEAD)
+    st = c.get("/api/state").json()
+    check_state(st)
+    assert st["plan"]["cookers"] == used and st["cookers"] == {"top-oven": {"name": "Top", "kind": "oven"}}
+
+
+def test_an_imported_cook_is_never_given_a_local_ovens_name(kitchen, tmp_path):
+    """The same id on two computers is two ovens."""
+    c, hub = kitchen
+    c.post("/api/cookers", json={"name": "Top"}, headers=HEAD)
+    used = {"low_roast": "top-oven"}
+    cid = c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], "cookers": used}}, headers=HEAD).json()["cook_id"]
+    other = Hub(CookStore(tmp_path / "other" / "cooks"), mode="live", key=KEY)
+    other.cookers.add_oven("Top!")
+    got = import_cook(other.store, export_cook(hub.store, cid))
+    other.resume(got.cook_id)
+    st = other.state()
+    assert st["plan"]["cookers"] == used and st["cookers"] == {}
+
+
+def test_saving_an_oven_needs_the_key_and_a_new_name(kitchen):
+    c, hub = kitchen
+    assert c.post("/api/cookers", json={"name": "Top"}).status_code == 403
+    assert c.post("/api/cookers", json={}, headers=HEAD).status_code == 400
+    assert c.post("/api/cookers", json={"name": "Top"}, headers=HEAD).status_code == 200
+    r = c.post("/api/cookers", json={"name": "top"}, headers=HEAD)
+    assert r.status_code == 409 and "already an oven" in r.json()["message"]
+
+
+@pytest.mark.parametrize("cookers", [{"low_roast": "smoker"}, {"low_roast": 5}, {"rest": "top-oven"},
+                                     {"nowhere": "top-oven"}, {"sear": "../cookers/top-oven"}, 0, False, "", []])
+def test_new_cook_refuses_cookers_it_cannot_use(kitchen, cookers):
+    c, hub = kitchen
+    c.post("/api/cookers", json={"name": "Top"}, headers=HEAD)
     body = {**COOK, "plan": {**COOK["plan"], "cookers": cookers}}
-    r = c.post("/api/cook", json=body, headers={"X-Roast-Key": KEY})
-    assert r.status_code == 400 and "cookers cannot be set yet" in r.text
-    assert set(hub.store.root.iterdir()) == before  # no half-written cook for resume to pick up
+    assert c.post("/api/cook", json=body, headers=HEAD).status_code == 400
+    assert hub.store.list_cooks() == [] and not list(hub.store.root.iterdir())  # no half-written cook to resume
 
 
 def test_radio_relink_needs_the_key_and_a_radio(live):

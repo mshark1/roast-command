@@ -254,7 +254,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
              "cook_name": None, "phase": None, "oven_setpoint_f": None, "roast": None, "plan": None, "profile": None, "events": [],
              "prediction": None, "prediction_history": [], "probes": [], "schedule": [],
              "radio": {"enabled": True, "running": False, "gain": 30, "last_packet": None},
-             "peak_temp_f": None, "pull_alarm": None, "step_alerts": [], "rest_oven": None}
+             "peak_temp_f": None, "pull_alarm": None, "step_alerts": [], "rest_oven": None, "cookers": {}}
         if with_readings:
             s["readings"] = []
         return s
@@ -278,7 +278,7 @@ def state(now: datetime, with_readings=True, cook=True, **over) -> dict:
         "schedule": schedule(now, pred),
         "radio": {"enabled": True, "running": ph != Phase.SETUP, "gain": 30,
                   "last_packet": iso(last_pkt[-1].t) if last_pkt else None},
-        "peak_temp_f": peak, "pull_alarm": None, "step_alerts": [], "rest_oven": engine_at(now).rest_oven(now),
+        "peak_temp_f": peak, "pull_alarm": None, "step_alerts": [], "rest_oven": engine_at(now).rest_oven(now), "cookers": {},
     }
     if with_readings:
         s["readings"] = [reading_to_dict(r) for r in ALL_READ if r.t <= now]
