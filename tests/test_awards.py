@@ -553,10 +553,10 @@ def test_records_point_at_the_cook_and_its_date():
              cook(2, "2026-11-05", weight_lb=12.5, rest_min=45.0, roast_min=400.0, error_min=1.0),
              cook(3, "2026-11-20", weight_lb=9.0, rest_min=30.0, roast_min=300.0, error_min=-3.0)]
     r = records(awards.evaluate(facts, TODAY))
-    assert (r["heaviest-roast"]["cook_id"], r["heaviest-roast"]["value"], r["heaviest-roast"]["text"]) == ("c002", 12.5, "12.5 lb")
+    assert (r["heaviest-roast"]["cook_id"], r["heaviest-roast"]["value"], r["heaviest-roast"]["text"]) == ("c002", 12.5, "12 lb 8 oz")
     assert (r["closest-forecast"]["cook_id"], r["closest-forecast"]["text"]) == ("c002", "1 min off the forecast")
     assert (r["longest-rest"]["cook_id"], r["longest-rest"]["text"]) == ("c002", "45 min")
-    assert (r["longest-cook"]["cook_id"], r["longest-cook"]["text"]) == ("c002", "6 h 40 min from roast in to pull")
+    assert "longest-cook" not in r
     assert r["heaviest-roast"]["earned_on"] == "2026-11-05"
     assert r["busiest-month"]["text"] == "2 cooks in November 2026" and r["busiest-month"]["cook_id"] == "c002"
 
@@ -575,7 +575,7 @@ def test_the_forecast_record_needs_a_full_method_cook():
 
 def test_a_cook_with_no_rest_or_weight_leaves_those_records_out():
     r = records(awards.evaluate([cook(1, rest_min=None, weight_lb=None, error_min=None)], TODAY))
-    assert set(r) == {"longest-cook", "busiest-month"}
+    assert not set(r) & {"heaviest-roast", "closest-forecast", "longest-rest"}
 
 
 def test_spot_on_forecast_is_worded_without_a_zero():
@@ -709,6 +709,11 @@ def test_long_weekend_needs_three_days_in_a_row_and_counts_each_run_once():
     assert len(trophy(awards.evaluate(two, TODAY), "long-weekend-campaign")["earned"]) == 1     # level 2 needs three runs
 
 
+def test_second_helping_needs_two_different_days_not_two_roasts_in_the_oven_together():
+    assert levels(awards.evaluate([cook(1, "2026-11-03"), cook(2, "2026-11-03")], TODAY), "second-helping") == 0
+    assert levels(awards.evaluate([cook(1, "2026-11-03"), cook(2, "2026-11-03"), cook(3, "2026-11-04")], TODAY), "second-helping") == 1
+
+
 def test_second_helping_is_the_same_cut_twice_in_one_week():
     same = [cook(1, "2026-11-02"), cook(2, "2026-11-05")]
     assert levels(awards.evaluate(same, TODAY), "second-helping") == 1
@@ -739,6 +744,60 @@ def test_the_awards_endpoint_reveals_only_when_asked(tmp_path):
     assert plain["operation-whole-hog"]["name"] == "Hidden trophy" and shown["operation-whole-hog"]["name"] == "Operation Whole Hog"
     ignored = {t["id"]: t for t in c.get("/api/awards?reveal=yes").json()["trophies"]}
     assert ignored["operation-whole-hog"]["veiled"]          # anything but "hidden" is ignored
+
+def at(*days: str, **kw) -> list[dict]:
+    return [cook(i, d, **kw) for i, d in enumerate(days, 1)]
+
+
+def monday(k: int) -> str:
+    """Monday of week k, counted from 2026-10-05 (every week from 0 to 12 is in the fourth quarter)."""
+    return (date(2026, 10, 5) + timedelta(days=7 * k)).isoformat()
+
+
+def weeks(*ks: int) -> list[dict]:
+    return at(*(monday(k) for k in ks))
+
+
+def test_exactly_two_skipped_weeks_in_a_row_end_the_run_across_a_quarter_end():
+    # Sep 14 and Sep 21 cooked; Sep 28 (third quarter) and Oct 5 (fourth quarter) skipped; Oct 12 and Oct 19 cooked
+    res = awards.evaluate(at("2026-09-15", "2026-09-22", "2026-10-13", "2026-10-20"), TODAY)
+    assert res["stats"]["streak"]["best"] == 2
+    # the same two skips inside one quarter
+    assert streak_weeks(weeks(0, 1, 4, 5)) == 2
+
+
+def test_an_extra_earlier_cook_never_shortens_the_streak():
+    assert streak_weeks(weeks(2, 3, 4, 5, 7, 8, 9)) == 7                 # week 6 is the one forgiven skip
+    # week 0 added: weeks 1 and 6 are both skipped in one quarter, so the run through week 5 ends and the next one
+    # restarts just after the first skip, weeks 2-5 and 7-9
+    res = awards.evaluate(weeks(0, 2, 3, 4, 5, 7, 8, 9), date(2026, 12, 10))
+    assert res["stats"]["streak"] == {"best": 7, "current": 7}
+    assert streak_weeks(weeks(0, 2, 3, 4, 5, 7, 8, 9)) >= streak_weeks(weeks(2, 3, 4, 5, 7, 8, 9))
+
+
+def test_the_current_run_shows_one_and_two_weeks_after_its_last_cook():
+    facts = weeks(0, 1, 2, 3, 4, 5)                                      # last cook in the week of Nov 9
+    now = lambda today: awards.evaluate(facts, today)["stats"]["streak"]["current"]      # noqa: E731
+    assert now(date(2026, 11, 10)) == 6                                  # the same week
+    assert now(date(2026, 11, 17)) == 6                                  # one week after: still going
+    assert now(date(2026, 11, 23)) == 6                                  # two weeks after: the skipped week is still forgivable
+    assert now(date(2026, 11, 30)) == 0                                  # three weeks after: the run is only in best
+
+
+def test_the_current_run_hides_when_the_missed_week_cannot_be_forgiven():
+    facts = weeks(0, 2, 3, 4, 5)                                         # week 1 is already this quarter's forgiven skip
+    streak = awards.evaluate(facts, date(2026, 11, 23))["stats"]["streak"]
+    assert streak == {"best": 5, "current": 0}
+    assert awards.evaluate(facts, date(2026, 11, 17))["stats"]["streak"]["current"] == 5
+
+
+def test_a_dinner_finished_before_3_am_belongs_to_the_evening_before_for_the_week():
+    late = at("2026-11-03", "2026-11-09")                                # Sunday dinner finished at 00:30 on Monday
+    late[1]["done"] = datetime(2026, 11, 9, 0, 30, tzinfo=timezone.utc)
+    assert streak_weeks(late) == 1
+    normal = at("2026-11-03", "2026-11-09")
+    normal[1]["done"] = datetime(2026, 11, 9, 3, 30, tzinfo=timezone.utc)
+    assert streak_weeks(normal) == 2
 
 
 # ------------------------------------------------------------------ looks the Record unlocks (#258)
@@ -779,3 +838,31 @@ def test_by_cut_has_the_average_forecast_error_of_full_method_cooks_only():
     cuts = {c["cut"]: c for c in awards.evaluate(facts, TODAY)["stats"]["by_cut"]}
     assert (cuts["prime_rib"]["avg_error_min"], cuts["prime_rib"]["forecast_cooks"], cuts["prime_rib"]["cooks"]) == (4.0, 2, 3)
     assert (cuts["chicken"]["avg_error_min"], cuts["chicken"]["forecast_cooks"]) == (None, 0)
+
+
+def test_longest_rest_is_full_method_only_and_ignores_rests_over_two_hours():
+    facts = [cook(1, "2026-10-05", rest_min=30.0), cook(2, "2026-11-05", rest_min=45.0, full_method=False),
+             cook(3, "2026-11-20", rest_min=9 * 60.0)]            # Done pressed 9 hours late
+    r = records(awards.evaluate(facts, TODAY))["longest-rest"]
+    assert (r["cook_id"], r["text"]) == ("c001", "30 min")
+    assert "longest-rest" not in records(awards.evaluate([cook(1, rest_min=121.0)], TODAY))
+    assert records(awards.evaluate([cook(1, rest_min=120.0)], TODAY))["longest-rest"]["text"] == "2 h 0 min"
+
+
+def test_busiest_month_needs_two_cooks_and_a_tie_goes_to_the_later_month():
+    one = [cook(1, "2026-10-05"), cook(2, "2026-11-05")]
+    assert "busiest-month" not in records(awards.evaluate(one, TODAY))
+    tie = [cook(1, "2026-10-05"), cook(2, "2026-10-06"), cook(3, "2026-11-05"), cook(4, "2026-11-06")]
+    r = records(awards.evaluate(tie, TODAY))["busiest-month"]
+    assert (r["text"], r["cook_id"]) == ("2 cooks in November 2026", "c003")
+
+
+def test_forecast_and_weight_wording_at_the_edges():
+    def text(**kw):
+        return records(awards.evaluate([cook(1, **kw)], TODAY))
+    assert text(error_min=0.49)["closest-forecast"]["text"] == "Spot on"
+    assert text(error_min=0.5)["closest-forecast"]["text"] == "1 min off the forecast"
+    assert text(error_min=-1.5)["closest-forecast"]["text"] == "2 min off the forecast"
+    assert text(weight_lb=10.1875)["heaviest-roast"]["text"] == "10 lb 3 oz"
+    assert text(weight_lb=12.0)["heaviest-roast"]["text"] == "12 lb"
+    assert text(weight_lb=12.5)["heaviest-roast"]["text"] == "12 lb 8 oz"

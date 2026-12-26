@@ -229,6 +229,8 @@ not known yet, and pages must render `null` gracefully, as "--" or with the pane
                                      // server restart it may name one that was never raised
   "peak_temp_f": null                // predicted carryover peak; null without meat readings or a logged pull, for chicken,
                                      // and for pork until it has risen in the rest (see below)
+  "rest_oven": null                  // in the rest of a cook with a sear: what to do about the sear oven, e.g.
+                                     // {"step": "heat", "rest_over": false, "marked": false, "target_f": 550, "oven_f": 252.1}
 }
 ```
 
@@ -246,6 +248,17 @@ Notes for page builders:
   sear_min` after the pull. An oven probe that reads sear temperature after the pull removes the preheat: the sear can
   start when the rest ends, or now if it has. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
+* `rest_oven` is the engine's answer (`CookEngine.rest_oven`) to what the cook should do about the sear oven. It is null
+  outside the `rest` phase and for a cook with no sear. The rest note in `prediction.notes` says the same, and it goes by
+  the same check as the "Roast in for the sear now" alarm, so don't judge the oven probe again in a page
+  (`web/js/rest-oven.js` has the words). It is worked out for each State, so it can be up to one forecast (30 s) newer than the note.
+  `rest_over`: the planned rest has ended. `marked`: the preheat was marked before the pull. `target_f`: the sear
+  temperature, the one logged with the preheat if there is one. `oven_f`: the last oven reading, null with no recent one.
+  `step`: `in` (the oven is at sear temperature: roast in when the rest ends, or now if `rest_over`), `heat` (it is not:
+  heat it now), `heating` (it is not, but the preheat is marked) or `check` (the rest is over and there is no recent
+  oven reading: it may be there already, so look first). An older server does not send the field.
+  An alarm that is already up can outlast the answer: if the oven cools or its probe goes silent after "Roast in for the
+  sear now", `step` changes and the alarm stays until the next step is marked.
 * `prediction.profile` is `[[depth_fraction, temp_f], ...]` with 0 = surface and
   1 = thermal center. The 3D cutaway colors from it. The fraction is of the model's effective radius,
   `prediction.fitted_params.effective_radius_in`, not of `roast.girth_in / 2π`: depth in inches =
@@ -445,7 +458,10 @@ no file and no alerts. Reading needs no key.
 * `GET /api/cooks/{cook_id}/notices` returns `{cook_id, notices: [...]}`, oldest first. An unknown id is a 404.
 * The same notices are `alerts` in the cook's debrief (Past cooks, above).
 * The Notifications page asks for `?cook=<id>` through the cook's own endpoint, not the list above, so an older cook is never lost behind newer alerts.
-* Not carried yet: exporting a cook leaves its `notices.jsonl` out, and an imported cook has no alerts (#220).
+* Exporting a cook takes its `notices.jsonl` along, and an imported cook lists those alerts like any other (#220). `cook_id` is always the
+  id the cook has here, also when the import gave it a new one; `id` stays as it was sent. The app's own alerts are not exported. Importing
+  sends no `notice`, so nothing sounds. A zip without the file imports as a cook with no alerts. One with an alert that has an unknown level,
+  no text or more than 500 characters, or no time with a time zone is refused.
 
 ## Awards
 
@@ -496,16 +512,25 @@ The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, 
 ```
 
 `stats.records` are personal bests, each with the cook that set it (the earlier cook when two tie): `heaviest-roast`,
-`closest-forecast` (a full-method cook only, like the accuracy trophies), `longest-rest`, `longest-cook` (roast in to pull) and
-`busiest-month` (`earned_on` is the first of that month). They are never a miss, a low or a broken run.
+`closest-forecast` (a full-method cook only, like the accuracy trophies), `longest-rest` (a full-method cook only; a rest over
+2 hours is ignored, as it is a forgotten Done button) and `busiest-month` (`earned_on` is the first of that month; left out until
+a month has at least 2 cooks, and when two months tie the later one is shown). `heaviest-roast` text is in pounds and ounces.
+There is no longest-cook record: a longer cook is never rewarded. They are never a miss, a low or a broken run.
+`avg_error_min` is the average distance between the forecast pull time and the real pull, in minutes, over the `forecast_cooks`
+full-method cooks of that cut; the forecast used is the halfway one (the same `error_min` the accuracy trophies use).
 
-`stats.streak` counts weeks in a row (Monday to Sunday) with at least one counted cook. One missing week in each calendar quarter is
-forgiven by itself: it does not break the run and does not count as a week. `best` is the longest run (kept); `current` is the run
-that is still going (its last week is this week or the one before), else 0, and the page then shows only the best with no warning.
-`current` does not use the forgiven week, so after one skipped week it reads 0 while `best` may still count through the gap.
+`stats.streak` counts weeks in a row (Monday to Sunday) with at least one counted cook. A dinner finished before 3 am belongs to the
+evening before, so a Sunday dinner finished at 12:30 am still counts for that Sunday's week. One missing week in each calendar
+quarter is forgiven by itself: it does not break the run and does not count as a week. A missed week belongs to the quarter its
+Monday is in. Two missing weeks in a row end the run. A second missing week in the same quarter also ends it, and the next run
+restarts just after the first missing week of that quarter, so an extra earlier cook never shortens the count that follows
+(weeks 2-5 and 7-9 give 7, and so do weeks 0, 2-5 and 7-9). `best` is the longest run (kept); `current` is the run that is still
+going: its last week is this week or the one before, or it is two weeks back and the one full week missed can still be forgiven
+(its quarter has no skip used yet), so a forgiven week never makes the run vanish. Otherwise `current` is 0 and the page shows
+only the best with no warning. `current` does not count the forgiven week.
 
 The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and 52 weeks. Hidden trophies, from #268: Operation Whole Hog (50 lb), Heavy Ordnance (full method, 20 lb), Light Duty
-(full method, under 2 lb), Second Helping (the same cut twice in a week), Bullseye (all three checks within 2 minutes), Intercalary Service (February 29),
+(full method, under 2 lb), Second Helping (the same cut on two different days of one week; two roasts in the oven together on one day do not count), Bullseye (all three checks within 2 minutes), Intercalary Service (February 29),
 Ill-Omened Service (Friday the 13th) and Long Weekend Campaign (three days in a row), besides On the Minute and Full Muster.
 
 `themes` lists the looks a rank unlocks (#258). Night, Day and High contrast are never in it: readability is not a reward. A look changes the
@@ -517,7 +542,9 @@ the server says is locked is put back to Match this device when Settings opens.
 `GET /api/awards?reveal=hidden` returns the name, rule and progress of hidden trophies that are not earned yet (`veiled` is false, `hidden` stays
 true). Anything else for `reveal` is ignored. The Record page asks for it only when the Settings option "Reveal hidden trophies"
 (`revealHidden` in `rc-settings`, off by default, turned on only after an inline spoiler question) is on. A revealed trophy never appears in
-`in_progress`. `rules_version` is 5.
+`in_progress`. The Record page fetches the awards again on the `rc-prefs` event when that option changes, so turning it on or off
+changes the page without a reload. A veiled trophy's `id` is not hidden: it is the trophy's key in the page and in this fixture, and it
+is only a short name for the trophy, but anyone reading the API can see which ids exist. `rules_version` is 6.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
 `completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.
