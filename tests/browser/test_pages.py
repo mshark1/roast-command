@@ -1161,7 +1161,7 @@ def _live_page(browser, w=1512, h=860):
     return page, problems
 
 
-@pytest.mark.parametrize("key", ["%F0%9F%94%A5", "%E2%80%99", "caf%C3%A9"])
+@pytest.mark.parametrize("key", ["%F0%9F%94%A5", "%E2%80%99", "caf%C3%A9", "a%0Ab", "a%0Db", "a%00b"])
 def test_a_key_the_browser_cannot_send_leaves_the_pages_view_only(browser, live, key):
     """#282: fetch() throws on a header outside Latin-1, which made the pages act as if the server was down."""
     base, hub, post = live
