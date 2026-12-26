@@ -518,6 +518,8 @@ class Hub:
                 self._flag(sl, ev["level"], f"{sl.cid}/{ev['id']}", ev["t"])
                 self._notices.append({"type": "notice", "id": f"{sl.cid}/{ev['id']}", "level": ev["level"],
                                       "text": ev["text"], "t": ev["t"], "cook_id": sl.cid, "cook_name": sl.name, **extra})
+                if STEP_PHASES.get(extra.get("step_alert"), (None,))[0] == Phase.REST:
+                    sl.dirty = sl.predict_now = True   # the pages' text and the rest note change with the alarm, not up to 30 s later
             elif ev["type"] == "alarm_over":
                 self._notices.append({**ev, "cook_id": sl.cid})
             else:
@@ -559,6 +561,7 @@ class Hub:
                 "summary": {"ours": len(cands), "others": len(rows) - len(ours),
                             **{k: sum(1 for d in cands if d["status"] == k) for k in rank},
                             "radio_silent": bool(r and r.silent_since),
+                            "receiver_error": getattr(r, "receiver_error", None),   # the USB receiver can't be used (#274)
                             "worst": None if worst is None else {k: worst[k] for k in ("transport", "model", "device_id", "name", "status", "hint")}},
                 "unheard": missing,
                 "others": len(rows) - len(ours)}
@@ -597,7 +600,7 @@ class Hub:
                 "cook_id": None, "cook_name": None, "phase": Phase.SETUP.value, "oven_setpoint_f": None,
                 "roast": None, "plan": None, "profile": None, "events": [], "prediction": None,
                 "prediction_history": [], "probes": [], "schedule": [], "radio": radio, "peak_temp_f": None,
-                "pull_alarm": None, "step_alerts": []}
+                "pull_alarm": None, "step_alerts": [], "rest_oven": None}
         if include_readings:
             base["readings"] = []
         return base
@@ -629,7 +632,8 @@ class Hub:
                 prediction_history=list(s.prediction_history),
                 probes=s.probes(now), schedule=schedule_for(eng, pred),
                 peak_temp_f=(pred.fitted_params.get("peak_temp_f") if pred else None),
-                pull_alarm=active_alarm(s.pull_alarms), step_alerts=sorted(s.steps_up))
+                pull_alarm=active_alarm(s.pull_alarms), step_alerts=sorted(s.steps_up),
+                rest_oven=eng.rest_oven(now))
             if include_readings:
                 base["readings"] = [reading_to_dict(r) for r in eng.readings]
         return jsonable(base)

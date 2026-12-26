@@ -31,6 +31,7 @@ from typing import Any
 
 from .limits import SETPOINT_F, check_cook, check_number
 from .models import Status
+from .notices import LEVELS, MAX_TEXT, NOTICES_FILE, read_bytes
 from .profiles import check_cut
 from .store import CookStore, event_from_dict, plan_from_dict, reading_from_dict, roast_from_dict
 
@@ -39,11 +40,13 @@ MANIFEST = "export.json"     # in the zip only: which cook it was and when it wa
 IMPORTED = "imported.json"   # in an imported cook's folder only
 REQUIRED = ("roast.json", "plan.json")
 LOGS = ("readings.jsonl", "events.jsonl", "predictions.jsonl")
+ALERTS = NOTICES_FILE         # the kept alerts; a cook from before they were kept has no such file
 RAW = "rtl433_raw.jsonl"
 NOTES = "notes.txt"          # debrief.NOTES_FILE: the notes typed on the past cooks page, plain text
 # Every name a zip may hold, with its largest uncompressed size. A long cook logs a few MB.
 MAX_FILE = {MANIFEST: MB // 16, "roast.json": MB // 16, "plan.json": MB // 16,
             "readings.jsonl": 32 * MB, "events.jsonl": 4 * MB, "predictions.jsonl": 32 * MB, RAW: 64 * MB,
+            ALERTS: 20 * MB,   # just over notices.COOK_MAX_BYTES, so alerts alone never stop an export
             NOTES: MB // 16}
 MAX_TOTAL = 96 * MB
 MAX_ZIP = 32 * MB
@@ -146,6 +149,19 @@ def _clean_log(name: str, data: bytes) -> bytes:
     return "".join(out).encode("utf-8")
 
 
+def _clean_alerts(data: bytes, now: datetime) -> bytes:
+    """The alerts an import will take. One damaged line must not make the whole cook impossible to import, and the
+    pages skip nearly all of these anyway (notices._read)."""
+    out = []
+    for line in data.split(b"\n"):
+        try:
+            _check_alert(_parse(line.decode("utf-8")), now)
+        except (ValueError, KeyError, TypeError, OverflowError):
+            continue
+        out.append(line + b"\n")
+    return b"".join(out)
+
+
 def _read_object(path: Path) -> bytes:
     """roast.json or plan.json. A live cook in another process may be rewriting it, so try again."""
     for attempt in range(5):
@@ -169,23 +185,27 @@ def export_cook(store: CookStore, cid: str, raw: bool = False, now: datetime | N
     if cid not in store.list_cooks():   # also keeps "../x" and absolute paths inside the store
         raise FileNotFoundError(f"no cook {cid!r}")
     d = store.path(cid)
-    names = [n for n in LOGS + (NOTES,) + ((RAW,) if raw else ()) if (d / n).exists()]
+    names = [n for n in LOGS + (ALERTS, NOTES) + ((RAW,) if raw else ()) if (d / n).exists()]
     size = sum((d / n).stat().st_size for n in names)
     for n in names:
         if (d / n).stat().st_size > MAX_FILE[n] or size > MAX_TOTAL:
             raise TooLarge("this cook is too big to export" + (" with the raw radio log" if raw else ""))
     with lock or nullcontext():
         files = {n: _read_object(d / n) for n in REQUIRED}
-        files |= {n: (d / n).read_bytes() for n in names}
+        files |= {n: (d / n).read_bytes() for n in names if n != ALERTS}
+    if ALERTS in names:   # has a lock of its own, and is never rewritten: no need to hold up the session for it
+        files[ALERTS] = read_bytes(d)
     if raw and RAW not in names:
         files[RAW] = _raw_from_radio_log(store, cid, limit=min(MAX_FILE[RAW], MAX_TOTAL - sum(map(len, files.values()))))
         if len(files[RAW]) > MAX_FILE[RAW] or sum(map(len, files.values())) > MAX_TOTAL:
             raise TooLarge("this cook is too big to export with the raw radio log")
         names.append(RAW)
-    for n in names:
-        # notes are text, not a log; one edited by hand may not be UTF-8, which the import requires
-        files[n] = _clean_log(n, files[n]) if n != NOTES else files[n].decode("utf-8", errors="replace").encode("utf-8")
     now = now or datetime.now().astimezone()
+    for n in names:
+        if n == NOTES:   # text, not a log; one edited by hand may not be UTF-8, which the import requires
+            files[n] = files[n].decode("utf-8", errors="replace").encode("utf-8")
+        else:
+            files[n] = _clean_alerts(files[n], now) if n == ALERTS else _clean_log(n, files[n])
     files[MANIFEST] = json.dumps({"cook_id": _portable_id(cid), "exported_at": now.isoformat()}, indent=2).encode()
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -320,7 +340,20 @@ def _check_prediction(d: dict[str, Any], now: datetime) -> datetime:
     return _check_past("computed_at", datetime.fromisoformat(d["computed_at"]), now)
 
 
-CHECKS = {"readings.jsonl": _check_reading, "events.jsonl": _check_event, "predictions.jsonl": _check_prediction}
+def _check_alert(d: dict[str, Any], now: datetime) -> datetime:
+    """One kept alert, as notices.record writes it. Its `cook_id` may be any short text: readers go by the folder."""
+    if d["level"] not in LEVELS:
+        raise ValueError(f"level must be one of {', '.join(LEVELS)}")
+    if not (isinstance(d["text"], str) and d["text"].strip() and len(d["text"]) <= MAX_TEXT):
+        raise ValueError(f"text must be 1 to {MAX_TEXT} characters")
+    _check_text(d, "id", "pull_alarm", *(k for k in ("cook_id", "cook_name") if d.get(k) is not None))
+    return _check_past("t", datetime.fromisoformat(d["t"]), now)
+
+
+CHECKS = {"readings.jsonl": _check_reading, "events.jsonl": _check_event, "predictions.jsonl": _check_prediction,
+          ALERTS: _check_alert}
+# Not part of the cook's time span: an old cook opened again predicts again, and can raise alerts again.
+NOT_IN_SPAN = ("predictions.jsonl", ALERTS)
 
 
 def _check_contents(files: dict[str, bytes], now: datetime) -> tuple[str | None, datetime]:
@@ -341,9 +374,11 @@ def _check_contents(files: dict[str, bytes], now: datetime) -> tuple[str | None,
         if original is not None and not (isinstance(original, str) and COOK_ID.fullmatch(original)
                                          and not WINDOWS_DEVICE.fullmatch(original)):
             raise ValueError("cook_id is not a cook id")
-        for name in (*LOGS, RAW):
+        for name in (*LOGS, ALERTS, RAW):
             first = last = None
-            for n, line in enumerate(text.get(name, "").splitlines(), 1):   # split as the store does
+            log = text.get(name, "")
+            # split as the readers do: the store at any line break, notices only at \n (its text may hold a U+2028)
+            for n, line in enumerate(log.split("\n") if name == ALERTS else log.splitlines(), 1):
                 where = f"{name} line {n}"
                 if not line.strip():
                     continue
@@ -351,7 +386,7 @@ def _check_contents(files: dict[str, bytes], now: datetime) -> tuple[str | None,
                 if name in CHECKS:
                     t = CHECKS[name](d, now)
                     first, last = min(first or t, t), max(last or t, t)
-            if first and last and name != "predictions.jsonl":   # an old cook opened again predicts again
+            if first and last and name not in NOT_IN_SPAN:
                 times += [first, last]
         where = "readings.jsonl and events.jsonl"
         if times and max(times) - min(times) > MAX_SPAN:
@@ -392,7 +427,7 @@ def import_cook(store: CookStore, data: bytes, now: datetime | None = None) -> I
     try:
         cook = tmp / "cook"
         cook.mkdir(parents=True)
-        for name in (*REQUIRED, *LOGS, RAW, NOTES, IMPORTED):
+        for name in (*REQUIRED, *LOGS, ALERTS, RAW, NOTES, IMPORTED):
             if name in files or name in LOGS:
                 (cook / name).write_bytes(files.get(name, b""))
         return Imported(_move_into_place(store, cook, original or store.new_cook_id(began, "imported")), original)

@@ -553,10 +553,10 @@ def test_records_point_at_the_cook_and_its_date():
              cook(2, "2026-11-05", weight_lb=12.5, rest_min=45.0, roast_min=400.0, error_min=1.0),
              cook(3, "2026-11-20", weight_lb=9.0, rest_min=30.0, roast_min=300.0, error_min=-3.0)]
     r = records(awards.evaluate(facts, TODAY))
-    assert (r["heaviest-roast"]["cook_id"], r["heaviest-roast"]["value"], r["heaviest-roast"]["text"]) == ("c002", 12.5, "12.5 lb")
+    assert (r["heaviest-roast"]["cook_id"], r["heaviest-roast"]["value"], r["heaviest-roast"]["text"]) == ("c002", 12.5, "12 lb 8 oz")
     assert (r["closest-forecast"]["cook_id"], r["closest-forecast"]["text"]) == ("c002", "1 min off the forecast")
     assert (r["longest-rest"]["cook_id"], r["longest-rest"]["text"]) == ("c002", "45 min")
-    assert (r["longest-cook"]["cook_id"], r["longest-cook"]["text"]) == ("c002", "6 h 40 min from roast in to pull")
+    assert "longest-cook" not in r
     assert r["heaviest-roast"]["earned_on"] == "2026-11-05"
     assert r["busiest-month"]["text"] == "2 cooks in November 2026" and r["busiest-month"]["cook_id"] == "c002"
 
@@ -575,7 +575,7 @@ def test_the_forecast_record_needs_a_full_method_cook():
 
 def test_a_cook_with_no_rest_or_weight_leaves_those_records_out():
     r = records(awards.evaluate([cook(1, rest_min=None, weight_lb=None, error_min=None)], TODAY))
-    assert set(r) == {"longest-cook", "busiest-month"}
+    assert not set(r) & {"heaviest-roast", "closest-forecast", "longest-rest"}
 
 
 def test_spot_on_forecast_is_worded_without_a_zero():
@@ -665,3 +665,31 @@ def test_by_cut_has_the_average_forecast_error_of_full_method_cooks_only():
     cuts = {c["cut"]: c for c in awards.evaluate(facts, TODAY)["stats"]["by_cut"]}
     assert (cuts["prime_rib"]["avg_error_min"], cuts["prime_rib"]["forecast_cooks"], cuts["prime_rib"]["cooks"]) == (4.0, 2, 3)
     assert (cuts["chicken"]["avg_error_min"], cuts["chicken"]["forecast_cooks"]) == (None, 0)
+
+
+def test_longest_rest_is_full_method_only_and_ignores_rests_over_two_hours():
+    facts = [cook(1, "2026-10-05", rest_min=30.0), cook(2, "2026-11-05", rest_min=45.0, full_method=False),
+             cook(3, "2026-11-20", rest_min=9 * 60.0)]            # Done pressed 9 hours late
+    r = records(awards.evaluate(facts, TODAY))["longest-rest"]
+    assert (r["cook_id"], r["text"]) == ("c001", "30 min")
+    assert "longest-rest" not in records(awards.evaluate([cook(1, rest_min=121.0)], TODAY))
+    assert records(awards.evaluate([cook(1, rest_min=120.0)], TODAY))["longest-rest"]["text"] == "2 h 0 min"
+
+
+def test_busiest_month_needs_two_cooks_and_a_tie_goes_to_the_later_month():
+    one = [cook(1, "2026-10-05"), cook(2, "2026-11-05")]
+    assert "busiest-month" not in records(awards.evaluate(one, TODAY))
+    tie = [cook(1, "2026-10-05"), cook(2, "2026-10-06"), cook(3, "2026-11-05"), cook(4, "2026-11-06")]
+    r = records(awards.evaluate(tie, TODAY))["busiest-month"]
+    assert (r["text"], r["cook_id"]) == ("2 cooks in November 2026", "c003")
+
+
+def test_forecast_and_weight_wording_at_the_edges():
+    def text(**kw):
+        return records(awards.evaluate([cook(1, **kw)], TODAY))
+    assert text(error_min=0.49)["closest-forecast"]["text"] == "Spot on"
+    assert text(error_min=0.5)["closest-forecast"]["text"] == "1 min off the forecast"
+    assert text(error_min=-1.5)["closest-forecast"]["text"] == "2 min off the forecast"
+    assert text(weight_lb=10.1875)["heaviest-roast"]["text"] == "10 lb 3 oz"
+    assert text(weight_lb=12.0)["heaviest-roast"]["text"] == "12 lb"
+    assert text(weight_lb=12.5)["heaviest-roast"]["text"] == "12 lb 8 oz"

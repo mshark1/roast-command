@@ -1,4 +1,5 @@
 """Cook alerts (#51), the pull and the steps after it: when they fire, once each, and when they re-arm."""
+import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -458,7 +459,8 @@ def test_unmarked_preheat_without_a_hot_oven_still_adds_one(temps):
     for m, f in temps.items():
         air(eng, m, f)
     note, ready = forecast(eng, 16)
-    assert "Heat the oven to 500 F" in note and ready == 16 + 15 + 3
+    assert note.startswith("Rest is over: ") and ready == 16 + 15 + 3
+    assert ("heat the oven to 500 F now" if 16 in temps else "check the oven. If it is at 500 F, roast in now") in note[:90]
     assert "never marked" in steps(eng, [16])[0][2]
 
 
@@ -468,7 +470,7 @@ def test_an_oven_hot_from_the_roast_counts_until_it_has_cooled():
         air(eng, m, 500 - 6 * m)         # roasted at 500 and switched off at the pull: below 485 after 2 min
     assert "roast in when the rest ends" in forecast(eng, 5)[0] and forecast(eng, 5)[1] == 33
     note, ready = forecast(eng, 30)
-    assert "Heat the oven to 500 F" in note and ready == 48
+    assert "heat the oven to 500 F" in note and ready == 48
     assert "never marked" in steps(eng, [30])[0][2]
 
 
@@ -610,3 +612,82 @@ def test_a_check_alarm_is_the_same_with_or_without_the_request():
     for unread in ("None yet.", None):
         (level, _, alarm), = pull_alerts(due(0, est=161), Phase.LOW_ROAST, set(), {}, 160.0, unread)
         assert level == "alarm" and alarm.startswith("check-")
+
+
+# ---------------------------------------------------------------- what to do about the oven in the rest (#229, #233)
+@pytest.mark.parametrize("temps, step", [({}, "check"), ({29: 250}, "heat"), ({2: 250}, "check"), ({29: 495}, "in")],
+                         ids=["no probe", "low", "silent", "hot"])
+def test_the_rest_note_after_the_rest_puts_the_action_first(temps, step):
+    eng = cook(rest=30)
+    for m, f in temps.items():
+        air(eng, m, f)
+    running = forecast(eng, 29.8)[0]
+    assert running.startswith("Resting: 1 min left. ") and eng.rest_oven(at(29.8))["rest_over"] is False
+    note = forecast(eng, 30)[0]
+    assert eng.rest_oven(at(30))["step"] == step and eng.rest_oven(at(30))["rest_over"] is True
+    assert note.startswith("Rest is over: ") and "min left" not in note and "during the rest" not in note
+    # the event log cuts notes at 90 characters
+    assert {"check": "check the oven. If it is at 500 F, roast in now; if not", "heat": "heat the oven to 500 F now",
+            "in": "roast in now"}[step] in note[:90]
+    assert no_warning_words(eng, 30) and ("250 F" in note) is (step == "heat")
+
+
+def no_warning_words(eng, m):
+    """The oven note must not count as a warning on the pages: util.js goes by the words hot and cold."""
+    return not re.search(r"\b(hot|cold)", forecast(eng, m)[0])
+
+
+def test_a_preheat_marked_before_the_pull():
+    eng = cook(rest=20, pull=None)
+    mark(eng, Phase.SEAR_PREHEAT, -2, 450)     # not the plan's 500
+    mark(eng, Phase.REST, 0)
+    assert eng.rest_oven(at(5)) == {"step": "heating", "rest_over": False, "marked": True, "target_f": 450, "oven_f": None}
+    assert "Keep the oven heating to 450 F" in forecast(eng, 5)[0]
+    note = forecast(eng, 20)[0]
+    assert note.startswith("Rest is over: check the oven. If it is at 450 F, roast in now; if not, wait")
+    assert "check that the oven is at 450 F" in steps(eng, [20])[0][2]
+    air(eng, 21, 300)
+    assert forecast(eng, 21)[0].startswith("Rest is over: keep the oven heating to 450 F") and "300 F" in forecast(eng, 21)[0]
+    air(eng, 22, 440)
+    assert "roast in now" in forecast(eng, 22)[0] and "the oven is hot" in steps(eng, [22])[0][2]
+
+
+def test_an_oven_that_was_hot_and_has_cooled_is_to_be_heated():
+    eng = cook()
+    air(eng, 14, 495)
+    assert eng.rest_oven(at(14))["step"] == "in"
+    air(eng, 16, 300)
+    assert eng.rest_oven(at(16))["step"] == "heat" and forecast(eng, 16)[0].startswith("Rest is over: heat the oven to 500 F now")
+
+
+def test_rest_oven_is_only_for_the_rest_of_a_cook_with_a_sear():
+    assert cook(sear=0).rest_oven(at(5)) is None and cook(pull=None).rest_oven(at(5)) is None
+    eng = cook(cut="pork_loin")
+    assert eng.rest_oven(at(5))["step"] == "heat" and any(n.startswith("NOT SAFE YET") for n in eng.predict(at(5)).notes)
+    mark(eng, Phase.SEAR_PREHEAT, 6)
+    assert eng.rest_oven(at(7)) is None
+
+
+def test_the_rest_oven_answer_agrees_with_the_alarm_at_every_minute():
+    late = False
+    for marked in (None, -2):
+        for temps in ({}, {m: 495 for m in range(40)}, {m: 250 for m in range(40)}, {m: 250 + 10 * m for m in range(40)}, {3: 495},
+                      {m: min(250 + 20 * m, 470) for m in range(40)}):   # the last one levels off below 485
+            eng, fired = cook(pull=None), {}
+            if marked is not None:
+                mark(eng, Phase.SEAR_PREHEAT, marked)
+            mark(eng, Phase.REST, 0)
+            for m, f in temps.items():
+                air(eng, m, f)
+            for m in range(40):
+                for *_, text in steps(eng, [m], fired):
+                    ro = eng.rest_oven(at(m))
+                    if "Roast in for the sear now" in text:
+                        assert ro["rest_over"] and ro["step"] == ("in" if "the oven is hot" in text else "check")
+                    elif "Start the sear preheat" in text or "never marked" in text:
+                        assert ro["step"] in ("heat", "check") and ro["rest_over"] is ("never marked" in text)
+                    else:
+                        assert "Sear now if it is as hot as it gets" in text and ro["step"] == "heating" and ro["rest_over"]
+                        assert "or sear now if it has stopped climbing" in forecast(eng, m)[0][:90]
+                        late = True
+    assert late
