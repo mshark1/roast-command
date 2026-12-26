@@ -229,16 +229,20 @@ def _weekly_streak(cooks: list[Facts]) -> list[str]:
 
 def streak_now(cooks: list[Facts], today: date) -> int:
     """Weeks in the run that is still going. The run shows while its last week is this week or the one before, and also
-    while the only full week missed since can still be forgiven (this week is the second one after the last cook, and that
-    missed week's quarter has no skip used yet). 0 when there is none; the page then shows only the best, with no warning
+    while the only full week missed since can still be forgiven (this week is the second one after the last cook). When that
+    missed week's quarter already used its skip, the count starts just after that skip, as the next cook will. 0 when there is none; the page then shows only the best, with no warning
     that anything ended."""
     runs, skipped = _weekly_runs(cooks)
     if not runs or not runs[-1]:
         return 0
     last = max(_week(_holiday_day(f)) for f in cooks)
     away = (_week(today) - last).days // 7
-    if away <= 1 or (away == 2 and _quarter(last + timedelta(days=7)) not in skipped):
+    if away <= 1:
         return len(runs[-1])
+    if away == 2:
+        q = _quarter(last + timedelta(days=7))
+        # that quarter's skip is already used: this week's cook would restart the run just after it, so count from there
+        return len(runs[-1]) - skipped.get(q, 0)
     return 0
 
 
