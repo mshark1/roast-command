@@ -1,4 +1,4 @@
-"""Ranks and trophies (docs/VIEW_STATE.md, "Awards"). Read only; nothing is stored."""
+"""Ranks and trophies (docs/VIEW_STATE.md, "Awards"). Read only, except that a live server saves a look the first time it is earned."""
 from __future__ import annotations
 
 import asyncio

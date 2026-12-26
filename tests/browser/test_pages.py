@@ -3034,7 +3034,7 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.close()
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 def test_roast_figures_are_readable_over_the_2d_and_the_3d_view(browser, site, theme):
     """#285: the 3D view is black in every theme, while the 2D roast has the card's color behind it."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 720})
@@ -3718,24 +3718,29 @@ def test_the_record_page_names_hidden_trophies_only_after_reveal_is_on(browser, 
 
 
 def _unlock_mission(page, unlocked: bool):
-    """Answer the page's awards request with Mission Ops unlocked (or not), as a server with more counted cooks would."""
+    """Answer the page's awards request with Mission Ops unlocked (or not), as a server with fewer or more counted cooks would."""
     def answer(route):
         fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
         for t in fx["themes"]:
-            t["unlocked"] = unlocked
+            t["unlocked"], t["left"] = unlocked, 0 if unlocked else 3
         route.fulfill(json=fx)
     page.route("**/fixtures/awards.json", answer)
 
 
 def test_a_locked_look_is_listed_with_how_to_earn_it_and_cannot_be_picked(browser, site):
-    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    _unlock_mission(page, False)
+    page.goto(f"{site}/settings.html?fixture=1")
+    page.wait_for_timeout(2500)
     fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))["themes"][0]
     radio = page.get_by_label("Mission Ops", exact=True)
     assert radio.is_disabled() and not radio.is_checked()
     text = page.inner_text("main")
-    assert "Locked." in text and fx["rank_name"] in text and f"{fx['left']} to go" in text
+    assert "Locked." in text and fx["rank_name"] in text and "3 to go" in text
     # Night, Day and High contrast are never locked
     assert all(page.get_by_label(n, exact=True).is_enabled() for n in ("Night", "Day", "High contrast"))
+    page.close()
+
 
 def test_the_record_page_follows_the_reveal_option_without_a_reload(browser, live):
     base, hub, post = live
@@ -3772,14 +3777,19 @@ def test_an_unlocked_look_can_be_picked_and_is_kept(browser, site):
     ctx.close()
 
 
-def test_a_look_that_is_locked_here_is_not_used_here(browser, site):
+def test_a_saved_look_is_never_changed_even_when_the_server_says_it_is_locked(browser, site):
+    """Locked here (a demo server at the same address, a cook that cannot be read) must not change what the user chose."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 900})
     ctx.add_init_script("localStorage.setItem('rc-theme', 'mission')")
     page = ctx.new_page()
-    page.goto(f"{site}/settings.html?fixture=1")                      # the fixture has Mission Ops locked
-    page.wait_for_function("document.documentElement.getAttribute('data-theme') !== 'mission'")
-    assert page.evaluate("localStorage.getItem('rc-theme')") == "auto"
+    _unlock_mission(page, False)
+    page.goto(f"{site}/settings.html?fixture=1")
+    page.wait_for_function("document.querySelector('input[aria-label=\"Mission Ops\"]').disabled && /Locked/.test(document.querySelector('main').innerText)")
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "mission"
+    assert page.evaluate("localStorage.getItem('rc-theme')") == "mission"
+    assert page.get_by_label("Mission Ops", exact=True).is_checked()          # a look is still selected
     ctx.close()
+
 
 def _resting(ago: int, **rest_oven) -> str:
     """JS: a cook pulled `ago` minutes ago (30 min rest), with what the engine says about the oven."""

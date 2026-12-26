@@ -745,6 +745,52 @@ def test_the_awards_endpoint_reveals_only_when_asked(tmp_path):
     ignored = {t["id"]: t for t in c.get("/api/awards?reveal=yes").json()["trophies"]}
     assert ignored["operation-whole-hog"]["veiled"]          # anything but "hidden" is ignored
 
+
+def _mission(client) -> dict:
+    return next(t for t in client.get("/api/awards").json()["themes"] if t["id"] == "mission")
+
+
+def test_an_unlocked_look_stays_unlocked_when_a_cook_is_removed(tmp_path):
+    import shutil
+    store = CookStore(tmp_path / "cooks")
+    cids = [save_cook(store) for _ in range(8)]
+    c = TestClient(create_app(Hub(store, mode="live")))
+    assert _mission(c)["unlocked"]
+    assert (store.root / awards.UNLOCKS_FILE).exists()                        # saved the first time it was earned
+    shutil.rmtree(store.path(cids[0]))                                        # now only 7 counted cooks
+    awards._cache.clear()
+    res = c.get("/api/awards").json()
+    assert res["counted_cooks"] == 7 and next(t for t in res["themes"] if t["id"] == "mission")["unlocked"]
+    # a new server process reads it back too
+    c2 = TestClient(create_app(Hub(store, mode="live")))
+    assert _mission(c2)["unlocked"]
+
+
+def test_a_look_is_not_unlocked_before_it_is_earned_and_a_broken_file_means_none(tmp_path):
+    store = CookStore(tmp_path / "cooks")
+    save_cook(store)
+    c = TestClient(create_app(Hub(store, mode="live")))
+    assert not _mission(c)["unlocked"] and not (store.root / awards.UNLOCKS_FILE).exists()
+    (store.root / awards.UNLOCKS_FILE).write_text("{not json", encoding="utf-8")
+    assert not _mission(c)["unlocked"]
+    (store.root / awards.UNLOCKS_FILE).write_text('{"themes": ["no-such-look", 7]}', encoding="utf-8")
+    assert not _mission(c)["unlocked"]
+
+
+def test_a_demo_server_neither_reads_nor_writes_the_saved_unlocks(tmp_path):
+    store = CookStore(tmp_path / "cooks")
+    for _ in range(8):
+        save_cook(store)
+    c = TestClient(create_app(Hub(store, mode="demo")))
+    assert _mission(c)["unlocked"]                                            # the 8 cooks are counted there...
+    assert not (store.root / awards.UNLOCKS_FILE).exists()                    # ...but nothing is saved
+    (store.root / awards.UNLOCKS_FILE).write_text('{"themes": ["mission"]}', encoding="utf-8")
+    empty = CookStore(tmp_path / "empty")
+    (empty.root / awards.UNLOCKS_FILE).write_text('{"themes": ["mission"]}', encoding="utf-8")
+    c2 = TestClient(create_app(Hub(empty, mode="demo")))
+    assert not _mission(c2)["unlocked"]                                       # a saved unlock is not read
+
+
 def at(*days: str, **kw) -> list[dict]:
     return [cook(i, d, **kw) for i, d in enumerate(days, 1)]
 
@@ -806,14 +852,15 @@ def themes(res: dict) -> dict:
     return {t["id"]: t for t in res["themes"]}
 
 
-def test_mission_ops_unlocks_at_roast_officer_and_stays_unlocked():
-    need = next(r[2] for r in awards.RANKS if r[0] == "roast-officer")
+def test_mission_ops_unlocks_at_senior_cook_and_a_later_rank_keeps_it_open():
+    need = next(r[2] for r in awards.RANKS if r[0] == "senior-cook")
+    assert need == 8
     below = awards.evaluate([cook(i, f"2026-01-{i:02d}") for i in range(1, need)], TODAY)
     t = themes(below)["mission"]
-    assert not t["unlocked"] and t["left"] == 1 and t["rank_name"] == "Roast Officer" and "Roast Officer" in t["how"]
+    assert not t["unlocked"] and t["left"] == 1 and t["rank_name"] == "Senior Cook" and "Senior Cook" in t["how"]
     at = awards.evaluate([cook(i, f"2026-01-{i:02d}") for i in range(1, need + 1)], TODAY)
     assert themes(at)["mission"]["unlocked"] and themes(at)["mission"]["left"] == 0
-    more = awards.evaluate([cook(i, f"2026-02-{i:02d}") for i in range(1, need + 6)], TODAY)    # a later rank keeps it open
+    more = awards.evaluate([cook(i, f"2026-02-{i:02d}") for i in range(1, need + 6)], TODAY)
     assert themes(more)["mission"]["unlocked"]
 
 

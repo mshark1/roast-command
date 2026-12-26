@@ -2016,12 +2016,12 @@
   {
    "id": "mission",
    "name": "Mission Ops",
-   "unlocked": false,
-   "rank_id": "roast-officer",
-   "rank_name": "Roast Officer",
-   "need": 15,
-   "left": 2,
-   "how": "Reach the rank of Roast Officer: 15 counted cooks."
+   "unlocked": true,
+   "rank_id": "senior-cook",
+   "rank_name": "Senior Cook",
+   "need": 8,
+   "left": 0,
+   "how": "Reach the rank of Senior Cook: 8 counted cooks."
   }
  ]
 }

@@ -69,7 +69,8 @@ export function fillSettings(box, { sound, close = () => {}, page = false } = {}
     r.onchange = () => setTheme(k);
     box.append(row(name, hint, el('div', { className: 'set-ctl' }, ...(page ? [swatch(k)] : []), r), r));
   }
-  // Looks the Record unlocks: shown from the start, with how to earn them. The server says which are open; until it answers they are locked.
+  // Looks the Record unlocks: shown from the start, with how to earn them. The server says which are open; until it answers they cannot be
+  // picked. A look already saved is never changed here, whatever the server says: the choice belongs to the user.
   const locks = new Map();
   for (const [k, name, hint] of UNLOCKABLE) {
     const r = el('input', { type: 'radio', name: 'set-theme', checked: k === nowT, disabled: true });
@@ -87,7 +88,6 @@ export function fillSettings(box, { sound, close = () => {}, page = false } = {}
       r.disabled = !(t && t.unlocked);
       how.textContent = !t ? 'Could not check the Record. Locked for now.'
         : t.unlocked ? 'Unlocked.' : `Locked. ${t.how}${t.left ? ` ${t.left} to go.` : ''}`;
-      if (t && !t.unlocked && getTheme() === k) { setTheme('auto'); r.checked = false; }     // a look that is not open here is not used here
     }
   });
   const fxc = check(getFx(), setFx, 'Scanlines and glow');
