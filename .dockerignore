@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+**/__pycache__
+*.pyc
+data
+tests
+scripts
+scenarios
+review
+mockups
+site
+docs
+*.md
+Roast Command.cmd
+.env
