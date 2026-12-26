@@ -2684,7 +2684,7 @@ def test_record_page_shows_rank_trophies_and_how_a_cook_counts(browser, site):
     assert page.locator(".trophy.locked").count() >= sum(1 for t in fx["trophies"] if not t["earned"])
     assert "How a cook counts" in page.text_content("main")
     assert "Seasons and limited editions" in page.text_content("main") and "limited edition" in page.inner_text("main").lower()
-    assert page.locator(".hiddenone").count() == sum(1 for t in fx["trophies"] if t["hidden"] and not t["earned"])
+    assert page.locator(".hiddenone").count() == sum(1 for t in fx["trophies"] if t["veiled"])
     assert page.evaluate("document.documentElement.scrollWidth") <= 1440 + 1
     # meaning is never by color alone: every locked trophy says so in words
     assert all("Not yet earned" in t for t in page.eval_on_selector_all(".trophies .trophy.locked", "els => els.map(e => e.innerText)"))
@@ -3466,7 +3466,7 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.close()
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 def test_roast_figures_are_readable_over_the_2d_and_the_3d_view(browser, site, theme):
     """#285: the 3D view is black in every theme, while the 2D roast has the card's color behind it."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 720})
@@ -3720,7 +3720,7 @@ CONTRAST_CASES = {
 }
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 @pytest.mark.parametrize("page_name", sorted(CONTRAST_CASES))
 def test_alarm_and_status_text_is_readable_in_every_theme(browser, site, page_name, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
@@ -4090,7 +4090,7 @@ def test_settings_page_has_the_same_choices_as_the_dialog_and_they_share_one_sav
     assert sections[:3] == ["look", "comfort", "sound"] and "sound set" in sections
     for label in ("Match this device", "Night", "Day", "High contrast"):
         assert page.locator(f"input[aria-label='{label}']").count() == 1
-    assert page.locator(".set-sw-one").count() == 5   # a sample for Night and Day under Match this device, then each theme
+    assert page.locator(".set-sw-one").count() == 6   # a sample for Night and Day under Match this device, then each theme, Mission Ops included
     page.locator("input[aria-label='High contrast']").check()
     page.locator("input[aria-label='Reduce motion']").check()
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
@@ -4154,7 +4154,7 @@ def test_the_dialog_links_to_the_settings_page(browser, site):
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 @pytest.mark.parametrize("w,h", [(1280, 900), (390, 844)])
 def test_settings_page_text_and_theme_samples_are_readable_and_fit(browser, site, theme, w, h):
     ctx = browser.new_context(viewport={"width": w, "height": h})
@@ -4219,6 +4219,121 @@ def test_the_same_elements_do_animate_when_the_device_has_no_preference(browser,
     moving = _animating(page)
     missing = [what for what, (cls, _) in ANIMATED.items() if not any(cls in m for m in moving)]
     assert not missing, f"{missing} should animate by default; moving: {moving}"
+    ctx.close()
+
+
+def _saved_prefs(page):
+    return page.evaluate("JSON.parse(localStorage.getItem('rc-settings') || '{}')")
+
+
+def test_revealing_hidden_trophies_asks_first_and_can_be_turned_off_without_asking(browser, site):
+    page, problems = _open(browser, site, "settings.html", 1280, 900)
+    box = page.get_by_label("Reveal hidden trophies", exact=True)
+    assert not box.is_checked() and page.locator(".set-ask").is_hidden()
+    box.click()                                                       # asks; nothing is saved yet
+    assert page.locator(".set-ask").is_visible() and not box.is_checked()
+    assert "spoiler" in page.inner_text(".set-ask").lower()
+    desc = page.locator(".set-ask").get_attribute("aria-describedby")
+    assert desc and page.locator(f"#{desc}").inner_text() == page.locator(".set-ask p").inner_text()
+    assert not _saved_prefs(page).get("revealHidden")
+    page.get_by_role("button", name="Keep them hidden").click()
+    assert page.locator(".set-ask").is_hidden() and not _saved_prefs(page).get("revealHidden")
+    box.click()
+    page.get_by_role("button", name="Show them").click()
+    assert box.is_checked() and _saved_prefs(page)["revealHidden"] is True
+    box.uncheck()                                                     # hiding again needs no question
+    assert page.locator(".set-ask").is_hidden() and _saved_prefs(page)["revealHidden"] is False
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_record_page_names_hidden_trophies_only_after_reveal_is_on(browser, live):
+    base, hub, post = live
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/record.html")
+    page.wait_for_selector(".trophy")
+    assert page.locator(".hiddenone").count() >= 8 and "Operation Whole Hog" not in page.inner_text("main")
+    page.evaluate("localStorage.setItem('rc-settings', JSON.stringify({revealHidden: true}))")
+    page.goto(f"{base}/record.html")
+    page.wait_for_selector(".trophy")
+    assert page.locator(".hiddenone").count() == 0
+    text = page.inner_text("main")
+    assert "Operation Whole Hog" in text and "50 lb" in text and "hidden" in text.lower()
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def _unlock_mission(page, unlocked: bool):
+    """Answer the page's awards request with Mission Ops unlocked (or not), as a server with fewer or more counted cooks would."""
+    def answer(route):
+        fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
+        for t in fx["themes"]:
+            t["unlocked"], t["left"] = unlocked, 0 if unlocked else 3
+        route.fulfill(json=fx)
+    page.route("**/fixtures/awards.json", answer)
+
+
+def test_a_locked_look_is_listed_with_how_to_earn_it_and_cannot_be_picked(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    _unlock_mission(page, False)
+    page.goto(f"{site}/settings.html?fixture=1")
+    page.wait_for_timeout(2500)
+    fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))["themes"][0]
+    radio = page.get_by_label("Mission Ops", exact=True)
+    assert radio.is_disabled() and not radio.is_checked()
+    text = page.inner_text("main")
+    assert "Locked." in text and fx["rank_name"] in text and "3 to go" in text
+    # Night, Day and High contrast are never locked
+    assert all(page.get_by_label(n, exact=True).is_enabled() for n in ("Night", "Day", "High contrast"))
+    page.close()
+
+
+def test_the_record_page_follows_the_reveal_option_without_a_reload(browser, live):
+    base, hub, post = live
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/record.html")
+    page.wait_for_selector(".trophy")
+    assert page.locator(".hiddenone").count() >= 8 and "Operation Whole Hog" not in page.inner_text("main")
+    # what Settings does, here or in another tab: save the option and announce it
+    page.evaluate("localStorage.setItem('rc-settings', JSON.stringify({revealHidden: true})); "
+                  "window.dispatchEvent(new StorageEvent('storage', {key: 'rc-settings'}))")
+    page.wait_for_function("document.querySelectorAll('.hiddenone').length === 0")
+    assert "Operation Whole Hog" in page.inner_text("main")
+    page.evaluate("localStorage.setItem('rc-settings', JSON.stringify({revealHidden: false})); "
+                  "window.dispatchEvent(new StorageEvent('storage', {key: 'rc-settings'}))")
+    page.wait_for_function("document.querySelectorAll('.hiddenone').length >= 8")
+    assert "Operation Whole Hog" not in page.inner_text("main")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_an_unlocked_look_can_be_picked_and_is_kept(browser, site):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    _unlock_mission(page, True)
+    page.goto(f"{site}/settings.html?fixture=1")
+    radio = page.get_by_label("Mission Ops", exact=True)
+    page.wait_for_function("!document.querySelector('input[aria-label=\"Mission Ops\"]').disabled")
+    assert "Unlocked." in page.inner_text("main")
+    radio.check()
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "mission"
+    assert page.evaluate("localStorage.getItem('rc-theme')") == "mission"
+    page.goto(f"{site}/index.html?fixture=1")                        # the choice is applied before the next page paints
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "mission"
+    ctx.close()
+
+
+def test_a_saved_look_is_never_changed_even_when_the_server_says_it_is_locked(browser, site):
+    """Locked here (a demo server at the same address, a cook that cannot be read) must not change what the user chose."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    ctx.add_init_script("localStorage.setItem('rc-theme', 'mission')")
+    page = ctx.new_page()
+    _unlock_mission(page, False)
+    page.goto(f"{site}/settings.html?fixture=1")
+    page.wait_for_function("document.querySelector('input[aria-label=\"Mission Ops\"]').disabled && /Locked/.test(document.querySelector('main').innerText)")
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "mission"
+    assert page.evaluate("localStorage.getItem('rc-theme')") == "mission"
+    assert page.get_by_label("Mission Ops", exact=True).is_checked()          # a look is still selected
     ctx.close()
 
 

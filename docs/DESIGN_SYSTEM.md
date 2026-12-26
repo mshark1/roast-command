@@ -44,7 +44,9 @@ The Settings page (`settings.html`) shows a sample of each theme's colors. A sam
 theme can be shown inside a page that is in another theme. A new theme gets its sample from the same generator.
 
 Night, Day and High contrast are never locked. A theme changes colors only: alarm and warning words, shapes and
-meanings are the same in every theme (see #258 for the unlockable themes). Text size is left to the browser zoom,
+meanings are the same in every theme. Mission Ops (cyan on blue-black) is the first unlockable theme (#258): the Record unlocks it
+at the rank of Senior Cook (8 counted cooks). The live server saves the unlock the first time it is earned, so it never locks again, and
+Settings shows it locked, with how to earn it, until then. Settings never changes a look you have already saved. Text size is left to the browser zoom,
 because the dashboard is laid out to fit the screen.
 
 A color is never the only signal: alarm states keep their words and icons in both themes.
@@ -55,7 +57,7 @@ A color is never the only signal: alarm states keep their words and icons in bot
 guide shows the same table with the measured ratios. A new pair goes in `TEXT_PAIRS` in that test. Pairs only exist on
 screen in some states (an alarm, a battery-change question, a tooltip), so `test_alarm_and_status_text_is_readable_in_every_theme`
 in `tests/browser/test_pages.py` puts the real markup for each state in the page and measures the text against what is
-behind it, in all three themes. axe-core also runs clean on every page in Night and Day (run by hand, not part of CI).
+behind it, in every theme. axe-core also runs clean on every page in Night and Day (run by hand, not part of CI).
 
 ## Icons
 
@@ -96,7 +98,9 @@ sits on it. It keeps its own names, because the look is its own. For a designer 
 ## Adding a theme
 
 Add a block under `themes` in `tokens.json` that overrides semantic tokens only, then run the build. The contrast test
-runs on it with no change, because it reads the theme names from the file. Unlockable themes are proposed in #258.
+runs on it with no change, because it reads the theme names from the file. To make it unlockable, add it to `UNLOCKABLE` in
+`js/theme.js` and to `THEME_UNLOCKS` in `roastcmd/awards.py`, and to the allowed looks in `js/theme-boot.js`. A theme that is not in
+`THEME_UNLOCKS` is not offered.
 
 ## Not covered yet
 

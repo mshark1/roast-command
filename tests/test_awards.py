@@ -658,6 +658,168 @@ def test_the_current_run_is_shown_only_while_it_is_going_and_never_as_a_loss():
     assert quiet == {"best": 2, "current": 0}
 
 
+# ------------------------------------------------------------------ more hidden trophies, and revealing them (#268)
+
+def veiled(res: dict) -> dict:
+    return {t["id"]: t for t in res["trophies"] if t["veiled"]}
+
+
+def test_the_new_hidden_trophies_are_veiled_until_earned_and_never_in_closest_to_earning():
+    res = awards.evaluate([cook(1)], TODAY)
+    for tid in ("operation-whole-hog", "heavy-ordnance", "light-duty", "second-helping", "bullseye", "intercalary-service",
+                "ill-omened-service", "long-weekend-campaign"):
+        t = trophy(res, tid)
+        assert t["hidden"] and t["veiled"] and t["name"] == "Hidden trophy" and t["progress"] is None and not t["earned"]
+    assert not [t for t in res["in_progress"] if t["hidden"]]
+
+
+def test_whole_hog_needs_50_lb_and_a_counted_cook_only():
+    assert levels(awards.evaluate([cook(1, weight_lb=49.9)], TODAY), "operation-whole-hog") == 0
+    assert levels(awards.evaluate([cook(1, weight_lb=50.0, full_method=False)], TODAY), "operation-whole-hog") == 1
+    assert levels(awards.evaluate([cook(1, weight_lb=60.0, counted=False, why_not="x")], TODAY), "operation-whole-hog") == 0
+
+
+def test_heavy_ordnance_and_light_duty_need_a_full_method_cook():
+    assert levels(awards.evaluate([cook(1, weight_lb=20.0)], TODAY), "heavy-ordnance") == 1
+    assert levels(awards.evaluate([cook(1, weight_lb=20.0, full_method=False)], TODAY), "heavy-ordnance") == 0
+    assert levels(awards.evaluate([cook(1, weight_lb=1.5)], TODAY), "light-duty") == 1
+    assert levels(awards.evaluate([cook(1, weight_lb=2.0)], TODAY), "light-duty") == 0
+    assert levels(awards.evaluate([cook(1, weight_lb=None)], TODAY), "light-duty") == 0
+
+
+def test_bullseye_needs_all_three_checks_within_two_minutes():
+    ok = cook(1, cp25_err=-1.5, error_min=0.5, cp75_err=2.0)
+    assert levels(awards.evaluate([ok], TODAY), "bullseye") == 1
+    assert levels(awards.evaluate([cook(1, cp25_err=-1.5, error_min=0.5, cp75_err=2.5)], TODAY), "bullseye") == 0
+    assert levels(awards.evaluate([cook(1, cp25_err=None, error_min=0.5, cp75_err=1.0)], TODAY), "bullseye") == 0
+
+
+def test_calendar_trophies():
+    assert levels(awards.evaluate([cook(1, "2028-02-29")], TODAY), "intercalary-service") == 1
+    assert levels(awards.evaluate([cook(1, "2028-02-28")], TODAY), "intercalary-service") == 0
+    assert levels(awards.evaluate([cook(1, "2026-11-13")], TODAY), "ill-omened-service") == 1      # a Friday
+    assert levels(awards.evaluate([cook(1, "2026-12-13")], TODAY), "ill-omened-service") == 0      # a Sunday
+
+
+def test_long_weekend_needs_three_days_in_a_row_and_counts_each_run_once():
+    assert levels(awards.evaluate(weekly("2026-11-06", "2026-11-07"), TODAY), "long-weekend-campaign") == 0
+    run = weekly("2026-11-06", "2026-11-07", "2026-11-08", "2026-11-09")        # four days in a row is still one run
+    assert levels(awards.evaluate(run, TODAY), "long-weekend-campaign") == 1
+    two = weekly("2026-10-01", "2026-10-02", "2026-10-03", "2026-11-06", "2026-11-07", "2026-11-08")
+    assert len(trophy(awards.evaluate(two, TODAY), "long-weekend-campaign")["earned"]) == 1     # level 2 needs three runs
+
+
+def test_second_helping_needs_two_different_days_not_two_roasts_in_the_oven_together():
+    assert levels(awards.evaluate([cook(1, "2026-11-03"), cook(2, "2026-11-03")], TODAY), "second-helping") == 0
+    assert levels(awards.evaluate([cook(1, "2026-11-03"), cook(2, "2026-11-03"), cook(3, "2026-11-04")], TODAY), "second-helping") == 1
+
+
+def test_second_helping_is_the_same_cut_twice_in_one_week():
+    same = [cook(1, "2026-11-02"), cook(2, "2026-11-05")]
+    assert levels(awards.evaluate(same, TODAY), "second-helping") == 1
+    assert levels(awards.evaluate([cook(1, "2026-11-02"), cook(2, "2026-11-05", cut="chicken")], TODAY), "second-helping") == 0
+    assert levels(awards.evaluate([cook(1, "2026-11-08"), cook(2, "2026-11-09")], TODAY), "second-helping") == 0     # Sunday and Monday
+
+
+def test_revealing_shows_the_name_and_rule_but_not_a_progress_row_in_closest_to_earning():
+    res = awards.evaluate([cook(1, weight_lb=40.0)], TODAY, reveal=True)
+    t = trophy(res, "operation-whole-hog")
+    assert t["name"] == "Operation Whole Hog" and "50 lb" in t["rule_text"] and t["hidden"] and not t["veiled"]
+    assert t["progress"] and t["progress"]["have"] == 0
+    assert not veiled(res) and not [x for x in res["in_progress"] if x["hidden"]]
+    assert len(veiled(awards.evaluate([cook(1)], TODAY))) == sum(1 for x in awards.TROPHIES if x.hidden)
+
+
+def test_an_earned_hidden_trophy_shows_without_reveal():
+    res = awards.evaluate([cook(1, weight_lb=55.0)], TODAY)
+    t = trophy(res, "operation-whole-hog")
+    assert t["name"] == "Operation Whole Hog" and not t["veiled"] and len(t["earned"]) == 1
+
+
+def test_the_awards_endpoint_reveals_only_when_asked(tmp_path):
+    hub = Hub(CookStore(tmp_path / "cooks"), mode="live")
+    c = TestClient(create_app(hub))
+    plain = {t["id"]: t for t in c.get("/api/awards").json()["trophies"]}
+    shown = {t["id"]: t for t in c.get("/api/awards?reveal=hidden").json()["trophies"]}
+    assert plain["operation-whole-hog"]["name"] == "Hidden trophy" and shown["operation-whole-hog"]["name"] == "Operation Whole Hog"
+    ignored = {t["id"]: t for t in c.get("/api/awards?reveal=yes").json()["trophies"]}
+    assert ignored["operation-whole-hog"]["veiled"]          # anything but "hidden" is ignored
+
+
+def _mission(client) -> dict:
+    return next(t for t in client.get("/api/awards").json()["themes"] if t["id"] == "mission")
+
+
+def test_an_unlocked_look_stays_unlocked_when_a_cook_is_removed(tmp_path):
+    import shutil
+    store = CookStore(tmp_path / "cooks")
+    cids = [save_cook(store) for _ in range(8)]
+    c = TestClient(create_app(Hub(store, mode="live")))
+    assert _mission(c)["unlocked"]
+    assert (store.root / awards.UNLOCKS_FILE).exists()                        # saved the first time it was earned
+    shutil.rmtree(store.path(cids[0]))                                        # now only 7 counted cooks
+    awards._cache.clear()
+    res = c.get("/api/awards").json()
+    assert res["counted_cooks"] == 7 and next(t for t in res["themes"] if t["id"] == "mission")["unlocked"]
+    # a new server process reads it back too
+    c2 = TestClient(create_app(Hub(store, mode="live")))
+    assert _mission(c2)["unlocked"]
+
+
+def test_a_look_is_not_unlocked_before_it_is_earned_and_a_broken_file_means_none(tmp_path):
+    store = CookStore(tmp_path / "cooks")
+    save_cook(store)
+    c = TestClient(create_app(Hub(store, mode="live")))
+    assert not _mission(c)["unlocked"] and not (store.root / awards.UNLOCKS_FILE).exists()
+    (store.root / awards.UNLOCKS_FILE).write_text("{not json", encoding="utf-8")
+    assert not _mission(c)["unlocked"]
+    (store.root / awards.UNLOCKS_FILE).write_text('{"themes": ["no-such-look", 7]}', encoding="utf-8")
+    assert not _mission(c)["unlocked"]
+
+
+def test_a_file_with_the_wrong_shape_counts_as_no_unlocks_not_an_error(tmp_path):
+    store = CookStore(tmp_path / "cooks")
+    save_cook(store)
+    c = TestClient(create_app(Hub(store, mode="live")))
+    for text in ('{"themes": null}', '{"themes": 5}', '{"themes": {"mission": true}}', "[1, 2]", "5"):
+        (store.root / awards.UNLOCKS_FILE).write_text(text, encoding="utf-8")
+        awards._cache.clear()
+        r = c.get("/api/awards")
+        assert r.status_code == 200 and not next(t for t in r.json()["themes"] if t["id"] == "mission")["unlocked"], text
+
+
+def test_earning_a_look_keeps_unknown_entries_and_sets_a_damaged_file_aside(tmp_path):
+    import json
+    store = CookStore(tmp_path / "cooks")
+    for _ in range(8):
+        save_cook(store)
+    path = store.root / awards.UNLOCKS_FILE
+    path.write_text('{"themes": ["a-later-look"]}', encoding="utf-8")        # written by a newer version
+    c = TestClient(create_app(Hub(store, mode="live")))
+    assert _mission(c)["unlocked"]
+    assert json.loads(path.read_text(encoding="utf-8"))["themes"] == ["mission", "a-later-look"]
+    path.unlink()
+    path.write_text("{not json", encoding="utf-8")
+    awards._cache.clear()
+    assert _mission(c)["unlocked"]
+    assert (store.root / (awards.UNLOCKS_FILE + ".bad")).read_text(encoding="utf-8") == "{not json"
+    assert json.loads(path.read_text(encoding="utf-8")) == {"themes": ["mission"]}
+
+
+def test_a_demo_server_neither_reads_nor_writes_the_saved_unlocks(tmp_path):
+    store = CookStore(tmp_path / "cooks")
+    for _ in range(8):
+        save_cook(store)
+    c = TestClient(create_app(Hub(store, mode="demo")))
+    assert _mission(c)["unlocked"]                                            # the 8 cooks are counted there...
+    assert not (store.root / awards.UNLOCKS_FILE).exists()                    # ...but nothing is saved
+    (store.root / awards.UNLOCKS_FILE).write_text('{"themes": ["mission"]}', encoding="utf-8")
+    empty = CookStore(tmp_path / "empty")
+    (empty.root / awards.UNLOCKS_FILE).write_text('{"themes": ["mission"]}', encoding="utf-8")
+    c2 = TestClient(create_app(Hub(empty, mode="demo")))
+    assert not _mission(c2)["unlocked"]                                       # a saved unlock is not read
+
+
 def at(*days: str, **kw) -> list[dict]:
     return [cook(i, d, **kw) for i, d in enumerate(days, 1)]
 
@@ -716,6 +878,38 @@ def test_a_dinner_finished_before_3_am_belongs_to_the_evening_before_for_the_wee
     normal = at("2026-11-03", "2026-11-09")
     normal[1]["done"] = datetime(2026, 11, 9, 3, 30, tzinfo=timezone.utc)
     assert streak_weeks(normal) == 2
+
+
+# ------------------------------------------------------------------ looks the Record unlocks (#258)
+
+def themes(res: dict) -> dict:
+    return {t["id"]: t for t in res["themes"]}
+
+
+def test_mission_ops_unlocks_at_senior_cook_and_a_later_rank_keeps_it_open():
+    need = next(r[2] for r in awards.RANKS if r[0] == "senior-cook")
+    assert need == 8
+    below = awards.evaluate([cook(i, f"2026-01-{i:02d}") for i in range(1, need)], TODAY)
+    t = themes(below)["mission"]
+    assert not t["unlocked"] and t["left"] == 1 and t["rank_name"] == "Senior Cook" and "Senior Cook" in t["how"]
+    at = awards.evaluate([cook(i, f"2026-01-{i:02d}") for i in range(1, need + 1)], TODAY)
+    assert themes(at)["mission"]["unlocked"] and themes(at)["mission"]["left"] == 0
+    more = awards.evaluate([cook(i, f"2026-02-{i:02d}") for i in range(1, need + 6)], TODAY)
+    assert themes(more)["mission"]["unlocked"]
+
+
+def test_cooks_that_do_not_count_do_not_unlock_a_look():
+    facts = [cook(i, f"2026-01-{i:02d}", counted=False, why_not="x") for i in range(1, 30)]
+    assert not themes(awards.evaluate(facts, TODAY))["mission"]["unlocked"]
+
+
+def test_the_core_looks_are_never_locked_and_every_unlock_names_a_real_look_and_rank():
+    import json
+    from pathlib import Path
+    tokens = json.loads((Path(__file__).resolve().parents[1] / "web" / "tokens" / "tokens.json").read_text(encoding="utf-8"))["themes"]
+    ids = {r[0] for r in awards.RANKS}
+    for tid, _name, rank in awards.THEME_UNLOCKS:
+        assert tid in tokens and tid not in ("night", "day", "contrast") and rank in ids
 
 
 def test_by_cut_has_the_average_forecast_error_of_full_method_cooks_only():

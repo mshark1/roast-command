@@ -13,6 +13,7 @@ The rules, and why:
   profile's, at least 3 minutes for pork, and at most 2 hours. Accuracy and discipline trophies need one, so
   pulling early, cutting the rest short or lowering the pull temperature can never earn anything.
 * Rewards are about accuracy and completion, never speed, a longer or lower-oven cook, or a streak of days.
+  The one exception is the hidden Long Weekend Campaign, for three days in a row.
   Early and late count the same for a forecast. A trophy compares you with your own past, never another kitchen.
 * Four kinds: **permanent** trophies (levels, kept once earned; a few are hidden until earned), **recurring**
   awards (each calendar month, quarter or year, nothing lost by missing one), **seasonal** editions (a holiday,
@@ -25,15 +26,16 @@ from __future__ import annotations
 import json
 import math
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from . import archive, debrief, profiles
-from .store import CookStore
+from .store import CookStore, _write_whole
 
-RULES_VERSION = 4
+RULES_VERSION = 6
 MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
 FORECAST_WITHIN_MIN = 10.0
 PROMPT_PULL_MIN = 5.0
@@ -47,6 +49,13 @@ REST_CAP_MIN = 120.0       # the rest asked for is never more than this
 PORK_MIN_REST_MIN = 3.0    # the USDA rest for pork
 HOLIDAY_DAY_STARTS = 3     # hour: a dinner done before it counts as the day before for a holiday
 BEST_AFTER = 5             # a personal best needs this many earlier scored cooks to beat
+
+# Looks the Record unlocks (#258): (theme id as in tokens.json, name, rank that unlocks it). Night, Day and High contrast are
+# never here: readability is not a reward. A look changes the palette only. Once earned it is saved by the live server, in UNLOCKS_FILE
+# next to the cook folders, so it stays unlocked if a cook is later removed or cannot be read.
+UNLOCKS_FILE = "unlocks.json"
+_UNLOCKS_LOCK = threading.Lock()   # two first-time requests must not share one temporary file
+THEME_UNLOCKS = (("mission", "Mission Ops", "senior-cook"),)
 
 # (id, name, cooks needed, kind of mark, how many marks). Bars for the first four, diamonds for the last three.
 RANKS = (
@@ -238,6 +247,44 @@ def streak_now(cooks: list[Facts], today: date) -> int:
     return 0
 
 
+WHOLE_HOG_LB = 50.0
+HEAVY_ORDNANCE_LB = 20.0
+LIGHT_DUTY_LB = 2.0
+BULLSEYE_MIN = 2.0
+
+
+def _on(f: Facts, test: Callable[[date], bool]) -> bool:
+    return test(date.fromisoformat(f["done_on"]))
+
+
+def _long_weekend(cooks: list[Facts]) -> list[str]:
+    """Counted cooks on three days in a row: one unit for each run, the first cook of its third day."""
+    first: dict[date, str] = {}
+    for f in cooks:
+        first.setdefault(date.fromisoformat(f["done_on"]), f["id"])
+    out, run, prev = [], 0, None
+    for d in sorted(first):
+        run = run + 1 if prev is not None and (d - prev).days == 1 else 1
+        if run == 3:
+            out.append(first[d])
+        prev = d
+    return out
+
+
+def _second_helping(cooks: list[Facts]) -> list[str]:
+    """The same cut cooked on two different days of one week (Monday to Sunday): one unit for each cut and week, at the cook
+    that adds the second day. Two roasts of one cut in the oven on the same day do not count; Dual Operations covers that."""
+    days: dict[tuple[date, str], set[date]] = {}
+    out = []
+    for f in cooks:
+        day = _holiday_day(f)
+        seen = days.setdefault((_week(day), f["cut"] or ""), set())
+        if day not in seen and len(seen) == 1:
+            out.append(f["id"])
+        seen.add(day)
+    return out
+
+
 def _out_of_oven(f: Facts):
     """When the roast came out: the pull, else the end of the cook."""
     return f.get("pull") or f["done"]
@@ -327,6 +374,22 @@ TROPHIES: tuple[Trophy, ...] = (
            per_cook(lambda f: _full(f) and (f["weight_lb"] or 0) >= HEAVY_LB)),
     Trophy("dual-operations", "Dual Operations", "craft", "A counted cook that overlapped another counted cook in the oven.",
            (1, 5), _overlaps, unit="overlaps"),
+    # hidden: the name and rule stay blank until earned. None needs new data, and none rewards speed or a lower pull.
+    Trophy("operation-whole-hog", "Operation Whole Hog", "craft", "A counted cook of 50 lb or more.", (1,),
+           per_cook(lambda f: (f["weight_lb"] or 0) >= WHOLE_HOG_LB), hidden=True),
+    Trophy("heavy-ordnance", "Heavy Ordnance", "craft", "A full-method cook of 20 lb or more.", (1,),
+           per_cook(lambda f: _full(f) and (f["weight_lb"] or 0) >= HEAVY_ORDNANCE_LB), hidden=True),
+    Trophy("light-duty", "Light Duty", "craft", "A full-method cook under 2 lb.", (1,),
+           per_cook(lambda f: _full(f) and 0 < (f["weight_lb"] or 0) < LIGHT_DUTY_LB), hidden=True),
+    Trophy("second-helping", "Second Helping", "craft", "The same cut on two different days of one week.", (1, 3), _second_helping, unit="weeks", hidden=True),
+    Trophy("bullseye", "Bullseye", "accuracy", "The forecast within 2 minutes at the quarter, halfway and three-quarter marks of one cook.",
+           (1,), per_cook(lambda f: all(_abs_le(k, BULLSEYE_MIN)(f) for k in ("cp25_err", "error_min", "cp75_err"))), hidden=True),
+    Trophy("intercalary-service", "Intercalary Service", "service", "A counted cook finished on February 29.", (1,),
+           per_cook(lambda f: _on(f, lambda d: d.month == 2 and d.day == 29)), hidden=True),
+    Trophy("ill-omened-service", "Ill-Omened Service", "service", "A counted cook finished on Friday the 13th.", (1,),
+           per_cook(lambda f: _on(f, lambda d: d.weekday() == 4 and d.day == 13)), hidden=True),
+    Trophy("long-weekend-campaign", "Long Weekend Campaign", "service", "Counted cooks on three days in a row.", (1, 3),
+           _long_weekend, unit="runs", hidden=True),
     Trophy("full-muster", "Full Muster", "craft", "A full-method cook of every cut the app plans.", (1,), _full_muster, unit="sets", hidden=True),
     # discipline: the safe way
     Trophy("safe-confirmed", "Safe Temperature Confirmed", "discipline",
@@ -710,7 +773,45 @@ def _period_label(period: str, key: str) -> str:
     return key.replace("-Q", " quarter ") if period == "quarter" else key
 
 
-def evaluate(facts: list[Facts], today: date) -> dict:
+def _themes(n: int, kept: Collection[str] = ()) -> list[dict]:
+    need = {r[0]: (r[1], r[2]) for r in RANKS}
+    out = []
+    for tid, name, rank_id in THEME_UNLOCKS:
+        rank_name, cooks = need[rank_id]
+        open_ = n >= cooks or tid in kept
+        out.append({"id": tid, "name": name, "unlocked": open_, "rank_id": rank_id, "rank_name": rank_name, "need": cooks,
+                    "left": 0 if open_ else cooks - n,
+                    "how": f"Reach the rank of {rank_name}: {cooks} counted cooks."})
+    return out
+
+
+def _read_unlocks(path: Path) -> tuple[set[str], list[str], bool]:
+    """What the saved file says: (known looks, entries this version does not know, whether the file is unusable).
+    A missing file is just empty. Anything that is not an object with a list under "themes" counts as no unlocks."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return set(), [], False
+    except OSError:
+        return set(), [], True
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return set(), [], True
+    items = data.get("themes") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return set(), [], True
+    known = {t[0] for t in THEME_UNLOCKS}
+    strs = [x for x in items if isinstance(x, str)]
+    return {x for x in strs if x in known}, [x for x in strs if x not in known], False
+
+
+def _load_unlocks(path: Path) -> set[str]:
+    """The looks saved as earned. A missing, unreadable or odd file means none; only known look ids count."""
+    return _read_unlocks(path)[0]
+
+
+def evaluate(facts: list[Facts], today: date, reveal: bool = False, unlocked: Collection[str] = ()) -> dict:
     counted = sorted((f for f in facts if f["counted"]), key=lambda f: (f["done"], f["id"]))
     by_id = {f["id"]: f for f in counted}
     skipped = [{"cook_id": f["id"], "label": f.get("label"), "why": f["why_not"]} for f in facts if not f["counted"]]
@@ -724,11 +825,11 @@ def evaluate(facts: list[Facts], today: date) -> dict:
             need = t.levels[len(rows)]
             nxt = {"level": len(rows) + 1, "have": len(mine), "need": need, "unit": t.unit,
                    "detail": f"{len(mine)} of {need} {t.unit}"}
-        veiled = t.hidden and not rows
+        veiled = t.hidden and not rows and not reveal
         trophies.append({"id": t.id, "name": "Hidden trophy" if veiled else t.name, "group": t.group, "kind": "permanent",
                          "rule_text": "Found by cooking well and never by rushing. It shows here once earned." if veiled else t.rule,
                          "levels": [{"level": i, "need": n} for i, n in enumerate(t.levels, 1)],
-                         "earned": rows, "progress": None if veiled else nxt, "provisional": t.provisional, "hidden": t.hidden})
+                         "earned": rows, "progress": None if veiled else nxt, "provisional": t.provisional, "hidden": t.hidden, "veiled": veiled})
         earned_rows += [{**r, "id": t.id, "name": t.name, "group": t.group, "levels": len(t.levels)} for r in rows]
     recurring = []
     now_key = {p: _period_key(p, today.isoformat()) for p in ("month", "quarter", "year")}
@@ -791,12 +892,28 @@ def evaluate(facts: list[Facts], today: date) -> dict:
         earned_rows += [{"id": lim.id, "name": lim.name, "group": "season", "level": 1, "levels": 1, "earned_on": e["earned_on"],
                          "cook_id": e["cook_id"], "period": e["label"]} for e in eds]
     earned_rows.sort(key=lambda e: (e["earned_on"], e["id"]), reverse=True)
-    near = sorted((t for t in trophies if t["progress"] and t["progress"]["have"] > 0),
+    near = sorted((t for t in trophies if t["progress"] and t["progress"]["have"] > 0 and not (t["hidden"] and not t["earned"])),
                   key=lambda t: t["progress"]["need"] - t["progress"]["have"])
     return {"rules_version": RULES_VERSION, "counted_cooks": len(counted), "skipped": skipped, "rank": _rank(len(counted)),
             "latest": earned_rows[:5], "trophies": trophies, "recurring": recurring, "seasonal": seasonal,
-            "in_progress": near[:3], "stats": stats(counted, today)}
+            "in_progress": near[:3], "stats": stats(counted, today), "themes": _themes(len(counted), unlocked)}
 
 
-def awards(store: CookStore, allow_sim: bool = False, today: date | None = None) -> dict:
-    return evaluate(all_facts(store, allow_sim), today or date.today())
+def awards(store: CookStore, allow_sim: bool = False, today: date | None = None, reveal: bool = False) -> dict:
+    """The Record. On a live server (not `allow_sim`) a look is saved the first time it is earned and then stays unlocked; a
+    demo or replay server neither reads nor writes that file, so its simulated cooks can never unlock anything for real."""
+    if allow_sim:
+        return evaluate(all_facts(store, allow_sim), today or date.today(), reveal)
+    path = store.root / UNLOCKS_FILE
+    with _UNLOCKS_LOCK:
+        kept, unknown, bad = _read_unlocks(path)
+        res = evaluate(all_facts(store, allow_sim), today or date.today(), reveal, kept)
+        earned = {t["id"] for t in res["themes"] if t["unlocked"]}
+        if earned - kept:
+            try:
+                if bad:         # keep what was there, so nobody loses a look to a damaged file
+                    path.replace(path.with_name(path.name + ".bad"))
+                _write_whole(path, json.dumps({"themes": sorted(earned | kept) + sorted(set(unknown))}, indent=1))
+            except OSError:
+                pass            # not saved this time; it is worked out again from the cooks on the next read
+    return res

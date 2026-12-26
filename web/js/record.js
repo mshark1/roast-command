@@ -2,6 +2,7 @@
 // Shape, text and bar counts carry the meaning, color is only decoration. docs/VIEW_STATE.md "Awards".
 import { KEY, FIXTURE } from './state.js';
 import { $, esc, withKey } from './util.js';
+import { prefs } from './prefs.js';
 
 const GROUPS = ['service', 'accuracy', 'completion', 'craft', 'discipline'];
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
@@ -39,14 +40,14 @@ const lvlText = (t, n) => (t.levels.length > 1 ? `Level ${n} of ${t.levels.lengt
 
 function trophyCard(t) {
   const got = t.earned.length, top = t.levels.length;
-  if (t.hidden && !got) {
+  if (t.veiled) {
     return `<li class="trophy locked hiddenone"><svg viewBox="0 0 64 64" aria-hidden="true">${SHAPE[t.group] || SHAPE.service}<text class="mark" x="32" y="36" text-anchor="middle">?</text></svg>` +
       `<b>Hidden trophy</b><span class="lvl">Not yet earned</span><span class="rule">${esc(t.rule_text)}</span></li>`;
   }
   const last = t.earned[got - 1];
   const state = got ? (got === top ? (top > 1 ? `Complete: level ${top} of ${top}` : 'Earned') : `${lvlText(t, got)} earned`) : 'Not yet earned';
   const extra = t.progress ? `Next: ${esc(t.progress.detail)}` : '';
-  return `<li class="trophy${got ? '' : ' locked'}">${badge(t.group, top, got)}<b>${esc(t.name)}${t.provisional ? ' <i class="tag">Provisional</i>' : ''}</b>` +
+  return `<li class="trophy${got ? '' : ' locked'}">${badge(t.group, top, got)}<b>${esc(t.name)}${t.provisional ? ' <i class="tag">Provisional</i>' : ''}${t.hidden && !got ? ' <i class="tag">Hidden</i>' : ''}</b>` +
     `<span class="lvl">${esc(state)}${last ? ' · ' + esc(day(last.earned_on)) : ''}${extra && got < top ? '<br>' + extra : ''}</span>` +
     `<span class="rule">${esc(t.rule_text)}${t.provisional ? ' Its cut is still experimental.' : ''}${!got && t.progress ? ' ' + esc(t.progress.detail) + '.' : ''}</span></li>`;
 }
@@ -130,9 +131,19 @@ const RANK_NEED = { cadet: 0, cook: 3, 'senior-cook': 8, 'roast-officer': 15, li
 const previous = r => RANK_NEED[r.id] ?? 0;
 
 async function load() {
-  const r = FIXTURE ? await fetch('fixtures/awards.json') : await fetch('/api/awards', { headers: KEY ? { 'X-Roast-Key': KEY } : {} });
+  const r = FIXTURE ? await fetch('fixtures/awards.json') : await fetch('/api/awards' + (prefs.revealHidden ? '?reveal=hidden' : ''), { headers: KEY ? { 'X-Roast-Key': KEY } : {} });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
 
-if (document.getElementById('rank')) load().then(render, e => { $('msg').textContent = "The record could not be read (" + e.message + ")."; });
+let shown = null, asked = 0;        // the reveal setting the page on screen was fetched with, and which fetch is the latest
+function refresh() {
+  const seq = ++asked;
+  load().then(a => { if (seq === asked) render(a); }, e => { if (seq === asked) $('msg').textContent = "The record could not be read (" + e.message + ")."; });
+}
+if (document.getElementById('rank')) {
+  shown = prefs.revealHidden;
+  refresh();
+  // Settings opened on this page, or another tab, turns reveal on or off: fetch the awards again so the names follow without a reload
+  window.addEventListener('rc-prefs', () => { if (prefs.revealHidden !== shown) { shown = prefs.revealHidden; refresh(); } });
+}

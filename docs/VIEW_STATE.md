@@ -497,12 +497,13 @@ The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, 
  latest: [{id, name, group, level, levels, earned_on, cook_id, period?}],        // newest first, at most 5
  trophies: [{id, name, group, kind: "permanent", rule_text, levels: [{level, need}],
              earned: [{level, earned_on, cook_id}], progress: {level, have, need, unit, detail} | null,
-             provisional, hidden}],   // an unearned hidden trophy has the name "Hidden trophy" and no progress
+             provisional, hidden, veiled}],   // veiled: hidden and not earned, so it has the name "Hidden trophy" and no progress
  seasonal: [{id, name, kind: "seasonal"|"limited", rule_text, when,
              current: {label, from, to, state: "earned"|"open"|"upcoming"|"closed"},   // this year's edition, or the next one
              editions: [{label, year, earned_on, cook_id}]}],                          // every edition earned, kept
  recurring: [{id, name, group, period: {kind: "month"|"quarter"|"year", key, label}, rule_text, top,
               this_period: {level, earned, detail}, history: [{key, label, level, earned_on, cook_id}], periods_earned}],
+ themes: [{id, name, unlocked, rank_id, rank_name, need, left, how}],   // looks the Record unlocks (Mission Ops at Senior Cook)
  in_progress: [trophy, ...],                                                       // closest to the next level, at most 3
  stats: {totals: {cooks, hours, pounds},                                           // counted cooks only; hours = roast in to pull
          by_cut: [{cut, name, cooks, pounds, avg_error_min, forecast_cooks}],      // most cooks first; the average miss is full-method cooks only, null with none
@@ -529,7 +530,25 @@ going: its last week is this week or the one before, or it is two weeks back and
 so a forgiven week never makes the run vanish. When that missed week's quarter has already used its skip, `current` counts from just
 after that skip, as the next cook will (cooks in weeks 0 and 2-5 show 4 in week 7, the same as weeks 2-5 alone). Otherwise `current`
 is 0 and the page shows only the best with no warning. `current` does not count the forgiven week.
-The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and 52 weeks. `rules_version` is 4.
+
+The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and 52 weeks. Hidden trophies, from #268: Operation Whole Hog (50 lb), Heavy Ordnance (full method, 20 lb), Light Duty
+(full method, under 2 lb), Second Helping (the same cut on two different days of one week; two roasts in the oven together on one day do not count), Bullseye (all three checks within 2 minutes), Intercalary Service (February 29),
+Ill-Omened Service (Friday the 13th) and Long Weekend Campaign (three days in a row), besides On the Minute and Full Muster.
+
+`themes` lists the looks a rank unlocks (#258). Night, Day and High contrast are never in it: readability is not a reward. A look changes the
+palette only; every text pair passes 4.5:1 (`tests/test_tokens.py`), and alarm words, shapes and sounds are the same in every look. It is unlocked
+when `counted_cooks` reaches the rank's `need`. A live server saves that the first time it is earned, in `unlocks.json` in the cooks
+folder (not inside a cook), and reads it back, so a look stays unlocked if a cook is later removed or cannot be read; a demo or replay
+server neither reads nor writes it. Settings lists every look, shows a locked one with `how` and how many are left, and cannot pick it.
+The browser only keeps which look is chosen (`rc-theme`: auto, night, day, contrast or mission), and Settings never changes a saved
+look, even when the server says it is locked.
+
+`GET /api/awards?reveal=hidden` returns the name, rule and progress of hidden trophies that are not earned yet (`veiled` is false, `hidden` stays
+true). Anything else for `reveal` is ignored. The Record page asks for it only when the Settings option "Reveal hidden trophies"
+(`revealHidden` in `rc-settings`, off by default, turned on only after an inline spoiler question) is on. A revealed trophy never appears in
+`in_progress`. The Record page fetches the awards again on the `rc-prefs` event when that option changes, so turning it on or off
+changes the page without a reload. A veiled trophy's `id` is not hidden: it is the trophy's key in the page and in this fixture, and it
+is only a short name for the trophy, but anyone reading the API can see which ids exist. `rules_version` is 6.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
 `completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.

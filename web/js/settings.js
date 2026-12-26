@@ -12,7 +12,7 @@
 import { SETS, currentSet, chooseSet } from './soundsets.js';
 import { keyGroup, withKey } from './util.js';
 import { prefs, save, ALARM_FLOOR } from './prefs.js';
-import { THEMES, getTheme, setTheme, getFx, setFx, getMotion, setMotion } from './theme.js';
+import { THEMES, UNLOCKABLE, getTheme, setTheme, getFx, setFx, getMotion, setMotion } from './theme.js';
 
 const LEVELS = [['info', 'Info', 'Something happened, nothing to do'], ['warn', 'Warning', 'Attention soon, such as about 15 min to the pull']];
 let uid = 0;
@@ -48,6 +48,15 @@ function swatch(k) {
   return w;
 }
 
+// Which looks the Record has unlocked, from the same awards the Record page reads (null when it cannot be read).
+async function unlockedLooks() {
+  try {
+    const fixture = new URLSearchParams(location.search).get('fixture') === '1';
+    const r = await fetch(fixture ? 'fixtures/awards.json' : '/api/awards');
+    return r.ok ? (await r.json()).themes || [] : null;
+  } catch (e) { return null; }
+}
+
 // The sections of Settings, into `box`. The dialog (sound and the quick ones) and the page (settings.html) both use this.
 // `page`: sections are h2 and each theme shows a sample of its colors.
 export function fillSettings(box, { sound, close = () => {}, page = false } = {}) {
@@ -61,6 +70,27 @@ export function fillSettings(box, { sound, close = () => {}, page = false } = {}
     r.onchange = () => setTheme(k);
     box.append(row(name, hint, el('div', { className: 'set-ctl' }, ...(page ? [swatch(k)] : []), r), r));
   }
+  // Looks the Record unlocks: shown from the start, with how to earn them. The server says which are open; until it answers they cannot be
+  // picked. A look already saved is never changed here, whatever the server says: the choice belongs to the user.
+  const locks = new Map();
+  for (const [k, name, hint] of UNLOCKABLE) {
+    const r = el('input', { type: 'radio', name: 'set-theme', checked: k === nowT, disabled: true });
+    r.setAttribute('aria-label', name);
+    r.onchange = () => setTheme(k);
+    const rw = row(name, hint, el('div', { className: 'set-ctl' }, ...(page ? [swatch(k)] : []), r), r);
+    const how = el('small', { className: 'set-how', textContent: 'Checking the Record…' });
+    rw.querySelector('.set-l').append(how);
+    locks.set(k, { r, how, hint });
+    box.append(rw);
+  }
+  unlockedLooks().then(list => {
+    for (const [k, { r, how }] of locks) {
+      const t = list && list.find(x => x.id === k);
+      r.disabled = !(t && t.unlocked);
+      how.textContent = !t ? 'Could not check the Record. Locked for now.'
+        : t.unlocked ? 'Unlocked.' : `Locked. ${t.how}${t.left ? ` ${t.left} to go.` : ''}`;
+    }
+  });
   const fxc = check(getFx(), setFx, 'Scanlines and glow');
   box.append(row('Scanlines and glow', 'Turns off the scanline overlay (the dot pattern in Day) and the glow on text and panels, for a flatter, sharper screen. High contrast has neither, so this changes nothing there.', fxc, fxc));
 
@@ -109,6 +139,22 @@ export function fillSettings(box, { sound, close = () => {}, page = false } = {}
     box.append(row(name, hint, el('div', { className: 'set-ctl' }, r), r));
   }
   box.append(el('p', { className: 'set-note', textContent: 'For typing the weight on the setup page. The buttons beside the weight there change this too.' }));
+
+  box.append(el(H, { textContent: 'Record' }));
+  // Hidden trophies stay hidden until earned. Showing them is a spoiler, so turning it on asks once, in place (not a dialog on a dialog).
+  const ask = el('div', { className: 'set-ask', hidden: true, role: 'group' });
+  ask.setAttribute('aria-label', 'Reveal hidden trophies?');
+  ask.setAttribute('aria-describedby', 'revealWhy');
+  const yes = el('button', { type: 'button', textContent: 'Show them' }), no = el('button', { type: 'button', textContent: 'Keep them hidden' });
+  const rv = check(prefs.revealHidden, v => {
+    if (!v) { prefs.revealHidden = false; save(); ask.hidden = true; return; }
+    rv.checked = false;        // not on until it is confirmed
+    ask.hidden = false; yes.focus();
+  }, 'Reveal hidden trophies');
+  yes.onclick = () => { prefs.revealHidden = true; save(); rv.checked = true; ask.hidden = true; rv.focus(); };
+  no.onclick = () => { ask.hidden = true; rv.focus(); };
+  ask.append(el('p', { id: 'revealWhy', textContent: 'This shows the name and the rule of every hidden trophy you have not found yet. It is a spoiler. You can hide them again here at any time.' }), el('div', { className: 'set-ctl' }, yes, no));
+  box.append(row('Reveal hidden trophies', 'Off by default. The Record page then shows what each hidden trophy asks for.', rv, rv), ask);
 
   if (document.documentElement.requestFullscreen && matchMedia('(min-width: 601px)').matches) {
     box.append(el(H, { textContent: 'Display' }));
