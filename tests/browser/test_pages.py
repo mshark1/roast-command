@@ -3320,9 +3320,10 @@ def test_escape_skips_a_clip_after_whatever_is_open_and_leaves_focus_alone(brows
     page.wait_for_function("document.querySelector('#tag3d').textContent.startsWith('3D THERMAL')")
     playing = lambda: page.evaluate("__v.transition") is not None   # noqa: E731
     page.click("#bigBtn")
+    assert page.locator(".app.bigchart").count() == 1
     page.evaluate("__v.play()")
     page.keyboard.press("Escape")   # the larger chart is on top: it closes first
-    assert page.inner_text("#bigBtn") == "LARGER" and playing()
+    assert page.locator(".app.bigchart").count() == 0 and playing()
     page.evaluate("document.getElementById('drawer').classList.add('open')")
     page.keyboard.press("Escape")
     assert page.locator(".drawer.open").count() == 0 and playing()
