@@ -234,3 +234,37 @@
   --rc-edge-crit:#ff7b72;
   --rc-edge-info:#4fd8ff;
 }
+:root[data-theme="mission"],[data-preview="mission"]{
+  --rc-bg-page:#02090d;
+  --rc-bg-card:#061219;
+  --rc-bg-raised:#0a1c26;
+  --rc-line:#15404f;
+  --rc-grid:#0e2a35;
+  --rc-text-primary:#bfeaf5;
+  --rc-text-hi:#e6f9ff;
+  --rc-text-secondary:#92d0e2;
+  --rc-text-muted:#6fb3c8;
+  --rc-text-on-accent:#021218;
+  --rc-text-on-crit:#ffffff;
+  --rc-text-on-warn:#10151b;
+  --rc-accent:#4CC9E0;
+  --rc-accent-solid:#4CC9E0;
+  --rc-status-good:#7CFF9B;
+  --rc-status-warn:#FFB000;
+  --rc-status-crit:#ff6b5e;
+  --rc-status-crit-solid:#c1281d;
+  --rc-status-info:#4CC9E0;
+  --rc-series-probe1:#7CFF9B;
+  --rc-series-probe2:#4CC9E0;
+  --rc-series-probe3:#b78cff;
+  --rc-series-oven:#e76624;
+  --rc-series-pull:#ff6b5e;
+  --rc-tint-good:#0f2419;
+  --rc-tint-warn:#2a1f0a;
+  --rc-tint-crit:#3a0d10;
+  --rc-tint-info:#0c2a30;
+  --rc-edge-good:#1f5a3a;
+  --rc-edge-warn:#6b4a0e;
+  --rc-edge-crit:#8a2b22;
+  --rc-edge-info:#1f6b78;
+}

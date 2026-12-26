@@ -2011,5 +2011,17 @@
    "best": 5,
    "current": 5
   }
- }
+ },
+ "themes": [
+  {
+   "id": "mission",
+   "name": "Mission Ops",
+   "unlocked": true,
+   "rank_id": "senior-cook",
+   "rank_name": "Senior Cook",
+   "need": 8,
+   "left": 0,
+   "how": "Reach the rank of Senior Cook: 8 counted cooks."
+  }
+ ]
 }

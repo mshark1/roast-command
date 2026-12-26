@@ -503,6 +503,7 @@ The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, 
              editions: [{label, year, earned_on, cook_id}]}],                          // every edition earned, kept
  recurring: [{id, name, group, period: {kind: "month"|"quarter"|"year", key, label}, rule_text, top,
               this_period: {level, earned, detail}, history: [{key, label, level, earned_on, cook_id}], periods_earned}],
+ themes: [{id, name, unlocked, rank_id, rank_name, need, left, how}],   // looks the Record unlocks (Mission Ops at Senior Cook)
  in_progress: [trophy, ...],                                                       // closest to the next level, at most 3
  stats: {totals: {cooks, hours, pounds},                                           // counted cooks only; hours = roast in to pull
          by_cut: [{cut, name, cooks, pounds, avg_error_min, forecast_cooks}],      // most cooks first; the average miss is full-method cooks only, null with none
@@ -533,6 +534,14 @@ is 0 and the page shows only the best with no warning. `current` does not count 
 The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and 52 weeks. Hidden trophies, from #268: Operation Whole Hog (50 lb), Heavy Ordnance (full method, 20 lb), Light Duty
 (full method, under 2 lb), Second Helping (the same cut on two different days of one week; two roasts in the oven together on one day do not count), Bullseye (all three checks within 2 minutes), Intercalary Service (February 29),
 Ill-Omened Service (Friday the 13th) and Long Weekend Campaign (three days in a row), besides On the Minute and Full Muster.
+
+`themes` lists the looks a rank unlocks (#258). Night, Day and High contrast are never in it: readability is not a reward. A look changes the
+palette only; every text pair passes 4.5:1 (`tests/test_tokens.py`), and alarm words, shapes and sounds are the same in every look. It is unlocked
+when `counted_cooks` reaches the rank's `need`. A live server saves that the first time it is earned, in `unlocks.json` in the cooks
+folder (not inside a cook), and reads it back, so a look stays unlocked if a cook is later removed or cannot be read; a demo or replay
+server neither reads nor writes it. Settings lists every look, shows a locked one with `how` and how many are left, and cannot pick it.
+The browser only keeps which look is chosen (`rc-theme`: auto, night, day, contrast or mission), and Settings never changes a saved
+look, even when the server says it is locked.
 
 `GET /api/awards?reveal=hidden` returns the name, rule and progress of hidden trophies that are not earned yet (`veiled` is false, `hidden` stays
 true). Anything else for `reveal` is ignored. The Record page asks for it only when the Settings option "Reveal hidden trophies"

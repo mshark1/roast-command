@@ -3451,7 +3451,7 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.close()
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 def test_roast_figures_are_readable_over_the_2d_and_the_3d_view(browser, site, theme):
     """#285: the 3D view is black in every theme, while the 2D roast has the card's color behind it."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 720})
@@ -3705,7 +3705,7 @@ CONTRAST_CASES = {
 }
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 @pytest.mark.parametrize("page_name", sorted(CONTRAST_CASES))
 def test_alarm_and_status_text_is_readable_in_every_theme(browser, site, page_name, theme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
@@ -4075,7 +4075,7 @@ def test_settings_page_has_the_same_choices_as_the_dialog_and_they_share_one_sav
     assert sections[:3] == ["look", "comfort", "sound"] and "sound set" in sections
     for label in ("Match this device", "Night", "Day", "High contrast"):
         assert page.locator(f"input[aria-label='{label}']").count() == 1
-    assert page.locator(".set-sw-one").count() == 5   # a sample for Night and Day under Match this device, then each theme
+    assert page.locator(".set-sw-one").count() == 6   # a sample for Night and Day under Match this device, then each theme, Mission Ops included
     page.locator("input[aria-label='High contrast']").check()
     page.locator("input[aria-label='Reduce motion']").check()
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "contrast"
@@ -4139,7 +4139,7 @@ def test_the_dialog_links_to_the_settings_page(browser, site):
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+@pytest.mark.parametrize("theme", ["night", "day", "contrast", "mission"])
 @pytest.mark.parametrize("w,h", [(1280, 900), (390, 844)])
 def test_settings_page_text_and_theme_samples_are_readable_and_fit(browser, site, theme, w, h):
     ctx = browser.new_context(viewport={"width": w, "height": h})
@@ -4247,6 +4247,32 @@ def test_the_record_page_names_hidden_trophies_only_after_reveal_is_on(browser, 
     page.close()
     assert not problems, "\n".join(problems)
 
+
+def _unlock_mission(page, unlocked: bool):
+    """Answer the page's awards request with Mission Ops unlocked (or not), as a server with fewer or more counted cooks would."""
+    def answer(route):
+        fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))
+        for t in fx["themes"]:
+            t["unlocked"], t["left"] = unlocked, 0 if unlocked else 3
+        route.fulfill(json=fx)
+    page.route("**/fixtures/awards.json", answer)
+
+
+def test_a_locked_look_is_listed_with_how_to_earn_it_and_cannot_be_picked(browser, site):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    _unlock_mission(page, False)
+    page.goto(f"{site}/settings.html?fixture=1")
+    page.wait_for_timeout(2500)
+    fx = json.loads((ROOT / "web" / "fixtures" / "awards.json").read_text(encoding="utf-8"))["themes"][0]
+    radio = page.get_by_label("Mission Ops", exact=True)
+    assert radio.is_disabled() and not radio.is_checked()
+    text = page.inner_text("main")
+    assert "Locked." in text and fx["rank_name"] in text and "3 to go" in text
+    # Night, Day and High contrast are never locked
+    assert all(page.get_by_label(n, exact=True).is_enabled() for n in ("Night", "Day", "High contrast"))
+    page.close()
+
+
 def test_the_record_page_follows_the_reveal_option_without_a_reload(browser, live):
     base, hub, post = live
     page, problems = _live_page(browser)
@@ -4264,6 +4290,36 @@ def test_the_record_page_follows_the_reveal_option_without_a_reload(browser, liv
     assert "Operation Whole Hog" not in page.inner_text("main")
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def test_an_unlocked_look_can_be_picked_and_is_kept(browser, site):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    _unlock_mission(page, True)
+    page.goto(f"{site}/settings.html?fixture=1")
+    radio = page.get_by_label("Mission Ops", exact=True)
+    page.wait_for_function("!document.querySelector('input[aria-label=\"Mission Ops\"]').disabled")
+    assert "Unlocked." in page.inner_text("main")
+    radio.check()
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "mission"
+    assert page.evaluate("localStorage.getItem('rc-theme')") == "mission"
+    page.goto(f"{site}/index.html?fixture=1")                        # the choice is applied before the next page paints
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "mission"
+    ctx.close()
+
+
+def test_a_saved_look_is_never_changed_even_when_the_server_says_it_is_locked(browser, site):
+    """Locked here (a demo server at the same address, a cook that cannot be read) must not change what the user chose."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    ctx.add_init_script("localStorage.setItem('rc-theme', 'mission')")
+    page = ctx.new_page()
+    _unlock_mission(page, False)
+    page.goto(f"{site}/settings.html?fixture=1")
+    page.wait_for_function("document.querySelector('input[aria-label=\"Mission Ops\"]').disabled && /Locked/.test(document.querySelector('main').innerText)")
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "mission"
+    assert page.evaluate("localStorage.getItem('rc-theme')") == "mission"
+    assert page.get_by_label("Mission Ops", exact=True).is_checked()          # a look is still selected
+    ctx.close()
 
 
 def _resting(ago: int, **rest_oven) -> str:

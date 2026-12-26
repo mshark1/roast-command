@@ -745,6 +745,81 @@ def test_the_awards_endpoint_reveals_only_when_asked(tmp_path):
     ignored = {t["id"]: t for t in c.get("/api/awards?reveal=yes").json()["trophies"]}
     assert ignored["operation-whole-hog"]["veiled"]          # anything but "hidden" is ignored
 
+
+def _mission(client) -> dict:
+    return next(t for t in client.get("/api/awards").json()["themes"] if t["id"] == "mission")
+
+
+def test_an_unlocked_look_stays_unlocked_when_a_cook_is_removed(tmp_path):
+    import shutil
+    store = CookStore(tmp_path / "cooks")
+    cids = [save_cook(store) for _ in range(8)]
+    c = TestClient(create_app(Hub(store, mode="live")))
+    assert _mission(c)["unlocked"]
+    assert (store.root / awards.UNLOCKS_FILE).exists()                        # saved the first time it was earned
+    shutil.rmtree(store.path(cids[0]))                                        # now only 7 counted cooks
+    awards._cache.clear()
+    res = c.get("/api/awards").json()
+    assert res["counted_cooks"] == 7 and next(t for t in res["themes"] if t["id"] == "mission")["unlocked"]
+    # a new server process reads it back too
+    c2 = TestClient(create_app(Hub(store, mode="live")))
+    assert _mission(c2)["unlocked"]
+
+
+def test_a_look_is_not_unlocked_before_it_is_earned_and_a_broken_file_means_none(tmp_path):
+    store = CookStore(tmp_path / "cooks")
+    save_cook(store)
+    c = TestClient(create_app(Hub(store, mode="live")))
+    assert not _mission(c)["unlocked"] and not (store.root / awards.UNLOCKS_FILE).exists()
+    (store.root / awards.UNLOCKS_FILE).write_text("{not json", encoding="utf-8")
+    assert not _mission(c)["unlocked"]
+    (store.root / awards.UNLOCKS_FILE).write_text('{"themes": ["no-such-look", 7]}', encoding="utf-8")
+    assert not _mission(c)["unlocked"]
+
+
+def test_a_file_with_the_wrong_shape_counts_as_no_unlocks_not_an_error(tmp_path):
+    store = CookStore(tmp_path / "cooks")
+    save_cook(store)
+    c = TestClient(create_app(Hub(store, mode="live")))
+    for text in ('{"themes": null}', '{"themes": 5}', '{"themes": {"mission": true}}', "[1, 2]", "5"):
+        (store.root / awards.UNLOCKS_FILE).write_text(text, encoding="utf-8")
+        awards._cache.clear()
+        r = c.get("/api/awards")
+        assert r.status_code == 200 and not next(t for t in r.json()["themes"] if t["id"] == "mission")["unlocked"], text
+
+
+def test_earning_a_look_keeps_unknown_entries_and_sets_a_damaged_file_aside(tmp_path):
+    import json
+    store = CookStore(tmp_path / "cooks")
+    for _ in range(8):
+        save_cook(store)
+    path = store.root / awards.UNLOCKS_FILE
+    path.write_text('{"themes": ["a-later-look"]}', encoding="utf-8")        # written by a newer version
+    c = TestClient(create_app(Hub(store, mode="live")))
+    assert _mission(c)["unlocked"]
+    assert json.loads(path.read_text(encoding="utf-8"))["themes"] == ["mission", "a-later-look"]
+    path.unlink()
+    path.write_text("{not json", encoding="utf-8")
+    awards._cache.clear()
+    assert _mission(c)["unlocked"]
+    assert (store.root / (awards.UNLOCKS_FILE + ".bad")).read_text(encoding="utf-8") == "{not json"
+    assert json.loads(path.read_text(encoding="utf-8")) == {"themes": ["mission"]}
+
+
+def test_a_demo_server_neither_reads_nor_writes_the_saved_unlocks(tmp_path):
+    store = CookStore(tmp_path / "cooks")
+    for _ in range(8):
+        save_cook(store)
+    c = TestClient(create_app(Hub(store, mode="demo")))
+    assert _mission(c)["unlocked"]                                            # the 8 cooks are counted there...
+    assert not (store.root / awards.UNLOCKS_FILE).exists()                    # ...but nothing is saved
+    (store.root / awards.UNLOCKS_FILE).write_text('{"themes": ["mission"]}', encoding="utf-8")
+    empty = CookStore(tmp_path / "empty")
+    (empty.root / awards.UNLOCKS_FILE).write_text('{"themes": ["mission"]}', encoding="utf-8")
+    c2 = TestClient(create_app(Hub(empty, mode="demo")))
+    assert not _mission(c2)["unlocked"]                                       # a saved unlock is not read
+
+
 def at(*days: str, **kw) -> list[dict]:
     return [cook(i, d, **kw) for i, d in enumerate(days, 1)]
 
@@ -803,6 +878,38 @@ def test_a_dinner_finished_before_3_am_belongs_to_the_evening_before_for_the_wee
     normal = at("2026-11-03", "2026-11-09")
     normal[1]["done"] = datetime(2026, 11, 9, 3, 30, tzinfo=timezone.utc)
     assert streak_weeks(normal) == 2
+
+
+# ------------------------------------------------------------------ looks the Record unlocks (#258)
+
+def themes(res: dict) -> dict:
+    return {t["id"]: t for t in res["themes"]}
+
+
+def test_mission_ops_unlocks_at_senior_cook_and_a_later_rank_keeps_it_open():
+    need = next(r[2] for r in awards.RANKS if r[0] == "senior-cook")
+    assert need == 8
+    below = awards.evaluate([cook(i, f"2026-01-{i:02d}") for i in range(1, need)], TODAY)
+    t = themes(below)["mission"]
+    assert not t["unlocked"] and t["left"] == 1 and t["rank_name"] == "Senior Cook" and "Senior Cook" in t["how"]
+    at = awards.evaluate([cook(i, f"2026-01-{i:02d}") for i in range(1, need + 1)], TODAY)
+    assert themes(at)["mission"]["unlocked"] and themes(at)["mission"]["left"] == 0
+    more = awards.evaluate([cook(i, f"2026-02-{i:02d}") for i in range(1, need + 6)], TODAY)
+    assert themes(more)["mission"]["unlocked"]
+
+
+def test_cooks_that_do_not_count_do_not_unlock_a_look():
+    facts = [cook(i, f"2026-01-{i:02d}", counted=False, why_not="x") for i in range(1, 30)]
+    assert not themes(awards.evaluate(facts, TODAY))["mission"]["unlocked"]
+
+
+def test_the_core_looks_are_never_locked_and_every_unlock_names_a_real_look_and_rank():
+    import json
+    from pathlib import Path
+    tokens = json.loads((Path(__file__).resolve().parents[1] / "web" / "tokens" / "tokens.json").read_text(encoding="utf-8"))["themes"]
+    ids = {r[0] for r in awards.RANKS}
+    for tid, _name, rank in awards.THEME_UNLOCKS:
+        assert tid in tokens and tid not in ("night", "day", "contrast") and rank in ids
 
 
 def test_by_cut_has_the_average_forecast_error_of_full_method_cooks_only():

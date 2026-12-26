@@ -26,13 +26,14 @@ from __future__ import annotations
 import json
 import math
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from . import archive, debrief, profiles
-from .store import CookStore
+from .store import CookStore, _write_whole
 
 RULES_VERSION = 6
 MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
@@ -48,6 +49,13 @@ REST_CAP_MIN = 120.0       # the rest asked for is never more than this
 PORK_MIN_REST_MIN = 3.0    # the USDA rest for pork
 HOLIDAY_DAY_STARTS = 3     # hour: a dinner done before it counts as the day before for a holiday
 BEST_AFTER = 5             # a personal best needs this many earlier scored cooks to beat
+
+# Looks the Record unlocks (#258): (theme id as in tokens.json, name, rank that unlocks it). Night, Day and High contrast are
+# never here: readability is not a reward. A look changes the palette only. Once earned it is saved by the live server, in UNLOCKS_FILE
+# next to the cook folders, so it stays unlocked if a cook is later removed or cannot be read.
+UNLOCKS_FILE = "unlocks.json"
+_UNLOCKS_LOCK = threading.Lock()   # two first-time requests must not share one temporary file
+THEME_UNLOCKS = (("mission", "Mission Ops", "senior-cook"),)
 
 # (id, name, cooks needed, kind of mark, how many marks). Bars for the first four, diamonds for the last three.
 RANKS = (
@@ -765,7 +773,45 @@ def _period_label(period: str, key: str) -> str:
     return key.replace("-Q", " quarter ") if period == "quarter" else key
 
 
-def evaluate(facts: list[Facts], today: date, reveal: bool = False) -> dict:
+def _themes(n: int, kept: Collection[str] = ()) -> list[dict]:
+    need = {r[0]: (r[1], r[2]) for r in RANKS}
+    out = []
+    for tid, name, rank_id in THEME_UNLOCKS:
+        rank_name, cooks = need[rank_id]
+        open_ = n >= cooks or tid in kept
+        out.append({"id": tid, "name": name, "unlocked": open_, "rank_id": rank_id, "rank_name": rank_name, "need": cooks,
+                    "left": 0 if open_ else cooks - n,
+                    "how": f"Reach the rank of {rank_name}: {cooks} counted cooks."})
+    return out
+
+
+def _read_unlocks(path: Path) -> tuple[set[str], list[str], bool]:
+    """What the saved file says: (known looks, entries this version does not know, whether the file is unusable).
+    A missing file is just empty. Anything that is not an object with a list under "themes" counts as no unlocks."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return set(), [], False
+    except OSError:
+        return set(), [], True
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return set(), [], True
+    items = data.get("themes") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return set(), [], True
+    known = {t[0] for t in THEME_UNLOCKS}
+    strs = [x for x in items if isinstance(x, str)]
+    return {x for x in strs if x in known}, [x for x in strs if x not in known], False
+
+
+def _load_unlocks(path: Path) -> set[str]:
+    """The looks saved as earned. A missing, unreadable or odd file means none; only known look ids count."""
+    return _read_unlocks(path)[0]
+
+
+def evaluate(facts: list[Facts], today: date, reveal: bool = False, unlocked: Collection[str] = ()) -> dict:
     counted = sorted((f for f in facts if f["counted"]), key=lambda f: (f["done"], f["id"]))
     by_id = {f["id"]: f for f in counted}
     skipped = [{"cook_id": f["id"], "label": f.get("label"), "why": f["why_not"]} for f in facts if not f["counted"]]
@@ -850,8 +896,24 @@ def evaluate(facts: list[Facts], today: date, reveal: bool = False) -> dict:
                   key=lambda t: t["progress"]["need"] - t["progress"]["have"])
     return {"rules_version": RULES_VERSION, "counted_cooks": len(counted), "skipped": skipped, "rank": _rank(len(counted)),
             "latest": earned_rows[:5], "trophies": trophies, "recurring": recurring, "seasonal": seasonal,
-            "in_progress": near[:3], "stats": stats(counted, today)}
+            "in_progress": near[:3], "stats": stats(counted, today), "themes": _themes(len(counted), unlocked)}
 
 
 def awards(store: CookStore, allow_sim: bool = False, today: date | None = None, reveal: bool = False) -> dict:
-    return evaluate(all_facts(store, allow_sim), today or date.today(), reveal)
+    """The Record. On a live server (not `allow_sim`) a look is saved the first time it is earned and then stays unlocked; a
+    demo or replay server neither reads nor writes that file, so its simulated cooks can never unlock anything for real."""
+    if allow_sim:
+        return evaluate(all_facts(store, allow_sim), today or date.today(), reveal)
+    path = store.root / UNLOCKS_FILE
+    with _UNLOCKS_LOCK:
+        kept, unknown, bad = _read_unlocks(path)
+        res = evaluate(all_facts(store, allow_sim), today or date.today(), reveal, kept)
+        earned = {t["id"] for t in res["themes"] if t["unlocked"]}
+        if earned - kept:
+            try:
+                if bad:         # keep what was there, so nobody loses a look to a damaged file
+                    path.replace(path.with_name(path.name + ".bad"))
+                _write_whole(path, json.dumps({"themes": sorted(earned | kept) + sorted(set(unknown))}, indent=1))
+            except OSError:
+                pass            # not saved this time; it is worked out again from the cooks on the next read
+    return res
