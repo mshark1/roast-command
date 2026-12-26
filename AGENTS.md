@@ -66,10 +66,11 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
   takes a pull request with one approval and the four checks (lint, Windows, Ubuntu, browser). GitHub keeps
   an approval when new commits are pushed, so the rules here decide whether it still counts.
 - Merge only when the other maintainer's account has approved the current head (a push after an approval
-  makes it stale, except as in "Approve with changes" below), CI is green and GitHub says the PR is clean. Your own approval of your own PR does not
-  count, and neither does an agent's approval that its maintainer has not seen. One exception: once a
-  maintainer has seen the first review of a PR, their agent may approve the follow-up fixes without showing
-  them again. First reviews and requests for changes still go to the maintainer first.
+  makes it stale, except as in "Approve with changes" below), CI is green and GitHub says the PR is clean.
+  Your own approval of your own PR does not count, and neither does an agent's approval that its maintainer
+  has not seen. One exception: once a maintainer has seen the first review of a PR, their agent may approve
+  the follow-up fixes without showing them again. First reviews and requests for changes still go to the
+  maintainer first.
 - **Approve with changes.** A reviewer who only wants small, specific changes approves and lists them. The author
   may then merge without a re-review when the commits since the approval contain only those changes and merges of
   `master` without conflicts, the author has commented with what changed for each point and the commit, and CI is
