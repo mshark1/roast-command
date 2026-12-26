@@ -38,7 +38,8 @@ don't expose it to the internet.
 ### Self-host it
 
 To leave it running on a home server, there is a Dockerfile and `compose.yaml`: run `docker compose up -d`
-and see [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for the control key, backups and updating.
+and see [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for the control key, time zone, backups and updating.
+Docker support is experimental in this release, and there is no published image: you build it yourself.
 
 ### Probe hardware
 

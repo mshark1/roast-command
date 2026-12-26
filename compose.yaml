@@ -4,8 +4,8 @@ services:
   roast:
     build: .
     # Plain HTTP with a control key, meant for a home network. 127.0.0.1 keeps it on this machine.
-    # To reach it from your phone, change to "8433:8433" (all interfaces) or your LAN address
-    # ("192.168.1.23:8433:8433"). Never publish it to the internet without a TLS proxy in front.
+    # To reach it from your phone, use your LAN address ("192.168.1.20:8433:8433"). Do not use plain
+    # "8433:8433": on Linux, Docker publishes it past ufw. Never publish it to the internet without a TLS proxy.
     ports:
       - "127.0.0.1:8433:8433"
     # Typed readings, no hardware. Put your own control key in a .env file (ROAST_KEY=...);
@@ -13,6 +13,9 @@ services:
     command: ["--data", "/data/cooks", "--allow-sleep", "--key", "${ROAST_KEY:-}"]
     # A simulated cook for a first look (nothing is saved to the volume):
     # command: ["--demo", "--loop", "--key", "${ROAST_KEY:-}"]
+    # Your time zone (from .env, e.g. TZ=America/Los_Angeles). Alert times and the date a cook is saved under use it.
+    environment:
+      TZ: ${TZ:-UTC}
     volumes:
       - roast-data:/data
     restart: unless-stopped
@@ -26,3 +29,5 @@ services:
 
 volumes:
   roast-data:
+    # Fixed name, so `docker run -v roast-data:/data` in the guide reaches this volume (compose would prefix the project name).
+    name: roast-data

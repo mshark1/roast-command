@@ -4,34 +4,46 @@ Run it on a home server, a NAS or a spare PC so the dashboard is always there. T
 Python. Roast Command speaks plain HTTP and is meant for your home network, so keep it off the internet
 (see "Network and TLS").
 
+**Docker support is experimental in this release.** It works in the tests listed at the end, but it has had
+little use, and there is no published image: you build it yourself from this checkout.
+
 ## With Docker (compose)
 
 ```
 git clone https://github.com/mshark1/roast-command.git
 cd roast-command
-echo "ROAST_KEY=pick-a-long-random-string" > .env     # the control key, see below
+cat > .env <<EOF
+ROAST_KEY=$(openssl rand -hex 16)
+TZ=America/Los_Angeles
+EOF
 docker compose up -d --build
 ```
+
+`ROAST_KEY` is the control key (see below). `TZ` is your own time zone
+([list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones)). Set it: the container otherwise runs
+on UTC, so alert times are announced in UTC (a 2:23 PM Pacific pull as 10:23 PM) and a dinner finished at
+8 PM on Dec 25 is recorded under Dec 26.
 
 Open <http://localhost:8433/>. This is the mode with no hardware: you type readings in. For a simulated cook
 instead, swap in the `--demo` line that is commented out in `compose.yaml` (it saves nothing to your cooks).
 
 By default `compose.yaml` publishes the port on `127.0.0.1`, so only the machine itself can reach it. To use it
-from your phone or TV, change the port line to `"8433:8433"` (every interface) or to the machine's LAN address,
-for example `"192.168.1.23:8433:8433"`. Phones must be on the same Wi-Fi.
+from your phone or TV, change the port line to the machine's LAN address, for example
+`"192.168.1.20:8433:8433"`. Phones must be on the same Wi-Fi. Do not use plain `"8433:8433"`: on Linux, Docker
+publishes it on every interface and bypasses the `ufw` firewall.
 
 Without compose:
 
 ```
 docker build -t roast-command .
-docker run -d --name roast -p 127.0.0.1:8433:8433 -v roast-data:/data roast-command \
+docker run -d --name roast -p 127.0.0.1:8433:8433 -v roast-data:/data -e TZ=America/Los_Angeles roast-command \
     --data /data/cooks --allow-sleep --key "your-key"
 docker run --rm -p 127.0.0.1:8433:8433 roast-command --demo       # demo only
 ```
 
 The image is Python 3.14 (slim), runs as a non-root user, and has a health check on `/api/state`. Its
 arguments are the server's own (`docs/SERVER.md`): what you pass after the image name replaces the default
-`--data /data/cooks --allow-sleep`.
+`--data /data/cooks --allow-sleep`. Without compose, pass your time zone with `-e TZ=...` as above.
 
 ## With plain Python
 
@@ -53,8 +65,9 @@ on every start, unless you pass `--key`. In a container that means:
   (`control: http://...?key=...`). The address in that line is the container's own, so use your host's
   address and port with the same `?key=`.
 * With `ROAST_KEY` set in `.env`, the key stays the same. The key is then visible to anyone who can run
-  `docker inspect` on the host, and `.env` is in `.gitignore`, so it is not committed.
-* Pick something long and random (`openssl rand -base64 18`). It also travels in the clear over HTTP.
+  `docker inspect` on the host (it shows environment variables; reading the key from a file instead would be a
+  follow-up), and `.env` is in `.gitignore` and `.dockerignore`, so it is not committed or put in the image.
+* Pick something long and random (`openssl rand -hex 16`). It also travels in the clear over HTTP.
 
 ## Where your data lives
 
@@ -70,7 +83,13 @@ Where the volume is on disk is the host's business (`docker volume inspect`). Us
 `down -v`, because `-v` deletes the volume with your cooks.
 
 Cooks survive a restart or an update. A restarted server does not carry on a cook by itself: open the past
-cooks page (`/cooks.html`) and resume it there, or start with `--resume` to resume the latest one.
+cooks page (`/cooks.html`) and resume it there.
+
+* **Resume straight after any restart.** Alerts stop until you do.
+* **Do not update or restart during a cook** for the same reason.
+* `--resume` resumes the latest cook at start-up, but it exits with an error when there are no cooks yet, and
+  under `restart: unless-stopped` that would loop. So compose does not use it. Add it by hand (after your
+  first cook is saved) only if you want the latest cook picked up automatically.
 
 ## Backup and restore
 
@@ -91,6 +110,9 @@ folder inside the image. To back up everything at once, archive the volume:
 ```
 docker run --rm -v roast-data:/data -v "$PWD":/backup alpine tar czf /backup/roast-data.tgz -C /data .
 ```
+
+Check the archive before you rely on it: `tar tzf roast-data.tgz | head` should list `./cooks/` and your cook
+folders. (The volume is named `roast-data` exactly, so the command above reads the one compose uses.)
 
 Restore into an empty volume with `tar xzf` the other way round. Stop the server while you do it.
 

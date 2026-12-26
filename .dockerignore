@@ -13,3 +13,4 @@ site
 docs
 *.md
 Roast Command.cmd
+.env

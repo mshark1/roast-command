@@ -15,6 +15,7 @@ RUN grep -viE '^(pytest|httpx)==' requirements.txt > /tmp/runtime.txt \
 COPY roastcmd ./roastcmd
 COPY web ./web
 COPY assets ./assets
+COPY LICENSE ./LICENSE
 
 # Cooks live in /data/cooks (the radio log and probe map sit next to it in /data). Mount a volume there.
 RUN useradd --system --uid 10001 --home-dir /app roast \
