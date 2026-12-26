@@ -3320,7 +3320,7 @@ def test_faq_answers_say_what_the_review_asked(browser, site):
     page, problems = _open(browser, site, "faq.html", 1280, 900)
     text = page.evaluate("document.querySelector('main').textContent")
     for need in ("NOT SAFE YET", "no safety note at all", "another thermometer", "about 8 times in 10", "48 of 83",
-                 "no warning does not mean", "well before the forecast", "matter about equally",
+                 "no warning does not mean", "well before the forecast", "Measure both with care", "The moved probe's own reading does not count", "for some cuts",
                  "Why do I pull the roast before", "running early or late"):
         assert need in text, need
     assert "more than weight" not in text and "Back to the setup page" not in text
@@ -3362,7 +3362,7 @@ def test_the_setup_weight_box_points_at_the_first_faq_answer(browser, site):
     assert href.startswith("/faq.html") and "fixture=1" in href and href.endswith("#weight")
     assert page.get_attribute("#weightFaq", "target") == "_blank" and "noopener" in page.get_attribute("#weightFaq", "rel")
     assert page.locator("#weightFaq").evaluate("a => a.closest('.hint').textContent.trim().startsWith('Which weight')")   # its own line
-    assert "matter about equally" in page.inner_text("body") and "more than weight" not in page.content()
+    assert "Measure both with care" in page.inner_text("body") and "matter about equally" not in page.content() and "more than weight" not in page.content()
     page.close()
     assert not problems, "\n".join(problems)
 
