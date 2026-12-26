@@ -82,8 +82,9 @@ class OvenSchedule:
 
 
 def door_recovery(sp_f: float) -> timedelta:
-    """How long the model's oven, holding `sp_f`, takes to climb back after one door opening: about 4.5 min at
-    250 F and 11 min at 500 F. A real oven can be slower."""
+    """How long the model's oven, holding `sp_f`, takes to climb back after one door opening at the preheated
+    heating rate: about 4.5 min at 250 F and 11 min at 500 F. A real oven can be slower or faster. nominal_air
+    takes longer after openings close together (the dips add up) and with a slower fitted cold-start rate."""
     return timedelta(minutes=max(0.0, DOOR_DIP_FRAC * (sp_f - ROOM_F) / HEAT_RATE_F_PER_MIN))
 
 
