@@ -784,11 +784,16 @@ def test_the_current_run_shows_one_and_two_weeks_after_its_last_cook():
     assert now(date(2026, 11, 30)) == 0                                  # three weeks after: the run is only in best
 
 
-def test_the_current_run_hides_when_the_missed_week_cannot_be_forgiven():
+def test_the_current_run_starts_after_the_used_skip_when_the_missed_week_cannot_be_forgiven():
     facts = weeks(0, 2, 3, 4, 5)                                         # week 1 is already this quarter's forgiven skip
-    streak = awards.evaluate(facts, date(2026, 11, 23))["stats"]["streak"]
-    assert streak == {"best": 5, "current": 0}
-    assert awards.evaluate(facts, date(2026, 11, 17))["stats"]["streak"]["current"] == 5
+    plain = weeks(2, 3, 4, 5)
+    now = lambda f, today: awards.evaluate(f, today)["stats"]["streak"]      # noqa: E731
+    # week 7: the next cook would restart the run just after the skip, so it shows 4, as it does without week 0
+    assert now(facts, date(2026, 11, 23)) == {"best": 5, "current": 4} == {**now(plain, date(2026, 11, 23)), "best": 5}
+    assert now(facts, date(2026, 11, 17))["current"] == 5                # week 6: still the whole run
+    assert now(facts, date(2026, 11, 30))["current"] == 0                # week 8: too late
+    # and the cook that follows continues from there
+    assert now(weeks(0, 2, 3, 4, 5, 7), date(2026, 11, 24))["current"] == 5
 
 
 def test_a_dinner_finished_before_3_am_belongs_to_the_evening_before_for_the_week():
