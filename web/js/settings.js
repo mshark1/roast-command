@@ -2,6 +2,7 @@
 //   - sound on or off (the key in the header does the same), volume, which alert levels make a sound
 //   - which sound set, with a preview button for each level
 //   - look (night, day, high contrast, scanlines) and comfort (reduce motion)
+//   - the unit for typing a weight on the setup page
 //   - phone vibration
 // Everything is saved in this browser only (prefs.js); sound on/off and the sound set keep their own keys
 // (alerts.js, soundsets.js).
@@ -99,6 +100,15 @@ export function fillSettings(box, { sound, close = () => {}, page = false } = {}
     r.onchange = () => { chooseSet(k); sound && sound.preview('warn', k); };
     box.append(row(s.name, k === 'plain' ? 'The original tones' : '', el('div', { className: 'set-ctl' }, r), r));
   }
+
+  box.append(el(H, { textContent: 'Units' }));
+  for (const [k, name, hint] of [['lb', 'Weight in decimal pounds', 'Such as 4.75 lb.'], ['lb_oz', 'Weight in pounds and ounces', 'Such as 4 lb 12 oz.']]) {
+    const r = el('input', { type: 'radio', name: 'set-weight', checked: k === prefs.weightUnit });
+    r.setAttribute('aria-label', name);
+    r.onchange = () => { prefs.weightUnit = k; save(); };
+    box.append(row(name, hint, el('div', { className: 'set-ctl' }, r), r));
+  }
+  box.append(el('p', { className: 'set-note', textContent: 'For typing the weight on the setup page. The buttons beside the weight there change this too.' }));
 
   if (document.documentElement.requestFullscreen && matchMedia('(min-width: 601px)').matches) {
     box.append(el(H, { textContent: 'Display' }));
