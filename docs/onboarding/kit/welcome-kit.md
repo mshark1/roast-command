@@ -1,6 +1,6 @@
 # Welcome kit
 
-Everything here is a draft idea. Nothing has been ordered, priced with a vendor, or checked with a manufacturer.
+Items 1, 2, 4, 6 and 7 can be printed: `print/README.md` says how. The rest is a draft idea. Nothing has been ordered, priced with a vendor, or checked with a manufacturer.
 
 ## Contents (envelope or small box)
 

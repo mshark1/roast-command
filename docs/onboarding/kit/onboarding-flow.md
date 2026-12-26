@@ -27,9 +27,9 @@ Two paths run through this flow. Path A (no hardware) is the default for everyon
 
 ## 4. Find your way around the demo - WORKS TODAY
 - Person does: uses the side menu: Home, the running cook, Start a cook, Past cooks.
-- App shows: the same menu on every page, with the running cooks listed by name. Record opens the ranks page and Notifications the kept alerts. Probes is grayed with a SOON tag.
-- Can go wrong: the grayed entry looks broken; on the view link, Start a cook is missing because that link cannot control a cook.
-- We send/say: a labeled screenshot on the quick-start card, with "SOON means not built yet".
+- App shows: the same menu on every page, with the running cooks listed by name. Record opens the ranks page and Notifications the kept alerts. Probes shows what the radio hears (#114), and FAQ has short answers (#284).
+- Can go wrong: on the view link, Start a cook is missing because that link cannot control a cook.
+- We send/say: the quick-start card names the buttons to press; it has no screenshot, since the pages still change.
 
 ## 5. Read the three numbers that matter - WORKS TODAY (explanation is ours to write)
 - Person does: reads the pull-time forecast with its 80% window, the dinner target comparison, and any oven recommendation.
@@ -54,7 +54,7 @@ Two paths run through this flow. Path A (no hardware) is the default for everyon
 - App shows: a probe table from `discover`; per-probe last reading and age; alerts about stale probes.
 - Can go wrong: almost everything. The documented path is Windows 11 and one tested hardware set (Nooelec NESDR Smart v5, ThermoPro TP-08S, TP-07S). The doc says the TP-07S decoding was reported only by others and confirmed on the project's own hardware on 2026-12-13; other models and US 915 MHz variants are unverified. Changing transmitter batteries changes the device id and needs a re-discover or an answer to a relink question. Neighbor transmitters can appear.
 - We send/say: "Do your first cook with typed readings. Add the radio only for your second." Offer to share the maintainer's known-good hardware list. Do not promise that any ThermoPro model works.
-- Gap: NOT BUILT: a guided probe setup (#50 area) and a probe check page (#47, #114 are listed as not built in NAVIGATION.md).
+- Gap: NOT BUILT: a guided probe setup (#50 area). The Probes page (#114) shows what the radio hears but does not set anything up.
 
 ## 9. During the cook: phase buttons and alerts - WORKS TODAY
 - Person does: marks phases (in, pull, preheat, sear, done) with the buttons on the dashboard or phone page, and watches the plan.

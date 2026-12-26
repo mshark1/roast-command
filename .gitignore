@@ -10,3 +10,5 @@ data/radio/
 data/analysis/
 cook-*.zip
 _site/
+# Printed welcome kit: a finished letter has a guest name in it
+docs/onboarding/kit/print/out/

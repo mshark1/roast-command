@@ -1,0 +1,58 @@
+<section class="page">
+  <div class="head">
+    <div><h1>Quick start</h1>
+      <p>Roast Command forecasts when your roast is ready and plans back from dinner.<br><b>No hardware needed.</b> You need a computer to try it.</p></div>
+    <div class="qr">{{QR}}github.com/mshark1/<br>roast-command</div>
+  </div>
+  <div class="step"><b>1</b><div><h2>Install Python 3.14</h2>
+    <p>Get it from <b>python.org</b>. Then open a terminal: Terminal on Windows 11 or a Mac.</p></div></div>
+  <div class="step"><b>2</b><div><h2>Get the program. Pick one way.</h2>
+    <p><b>If you do not have git:</b></p>
+    <ol><li>Go to <b>github.com/mshark1/roast-command</b>. Choose <b>Code</b>, then <b>Download ZIP</b>. Unzip it.</li>
+      <li>Open a terminal in the folder that holds <code>README.md</code>. It may be inside another folder of the same name.</li></ol>
+    <p style="margin-top:.07in"><b>If you have git:</b></p>
+<pre>git clone https://github.com/mshark1/roast-command.git
+cd roast-command</pre></div></div>
+  <div class="step"><b>3</b><div><h2>Install what it needs</h2>
+<pre>python -m pip install -r requirements.txt</pre></div></div>
+  <div class="step"><b>4</b><div><h2>Run the demo</h2>
+<pre>python -m roastcmd.server --demo --open</pre>
+    <p>Your browser opens on a simulated cook, running at 60 times normal speed. Nothing is cooking, so press anything you like.
+      Other devices on your Wi-Fi can open it too. To prevent that, add <code class="keep">--host 127.0.0.1</code>.</p></div></div>
+  <div class="step"><b>5</b><div><h2>Stop the demo before your real cook</h2>
+    <p>Press <b>Ctrl+C</b> in the terminal. A cook started in the demo runs at the wrong speed and is not kept with your cooks.</p></div></div>
+  <div class="box" style="margin-bottom:.1in"><h2>If something goes wrong</h2>
+    <ul><li><b>"python" is not found:</b> try <code>py</code> on Windows or <code>python3</code> on a Mac, in every command.</li>
+      <li><b>No browser window:</b> copy the <b>control</b> link the terminal prints. The <b>view</b> link only shows the cook; it cannot change it.</li>
+      <li><b>Still stuck:</b> ask {{CONTACT}}.</li></ul></div>
+  <p class="fine">Cooked on Windows 11. The demo also runs on macOS and should run on Linux. Turn over for your first real cook.</p>
+</section>
+<section class="page">
+  <div class="head"><h1>Your first real cook</h1></div>
+  <div class="two">
+    <div><h2>Measure first</h2>
+      <p>Measure the roast cold, just before it goes in.</p>
+      <ul class="checks"><li>Weight (lb)<i></i></li><li>Length (in)<i></i></li><li>Girth, thickest part (in)<i></i></li>
+        <li>Starting temperature, center (°F)<i></i></li><li>Oven setting (°F)<i></i></li><li>Dinner time<i></i></li></ul>
+      <p class="fine">Girth: wrap string around the thickest part, then measure the string.</p></div>
+    <div><h2>Then cook</h2>
+      <ol><li>Open a terminal in the same folder. Run<br><code>python -m roastcmd.server --open</code></li>
+        <li>Choose <b>Start a cook</b> in the menu. Fill in the page. Press <b>Start cook</b>.</li>
+        <li>When the roast goes in, press <b>Roast is in</b>.</li>
+        <li>To type in a reading: <b>Control</b>, then <b>Manual reading</b>, then <b>Log</b>. All temperatures are °F.</li>
+        <li>Mark each step as you do it: pull, rest, done.</li>
+        <li>Open <b>Past cooks</b> to see how the forecast did.</li></ol></div>
+  </div>
+  <p style="margin-top:.04in">First cook: type the readings in. If you want live radio probes, leave them for the second.</p>
+  <div class="two" style="margin:.14in 0 .16in">
+    <div><h2>The pull time is a range</h2>
+      <p>The app gives a pull time, and a range from early to late. Plan around the whole range, not the single time.</p></div>
+    <div><h2>Early forecasts are loose</h2>
+      <p>The first ones can be well off. They get tighter as readings come in. The README has the current accuracy figures.</p></div>
+  </div>
+  <div class="box"><h2>Safety: roast at your own risk</h2>
+    <p>Roast Command is a planning aid, not a food-safety device.</p>
+    {{SAFETY}}</div>
+  <p><b>Your data stays on your computer.</b> The app does not send cook data to any online service.</p>
+  <p class="fine">Free and open source, MIT license, no warranty. This project isn't affiliated with ThermoPro.</p>
+</section>

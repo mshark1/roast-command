@@ -5,7 +5,7 @@ Drafts only, with one exception below. Nothing here is final, no invitation has 
 - `letter/`: the invitation letter (a straight-faced draft notice), a short text-message version, the voice rules (`tone.md`) and the open questions behind them.
 - `kit/`: the first-run flow (what works today and what does not), the welcome kit, a patch design brief
   with three original concepts, and an idea for how a patch could go with the ranks
-  on the Record page (built in #211).
+  on the Record page (built in #211). `kit/print/` builds the letter and cards as PDFs to print.
 
 One notice has been issued: `letter/holiday-notice.md`, to Brian and his agent, on December 25, 2026.
 

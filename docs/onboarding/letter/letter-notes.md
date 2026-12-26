@@ -21,5 +21,5 @@
 ## Not in the letter
 
 - Accuracy figures. The README has them, and they change.
-- Remote view (#46) and the Probes page, which are not built. Rank names are not listed in the letter; the Record page has them (#211).
+- Remote view (#46), which is not built. Rank names are not listed in the letter; the Record page has them (#211).
 - Where to buy ThermoPro probes, and whether 915 MHz variants work (`docs/RADIO_SETUP.md` says they are not verified).
