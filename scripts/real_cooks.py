@@ -1,20 +1,21 @@
-"""The local list of real cooks, and corrections to their logs. Used by post_roast.py and oven_ingest.py.
+"""The local list of real cooks, and corrections to their logs. Used by post_roast.py.
 
-The list is DATA_DIR/analysis/real_cooks.json. It is local, like the cooks. A cook not on it is not evidence:
-data/cooks also holds demos and tests. One entry per cook or oven test:
+The list is data/analysis/real_cooks.json: local, like the cooks, and optional. data/cooks also holds demos and tests,
+so only a cook on this list is compared with others. A JSON array with one entry per cook:
 
-    {"path": "cooks/20261225-0923",     folder or calibration log, relative to DATA_DIR
+    {"path": "cooks/20261225-0923",     the cook's folder, relative to the data folder
      "name": "prime rib, Dec 25",
-     "oven": "bottom",                  "top", "bottom", or null when nobody knows
-     "oven_from": "user, issue #287",   who said so. Never "the detector"
-     "use": ["heat", "oven"],           heat: compare surface heat. oven: teach the oven profile
+     "oven": "bottom",                  which oven, in your own words, or "unknown". Left out: the report asks
+     "oven_from": "the cook, Dec 25",   who said so; required with "oven"
+     "use": ["heat"],                   heat: compare its surface heat with other cooks
      "corrections": {                   all optional; the saved log itself is never changed
         "pull": "2026-12-22T17:04:00-08:00",               when the roast really came out
-        "drop_events": ["2026-12-25T14:38:25"],            events pressed by mistake (start of the time)
+        "drop_events": ["2026-12-25T14:38:25"],            buttons pressed by mistake (start of the time)
         "oven_setpoints": [["2026-12-25T14:12:00-08:00", 350]]},   dialed but never logged
-     "oven_until": "2026-12-25T14:36:00-08:00",            last useful time for the oven (default: the pull)
-     "start_setpoint_f": 350, "case": "top loin",          older oven runs only
      "note": "free text"}
+
+"oven" in "use", oven_until, start_setpoint_f and case are for the oven profile research (#135). They are accepted here
+so that both can share one list, and otherwise ignored.
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from roastcmd.cooker_profile import Command, Run, load_run  # noqa: E402
+from roastcmd.engine import _note_kind  # noqa: E402
 from roastcmd.models import CookPlan, Phase, PhaseEvent, Reading, Roast  # noqa: E402
 from roastcmd.store import CookStore  # noqa: E402
 
@@ -60,7 +61,9 @@ def _time(text: str, where: str) -> datetime:
 
 
 def load_list(data: Path) -> list[RealCook]:
-    """Every entry, checked, so a typing slip stops here instead of quietly changing a result."""
+    """Every entry, checked, so a typing slip stops here instead of quietly changing a result. No list: no entries."""
+    if not (data / LIST).exists():
+        return []
     out = []
     for d in json.loads((data / LIST).read_text(encoding="utf-8")):
         where = f"real_cooks.json, {d.get('path', 'an entry without a path')}"
@@ -69,8 +72,8 @@ def load_list(data: Path) -> list[RealCook]:
             raise ValueError(f"{where}: unknown {', '.join(sorted(bad))}")
         if not d.get("path") or not d.get("name") or not (data / d["path"]).exists():
             raise ValueError(f"{where}: needs a name and a path that exists")
-        if d.get("oven") not in ("top", "bottom", None) or (d.get("oven") and not d.get("oven_from")):
-            raise ValueError(f"{where}: oven is top, bottom or null, and oven_from says who said so")
+        if d.get("oven") not in (None, "unknown") and not d.get("oven_from"):
+            raise ValueError(f"{where}: oven needs oven_from, which says who said so")
         if set(d.get("use", [])) - {"heat", "oven"}:
             raise ValueError(f"{where}: use may hold heat and oven")
         for text in [fixes.get("pull"), d.get("oven_until"), *(t for t, _ in fixes.get("oven_setpoints", []))]:
@@ -95,32 +98,19 @@ def load_cook(data: Path, cook: RealCook) -> tuple[Roast, CookPlan, list[Reading
             raise ValueError(f"{cook.id}: drop_events {text} must match exactly one event")
     events = [e for e in events if not any(e.t.isoformat().startswith(text) for text in drop)]
     if pull := cook.corrections.get("pull"):
-        first = next(e for e in events if e.phase in (Phase.REST, Phase.SEAR_PREHEAT))
-        events = sorted([replace(e, t=_time(pull, cook.id)) if e is first else e for e in events], key=lambda e: e.t)
+        t = _time(pull, cook.id)
+        rest = next((e for e in events if e.phase == Phase.REST and not is_marker(e)), None)
+        events = [e for e in events if e is not rest] + [replace(rest, t=t) if rest else PhaseEvent(t, Phase.REST)]
+        events.sort(key=lambda e: e.t)
     return roast, plan, readings, events
 
 
+def is_marker(e: PhaseEvent) -> bool:
+    """A door opening or set point change: logged under the phase it happened in, but not the start of one."""
+    return _note_kind(e) in ("door", "setpoint")
+
+
 def pull_time(events: list[PhaseEvent]) -> datetime | None:
-    return next((e.t for e in events if e.phase in (Phase.REST, Phase.SEAR_PREHEAT)), None)
-
-
-def load_oven_run(data: Path, cook: RealCook) -> Run:
-    """The oven air and what was done to the oven, with the corrections applied."""
-    run = load_run(data / cook.path, cook.start_setpoint_f)
-
-    def mins(text: str) -> float:
-        return (datetime.fromisoformat(text) - run.t0).total_seconds() / 60
-
-    if drops := cook.corrections.get("drop_events"):
-        _, _, _, events = CookStore((data / cook.path).parent).load(cook.id)
-        gone = [(e.t - run.t0).total_seconds() / 60 for e in events if any(e.t.isoformat().startswith(d) for d in drops)]
-        run.commands = [c for c in run.commands if not (c.logged and any(abs(c.m - g) < 0.01 for g in gone))]
-    if pull := cook.corrections.get("pull"):
-        for c in run.commands:
-            if c.kind == "unload":
-                c.m = mins(pull)
-                break
-    for text, setpoint in cook.corrections.get("oven_setpoints", []):
-        run.commands.append(Command(mins(text), "setpoint", float(setpoint)))
-    run.commands.sort(key=lambda c: c.m)
-    return run
+    """As in the engine: the rest, or the sear preheat when no rest was marked."""
+    return next((e.t for phase in (Phase.REST, Phase.SEAR_PREHEAT) for e in events
+                 if e.phase == phase and not is_marker(e)), None)

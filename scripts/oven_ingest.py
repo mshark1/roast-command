@@ -31,9 +31,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import oven_model_fit as F  # noqa: E402
 import oven_rolling_check as K  # noqa: E402
 import real_cooks as RC  # noqa: E402
-from roastcmd.cooker_profile import door_dips, measure, report  # noqa: E402
+from roastcmd.cooker_profile import Command, Run, door_dips, load_run, measure, report  # noqa: E402
 from roastcmd.oven_detect import detect  # noqa: E402
 from roastcmd.oven_model import Oven  # noqa: E402
+from roastcmd.store import CookStore  # noqa: E402
 
 SEEDS = (0, 1, 2)
 WORSE_F = 2.0            # how much worse, on average over the older runs, a new fit may be
@@ -41,9 +42,33 @@ SHORTEST_CHECK_MIN = 40.0
 PULL_MARGIN_MIN = 2.0    # the door is already open when the pull is marked
 
 
+def load_oven_run(data: Path, cook: RC.RealCook) -> Run:
+    """The oven air and what was done to the oven, with the corrections applied."""
+    run = load_run(data / cook.path, cook.start_setpoint_f)
+
+    def mins(text: str) -> float:
+        return (datetime.fromisoformat(text) - run.t0).total_seconds() / 60
+
+    if drops := cook.corrections.get("drop_events"):
+        _, _, _, events = CookStore((data / cook.path).parent).load(cook.id)
+        gone = [(e.t - run.t0).total_seconds() / 60 for e in events if any(e.t.isoformat().startswith(d) for d in drops)]
+        run.commands = [c for c in run.commands if not (c.logged and any(abs(c.m - g) < 0.01 for g in gone))]
+    if pull := cook.corrections.get("pull"):
+        out = next((c for c in run.commands if c.kind == "unload"), None)
+        if out is None:
+            before = [c.setpoint_f for c in run.commands if c.logged and c.setpoint_f and c.m <= mins(pull)]
+            out = Command(mins(pull), "unload", before[-1] if before else None)
+            run.commands.append(out)
+        out.m = mins(pull)
+    for text, setpoint in cook.corrections.get("oven_setpoints", []):
+        run.commands.append(Command(mins(text), "setpoint", float(setpoint)))
+    run.commands.sort(key=lambda c: c.m)
+    return run
+
+
 def cook_case(data: Path, cook: RC.RealCook) -> F.Case:
     """The stretch of a cook the oven model learns from: roast in to the pull, or to ``oven_until``."""
-    run = RC.load_oven_run(data, cook)
+    run = load_oven_run(data, cook)
     load = next((c for c in run.commands if c.kind == "load"), None)
     if load is None:
         raise ValueError(f"{cook.id}: the roast was never marked in the oven")
@@ -72,8 +97,8 @@ def guess(data: Path, cooks: list[RC.RealCook], cook: RC.RealCook):
     known: dict[str, list] = {"bottom": [], "top": []}
     for c in cooks:
         if c.path != cook.path and c.oven and "oven" in c.use:
-            known[c.oven].append(measure(RC.load_oven_run(data, c)))
-    return detect(measure(RC.load_oven_run(data, cook)), known)
+            known[c.oven].append(measure(load_oven_run(data, c)))
+    return detect(measure(load_oven_run(data, cook)), known)
 
 
 def until_off(case: F.Case) -> F.Case:
@@ -111,13 +136,13 @@ def main(argv: list[str] | None = None) -> int:
     if cook is None or "oven" not in cook.use:
         print(f'{args.cook} is not in {RC.LIST.as_posix()} with "oven" in its "use". Add it first.')
         return 2
-    run = RC.load_oven_run(args.data, cook)
+    run = load_oven_run(args.data, cook)
     print(report(run, measure(run)))
 
     match = guess(args.data, cooks, cook)
     print(f"\n1. Oven: the readings look like {match.oven or 'neither for sure'} (misses "
           f"{', '.join(f'{k} {v:.1f}' for k, v in match.misses.items()) or 'none'}); the cook says {cook.oven or 'nothing yet'}.")
-    if cook.oven is None:
+    if cook.oven not in ("top", "bottom"):
         print("   Ask the cook which oven it was, then fill in oven and oven_from. The guess is not proof.")
         return 2
     if match.oven not in (None, cook.oven) and not args.oven_confirmed:

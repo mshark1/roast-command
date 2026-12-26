@@ -1,20 +1,26 @@
 """Everything a post-roast analysis starts from, in one command.
 
-    python scripts/post_roast.py COOK_ID --data DATA_DIR
+    python scripts/post_roast.py COOK_ID
 
-1. Saves a copy of the log (backup.zip) before anything else, and works on the saved cook without changing it.
+1. Saves a copy of the log (backup.zip) before anything else. The saved cook is never changed.
 2. Looks for entries that do not fit the readings, and lists the questions only the cook can answer.
 3. Reports the timeline, forecast, surface heat, rest, oven, probes and alerts.
 
-Writes report.md, report.json and backup.zip to DATA_DIR/analysis/cooks/COOK_ID/. Run it again after adding
+Writes report.md, report.json and backup.zip to data/analysis/cooks/COOK_ID/ (local, not committed). Run it again after adding
 corrections to real_cooks.json (see scripts/real_cooks.py). Exit code 2: the cook is not finished.
+Exit code 1: no such cook or data folder.
 The forecasts are the ones shown on the day. The fit, surface heat and rest model use today's code.
 """
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import os
+import shutil
 import sys
+import tempfile
+import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -22,18 +28,25 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import real_cooks as RC  # noqa: E402  (also puts the repo on the path)
-from roastcmd.archive import export_cook  # noqa: E402
+from roastcmd.archive import MANIFEST, export_cook  # noqa: E402
 from roastcmd.backtest import fitted_values  # noqa: E402
-from roastcmd.cooker_profile import SATURATED_F, door_dips, measure, report  # noqa: E402
 from roastcmd.debrief import debrief  # noqa: E402
 from roastcmd.engine import CookEngine  # noqa: E402
 from roastcmd.models import Phase, ProbeRole  # noqa: E402
-from roastcmd.oven import air_series  # noqa: E402
+from roastcmd.oven import ROOM_F, air_series  # noqa: E402
 from roastcmd.physics import c2f, f2c, simulate, with_fit  # noqa: E402
+from roastcmd.profiles import two_spots  # noqa: E402
 from roastcmd.store import CookStore  # noqa: E402
 
 SETTLED_MIN = 25.0       # a set point this old has finished its overshoot
-UNLOGGED_F = 50.0        # and air this far above it means somebody turned the oven up
+UNLOGGED_F = 50.0        # and air this far above it, after rising by RISE_F, means somebody turned the oven up
+RISE_F = 30.0            # (one that was turned down only cools, slowly)
+LATE_MARK_MIN = 5.0      # dialed first and marked a few minutes later is normal
+GAP_MIN = 1.0            # a longer silence says nothing about a door
+DOOR_TAU_MIN = 12.0      # air falling faster than this time constant: a closed oven cools far slower (36 min or more)
+DOOR_SHARE = 0.06        # and losing at least this share of its heat
+SATURATED_F = 589.0      # a TP-07S never reads more than 590 F
+UNPLUGGED_F = 600.0      # and reports 608 F when it is unplugged or broken
 
 
 def clock(t: datetime | None) -> str:
@@ -94,9 +107,14 @@ def heat(eng: CookEngine) -> dict | None:
 # ---------------------------------------------------------------- rest
 
 def rest(eng: CookEngine) -> dict | None:
-    """The rise of the pull probe until the sear (or done), against the model's rest curve."""
+    """The highest rise of the pull probe up to the sear (or done), and the model's highest in the same time.
+
+    None for a bird: it is hollow, so the engine does not trust its rest curve either.
+    """
     pull = RC.pull_time(eng.events)
-    model = eng._rest_model(pull) if pull else None
+    if pull is None or two_spots(eng.roast.cut):
+        return None
+    model = eng._rest_model(pull)
     if model is None:
         return None
     pid, _, rise = model
@@ -106,49 +124,81 @@ def rest(eng: CookEngine) -> dict | None:
     after = [r for r in rs if pull < r.t <= end]
     if not at or not after:
         return None
+
+    def minutes(t: datetime) -> float:
+        return (t - pull).total_seconds() / 60
+
     top = max(after, key=lambda r: r.temp_f)
-    minutes = (top.t - pull).total_seconds() / 60
-    return {"probe": pid, "minutes": round(minutes), "rise_f": round(top.temp_f - at[-1].temp_f, 1),
-            "model_f": round(float(np.interp(minutes, np.arange(len(rise)), rise)), 1)}
+    seen = rise[:int(minutes(after[-1].t)) + 1]
+    return {"probe": pid, "minutes": round(minutes(top.t)), "rise_f": round(top.temp_f - at[-1].temp_f, 1),
+            "model_minutes": int(np.argmax(seen)), "model_f": round(float(seen.max()), 1)}
+
+
+# ---------------------------------------------------------------- oven
+
+def oven_air(eng: CookEngine) -> tuple[list[datetime], np.ndarray]:
+    rs = [r for r in eng.readings if r.role == ProbeRole.AMBIENT and r.source != "manual" and r.temp_f < UNPLUGGED_F]
+    return [r.t for r in rs], np.array([r.temp_f for r in rs])
+
+
+def door_openings(times: list[datetime], air: np.ndarray) -> list[datetime]:
+    """When the air started to fall too fast for a closed oven."""
+    if len(times) < 2:
+        return []
+    m = np.array([(t - times[0]).total_seconds() / 60 for t in times])
+    step = np.diff(m)
+    fast = (np.diff(air) < -(air[:-1] - ROOM_F) * step / DOOR_TAU_MIN) & (step > 0) & (step <= GAP_MIN)
+    out, i = [], 0
+    while i < len(fast):
+        start = i
+        while i < len(fast) and fast[i]:
+            i += 1
+        if i > start and air[start] - air[i] >= DOOR_SHARE * (air[start] - ROOM_F):
+            out.append(times[start])
+        i += 1
+    return out
+
+
+def spans(eng: CookEngine, cook: RC.RealCook) -> list[tuple[datetime, datetime, float]]:
+    """(from, to, set point) for every oven setting, logged or corrected, up to done."""
+    dialed = [(datetime.fromisoformat(t), float(f)) for t, f in cook.corrections.get("oven_setpoints", [])]
+    sps = sorted(dialed + [(e.t, float(e.oven_setpoint_f)) for e in eng.events if e.oven_setpoint_f])
+    last = eng.phase_start(Phase.DONE) or max([x.t for x in [*eng.readings, *eng.events]], default=datetime.min)
+    return [(t, b, f) for (t, f), b in zip(sps, [*(t for t, _ in sps[1:]), last]) if b > t]
 
 
 # ---------------------------------------------------------------- what does not fit, and what to ask
 
-def questions(eng: CookEngine, run, cook: RC.RealCook, listed: bool) -> list[str]:
+def questions(eng: CookEngine, cook: RC.RealCook, listed: bool) -> list[str]:
     out = []
     if not listed:
-        out.append("Was this a real cook? It is not in real_cooks.json yet.")
-    if cook.oven is None and run is not None:
-        out.append("Which oven was it, top or bottom? (oven_ingest.py gives a guess, but only the cook can settle it.)")
+        out.append("Was this a real cook? It is not in data/analysis/real_cooks.json yet.")
+    if cook.oven is None:
+        out.append("Which oven was it?")
+    times, air = oven_air(eng)
     pull = RC.pull_time(eng.events)
     if pull is None:
         out.append("When did the roast come out? No pull was logged.")
-    for phase in (Phase.SEAR, Phase.REST, Phase.SEAR_PREHEAT):
-        at = [e.t for e in eng.events if e.phase == phase]
+    for phase in (Phase.REST, Phase.SEAR_PREHEAT, Phase.SEAR):
+        at = [e.t for e in eng.events if e.phase == phase and not RC.is_marker(e)]
         if len(at) > 1:
             out.append(f"{phase.value} was marked {len(at)} times ({', '.join(map(clock, at))}). Which one is real?")
-    if run is None:
-        return [*out, *ALWAYS]
-
-    def when(m: float) -> datetime:
-        return run.t0 + timedelta(minutes=float(m))
-
     if pull is not None and "pull" not in cook.corrections:
-        dips = [when(run.m[a]) for a, _ in door_dips(run.m, run.f)]
-        near = [t for t in dips if timedelta(0) <= pull - t <= timedelta(minutes=12)]
+        near = [t for t in door_openings(times, air) if timedelta(0) <= pull - t <= timedelta(minutes=12)]
         if near and pull - near[0] > timedelta(minutes=1.5):
             out.append(f"Did the roast come out at about {clock(near[0])}? The pull was marked at {clock(pull)}, but the "
                        "oven air shows the door opening earlier.")
-    for c, following in zip(run.commands, [*run.commands[1:], None]):
-        if not c.logged or c.setpoint_f is None:
-            continue
-        until = next((x.m for x in run.commands if x.logged and x.m > c.m), np.inf)
-        hot = np.flatnonzero((run.m > c.m) & (run.m < until) & (run.f > c.setpoint_f + UNLOGGED_F))
-        since = max((x.m for x in run.commands if x.logged and x.m <= c.m and x.kind in ("setpoint", "load")), default=c.m)
-        hot = hot[run.m[hot] - since > SETTLED_MIN]
-        if len(hot) and c.kind != "off":
-            out.append(f"Was the oven turned up shortly before {clock(when(run.m[hot[0]]))}? The air reached "
-                       f"{run.f[hot].max():.0f} F with {c.setpoint_f:.0f} F logged. If so, to what, and when?")
+    for start, end, setpoint in spans(eng, cook):
+        end -= timedelta(minutes=LATE_MARK_MIN)
+        hot, low = [], np.inf
+        for t, f in zip(times, air):
+            if start <= t < end:
+                low = min(low, f)
+                if t > start + timedelta(minutes=SETTLED_MIN) and f > max(setpoint + UNLOGGED_F, low + RISE_F):
+                    hot.append((t, f))
+        if hot:
+            out.append(f"Was the oven turned up shortly before {clock(hot[0][0])}? The air reached "
+                       f"{max(f for _, f in hot):.0f} F with {setpoint:.0f} F logged. If so, to what, and when?")
     return [*out, *ALWAYS]
 
 
@@ -163,22 +213,37 @@ def table(head: list[str], rows: list[list]) -> list[str]:
     return ["| " + " | ".join(map(str, r)) + " |" for r in [head, ["---"] * len(head), *rows]] + [""]
 
 
+def corrected_debrief(data: Path, cook: RC.RealCook) -> dict:
+    """The debrief of the cook with its corrections, from a temporary copy, so every table uses the same times."""
+    with tempfile.TemporaryDirectory() as tmp:
+        store = CookStore(tmp)
+        shutil.copytree(data / cook.path, store.path(cook.id))
+        if cook.corrections:
+            store.rewrite_events(cook.id, RC.load_cook(data, cook)[3])
+        return debrief(store, cook.id)
+
+
+def late_text(minutes: float | None) -> str:
+    if minutes is None:
+        return ""
+    return f", {abs(minutes):.0f} min {'late' if minutes > 0 else 'early'}"
+
+
 def build(data: Path, cook_id: str) -> tuple[str, dict]:
     cooks = RC.load_list(data)
     cook = RC.find(cooks, cook_id)
     listed = cook is not None
     cook = cook or RC.RealCook(f"cooks/{cook_id}", cook_id)
     eng = engine(data, cook)
-    saved = debrief(CookStore((data / cook.path).parent), cook_id)
+    saved = corrected_debrief(data, cook)
     pull = RC.pull_time(eng.events)
-    run = RC.load_oven_run(data, cook) if any(r.role == ProbeRole.AMBIENT for r in eng.readings) else None
-    ask = questions(eng, run, cook, listed)
+    ask = questions(eng, cook, listed)
     out = [f"# Post-roast analysis: {cook.name}", "", f"Source: the log of cook `{cook_id}`. Generated by "
            "scripts/post_roast.py; a starting point, not the finished analysis.", "", "## Ask the cook", ""]
     out += [f"- {q}" for q in ask]
     if cook.corrections:
         out += ["", "Corrections applied: " + json.dumps(cook.corrections)]
-        out += ["The forecast and alert tables below are as logged, without corrections."]
+        out += ["Everything below uses the corrected times, except the alerts, which are as logged."]
 
     out += ["", "## Timeline", ""]
     meat = [r for r in eng.readings if r.role == ProbeRole.MEAT]
@@ -191,7 +256,7 @@ def build(data: Path, cook_id: str) -> tuple[str, dict]:
              coolest(e.t)] for e in eng.events]
     out += table(["Time", "Event", "Oven set", "Coolest probe"], rows)
     dinner = saved["dinner"]
-    out += [f"Done {clock(dinner['t'])}, dinner planned {clock(dinner['target'])} (late by {dinner['late_min']} min). "
+    out += [f"Done {clock(dinner['t'])}, dinner planned {clock(dinner['target'])}{late_text(dinner['late_min'])}. "
             f"Pull temperature reached {clock(saved['pull']['reached'])}, pull {clock(pull)}.", ""]
 
     out += ["## Pull forecast, as shown on the day", ""]
@@ -214,19 +279,38 @@ def build(data: Path, cook_id: str) -> tuple[str, dict]:
         out += [f"Final fit: h {fit['h_w_m2k']:.1f} (default {fit['h_start']:.1f}), size x{fit['radius_mult']:.2f}, oven offset "
                 f"{fit['oven_offset_f']:+.0f} F, misfit {fit['chi2_red']:.1f} (about 1 is good).", ""]
 
-    got = rest(eng)
+    got, temps = rest(eng), saved["temps"]
     out += ["## Rest", ""]
-    out += [f"{got['probe']} rose {got['rise_f']} F in {got['minutes']} min; the model says {got['model_f']} F."
-            if got else "Not enough readings."]
-    out += [f"Forecast peak {saved['temps']['forecast_peak_f']} F."] + [
-        f"{p['probe_id']}: {p['at_pull_f']} F at the pull, {p['peak_f']} F at most before the sear."
-        for p in saved["temps"]["probes"]] + [""]
+    if got:
+        out += [f"- {got['probe']} rose {got['rise_f']} F by {got['minutes']} min. In the same rest the model rises "
+                f"{got['model_f']} F by {got['model_minutes']} min."]
+    else:
+        out += ["- Not compared with the model: " + ("the engine has no rest curve for a bird." if two_spots(eng.roast.cut)
+                                                    else "not enough readings.")]
+    if temps["forecast_peak_f"] is not None:
+        out += [f"- Forecast peak {temps['forecast_peak_f']} F, without the sear."]
+
+    def deg(f: float | None) -> str:
+        return "no reading" if f is None else f"{f:.1f} F"
+
+    out += [f"- {p['probe_id']}: {deg(p['at_pull_f'])} at the pull, {deg(p['peak_f'])} at most in the rest." for p in temps["probes"]]
+    if temps["safe_temp_f"] is not None:
+        verdict = {True: "reached", False: "**NOT reached**", None: "**not known**"}[temps["reached_safe"]]
+        out += [f"- Safe temperature, {temps['safe_temp_f']:.0f} F: {verdict} up to the sear or done. {temps['safe_why'] or ''}".rstrip()]
+    out += [""]
 
     out += ["## Oven", ""]
-    if run is not None:
-        out += ["```", report(run, measure(run)), "```", ""]
-        if run.f.max() >= SATURATED_F:
-            out += [f"The oven probe stops at about {run.f.max():.0f} F, so the true sear temperature is not known.", ""]
+    times, air = oven_air(eng)
+    settled = timedelta(minutes=SETTLED_MIN)
+    rows = []
+    for start, end, setpoint in spans(eng, cook):
+        early = [f for t, f in zip(times, air) if start <= t < min(end, start + settled)]
+        late = [f for t, f in zip(times, air) if start + settled <= t < end]
+        rows.append([clock(start), f"{setpoint:.0f} F", f"{max(early):.0f} F" if early else "-",
+                     f"{np.median(late):.0f} F" if late else "-"])
+    out += table(["From", "Oven set", f"Highest in the first {SETTLED_MIN:.0f} min", "Typical after that"], rows)
+    if len(air) and air.max() >= SATURATED_F:
+        out += [f"The oven probe stops at about {air.max():.0f} F, so the true sear temperature is not known.", ""]
 
     out += ["## Probes and radio", ""]
     for pid in sorted({r.probe_id for r in eng.readings}):
@@ -239,26 +323,61 @@ def build(data: Path, cook_id: str) -> tuple[str, dict]:
     out += [f"- {clock(datetime.fromisoformat(a['t']) if isinstance(a['t'], str) else a['t'])} {a['level']}: {a['text']}"
             for a in saved["alerts"]]
     facts = {"cook": cook_id, "name": cook.name, "questions": ask, "heat": heats, "rest": got, "fit": fit,
-             "accuracy": saved["accuracy"], "corrections": cook.corrections}
+             "accuracy": saved["accuracy"], "safe": {k: temps[k] for k in ("safe_temp_f", "reached_safe", "safe_why")}, "corrections": cook.corrections}
     return "\n".join(out) + "\n", facts
+
+
+def logs(zipped: bytes) -> dict[str, bytes]:
+    with zipfile.ZipFile(io.BytesIO(zipped)) as z:
+        return {n: z.read(n) for n in z.namelist() if n != MANIFEST}
+
+
+def back_up(out: Path, new: bytes) -> None:
+    """Keep the log safe. A backup is replaced only by one that holds all of it and more; otherwise both are kept."""
+    path, now = out / "backup.zip", logs(new)
+    if path.exists():
+        try:
+            old = logs(path.read_bytes())
+        except zipfile.BadZipFile:
+            old = None
+        if old == now:
+            return
+        if old is None or any(not now.get(n, b"").startswith(data) for n, data in old.items()):
+            n = 2
+            while (path := out / f"backup-{n}.zip").exists():
+                try:
+                    if logs(path.read_bytes()) == now:
+                        return
+                except zipfile.BadZipFile:
+                    pass
+                n += 1
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(new)
+    os.replace(tmp, path)
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Report on a finished roast.")
     ap.add_argument("cook")
-    ap.add_argument("--data", type=Path, required=True, help="the data folder that holds cooks/ and analysis/")
+    ap.add_argument("--data", type=Path, default=Path(__file__).resolve().parents[1] / "data",
+                    help="the data folder that holds cooks/ and analysis/ (default: data/ in this checkout)")
     ap.add_argument("--unfinished", action="store_true", help="report on a cook that was never marked done")
     args = ap.parse_args(argv)
+    if not (args.data / "cooks").is_dir():
+        print(f"{args.data} has no cooks folder. Point --data at the data folder of the checkout that ran the cook.")
+        return 1
     listed = RC.find(RC.load_list(args.data), args.cook)
     store = CookStore((args.data / listed.path).parent if listed else args.data / "cooks")
+    if args.cook not in store.list_cooks():
+        print(f"No cook {args.cook} in {store.root}.")
+        return 1
     _, _, _, events = store.load(args.cook)
     if not args.unfinished and not any(e.phase == Phase.DONE for e in events):
         print(f"{args.cook} is not marked done. Leave a running cook alone. If it is over, use --unfinished.")
         return 2
     out = args.data / "analysis" / "cooks" / args.cook
     out.mkdir(parents=True, exist_ok=True)
-    if not (out / "backup.zip").exists():       # the first copy is the one closest to the cook
-        (out / "backup.zip").write_bytes(export_cook(store, args.cook, raw=True))
+    back_up(out, export_cook(store, args.cook, raw=True))
     text, facts = build(args.data, args.cook)
     (out / "report.md").write_text(text, encoding="utf-8")
     (out / "report.json").write_text(json.dumps(facts, indent=1, default=str), encoding="utf-8")

@@ -90,8 +90,8 @@ Each cook warns about its own probes going quiet; a stopped radio is one notice 
 forecast, and need no new readings. They are ordinary notices (`docs/VIEW_STATE.md` "Transport"). Marking the next step takes
 an alert down on every page and stops its sound (`alerts.ended_steps`, `alarm_over`).
 
-Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast and
-its notes use too.
+Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast,
+its notes and the pages' text in the rest (State `rest_oven`) use too.
 
 | Alert | Level | When |
 |---|---|---|
@@ -274,7 +274,8 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
 
 ## Behavior notes
 
-* Predictions, for each cook on its own: live, at most every 30 s or right after a command. Demo and replay, every
+* Predictions, for each cook on its own: live, at most every 30 s, or right after a command, a typed
+  reading or an alert in the rest. Demo and replay, every
   virtual minute. `prediction_history` keeps one point per 5 (virtual) minutes. Resuming a cook
   refills it from `predictions.jsonl`. Nothing is added once the cook is done.
 * Readings go out in batches, at most once a second. `state` goes out on every change and at
