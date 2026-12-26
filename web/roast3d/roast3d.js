@@ -9,6 +9,7 @@ import { OutputPass } from '../vendor/three/examples/jsm/postprocessing/OutputPa
 import { LineSegments2 } from '../vendor/three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from '../vendor/three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from '../vendor/three/examples/jsm/lines/LineMaterial.js';
+import { createTransitions, clipFor, CLIP_NAMES, CLIP_S } from './transitions.js';
 
 // ---------------------------------------------------------------- constants
 const IN = 0.0254;
@@ -157,6 +158,8 @@ export async function createRoastViewer(container, opts = {}) {
     autoInspect: 0,          // minutes between automatic inspect moves (0 = off); also once per phase change
     padding: null,           // {top,right,bottom,left} px kept clear of the roast for page overlays
     stops: STOPS,            // false-color scale [{ f, color }], coolest first
+    transitions: true,       // play a clip when the cook moves on to the next phase
+    onTransition: null,      // called with true when a clip starts and false when it ends
   }, opts);
   const scale = makeScale(o.stops);
 
@@ -411,6 +414,7 @@ export async function createRoastViewer(container, opts = {}) {
   // ---- state
   const S = {
     sx: 1, sg: 1, phase: null, pull: null, probes: [], hadData: false,
+    cookId: undefined, ovenCook: true, phaseNames: {},
     yaw: 0, dragYaw: 0, userUntil: 0, auto: !!o.autoRotate,
     scanT: 1, scanning: false, heat: 0, heatTgt: 0, done: 0, doneTgt: 0,
     reduced: !!(reducedMQ && reducedMQ.matches) || document.documentElement.getAttribute('data-motion') === 'reduce',
@@ -462,6 +466,9 @@ export async function createRoastViewer(container, opts = {}) {
   // container at every turntable angle; the ghost and the brackets may crop at the edges.
   // Solved per axis in camera space (exact for perspective): bisect the distance, center the window.
   let W = 1, H = 1;
+  const clip = { view: null, on: null, t: 0, fresh: false, hold: 0, shade: document.createElement('div') };
+  clip.shade.style.cssText = 'position:absolute;inset:0;background:#000;opacity:0;pointer-events:none';
+  container.appendChild(clip.shade);
   const ELEV = THREE.MathUtils.degToRad(27);
   const camBack = new THREE.Vector3(0, Math.sin(ELEV), Math.cos(ELEV));
   const camRight = new THREE.Vector3(1, 0, 0), camUp = new THREE.Vector3(0, Math.cos(ELEV), -Math.sin(ELEV));
@@ -540,6 +547,7 @@ export async function createRoastViewer(container, opts = {}) {
   const insp = { on: false, ph: 'in', t: 0, e: 0, e0: 0, resolve: [], next: Infinity };
   const insTarget = new THREE.Vector3(), insDir = new THREE.Vector3(), tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
   function inspect() {
+    if (clip.on) { endClip(); return Promise.resolve(false); }   // a tap during a clip skips it
     if (S.reduced) return Promise.resolve(false);
     return new Promise(res => {
       insp.resolve.push(res);
@@ -588,7 +596,7 @@ export async function createRoastViewer(container, opts = {}) {
   }
 
   // ---- quality / composer
-  let tier = o.quality === 'low' ? 2 : 0, composer = null, bloom = null;
+  let tier = o.quality === 'low' ? 2 : 0, composer = null, bloom = null, renderPass = null;
   function freeComposer() {
     if (composer) { composer.passes.forEach(p => p.dispose()); composer.dispose(); composer = bloom = null; }
   }
@@ -602,7 +610,7 @@ export async function createRoastViewer(container, opts = {}) {
     composer = new EffectComposer(renderer, rt);
     composer.setPixelRatio(pr);
     composer.setSize(W, H);
-    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(renderPass = new RenderPass(scene, camera));
     bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.45, 0.35, 0.85);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
@@ -614,6 +622,7 @@ export async function createRoastViewer(container, opts = {}) {
     renderer.setSize(W, H, false);
     if (composer) { composer.setSize(W, H); } else if (tier < 2) buildComposer();
     fit();
+    if (clip.view) clip.view.resize(W, H);
   }
   W = Math.max(1, container.clientWidth | 0); H = Math.max(1, container.clientHeight | 0);
   camera.aspect = W / H;
@@ -636,7 +645,7 @@ export async function createRoastViewer(container, opts = {}) {
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointercancel', onUp);
-  const onReduced = () => { S.reduced = (reducedMQ && reducedMQ.matches) || document.documentElement.getAttribute('data-motion') === 'reduce'; };
+  const onReduced = () => { S.reduced = (reducedMQ && reducedMQ.matches) || document.documentElement.getAttribute('data-motion') === 'reduce'; if (S.reduced) endClip(); };
   window.addEventListener('rc-theme', onReduced);
   reducedMQ && reducedMQ.addEventListener?.('change', onReduced);
 
@@ -676,13 +685,18 @@ export async function createRoastViewer(container, opts = {}) {
     }
     if (st.pullTempF !== undefined) { S.pull = st.pullTempF; capU.uPull.value = st.pullTempF > 0 ? st.pullTempF : -1; }
     if (st.probes) { S.probes = st.probes; applyProbes(); }
+    if (st.phaseNames) S.phaseNames = st.phaseNames;
+    if (st.ovenCook !== undefined) S.ovenCook = !!st.ovenCook;
+    // another cook on the same view: its phase is where it already was, not a step it just took
+    const newCook = st.cookId !== undefined && st.cookId !== S.cookId;
+    if (newCook) { S.cookId = st.cookId; endClip(false); }
     if (st.phase !== undefined && st.phase !== S.phase) {
-      const first = S.phase === null;
+      const first = S.phase === null || newCook, name = first ? null : clipFor(S.phase, st.phase);
       S.phase = st.phase;
       S.heatTgt = st.phase === 'sear' ? 1 : st.phase === 'sear_preheat' ? 0.35 : 0;
       S.doneTgt = st.phase === 'done' ? 1 : 0;
       capU.uDim.value = st.phase === 'setup' ? 0.6 : 1;
-      if (!first && o.autoScan) scan();
+      if (!name || !playClip(name)) { endClip(false); if (!first && o.autoScan) scan(); }
       if (!first && o.autoInspect > 0) insp.next = Math.min(insp.next, clock.elapsedTime + 3.5);
     }
     if (changed && !S.hadData) { S.hadData = true; if (o.autoScan) scan(); }
@@ -693,6 +707,41 @@ export async function createRoastViewer(container, opts = {}) {
     S.scanT = 0; S.scanning = true;
   }
 
+  // ---- phase-change clips (transitions.js): their own scene, drawn instead of the cutaway for CLIP_S seconds.
+  // Never under reduced motion, off screen, or for a cook that is not in an oven (the clips show one).
+  function playClip(name, hold) {
+    if (!o.transitions || S.reduced || !S.ovenCook || !visible || document.hidden || !CLIP_NAMES.includes(name)) return false;
+    try {
+      if (!clip.view) clip.view = createTransitions({ geo, panV: xs.reference.pan_level_v ?? -0.0609, scale, bandF: BAND_F });
+      clip.view.setSize(S.sx, S.sg);
+      clip.view.resize(W, H);
+      clip.view.start(name, S.phaseNames);
+    } catch (e) { console.error('phase clip failed', e); clip.on = null; return false; }   // the cutaway goes on
+    const was = clip.on;
+    if (insp.on) endInspect();
+    clip.on = name; clip.t = 0; clip.fresh = true; clip.hold = hold;
+    if (!was && o.onTransition) o.onTransition(true);
+    return true;
+  }
+  function endClip(sweep = true) {
+    if (!clip.on) return;
+    clip.on = null; clip.shade.style.opacity = 0;
+    if (o.onTransition) o.onTransition(false);
+    if (sweep && o.autoScan) scan();                   // back to the cutaway with the usual sweep
+    if (o.autoInspect > 0) insp.next = Math.max(insp.next, clock.elapsedTime + 3.5);
+  }
+  function stepClip(dt) {
+    if (clip.fresh) clip.fresh = false; else clip.t += dt;   // building the scene must not eat the start of the clip
+    if (clip.hold) clip.t = (clip.hold - 1) / 30;
+    else if (clip.t >= CLIP_S) { endClip(); return false; }
+    clip.view.seek(1 + clip.t * 30);
+    // a short dip through black at both ends, since the cutaway and the oven are different places
+    clip.shade.style.opacity = clip.hold ? 0 : Math.max(0, 1 - clip.t / 0.25, 1 - (CLIP_S - clip.t) / 0.25).toFixed(2);
+    return true;
+  }
+  const onHidden = () => { if (document.hidden) endClip(); };
+  document.addEventListener('visibilitychange', onHidden);
+
   function setTwine(style) {
     twineStyle = ['line', 'tube', 'none'].includes(style) ? style : 'line';
   }
@@ -701,7 +750,7 @@ export async function createRoastViewer(container, opts = {}) {
   const clock = { t0: performance.now(), last: performance.now(), elapsedTime: 0,
     getDelta() { const n = performance.now(), d = (n - this.last) / 1000; this.last = n; this.elapsedTime = (n - this.t0) / 1000; return d; } };
   let raf = 0, visible = true, frames = 0, fpsT0 = 0, fps = 60, lastTierChange = 0;
-  const io = new IntersectionObserver(es => { visible = es[0].isIntersecting; });
+  const io = new IntersectionObserver(es => { visible = es[0].isIntersecting; if (!visible) endClip(); });
   io.observe(container);
   const SCAN_DUR = 2.6;
   let flickerAt = 3, flickerUntil = 0;
@@ -709,7 +758,12 @@ export async function createRoastViewer(container, opts = {}) {
   function frame() {
     raf = requestAnimationFrame(frame);
     if (!visible || document.hidden) { clock.getDelta(); return; }
-    const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
+    const real = clock.getDelta(), dt = Math.min(real, 0.1), t = clock.elapsedTime;
+    if (clip.on && stepClip(Math.min(real, 0.5))) {    // real time, so that a slow machine drops frames and not seconds
+      draw(clip.view.scene, clip.view.camera, dt);
+      measure(t);
+      return;
+    }
 
     // profile tween
     let md = 0;
@@ -795,9 +849,16 @@ export async function createRoastViewer(container, opts = {}) {
 
     placeCamera();
     keepLabelsOnScreen();
-    if (composer) composer.render(dt); else renderer.render(scene, camera);
-
-    // adaptive quality
+    draw(scene, camera, dt);
+    measure(t);
+  }
+  function draw(sc, cam, dt) {
+    if (!composer) { renderer.render(sc, cam); return; }
+    renderPass.scene = sc; renderPass.camera = cam;
+    bloom.strength = sc === scene ? 0.45 : 0.07; bloom.radius = sc === scene ? 0.35 : 0.1;   // the oven's lines are far brighter
+    composer.render(dt);
+  }
+  function measure(t) {   // adaptive quality
     frames++;
     if (t - fpsT0 >= 2) {
       fps = frames / (t - fpsT0); frames = 0; fpsT0 = t;
@@ -818,9 +879,12 @@ export async function createRoastViewer(container, opts = {}) {
     resize,
     setAutoRotate(on) { S.auto = !!on; },
     inspect,
+    playTransition: name => playClip(name),
+    skipTransition: () => endClip(),
+    get transition() { return clip.on; },
     setAutoInspect(min) { o.autoInspect = +min || 0; insp.next = o.autoInspect > 0 ? clock.elapsedTime + o.autoInspect * 60 : Infinity; },
     setPadding(p) { o.padding = p || null; fit(); },
-    get _internals() { return { scene, camera, renderer, cap, keptRoot, ghostRoot, probeRoot }; },
+    get _internals() { return { scene, camera, renderer, cap, keptRoot, ghostRoot, probeRoot, holdClip: playClip, clip }; },
     get stats() { return { fps: Math.round(fps), tier, bloom: !!composer }; },
     colorScale: {
       minF: scale.minF, maxF: scale.maxF, bandF: BAND_F, stops: scale.stops.map(s => ({ ...s })),
@@ -836,6 +900,9 @@ export async function createRoastViewer(container, opts = {}) {
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerup', onUp);
       canvas.removeEventListener('pointercancel', onUp);
+      document.removeEventListener('visibilitychange', onHidden);
+      if (clip.view) clip.view.dispose();
+      clip.on = null; clip.shade.remove();
       insp.resolve.splice(0).forEach(r => r(false));
       freeComposer();
       probeObjs.forEach(p => { p.label.material.map.dispose(); p.label.material.dispose(); p.needle && p.needle.traverse(n => n.geometry && n.geometry.dispose()); });

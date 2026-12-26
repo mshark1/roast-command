@@ -1,7 +1,7 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
-import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME } from './util.js';
 import { lookFor } from './looks.js';
 import { restOvenText } from './rest-oven.js';
 import { initAlerts, soundKey, placeKey } from './alerts.js';
@@ -215,7 +215,8 @@ function renderRoast(d, full) {
   if (viewer) {
     try {
       const probes = d.probes.map(p => ({ ...p, temp_f: d.lastOf(p.probe_id), color: d.col[p.probe_id] }));
-      if (full) viewer.update({ roast: { length_in: roast.length_in, girth_in: roast.girth_in }, profile: prof, pullTempF: pt, phase: d.phase, probes });
+      if (full) viewer.update({ roast: { length_in: roast.length_in, girth_in: roast.girth_in }, profile: prof, pullTempF: pt, phase: d.phase, probes,
+        cookId: d.st.cook_id, phaseNames: { ...PHASE_NAME, low_roast: roastName(plan) }, ovenCook: Object.values(plan.cookers || {}).every(c => /oven/i.test(c)) });
       else viewer.update({ probes });
       // a sensor sweep when a fresh prediction lands (at most every 2 min of wall time)
       if (full && P.computed_at && P.computed_at !== renderRoast.lastScan && Date.now() - (renderRoast.scanAt || 0) > 120000) { renderRoast.lastScan = P.computed_at; renderRoast.scanAt = Date.now(); viewer.scan && viewer.scan(); }
@@ -244,6 +245,7 @@ function showView(what, tag = '') {
   $('tag3d').hidden = !tag;
   $('tag3d').textContent = tag;
 }
+const TAG_3D = '3D THERMAL CUTAWAY · TAP TO INSPECT';
 async function load3D(files) {
   if (viewer) {   // another cook's look: the spinner until the new one is ready
     viewer.dispose(); viewer = null; $('view').querySelector('.host3d').remove(); lastProfileKey = '';
@@ -254,9 +256,10 @@ async function load3D(files) {
   try {
     const m = await import('/roast3d/roast3d.js');
     $('view').appendChild(host);
-    viewer = await m.createRoastViewer(host, { ...files, twine: 'none', autoInspect: 3, padding: viewPad() });
+    viewer = await m.createRoastViewer(host, { ...files, twine: 'none', autoInspect: 3, padding: viewPad(),
+      onTransition: on => showView('3d', on ? 'PHASE CHANGE · TAP OR ESC TO SKIP' : TAG_3D) });
     clearTimeout(slow);
-    showView('3d', '3D THERMAL CUTAWAY · TAP TO INSPECT');
+    showView('3d', TAG_3D);
     const cs = viewer.colorScale;
     if (cs && cs.stops && cs.stops.length > 1) colorStops = cs.stops.map(s => [s.f, s.color]);
   } catch (e) {
@@ -402,9 +405,10 @@ function setBigChart(on) {
 }
 $('bigBtn').onclick = () => setBigChart(!bigChart);
 // Escape closes what is on top first. On window, to look before the other Escape handlers close theirs.
+// With nothing open it skips a phase-change clip, and focus stays where it is.
 window.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || !bigChart || document.querySelector('.drawer.open, .modal:not([hidden]), dialog[open], .set-wrap:not([hidden]), .banners:focus-within .banner-more[aria-expanded=true]')) return;
-  setBigChart(false); $('bigBtn').focus();
+  if (e.key !== 'Escape' || document.querySelector('.drawer.open, .modal:not([hidden]), dialog[open], .set-wrap:not([hidden]), .banners:focus-within .banner-more[aria-expanded=true]')) return;
+  if (bigChart) { setBigChart(false); $('bigBtn').focus(); } else if (viewer && viewer.transition) viewer.skipTransition();
 }, true);
 
 // ------------------------------------------------------------------ pull ETA convergence

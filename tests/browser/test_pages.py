@@ -3186,6 +3186,228 @@ def test_no_earlier_note_for_one_bad_packet(browser, site):
     page.close()
 
 
+# ---- phase-change clips (web/roast3d/transitions.js)
+def _viewer(browser, site, query="", quality="low", **context):
+    """The viewer's demo page, with step(phase, more) to move the cook on; returns the clip that then plays, or null."""
+    page = browser.new_page(viewport={"width": 480, "height": 320}, **context)
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    page.on("console", lambda m: problems.append(m.text) if m.type == "error" and "favicon" not in m.location.get("url", "") else None)
+    page.goto(f"{site}/roast3d/demo.html?bare=1&quality={quality}&phase=setup{query}")
+    page.wait_for_function("window.viewer && document.getElementById('hud').textContent")
+    page.evaluate("window.step = (phase, more) => { viewer.update({ phase, ...more }); return viewer.transition; }; null")   # null: a function here would be called
+    return page, problems
+
+
+def test_each_phase_change_plays_its_clip(browser, site):
+    page, problems = _viewer(browser, site)
+    step = lambda ph, more=None: page.evaluate("([p, m]) => step(p, m)", [ph, more or {}])   # noqa: E731
+    assert page.evaluate("viewer.transition") is None, "a clip played on load"
+    assert [step(p) for p in ("low_roast", "rest", "sear_preheat", "sear", "done")] == ["oven_entry", "pull", "preheat", "sear", "served"]
+    # going back (undo) stops the clip and plays none; no sear goes straight from the rest to served
+    assert [step(p) for p in ("sear", "rest", "done")] == [None, None, "served_no_sear"]
+    # another cook on the same view, and a cook that is not in an oven
+    assert step("setup", {"cookId": "b"}) is None
+    assert step("low_roast", {"cookId": "c"}) is None
+    assert step("rest", {"cookId": "c", "ovenCook": False}) is None
+    # a tap skips it
+    assert step("sear_preheat", {"ovenCook": True}) == "preheat"
+    assert page.evaluate("viewer.inspect()") is False and page.evaluate("viewer.transition") is None
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_clip_ends_by_itself(browser, site):
+    page, problems = _viewer(browser, site)
+    assert page.evaluate("step('low_roast')") == "oven_entry"
+    page.wait_for_function("viewer.transition === null", timeout=25000)
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_no_clip_under_reduced_motion(browser, site):
+    page, _ = _viewer(browser, site, reduced_motion="reduce")
+    assert page.evaluate("step('low_roast')") is None
+    page.close()
+
+
+# what theme.js does when the Reduce motion setting is turned on
+REDUCE = "document.documentElement.setAttribute('data-motion', 'reduce'); window.dispatchEvent(new Event('rc-theme'));"
+
+
+def test_the_reduce_motion_setting_stops_the_clips(browser, site):
+    page, _ = _viewer(browser, site)   # the device setting stays at its default
+    assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches") is False
+    assert page.evaluate("step('low_roast')") == "oven_entry"
+    page.evaluate(REDUCE)
+    assert page.evaluate("viewer.transition") is None, "a clip went on after the setting was turned on"
+    assert page.evaluate("step('rest')") is None
+    page.close()
+    page = browser.new_page()   # and when it was on before the page loaded
+    page.add_init_script("localStorage.setItem('rc-motion', 'reduce')")
+    page.route("**/roast3d/demo.html*", lambda r: r.fulfill(content_type="text/html", body=(ROOT / "web/roast3d/demo.html").read_text(
+        encoding="utf-8").replace("<head>", '<head><script src="/js/theme-boot.js"></script>', 1)))
+    page.goto(f"{site}/roast3d/demo.html?bare=1&quality=low&phase=setup")
+    page.wait_for_function("window.viewer && document.getElementById('hud').textContent")
+    assert page.evaluate("document.documentElement.dataset.motion") == "reduce"
+    assert page.evaluate("viewer.update({ phase: 'low_roast' }); viewer.transition") is None
+    page.close()
+
+
+def test_a_clip_ends_when_the_view_goes_off_screen(browser, site):
+    page, problems = _viewer(browser, site)
+    assert page.evaluate("step('low_roast')") == "oven_entry"
+    page.evaluate("viewer._internals.renderer.domElement.parentElement.style.transform = 'translateY(-3000px)'")
+    page.wait_for_function("viewer.transition === null", timeout=3000)   # a clip left alone runs for six seconds
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+# what is on the 3D canvas, as the mean red, green and blue (0-255) of 48 x 32 blocks. Read right after the viewer has
+# drawn (its own frame callback is ahead of this one), since the canvas is empty again once the frame is shown.
+PIXELS = """() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+  const c = document.createElement('canvas'); c.width = 48; c.height = 32;
+  const g = c.getContext('2d'); g.drawImage(viewer._internals.renderer.domElement, 0, 0, 48, 32);
+  done([...g.getImageData(0, 0, 48, 32).data].filter((_, i) => i % 4 < 3)); })))"""
+
+
+def _apart(a, b) -> float:
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+
+
+def test_a_clip_is_drawn_with_bloom_and_hands_back_to_the_cutaway(browser, site):
+    # "high" is the default quality without its automatic step down, which a slow test machine would trigger
+    page, problems = _viewer(browser, site, "&still&noscan", quality="high")
+    assert page.evaluate("viewer.stats.bloom") is True
+    cutaway = page.evaluate(PIXELS)
+    page.evaluate("viewer._internals.holdClip('pull', 20)")
+    clip = page.evaluate(PIXELS)
+    assert _apart(clip, cutaway) > 20, "the cutaway was still on screen during the clip"
+    page.set_viewport_size({"width": 640, "height": 400})
+    page.wait_for_function("viewer._internals.renderer.domElement.clientWidth === 640")
+    assert _apart(page.evaluate(PIXELS), cutaway) > 20 and page.evaluate("viewer.stats.bloom") is True
+    page.set_viewport_size({"width": 480, "height": 320})
+    page.wait_for_function("viewer._internals.renderer.domElement.clientWidth === 480")
+    page.evaluate("viewer.skipTransition()")
+    assert _apart(page.evaluate(PIXELS), cutaway) < 5, "the cutaway did not come back as it was"
+    page.close()
+    page, more = _viewer(browser, site, "&still&noscan")   # the same frame without bloom
+    page.evaluate("viewer._internals.holdClip('pull', 20)")
+    plain = page.evaluate(PIXELS)
+    page.close()
+    assert sum(clip) / sum(plain) < 2.7, "the bloom washes the clip out"   # 2.0 as set for the clips, 3.5 at the strength of the cutaway
+    assert not problems + more, "\n".join(problems + more)
+
+
+# headless pages are never hidden, so say so as the browser does when another tab comes to the front
+HIDE = """hidden => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  document.dispatchEvent(new Event('visibilitychange')); }"""
+
+
+def test_a_clip_ends_when_the_tab_is_hidden(browser, site):
+    page, problems = _viewer(browser, site)
+    assert page.evaluate("step('low_roast')") == "oven_entry"
+    assert page.evaluate(f"({HIDE})(true); viewer.transition") is None
+    page.evaluate(HIDE, False)
+    assert page.evaluate("viewer.transition") is None, "the clip came back with the tab"
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_no_clip_for_a_phase_change_in_a_hidden_tab(browser, site):
+    page, problems = _viewer(browser, site)
+    page.evaluate(HIDE, True)
+    assert page.evaluate("step('low_roast')") is None
+    page.evaluate(HIDE, False)
+    assert page.evaluate("viewer.transition") is None, "a missed clip played late"
+    assert page.evaluate("step('rest')") == "pull"   # the next step plays as usual
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("cookers, clip", [
+    ({"low_roast": "backyard-smoker", "sear": "backyard-smoker"}, None),
+    ({"low_roast": "backyard-smoker", "sear": "kitchen-oven"}, None),   # one oven is not enough
+    ({"low_roast": "Top Oven", "sear": "bottom-oven"}, "pull"),
+    (None, "pull"),   # no cooker named: an oven cook on purpose, until cookers have a type (#22)
+])
+def test_the_dashboard_plays_clips_only_for_an_oven_cook(browser, site, cookers, clip):
+    # the real page and the real viewer: from the cooker ids in the state to the clip
+    st = _state(phase="low_roast")
+    st["plan"].pop("cookers", None)
+    if cookers:
+        st["plan"]["cookers"] = cookers
+    page = browser.new_page(viewport={"width": 1280, "height": 720})
+    page.route("**/fixtures/state.json", lambda r: r.fulfill(json=st))
+    page.route("**/roast3d/roast3d.js", lambda r: r.fulfill(content_type="text/javascript", body="""
+      import * as real from '/roast3d/roast3d.js?real';
+      export const createRoastViewer = async (el, opts) => {
+        const v = await real.createRoastViewer(el, { ...opts, quality: 'low' }), update = v.update;
+        v.update = s => { update(s); if (s.phase) window.__drawn = { phase: s.phase, clip: v.transition }; };
+        return v; };"""))
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_function("window.__drawn && document.querySelector('#count').textContent !== '-:--:--'")
+    assert page.evaluate("__drawn") == {"phase": "low_roast", "clip": None}
+    _change(page, "st.phase = 'rest';")
+    page.wait_for_function("__drawn.phase === 'rest'")
+    assert page.evaluate("__drawn.clip") == clip
+    page.close()
+
+
+@pytest.mark.parametrize("look", ["rib_roast", "top_loin", "tri_tip", "pork_rack", "pork_loin", "chicken"])
+def test_every_roast_fits_the_pan_and_the_oven(browser, site, look):
+    page, problems = _viewer(browser, site, f"&look={look}")
+    size = page.evaluate("""async () => {
+      const THREE = await import('/vendor/three/build/three.module.js');
+      viewer.update({ roast: { length_in: 30, girth_in: 40 } });   // the largest the viewer draws
+      viewer._internals.holdClip("oven_entry", 180); viewer._internals.clip.view.seek(180);   // on the rack
+      const scene = viewer._internals.clip.view.scene; scene.updateMatrixWorld(true);
+      const b = new THREE.Box3();
+      scene.traverse(n => { if (n.isMesh && n.material.isMeshLambertMaterial) b.expandByObject(n, true); });
+      return [b.min.toArray(), b.max.toArray()]; }""")
+    page.close()
+    (x0, y0, z0), (x1, y1, z1) = size   # Y up; the rack is at 0.155 and the upper coils at 0.41
+    assert x0 > -0.125 and x1 < 0.125 and z1 - z0 < 0.215
+    assert 0.155 < y0 and y1 < 0.36
+    assert not problems, "\n".join(problems)
+
+
+def test_dashboard_tells_the_viewer_about_the_cook_and_says_a_tap_skips(browser, site):
+    fake = """export async function createRoastViewer(el, opts) { window.__opts = opts;
+      return { update(s) { if (s.phase) window.__sent = s; }, resize() {}, setPadding() {}, dispose() {} }; }"""
+    page = _roast_view(browser, site, lambda route: route.fulfill(content_type="text/javascript", body=fake))
+    page.wait_for_function("window.__sent")
+    sent = page.evaluate("({ ...window.__sent, state: undefined })")
+    assert sent["cookId"] and sent["ovenCook"] is True and sent["phaseNames"]["done"] == "Served"
+    page.evaluate("window.__opts.onTransition(true)")
+    assert page.inner_text("#tag3d") == "PHASE CHANGE · TAP OR ESC TO SKIP"
+    page.evaluate("window.__opts.onTransition(false)")
+    assert page.inner_text("#tag3d") == "3D THERMAL CUTAWAY · TAP TO INSPECT"
+    page.close()
+
+
+def test_escape_skips_a_clip_after_whatever_is_open_and_leaves_focus_alone(browser, site):
+    fake = """export async function createRoastViewer(el, opts) {
+      return window.__v = { transition: null, update() {}, resize() {}, setPadding() {}, dispose() {},
+        play() { this.transition = 'pull'; opts.onTransition(true); }, skipTransition() { this.transition = null; opts.onTransition(false); } }; }"""
+    page = _roast_view(browser, site, lambda route: route.fulfill(content_type="text/javascript", body=fake))
+    page.wait_for_function("document.querySelector('#tag3d').textContent.startsWith('3D THERMAL')")
+    playing = lambda: page.evaluate("__v.transition") is not None   # noqa: E731
+    page.click("#bigBtn")
+    assert page.locator(".app.bigchart").count() == 1
+    page.evaluate("__v.play()")
+    page.keyboard.press("Escape")   # the larger chart is on top: it closes first
+    assert page.locator(".app.bigchart").count() == 0 and playing()
+    page.evaluate("document.getElementById('drawer').classList.add('open')")
+    page.keyboard.press("Escape")
+    assert page.locator(".drawer.open").count() == 0 and playing()
+    page.focus("#ctlBtn")
+    page.keyboard.press("Escape")
+    assert not playing() and page.evaluate("document.activeElement.id") == "ctlBtn"
+    assert page.inner_text("#tag3d") == "3D THERMAL CUTAWAY · TAP TO INSPECT"
+    page.close()
+
+
 def _roast_view(browser, site, serve):
     """The dashboard with `serve` answering for the 3D module; window.__saw2d says whether the 2D roast was ever on screen."""
     page = browser.new_page(viewport={"width": 1280, "height": 720})
