@@ -24,7 +24,7 @@ function derive() {
 }
 function target(d) {
   const t = d.pt.t;
-  return { setup: ['Not in the oven yet', null], low_roast: [pullDue(d.P)?.since ? 'Pull is due · check the meat' : 'Pull from oven in', d.pull], rest: ['Rest ends in', restEnd(d.st, d.pt)], sear_preheat: ['Back in for the sear in', t.sear], sear: ['Out of the oven in', t.done], done: ['Served', null] }[d.phase] || ['--', null];
+  return { setup: ['Not in the oven yet', null], low_roast: [pullDue(d.P)?.since ? 'Pull is due · check the meat' : 'Pull from oven in', d.pull], rest: [hasSear(d.plan) ? restOvenText(d.st, restEnd(d.st, d.pt)).label : 'Rest ends in', restEnd(d.st, d.pt)], sear_preheat: ['Back in for the sear in', t.sear], sear: ['Out of the oven in', t.done], done: ['Served', null] }[d.phase] || ['--', null];
 }
 const STI = {
   behind: ['Behind', 'var(--rc-status-warn)', 'var(--rc-tint-warn)', 'var(--rc-edge-warn)', '<path d="M12 3 2 21h20L12 3z" fill="none" style="stroke:var(--rc-status-warn)" stroke-width="2"/><path d="M12 10v5M12 17.5v.5" style="stroke:var(--rc-status-warn)" stroke-width="2.2" stroke-linecap="round"/>'],

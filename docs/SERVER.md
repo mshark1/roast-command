@@ -273,7 +273,8 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
 
 ## Behavior notes
 
-* Predictions, for each cook on its own: live, at most every 30 s or right after a command. Demo and replay, every
+* Predictions, for each cook on its own: live, at most every 30 s, or right after a command, a typed
+  reading or an alert in the rest. Demo and replay, every
   virtual minute. `prediction_history` keeps one point per 5 (virtual) minutes. Resuming a cook
   refills it from `predictions.jsonl`. Nothing is added once the cook is done.
 * Readings go out in batches, at most once a second. `state` goes out on every change and at

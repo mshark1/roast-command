@@ -3593,7 +3593,7 @@ def test_the_rest_text_goes_by_the_engines_oven_answer(browser, site, page_name,
 
     def text(ago, **ro):
         _change(page, _resting(ago, **ro))
-        return page.inner_text(sel)
+        return page.inner_text("#countL") + " | " + page.inner_text(sel)
 
     t = text(10, step="in", oven_f=495)
     assert "at sear temperature" in t and "roast in" in t.lower() and "heat the oven" not in t.lower() and "is over" not in t
@@ -3603,6 +3603,8 @@ def test_the_rest_text_goes_by_the_engines_oven_answer(browser, site, page_name,
     assert "heat the oven to 450°f now" in t.lower() and "rest is over" in t.lower() and "while the roast rests" not in t
     t = text(35, step="check")
     assert "check the oven" in t.lower() and "roast in now if it is at 500°F" in t and "rest is over" in t.lower()
+    t = text(35, step="heating", marked=True, oven_f=470)     # it may never get there: as the "oven-late" alarm
+    assert "now if it has stopped climbing" in t and "rest is over" in t.lower() and "ends in" not in t.lower()
     t = text(10, step="heating", marked=True)
     assert "keep the oven heating to 500°f" in t.lower() and "is over" not in t
     t = text(10)                                              # a server that does not send the field: the plan's advice

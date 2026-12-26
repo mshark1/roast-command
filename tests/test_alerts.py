@@ -669,8 +669,10 @@ def test_rest_oven_is_only_for_the_rest_of_a_cook_with_a_sear():
 
 
 def test_the_rest_oven_answer_agrees_with_the_alarm_at_every_minute():
+    late = False
     for marked in (None, -2):
-        for temps in ({}, {m: 495 for m in range(40)}, {m: 250 for m in range(40)}, {m: 250 + 10 * m for m in range(40)}, {3: 495}):
+        for temps in ({}, {m: 495 for m in range(40)}, {m: 250 for m in range(40)}, {m: 250 + 10 * m for m in range(40)}, {3: 495},
+                      {m: min(250 + 20 * m, 470) for m in range(40)}):   # the last one levels off below 485
             eng, fired = cook(pull=None), {}
             if marked is not None:
                 mark(eng, Phase.SEAR_PREHEAT, marked)
@@ -684,3 +686,8 @@ def test_the_rest_oven_answer_agrees_with_the_alarm_at_every_minute():
                         assert ro["rest_over"] and ro["step"] == ("in" if "the oven is hot" in text else "check")
                     elif "Start the sear preheat" in text or "never marked" in text:
                         assert ro["step"] in ("heat", "check") and ro["rest_over"] is ("never marked" in text)
+                    else:
+                        assert "Sear now if it is as hot as it gets" in text and ro["step"] == "heating" and ro["rest_over"]
+                        assert "or sear now if it has stopped climbing" in forecast(eng, m)[0][:90]
+                        late = True
+    assert late

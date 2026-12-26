@@ -693,6 +693,8 @@ class CookEngine:
             return f"Rest is over: roast in now, and {sear}. The oven has reached sear temp (probe now {oven_f:.0f} F)."
         if step == "in":
             todo = f"oven reached sear temp: roast in when the rest ends at {end:%H:%M}, and {sear}."
+        elif step == "heating" and over:   # as the "oven-late" alarm: an oven that levels off lower must not hold up the sear
+            todo = f"keep the oven heating to {target:.0f} F, or sear now if it has stopped climbing. S{sear[1:]}."
         elif step == "heating":
             todo = f"keep the oven heating to {target:.0f} F, then {sear}."
         else:

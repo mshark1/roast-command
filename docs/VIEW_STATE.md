@@ -257,6 +257,8 @@ Notes for page builders:
   `step`: `in` (the oven is at sear temperature: roast in when the rest ends, or now if `rest_over`), `heat` (it is not:
   heat it now), `heating` (it is not, but the preheat is marked) or `check` (the rest is over and there is no recent
   oven reading: it may be there already, so look first). An older server does not send the field.
+  An alarm that is already up can outlast the answer: if the oven cools or its probe goes silent after "Roast in for the
+  sear now", `step` changes and the alarm stays until the next step is marked.
 * `prediction.profile` is `[[depth_fraction, temp_f], ...]` with 0 = surface and
   1 = thermal center. The 3D cutaway colors from it. The fraction is of the model's effective radius,
   `prediction.fitted_params.effective_radius_in`, not of `roast.girth_in / 2π`: depth in inches =
