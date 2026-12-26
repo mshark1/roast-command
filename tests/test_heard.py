@@ -120,7 +120,8 @@ def test_the_api_lists_ours_and_a_neighbors_with_the_signal(tmp_path):
     assert body["radio"] is True and body["full"] is True and body["others"] == 1
     # without the control key: our own devices and how many others, never the neighbors' ids
     assert view_only["full"] is False and view_only["others"] == 1
-    assert [d["device_id"] for d in view_only["devices"]] == ["3508"] and "777" not in json.dumps(view_only)
+    assert [d["device_id"] for d in view_only["devices"]] == ["3508"]
+    assert '"777"' not in json.dumps(view_only)   # not a bare "777": a timestamp can contain it
     ours, other = body["devices"]
     assert (ours["device_id"], ours["ours"], ours["rssi_db"], ours["snr_db"], ours["packets"]) == ("3508", True, -9.5, 24.0, 1)
     assert (other["device_id"], other["ours"], other["rssi_db"], other["rssi_weakest_db"], other["packets"]) == ("777", False, -23.0, -23.0, 2)
