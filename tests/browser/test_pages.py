@@ -3484,10 +3484,13 @@ def test_roast_figures_are_readable_over_the_2d_and_the_3d_view(browser, site, t
     for view, ground in (("2D", ""), ("3D", "#000")):   # black stands in for the 3D view, which needs WebGL
         page.evaluate("c => { document.querySelector('.stage').style.background = c; }", ground)
         found[view] = page.evaluate(CONTRAST_JS, "#figs")
+        for corner in ("#tag3d", "#legend3d"):   # #303: the tag and the color legend at the bottom of the view
+            found[f"{view} {corner}"] = page.evaluate(CONTRAST_JS, corner)
     page.evaluate("() => { document.querySelector('#figs').innerHTML = '<span>NO TEMPERATURE PROFILE YET</span>'; }")
     found["no profile"] = page.evaluate(CONTRAST_JS, "#figs")
     ctx.close()
     assert len(found["2D"]) >= 6 and len(found["3D"]) >= 6 and len(found["no profile"]) == 1, found   # labels and values
+    assert all(found[f"{v} {c}"] for v in ("2D", "3D") for c in ("#tag3d", "#legend3d")), found
     bad = [f"{view}: {t} '{x}' {r}:1" for view, rows in found.items() for t, x, r in rows if r < 4.5]
     assert not bad, f"{theme}: " + "; ".join(bad)
 
