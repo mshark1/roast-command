@@ -490,8 +490,8 @@ The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, 
  stats: {totals: {cooks, hours, pounds},                                           // counted cooks only; hours = roast in to pull
          by_cut: [{cut, name, cooks, pounds, avg_error_min, forecast_cooks}],      // most cooks first; the average miss is full-method cooks only, null with none
          by_month: [{key: "YYYY-MM", label, cooks}],                               // oldest first, the latest 12 months
-         records: [{id, name, value, unit, text, earned_on, cook_id, label}],
-         streak: {best, current}}}                                                 // weeks in a row; current is 0 when none is going     // a record is left out when there is no data
+         records: [{id, name, value, unit, text, earned_on, cook_id, label}],     // a record is left out when there is no data
+         streak: {best, current}}}                                                 // weeks in a row; current is 0 when none is going
 ```
 
 `stats.records` are personal bests, each with the cook that set it (the earlier cook when two tie): `heaviest-roast`,
@@ -501,15 +501,16 @@ The facts of a cook are cached until `roast.json`, `plan.json`, `events.jsonl`, 
 `stats.streak` counts weeks in a row (Monday to Sunday) with at least one counted cook. One missing week in each calendar quarter is
 forgiven by itself: it does not break the run and does not count as a week. `best` is the longest run (kept); `current` is the run
 that is still going (its last week is this week or the one before), else 0, and the page then shows only the best with no warning.
+`current` does not use the forgiven week, so after one skipped week it reads 0 while `best` may still count through the gap.
+
+The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and 52 weeks. Hidden trophies, from #268: Operation Whole Hog (50 lb), Heavy Ordnance (full method, 20 lb), Light Duty
+(full method, under 2 lb), Second Helping (the same cut twice in a week), Bullseye (all three checks within 2 minutes), Intercalary Service (February 29),
+Ill-Omened Service (Friday the 13th) and Long Weekend Campaign (three days in a row), besides On the Minute and Full Muster.
 
 `GET /api/awards?reveal=hidden` returns the name, rule and progress of hidden trophies that are not earned yet (`veiled` is false, `hidden` stays
 true). Anything else for `reveal` is ignored. The Record page asks for it only when the Settings option "Reveal hidden trophies"
 (`revealHidden` in `rc-settings`, off by default, turned on only after an inline spoiler question) is on. A revealed trophy never appears in
 `in_progress`. `rules_version` is 5.
-
-The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and 52 weeks. Hidden trophies, from #268: Operation Whole Hog (50 lb), Heavy Ordnance (full method, 20 lb), Light Duty
-(full method, under 2 lb), Second Helping (the same cut twice in a week), Bullseye (all three checks within 2 minutes), Intercalary Service (February 29),
-Ill-Omened Service (Friday the 13th) and Long Weekend Campaign (three days in a row), besides On the Minute and Full Muster.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
 `completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.

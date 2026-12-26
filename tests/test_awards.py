@@ -737,8 +737,8 @@ def test_the_awards_endpoint_reveals_only_when_asked(tmp_path):
     plain = {t["id"]: t for t in c.get("/api/awards").json()["trophies"]}
     shown = {t["id"]: t for t in c.get("/api/awards?reveal=hidden").json()["trophies"]}
     assert plain["operation-whole-hog"]["name"] == "Hidden trophy" and shown["operation-whole-hog"]["name"] == "Operation Whole Hog"
-    assert c.get("/api/awards?reveal=yes").json()["trophies"][0]["id"] and \
-        {t["id"]: t for t in c.get("/api/awards?reveal=yes").json()["trophies"]}["operation-whole-hog"]["veiled"]
+    ignored = {t["id"]: t for t in c.get("/api/awards?reveal=yes").json()["trophies"]}
+    assert ignored["operation-whole-hog"]["veiled"]          # anything but "hidden" is ignored
 
 
 def test_by_cut_has_the_average_forecast_error_of_full_method_cooks_only():
