@@ -281,6 +281,27 @@ def test_done_ends_the_sear_alarm_of_that_cook_only(live):   # #242
         assert not any(is_sear(m, a) for m in seen)
 
 
+def test_the_rest_note_and_the_state_change_with_the_step_alarm(live):   # #229
+    c, hub = live
+    a = start(c, RIB)
+    now = datetime.now().astimezone()
+    with c.websocket_connect(f"/ws?cook={a}") as ws:
+        for name, ago in (("in", 240), ("pull", 90)):
+            assert cmd(c, a, name, t=(now - timedelta(minutes=ago)).isoformat()).json()["ok"]
+        wait_for(ws, lambda m: m["type"] == "notice" and m.get("step_alert") == "preheat-missed")
+        sl = hub.slots[a]
+        wait_for(ws, lambda m: m["type"] == "state" and any(n.startswith("Rest is over: check") for n in m["state"]["prediction"]["notes"])
+                 and m["state"]["rest_oven"]["step"] == "check")
+        while sl.predict_now or sl.predicting:   # any forecast still to come from the marks
+            time.sleep(0.05)
+        last = sl.last_pred_real
+        hub.find(a).notice("Roast in for the sear now", "alarm", step_alert="sear-in")
+        t0 = time.monotonic()
+        while sl.last_pred_real == last and time.monotonic() - t0 < 5:
+            time.sleep(0.05)
+        assert sl.last_pred_real > last, "the note waited for the next 30 s forecast"
+
+
 def test_silencing_a_pull_alarm_stops_it_for_that_cook(live):
     c, hub = live
     a, b = start(c, RIB), start(c, LOIN)

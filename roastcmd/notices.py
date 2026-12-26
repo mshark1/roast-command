@@ -10,6 +10,9 @@ thread with a bounded queue, so a slow or stuck disk cannot hold back a live ala
 dropped. The app file is the one a repeating question could grow without end, so past `MAX_BYTES` it drops its
 oldest lines (and says so in the log); a cook's own file keeps everything up to a very high ceiling. Reading is
 forgiving: a damaged line is skipped, so one bad write does not hide the rest.
+
+An exported cook takes its alerts along (archive.py). The folder a file is in says whose alerts they are, not the
+`cook_id` in its lines: an imported cook may have a new id, and its old one may be another cook here.
 """
 from __future__ import annotations
 
@@ -177,7 +180,7 @@ def _read(path: Path) -> list[dict[str, Any]]:
             for raw in fh:
                 try:
                     d = json.loads(raw.decode("utf-8"))
-                except ValueError:       # not JSON, or not UTF-8 (UnicodeDecodeError is a ValueError)
+                except (ValueError, RecursionError):   # not JSON, not UTF-8 (a ValueError), or nested too deeply
                     continue
                 if not (isinstance(d, dict) and d.get("level") in LEVELS and isinstance(d.get("text"), str)):
                     continue
@@ -196,8 +199,14 @@ def _read(path: Path) -> list[dict[str, Any]]:
 
 
 def read_cook(folder: Path) -> list[dict[str, Any]]:
-    """A cook's notices, oldest first. A cook from before this existed has none."""
-    return _read(folder / NOTICES_FILE)
+    """A cook's notices, oldest first, under the id its folder has now. A cook from before this existed has none."""
+    return [{**n, "cook_id": folder.name} for n in _read(folder / NOTICES_FILE)]
+
+
+def read_bytes(folder: Path) -> bytes:
+    """A cook's notices file as it is, for an export. Not caught between two halves of a line being written."""
+    with _lock:
+        return (folder / NOTICES_FILE).read_bytes()
 
 
 def read_all(store: CookStore, limit: int = 300, info: bool = True) -> dict[str, Any]:
@@ -205,7 +214,7 @@ def read_all(store: CookStore, limit: int = 300, info: bool = True) -> dict[str,
     With `info=False` the info messages are left out before the cut, so hidden ones cannot use up the limit."""
     cooks: list[dict[str, Any]] = []
     for cid in store.list_cooks():
-        cooks += _read(store.path(cid) / NOTICES_FILE)
+        cooks += read_cook(store.path(cid))
     app = _read(store.root / APP_FILE)
     # a notice for a cook whose folder is gone is kept in the app file with its cook_id: it is still a cook's
     cooks += [n for n in app if n["cook_id"]]

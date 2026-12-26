@@ -18,6 +18,7 @@ from __future__ import annotations
 import http.server
 import json
 import os
+import re
 import threading
 from datetime import datetime, timedelta
 from functools import partial
@@ -278,6 +279,26 @@ def test_debrief_names_a_hand_check_only_when_it_was_not_counted(browser, site, 
     page.wait_for_selector("#debrief:not([hidden])")
     text = page.inner_text("#temps")
     assert "At every meat probe, at the pull or in the rest" + said in text and ("hand check" in text) == bool(skipped)
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_debrief_with_no_settled_oven_reading_shows_the_reason_not_a_number(browser, site):   # #136
+    page, problems = _open(browser, site, "debrief.html", 1440, 900)
+    why = "Every settled oven reading was just after a door opening."
+
+    def doors(fixture):
+        for d in fixture["debriefs"].values():
+            d["oven"]["offset_f"] = None
+            for p in d["oven"]["periods"]:
+                p.update(read_f=None, why=why)
+        return fixture
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=doors(r.fetch().json())))
+    page.reload()
+    page.locator("#list a").first.click()
+    page.wait_for_selector("#debrief:not([hidden])")
+    text = page.inner_text("#oven")
+    assert why in text and "--" in text and "Against the dial" not in text and "read " not in text
     page.close()
     assert not problems, "\n".join(problems)
 
@@ -2489,7 +2510,8 @@ def test_record_page_shows_totals_by_cut_and_month_and_personal_records(browser,
     tiles = page.eval_on_selector_all("#tiles div", "els => els.map(e => [e.querySelector('dt').innerText, e.querySelector('dd').innerText])")
     assert [v for _, v in tiles][0] == str(st["totals"]["cooks"]) and [k for k, _ in tiles] == [
         "counted cooks", "hours from roast in to pull", "pounds roasted"]
-    assert "on average" in page.locator("#byCut li").first.inner_text()       # the forecast's average miss for the cut (#66)
+    assert "average miss" in page.locator("#byCut li").first.inner_text()      # the forecast's average miss for the cut (#66)
+    assert re.search(r"average miss [\d.]+ min \(\d+ cooks?\)", page.locator("#byCut li").first.inner_text())
     assert page.locator("#byCut li").count() == len(st["by_cut"]) and page.locator("#byMonth li").count() == len(st["by_month"])
     assert page.locator("#byMonth li b").first.inner_text() == st["by_month"][-1]["label"]      # newest month first
     assert page.locator("#bests li").count() == len(st["records"])
@@ -2499,6 +2521,18 @@ def test_record_page_shows_totals_by_cut_and_month_and_personal_records(browser,
     # nothing here reads as a loss
     text = page.inner_text("#numSec").lower() + page.inner_text("#bestSec").lower()
     assert not any(w in text for w in ("missed", "worst", "lost", "broken"))
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_by_cut_rows_do_not_overlap(browser, site, width):
+    page, problems = _open(browser, site, "record.html", width, 900)
+    rows = page.eval_on_selector_all("#byCut li *", "els => els.map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })")
+    assert rows
+    for i, a in enumerate(rows):
+        for b in rows[i + 1:]:
+            assert a[2] <= b[0] + 1 or b[2] <= a[0] + 1 or a[3] <= b[1] + 1 or b[3] <= a[1] + 1, (a, b)
     page.close()
     assert not problems, "\n".join(problems)
 
@@ -2550,6 +2584,24 @@ def test_a_debrief_lists_the_alerts_that_were_kept_for_the_cook(browser, site):
     page.wait_for_selector("#alerts div")
     assert page.locator("#alerts > div").count() == len(deb["alerts"])
     assert deb["alerts"][0]["text"] in page.inner_text("#alerts")
+    page.close()
+
+
+def test_alert_text_from_an_imported_cook_is_shown_as_text(browser, site):   # #220: a zip can come from anyone
+    evil = "<img src=x onerror='window.hit=1'><b>bold</b>"
+    fx = json.loads((ROOT / "web" / "fixtures" / "debrief.json").read_text(encoding="utf-8"))
+    cid = next(iter(fx["debriefs"]))
+    a = {"id": evil, "level": "warn", "text": evil, "t": "2026-12-24T15:55:00-08:00", "cook_id": cid, "cook_name": evil}
+    fx["debriefs"][cid]["alerts"] = [a]
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/fixtures/debrief.json", lambda r: r.fulfill(json=fx))
+    page.route("**/fixtures/notices.json", lambda r: r.fulfill(json={"cooks": [a], "app": [], "truncated": False}))
+    for url, box in ((f"debrief.html?fixture=1&cook={cid}", "#alerts"), ("notifications.html?fixture=1", "#cookList"),
+                     (f"notifications.html?fixture=1&cook={cid}", "main")):
+        page.goto(f"{site}/{url}")
+        page.wait_for_function("([box, s]) => document.querySelector(box).innerText.includes(s)", arg=[box, evil])
+        assert page.locator(f"{box} img[src=x], {box} b:text-is('bold')").count() == 0
+        assert page.evaluate("window.hit") is None
     page.close()
 
 
@@ -2980,6 +3032,32 @@ def test_the_2d_roast_shows_at_once_when_3d_fails(browser, site):
     page.wait_for_timeout(10500)   # the timer for a slow model must not relabel it
     assert page.inner_text("#tag3d") == "2D STAND-IN · 3D MODULE OFFLINE" and not page.is_visible("#load3d")
     page.close()
+
+
+@pytest.mark.parametrize("theme", ["night", "day", "contrast"])
+def test_roast_figures_are_readable_over_the_2d_and_the_3d_view(browser, site, theme):
+    """#285: the 3D view is black in every theme, while the 2D roast has the card's color behind it."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 720})
+    ctx.add_init_script(f"localStorage.setItem('rc-theme', '{theme}')")
+    page = ctx.new_page()
+    page.route("**/roast3d/roast3d.js", lambda route: route.abort())
+    page.goto(f"{site}/index.html?fixture=1")
+    page.wait_for_selector("#roastSvg text", state="visible")
+    page.wait_for_function("/1 IN/.test(document.querySelector('#figs').textContent)")
+    # the panel behind the figures does not cover the probe labels of the 2D roast (their capitals start near y = 16)
+    assert page.evaluate("""() => { const m = document.querySelector('#roastSvg text').getScreenCTM();
+      return document.querySelector('#figs').getBoundingClientRect().bottom <= m.f + m.d * 16; }""")
+    assert page.evaluate("getComputedStyle(document.querySelector('#figs')).textShadow") == "none"   # it blurred dark text
+    found = {}
+    for view, ground in (("2D", ""), ("3D", "#000")):   # black stands in for the 3D view, which needs WebGL
+        page.evaluate("c => { document.querySelector('.stage').style.background = c; }", ground)
+        found[view] = page.evaluate(CONTRAST_JS, "#figs")
+    page.evaluate("() => { document.querySelector('#figs').innerHTML = '<span>NO TEMPERATURE PROFILE YET</span>'; }")
+    found["no profile"] = page.evaluate(CONTRAST_JS, "#figs")
+    ctx.close()
+    assert len(found["2D"]) >= 6 and len(found["3D"]) >= 6 and len(found["no profile"]) == 1, found   # labels and values
+    bad = [f"{view}: {t} '{x}' {r}:1" for view, rows in found.items() for t, x, r in rows if r < 4.5]
+    assert not bad, f"{theme}: " + "; ".join(bad)
 
 
 def test_probes_page_says_each_transmitters_health_in_words_and_keeps_neighbors_apart(browser, site):
@@ -3635,3 +3713,41 @@ def test_the_record_page_names_hidden_trophies_only_after_reveal_is_on(browser, 
     assert "Operation Whole Hog" in text and "50 lb" in text and "hidden" in text.lower()
     page.close()
     assert not problems, "\n".join(problems)
+
+def _resting(ago: int, **rest_oven) -> str:
+    """JS: a cook pulled `ago` minutes ago (30 min rest), with what the engine says about the oven."""
+    ro = {"step": "heat", "rest_over": ago >= 30, "marked": False, "target_f": 500, "oven_f": None, **rest_oven}
+    return ("st.phase = 'rest'; st.events = st.events.filter(e => e.phase !== 'rest'); "
+            f"st.events.push({{t: new Date(new Date(st.now).getTime() - {ago} * 60000).toISOString(), phase: 'rest', oven_setpoint_f: null, note: ''}}); "
+            f"st.rest_oven = {json.dumps(ro) if rest_oven else 'undefined'};")
+
+
+@pytest.mark.parametrize("page_name,w,h,sel", [("phone.html", 390, 844, "#rec"), ("index.html", 1512, 860, "#pullat")])
+def test_the_rest_text_goes_by_the_engines_oven_answer(browser, site, page_name, w, h, sel):   # #229, #233
+    page = _open_state(browser, site, page_name, w, h, _state(profile={"safe_temp_f": 145.0, "safe_spot": "the thickest part"}), sel)
+    phone = page_name == "phone.html"
+
+    def text(ago, **ro):
+        _change(page, _resting(ago, **ro))
+        return page.inner_text("#countL") + " | " + page.inner_text(sel)
+
+    t = text(10, step="in", oven_f=495)
+    assert "at sear temperature" in t and "roast in" in t.lower() and "heat the oven" not in t.lower() and "is over" not in t
+    t = text(35, step="in", oven_f=495)
+    assert "roast in for the sear now" in t.lower() and "rest is over" in t.lower() and "heat the oven" not in t.lower()
+    t = text(35, step="heat", oven_f=250, target_f=450)       # the temperature logged with the preheat, not the plan's
+    assert "heat the oven to 450°f now" in t.lower() and "rest is over" in t.lower() and "while the roast rests" not in t
+    t = text(35, step="check")
+    assert "check the oven" in t.lower() and "roast in now if it is at 500°F" in t and "rest is over" in t.lower()
+    t = text(35, step="heating", marked=True, oven_f=470)     # it may never get there: as the "oven-late" alarm
+    assert "now if it has stopped climbing" in t and "rest is over" in t.lower() and "ends in" not in t.lower()
+    t = text(10, step="heating", marked=True)
+    assert "keep the oven heating to 500°f" in t.lower() and "is over" not in t
+    t = text(10)                                              # a server that does not send the field: the plan's advice
+    assert "heat the oven to 550°f" in t.lower() and "undefined" not in t and "NaN" not in t
+    if phone:
+        assert "The thickest part must read 145°F before carving." in t
+    _change(page, "st.plan.sear_min = 0; st.rest_oven = null;")
+    t = page.inner_text(sel)
+    assert "oven to" not in t and ("then carve" in t if phone else "check for 145°F before carving" in t)
+    page.close()
