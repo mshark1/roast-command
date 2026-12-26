@@ -1,7 +1,7 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
-import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME } from './util.js';
+import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, allOvens, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName, PHASE_NAME } from './util.js';
 import { lookFor } from './looks.js';
 import { restOvenText } from './rest-oven.js';
 import { initAlerts, soundKey, placeKey } from './alerts.js';
@@ -216,7 +216,7 @@ function renderRoast(d, full) {
     try {
       const probes = d.probes.map(p => ({ ...p, temp_f: d.lastOf(p.probe_id), color: d.col[p.probe_id] }));
       if (full) viewer.update({ roast: { length_in: roast.length_in, girth_in: roast.girth_in }, profile: prof, pullTempF: pt, phase: d.phase, probes,
-        cookId: d.st.cook_id, phaseNames: { ...PHASE_NAME, low_roast: roastName(plan) }, ovenCook: Object.values(plan.cookers || {}).every(c => (d.st.cookers?.[c] ? d.st.cookers[c].kind === 'oven' : /oven/i.test(c))) });
+        cookId: d.st.cook_id, phaseNames: { ...PHASE_NAME, low_roast: roastName(plan) }, ovenCook: allOvens(d.st) });
       else viewer.update({ probes });
       // a sensor sweep when a fresh prediction lands (at most every 2 min of wall time)
       if (full && P.computed_at && P.computed_at !== renderRoast.lastScan && Date.now() - (renderRoast.scanAt || 0) > 120000) { renderRoast.lastScan = P.computed_at; renderRoast.scanAt = Date.now(); viewer.scan && viewer.scan(); }

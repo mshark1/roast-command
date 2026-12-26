@@ -12,6 +12,7 @@ from roastcmd.engine import CookEngine
 from roastcmd.models import Phase, PhaseEvent, Roast
 from roastcmd.profiles import DEFAULT_PROFILE, catalog, plan_for
 from roastcmd.server.app import Hub, create_app, schedule_for
+from roastcmd.archive import export_cook, import_cook
 from roastcmd.server.demo import demo_driver
 from roastcmd.store import CookStore
 
@@ -507,6 +508,20 @@ def test_a_cook_records_the_oven_it_uses(kitchen):
     st = c.get("/api/state").json()
     check_state(st)
     assert st["plan"]["cookers"] == used and st["cookers"] == {"top-oven": {"name": "Top", "kind": "oven"}}
+
+
+def test_an_imported_cook_is_never_given_a_local_ovens_name(kitchen, tmp_path):
+    """The same id on two computers is two ovens."""
+    c, hub = kitchen
+    c.post("/api/cookers", json={"name": "Top"}, headers=HEAD)
+    used = {"low_roast": "top-oven"}
+    cid = c.post("/api/cook", json={**COOK, "plan": {**COOK["plan"], "cookers": used}}, headers=HEAD).json()["cook_id"]
+    other = Hub(CookStore(tmp_path / "other" / "cooks"), mode="live", key=KEY)
+    other.cookers.add_oven("Top!")
+    got = import_cook(other.store, export_cook(hub.store, cid))
+    other.resume(got.cook_id)
+    st = other.state()
+    assert st["plan"]["cookers"] == used and st["cookers"] == {}
 
 
 def test_saving_an_oven_needs_the_key_and_a_new_name(kitchen):

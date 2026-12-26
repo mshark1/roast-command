@@ -86,6 +86,8 @@ export const notYetSafe = st => !!st.profile?.safe_temp_f && ((st.prediction || 
 
 // How the roast rests, for use after "rest" or "resting" (plans without the field rest uncovered).
 export const restStyle = plan => plan.rest_uncovered === false ? 'tented with foil' : 'uncovered';
+// Is every cooker the cook names an oven? By its saved kind, or by its id when this server has no record of it.
+export const allOvens = st => Object.values(st.plan?.cookers || {}).every(id => (st.cookers?.[id] ? st.cookers[id].kind === 'oven' : /oven/i.test(id)));
 // One-line description of what kind of cook this is, from the plan alone (#61): the oven start, the low roast
 // and its pull temperature, the rest, and the sear with where it happens. Pieces are short so a phone can wrap them.
 export function planPieces(st) {

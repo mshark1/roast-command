@@ -2066,6 +2066,18 @@ def test_setup_saves_an_oven_and_records_it_with_the_cook(browser, live_one_oven
     page.close()
 
 
+def test_setup_says_when_the_ovens_cannot_be_loaded(browser, live_one_oven):
+    base, hub, post = live_one_oven
+    hub.cookers.add_oven("Top")
+    page, _ = _live_page(browser)
+    page.route("**/api/cookers", lambda r: r.fulfill(status=500, body="{}"))
+    page.goto(f"{base}/setup.html?key={LIVE_KEY}")
+    page.wait_for_function("document.querySelector('#cookerHint').textContent.includes('could not be loaded')")
+    page.wait_for_selector("#startBtn:not([disabled])")   # it can still start, without an oven
+    assert page.is_visible("#cookerHint") and page.input_value("#cooker") == "none"
+    page.close()
+
+
 def test_setup_weight_unit_converts_and_is_remembered(browser, site):
     page, problems = _open(browser, site, "setup.html", 1280, 900)
     lb, lb_oz = "#weightUnit [data-u=lb]", "#weightUnit [data-u=lb_oz]"

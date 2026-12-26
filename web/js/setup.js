@@ -305,7 +305,7 @@ function chickenPic(L, H) {
 // ---------------------------------------------------------------- which oven (#22)
 // Saved with the cook, so an oven's learned profile (#135) knows which readings are its own. It changes no estimate.
 // With one saved oven it is chosen already. With more, Start waits for a choice: a guess would teach the wrong oven.
-let cookers = null, cooker = '';   // cookers: null until asked, [] when there are none; cooker: an id, 'none', 'add' or '' (not chosen)
+let cookers = null, cooker = '', cookersFailed = false;   // cookers: null until asked, [] when there are none; cooker: an id, 'none', 'add' or '' (not chosen)
 const cookerOk = () => cookers != null && cooker !== '' && cooker !== 'add';
 function showCookers() {
   const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
@@ -313,10 +313,10 @@ function showCookers() {
     + cookers.map(c => opt(c.id, c.name)).join('') + opt('none', 'Not recorded') + opt('add', 'Add an oven…');
   $('cooker').value = cooker;
   $('cookerAdd').hidden = cooker !== 'add';
-  $('cookerHint').textContent = cooker === 'add' ? 'A name you will recognize, such as "Top oven"' : cookers.length ? 'Saved with the cook' : 'Add your oven to save it with each cook';
+  $('cookerHint').textContent = cookersFailed && cooker === 'none' ? 'Your saved ovens could not be loaded, so this cook will not record one. Reload the page to try again.' : cooker === 'add' ? 'A name you will recognize, such as "Top oven"' : cookers.length ? 'Saved with the cook' : 'Add your oven to save it with each cook';
 }
 async function loadCookers() {
-  try { cookers = await getCookers(); } catch (e) { console.warn(e); cookers = []; cooker = 'none'; gate(); return; }   // cannot be asked: the cook starts without one
+  try { cookers = await getCookers(); cookersFailed = false; } catch (e) { console.warn(e); cookers = []; cookersFailed = true; }   // the page says so, and the cook can start without one
   cooker = cookers.length > 1 ? '' : cookers[0]?.id || 'none';
   $('cookerFld').hidden = false;
   showCookers(); gate();
@@ -518,7 +518,7 @@ function header() {
 }
 store.subscribe((v, why) => {
   gate(); header();
-  if (why === 'conn' && v.conn === 'live') loadProfiles();  // retry once the server is back
+  if (why === 'conn' && v.conn === 'live') { loadProfiles(); if (cookersFailed && cooker === 'none') loadCookers(); }  // retry once the server is back
 });
 // With several cooks the bare socket is closed; this page stays (it lists them through the overview).
 store.start({ onCooks: () => loadOverview() });

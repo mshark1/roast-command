@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from .. import device_models, notices as notices_mod
 from .. import planner, profiles
 from ..alerts import STEP_PHASES, Kitchen, active_alarm
-from ..archive import own_cooks
+from ..archive import is_imported, own_cooks
 from ..cli import PHASE_CMDS, parse_clock
 from ..cookers import CookerExists, CookerStore, cooker_to_dict, cookers_dir
 from ..engine import CookEngine, unsafe_pull_note
@@ -617,6 +617,7 @@ class Hub:
         if sl is None:
             return jsonable(base)
         s, radio = sl.session, base["radio"]
+        imported = is_imported(self.store, sl.cid)   # its oven ids are another computer's: never name a local oven for them
         radio["relink"] = self._questions(sl.cid)
         with s.lock:
             now = s.now()
@@ -635,7 +636,7 @@ class Hub:
                 probes=s.probes(now), schedule=schedule_for(eng, pred),
                 peak_temp_f=(pred.fitted_params.get("peak_temp_f") if pred else None),
                 pull_alarm=active_alarm(s.pull_alarms), step_alerts=sorted(s.steps_up),
-                rest_oven=eng.rest_oven(now), cookers=self.cookers.for_plan(eng.plan.cookers))
+                rest_oven=eng.rest_oven(now), cookers={} if imported else self.cookers.for_plan(eng.plan.cookers))
             if include_readings:
                 base["readings"] = [reading_to_dict(r) for r in eng.readings]
         return jsonable(base)
