@@ -1,10 +1,10 @@
-"""The icon set (web/js/icons.js, web/icons) fits the app: theme colors, the app's cuts, and a favicon on every page."""
+"""The icon set (web/js/icons.js, web/icons) fits the app: theme colors, the app's cuts, and a favicon on every page in web/."""
 import re
 from pathlib import Path
 
 import pytest
 
-from roastcmd.profiles import PROFILES
+from roastcmd.profiles import CUTS
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 JS = (WEB / "js" / "icons.js").read_text(encoding="utf-8")
@@ -18,9 +18,9 @@ def test_icons_have_no_color_of_their_own():
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", JS)
 
 
-def test_every_cut_in_a_profile_has_a_picture():
+def test_cut_pictures_are_named_by_real_cut_ids():
     drawn = set(re.findall(r"^  (\w+): 'M", CUTS_JS, re.M))
-    assert {p.cut for p in PROFILES} <= drawn
+    assert drawn and drawn <= set(CUTS)
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: p.name)

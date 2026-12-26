@@ -17,6 +17,8 @@ review changed.
 | **A. New method, existing cut** | Prime rib, rare (PR #25) | `PROFILES` in `roastcmd/profiles.py`, the regenerated `web/fixtures/profiles.json`, a test. No model, no page changes. |
 | **B. New cut, existing shape** | A boneless, tied beef roast that looks like `rib_roast` | A, plus `CUTS`, cut-specific text (step 5) and tests. Reuse the look only if the girth people cook is 0.7-1.4x its reference girth. |
 | **C. New cut, new shape** | Roast chicken (PR #29) | B, plus a model script, glb, cross-section JSON, `web/js/looks.js` and `web/roast3d/demo.html`. |
+
+A new cut can also have a small picture, under its cut id in `CUTS` in `web/js/icons.js`. It is optional.
 | **D. Not a profile** | Brisket, pork butt, a smoker, two cooks in one oven | The engine can't describe it yet. Stop and open an issue, or add to #39. |
 
 It is kind D if any of these is true:

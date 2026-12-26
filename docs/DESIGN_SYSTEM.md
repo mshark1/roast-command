@@ -11,7 +11,7 @@ command, and every page follows. A designer can take the same file into Figma, P
 | The CSS the pages use | `web/css/tokens.css`, generated; do not edit by hand |
 | The file for Tokens Studio, Penpot and Figma | `web/tokens/tokens.studio.json`, generated |
 | Shared effects (scanlines, brackets, tags) | `web/css/look.css` |
-| Icons (interface icons and cuts) | `web/js/icons.js`, `web/css/icons.css`, generated; do not edit by hand |
+| Icons (interface icons and cuts) | `web/js/icons.js` (the one place to edit), `web/css/icons.css` |
 | App icon and favicon | `web/icons/` |
 | Fonts (B612 Mono, Share Tech Mono, both OFL 1.1) | `web/fonts/` |
 | The live style guide | `/styleguide.html` on a running server |
@@ -59,7 +59,7 @@ behind it, in all three themes. axe-core also runs clean on every page in Night 
 
 ## Icons
 
-`icon('home')` and `cut('prime_rib')` in `web/js/icons.js` return the SVG as text; the page also needs `css/icons.css`. The
+`icon('home')` and `cut('prime_rib')` in `web/js/icons.js` return the SVG as text, or nothing for a name that is not there; the page also needs `css/icons.css`. The
 style guide shows all of them. The cuts are named by the cut ids in `roastcmd/profiles.py`.
 
 * 24 x 24 grid, 2 px lines, square ends, 45 degree cut corners. Show icons at 24 or 48 px, where the lines stay sharp, and
@@ -68,7 +68,8 @@ style guide shows all of them. The cuts are named by the cut ids in `roastcmd/pr
 * Each state has its own shape, because a color is never the only signal.
 * Icons are hidden from screen readers. Put the word next to an icon, or an `aria-label` on a button that has only an icon.
 
-The icons are drawn and built in the `mshark1/roast-command-icons` repo (`app-icons/`). Change them there and copy the result.
+To add an icon, add its paths to `ICONS`; there is no build step. The PNG and ICO files in `web/icons/` are pictures of the SVG
+files beside them, so make them again if an SVG changes.
 Every cut except the tri-tip is traced from a FLUX.2 klein 4B drawing (Apache 2.0 weights); the prime rib is also in the app
 icon. The rest is drawn by hand.
 

@@ -84,6 +84,8 @@ CASES = [
     ("faq.html", 390, 844),
     ("settings.html", 1280, 900),
     ("settings.html", 390, 844),
+    ("styleguide.html", 1280, 900),
+    ("styleguide.html", 390, 844),
 ]
 
 
@@ -92,7 +94,7 @@ def _open(browser, site, page_name, w, h):
     problems: list[str] = []
     page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
     page.on("console", lambda m: problems.append(f"console error: {m.text}") if m.type == "error" else None)
-    page.on("response", lambda r: problems.append(f"{r.status} {r.url}") if r.status >= 400 and not r.url.endswith("favicon.ico") else None)
+    page.on("response", lambda r: problems.append(f"{r.status} {r.url}") if r.status >= 400 else None)
     page.goto(f"{site}/{page_name}?fixture=1")
     page.wait_for_timeout(2500)   # the fixture loads, then the first render runs
     return page, problems
@@ -107,6 +109,19 @@ def test_page_loads_without_errors(browser, site, page_name, w, h):
         page.screenshot(path=str(Path(shots) / f"{Path(page_name).stem}-{w}x{h}.png"))
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def test_style_guide_draws_every_icon_and_cut(browser, site):
+    page, _ = _open(browser, site, "styleguide.html", 1280, 900)
+    got = page.evaluate("""async () => {
+      const m = await import('./js/icons.js');
+      const drawn = id => [...document.querySelectorAll(`#${id} svg`)].filter(s => { const b = s.getBBox(); return b.width + b.height > 0; }).length;
+      return { icons: [drawn('iconList'), Object.keys(m.ICONS).length], cuts: [drawn('cutList'), Object.keys(m.CUTS).length], unknown: m.icon('nope') + m.cut('nope') };
+    }""")
+    page.close()
+    assert got["icons"][0] == got["icons"][1] > 0
+    assert got["cuts"][0] == got["cuts"][1] > 0
+    assert got["unknown"] == ""
 
 
 def test_dashboard_shows_the_cook(browser, site):
