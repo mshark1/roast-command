@@ -33,7 +33,8 @@ resume an unfinished cook. It expects Python 3.14.
 
 The server prints two links: a view link for any TV, laptop or phone on your Wi-Fi, and a control
 link with a key that can change the cook. It uses plain HTTP and is meant for a home network, so
-don't expose it to the internet.
+don't expose it to the internet. Anyone on the network can open the view link and read the cook, so
+use `--host 127.0.0.1` to keep the server on this machine.
 
 ### Probe hardware
 

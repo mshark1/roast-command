@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,11 @@ from fastapi.responses import Response
 
 from .. import debrief
 
+class MissingFile(ValueError):
+    """A file of the cook is gone. The message holds a bare file name, so it is safe to show."""
+
+
+log = logging.getLogger(__name__)
 BODY_MAX = 64 * 1024  # bytes: room for the longest note, whatever characters it uses
 
 
@@ -29,7 +35,7 @@ def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], 
         try:
             return debrief.debrief(hub.store, cook_id)
         except FileNotFoundError as e:   # the cook is there, a file in it is not: as damaged as a bad one
-            raise ValueError(f"{Path(e.filename or '').name or 'a file'} is missing") from None
+            raise MissingFile(f"{Path(e.filename or '').name or 'a file'} is missing") from None
 
     def save(cook_id: str, text: Any) -> str:
         check_id(cook_id)
@@ -48,8 +54,11 @@ def add_debrief_routes(app: FastAPI, hub: Any, can_control: Callable[[Request], 
             d = await asyncio.to_thread(load, cook_id)
         except FileNotFoundError:
             return reply({"ok": False, "message": f"no cook {cook_id!r}"}, 404)
-        except Exception as e:  # its files are there but hold something that does not load
-            return reply({"ok": False, "message": f"this cook's files could not be read ({type(e).__name__}: {e})"}, 400)
+        except MissingFile as e:
+            return reply({"ok": False, "message": f"this cook's files could not be read ({e})"}, 400)
+        except Exception:  # its files are there but hold something that does not load
+            log.exception("debrief of %s failed", cook_id)  # details stay in the server log, not in the reply
+            return reply({"ok": False, "message": "this cook's files could not be read; see the server window for details"}, 400)
         return reply({**d, "can_control": can_control(request)})
 
     @app.post("/api/cooks/{cook_id}/notes")

@@ -255,8 +255,26 @@ At startup the server prints:
 
 Open the control URL on the device you will command from (the laptop or your phone). Anyone
 with the view URL sees everything but cannot change the cook. The key is new each run; pass
-`--key` to fix it. Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
+`--key` to fix it, or set `ROAST_KEY` (`--key` wins; empty means a new key each run). Pages: `/` command center, `/setup.html`, `/phone.html`, `/cooks.html` (every cook),
 `/debrief.html` (past cooks), `/assets/...`.
+
+### What the server refuses
+
+The server is plain HTTP for a home network, with two checks against a web page on another site driving it:
+
+* **Host.** A request is answered only if its `Host` is an IP address, `localhost`, a name with no dots
+  (`brianserver`, a Docker service name), a name ending in `.local`, `.lan`, `.home`, `.home.arpa` or
+  `.internal`, or a name you list. Anything else gets a 421 that names the fix. This stops DNS rebinding, where
+  a hostile site points its own name at your server. Behind a reverse proxy or on a domain
+  (`https://roast.example.com`), start with `--allow-host roast.example.com` (repeatable) or set
+  `ROAST_ALLOWED_HOSTS=roast.example.com,*.ts.net` (comma separated; `*.` matches any name under that domain).
+* **Origin.** A WebSocket, or a POST, PUT, PATCH or DELETE, that carries an `Origin` header is refused (403) unless
+  that origin is the request's own `Host`. Requests with no `Origin` (curl, scripts) are not affected. If a proxy
+  rewrites `Host`, pass it through unchanged.
+
+Every response carries `Referrer-Policy: no-referrer` (the key in a control URL is not sent on to other sites) and
+`X-Content-Type-Options: nosniff`. A JSON request body over 256 KB is refused with 413 (cook notes: 64 KB; a cook
+import: 32 MB).
 
 ## Phones on the LAN, and Windows Firewall
 
