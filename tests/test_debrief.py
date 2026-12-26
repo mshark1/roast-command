@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from roastcmd import debrief as db
 from roastcmd.models import Phase, PhaseEvent, ProbeRole, Reading, Roast
+from roastcmd.oven import door_recovery
 from roastcmd.profiles import plan_for
 from roastcmd.server.app import Hub, create_app, jsonable
 from roastcmd.session import CookSession, RealClock
@@ -392,6 +393,11 @@ def test_only_the_recovery_after_the_door_is_left_out(store):
     rs = [oven(99, 251)] + [oven(m, 230) for m in range(100, 105)] + [oven(105, 253)]
     o = oven_with(store, [100], rs)
     assert o["periods"][0]["read_f"] == 252.0 and o["offset_f"] == 2.0
+
+
+@pytest.mark.parametrize("sp, minutes", [(70, 0), (250, 4.5), (500, 10.75)])
+def test_a_hotter_oven_takes_longer_to_recover_from_the_door(sp, minutes):
+    assert door_recovery(sp) / timedelta(minutes=1) == pytest.approx(minutes)
 
 
 def test_door_openings_with_no_settled_reading_between_them(store):

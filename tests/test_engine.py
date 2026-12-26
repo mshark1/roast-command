@@ -708,8 +708,142 @@ def test_precook_put_in_time_and_oven_for_start():
     pi = planner.put_in_time(ROAST, plan, 200)
     assert pi["put_in_at"] < pi["target_pull"]
     assert 150 < pi["cook_min_p50"] < 330
-    late = planner.oven_for_start(ROAST, plan, pi["put_in_at"] + timedelta(minutes=60))
+    late = planner.oven_for_start(ROAST, plan, pi["put_in_at"] + timedelta(minutes=90))
     assert late["oven_f"] > 200
+
+
+LATE_START_CASES = {
+    "preheated": (ROAST, dict(cold_start=False)),
+    "cold start": (ROAST, dict()),
+    "serving temperature": (ROAST, dict(serve_temp_f=130.0)),
+    "buffer": (ROAST, dict(buffer_min=20.0)),
+    "odd set point": (ROAST, dict(low_oven_f=252.0)),
+    "already hottest": (ROAST, dict(low_oven_f=300.0, oven_max_f=300.0)),
+}
+
+
+@pytest.mark.scenario(163)
+@pytest.mark.parametrize("case", LATE_START_CASES)
+def test_past_the_put_in_time_the_oven_goes_up_only_when_the_median_misses_dinner(case):
+    """#199: a cook past the cautious put-in time was told "Running late", and to use a cooler oven than planned."""
+    roast, kw = LATE_START_CASES[case]
+    plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=8), **kw)
+    planned, put = plan.low_oven_f, planner.put_in_time(roast, plan)["put_in_at"]
+    ovens, said = [], set()
+    for minutes in range(1, 122, 8):
+        p = CookEngine(roast, plan).predict(put + timedelta(minutes=minutes))
+        rec, makes_dinner = p.recommendation, p.dinner_ready_time <= plan.dinner_time
+        ovens.append(rec.oven_setpoint_f)
+        late = "Running late" in rec.action
+        said.add(late)
+        assert late != makes_dinner, rec.action
+        if makes_dinner:
+            assert rec.oven_setpoint_f == planned and "still makes dinner" in rec.reason and not rec.gray_band_note
+            assert ("cold oven" in rec.action) == plan.cold_start
+        elif rec.oven_setpoint_f == planned:             # no hotter oven to offer
+            assert planned == plan.oven_max_f and "cannot fully make up" in rec.action
+        else:
+            assert planned < rec.oven_setpoint_f <= plan.oven_max_f and rec.gray_band_note
+    assert said == {False, True}
+    assert ovens == sorted(ovens)                         # never back down as time passes
+    assert ovens[-1] == plan.oven_max_f and "cannot fully make up" in rec.action
+
+
+@pytest.mark.scenario(163)
+def test_oven_for_a_late_start_is_the_coolest_that_makes_dinner():
+    plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=8))
+    latest = planner.oven_for_start(ROAST, plan, T0)["latest_start"]
+    on_time = planner.oven_for_start(ROAST, plan, latest - timedelta(minutes=1))
+    assert (on_time["oven_f"], on_time["late"], on_time["feasible"]) == (250.0, False, True)
+    # no leap in the first late minute: before #199 it planned for a slow roast and asked for close to the hottest
+    just = planner.oven_for_start(ROAST, plan, latest + timedelta(minutes=1))
+    assert (just["oven_f"], just["late"], just["feasible"]) == (255.0, True, True)
+    late = planner.oven_for_start(ROAST, plan, latest + timedelta(minutes=25))
+    assert late["feasible"] and 255 < late["oven_f"] < plan.oven_max_f
+    cooler = planner.prior_cook_minutes(ROAST, plan, late["oven_f"] - 5)[1]
+    assert late["cook_min_p50"] <= late["available_min"] < cooler
+
+
+def test_a_probe_in_room_air_does_not_make_a_late_start_look_on_time():
+    plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=8))
+    latest = planner.oven_for_start(ROAST, plan, T0)["latest_start"]
+
+    def action(now, reading_f):
+        eng = CookEngine(ROAST, plan)
+        eng.add_reading(Reading(now, "manual-meat-1", ProbeRole.MEAT, reading_f, "manual"))
+        rec = eng.predict(now).recommendation
+        # said only when a warmer reading is left out, because the forecast shown does count it
+        assert ("counting from the planned 40 F start" in rec.reason) == (reading_f > 40)
+        return rec.action
+    assert "Running late" in action(latest + timedelta(minutes=5), 70.0)
+    assert "Running late" not in action(latest - timedelta(minutes=2), 40.0)
+    assert "Running late" in action(latest - timedelta(minutes=2), 32.0)      # colder than planned: slower
+    assert "Running late" not in action(latest - timedelta(minutes=2), 70.0)
+
+
+def test_a_late_start_that_uses_the_buffer_says_how_much():
+    plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=8), buffer_min=20.0)
+    latest = planner.oven_for_start(ROAST, plan, T0)["latest_start"]
+
+    def reason(before_latest):
+        return CookEngine(ROAST, plan).predict(latest - timedelta(minutes=before_latest)).recommendation.reason
+    assert "uses 15 min of your 20 min buffer" in reason(5)
+    assert "buffer" not in reason(25)
+    assert "buffer" not in reason(-5)                     # late: dinner itself is missed
+
+
+@pytest.mark.parametrize("buffer_min", [0.0, 10.0])
+def test_a_late_start_minute_by_minute_goes_calm_then_no_margin_then_late(buffer_min):
+    """The calm text a minute before the latest start hid that dinner was by then about a coin flip."""
+    plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=8), buffer_min=buffer_min)
+    latest = planner.oven_for_start(ROAST, plan, T0)["latest_start"].replace(second=0, microsecond=0)
+    seen = []
+    for minutes in range(-20, 6):                         # the latest start is inside minute 0
+        p = CookEngine(ROAST, plan).predict(latest + timedelta(minutes=minutes))
+        rec = p.recommendation
+        late, no_margin = "Running late" in rec.action, "almost no margin left" in rec.action
+        assert late == (minutes > 0) == (p.dinner_ready_time > plan.dinner_time)
+        assert no_margin == ("About an even chance dinner is late if the oven stays at 250 F. " in rec.reason)
+        assert not (late and no_margin)
+        assert rec.oven_setpoint_f == 250 or late
+        seen.append("late" if late else "no margin" if no_margin else "calm")
+    assert seen == sorted(seen, key=["calm", "no margin", "late"].index)
+    assert 5 <= seen.count("no margin") <= 12 and "calm" in seen
+
+
+@pytest.mark.parametrize("roast, profile", [
+    (ROAST, "prime-rib-cold-start"), (ROAST, "prime-rib-preheated"),
+    (Roast(4.5, 8, 17, bone_in=False, start_temp_f=38, cut="chicken"), "roast-chicken"),
+    (Roast(2.5, 10, 12, bone_in=False, start_temp_f=38, cut="tri_tip"), "tri-tip"),
+    (Roast(4.2, 10, 12.5, bone_in=False, start_temp_f=38, cut="pork_loin"), "pork-loin")])
+def test_no_margin_is_about_an_even_chance_of_a_late_dinner(roast, profile):
+    plan = plan_for(profile, dinner_time=T0 + timedelta(hours=8))
+    latest = planner.oven_for_start(roast, plan, T0)["latest_start"]
+    margin = next(m / 2 for m in range(1, 80)
+                  if not planner.oven_for_start(roast, plan, latest - timedelta(minutes=m / 2))["no_margin"])
+    p50 = planner.prior_cook_minutes(roast, plan, plan.low_oven_f)[1]
+    for share in (1.0, planner.SETUP_SD_SHARE if planner.timing_checked(roast.cut) else 1.0):
+        # other roasts, and more of them, than the advice is worked out from
+        _, t, z = planner._prior_draws(roast, plan, plan.low_oven_f, None, 400, 99, share)
+        minutes = t + z * planner.structural_sd_min(float(np.median(t)))
+        assert 0.35 <= float((minutes > p50 + margin).mean()) <= 0.55
+
+
+def test_no_margin_says_so_when_the_plan_has_no_hotter_oven():
+    for oven_max_f, said in ((250.0, True), (300.0, False)):
+        plan = plan_for("prime-rib-cold-start", dinner_time=T0 + timedelta(hours=8), oven_max_f=oven_max_f)
+        latest = planner.oven_for_start(ROAST, plan, T0)["latest_start"]
+        rec = CookEngine(ROAST, plan).predict(latest - timedelta(minutes=1)).recommendation
+        assert "almost no margin left" in rec.action
+        assert ("no hotter oven to catch up with" in rec.reason) == said
+
+
+@pytest.mark.parametrize("cold_start", [True, False])
+def test_a_cooler_oven_never_has_a_shorter_median(cold_start):
+    """oven_for_start halves the range of ovens, which is only right if this holds."""
+    plan = plan_for("prime-rib-cold-start", cold_start=cold_start)
+    medians = [planner.prior_cook_minutes(ROAST, plan, float(s))[1] for s in range(200, 455, 5)]
+    assert medians == sorted(medians, reverse=True)
 
 
 # ---------------------------------------------------------------- store / cli

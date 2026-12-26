@@ -2,13 +2,56 @@
 import { store, KEY, FIXTURE, getOverview } from './state.js';
 import { startCook, resumeCook, planPreview, getProfiles } from './commands.js';
 import { MIN, T, $, esc, ampm, durHM, nextClock, isoLocal, withKey, postPullMin, hasSear, cookLabel } from './util.js';
+import { prefs, save } from './prefs.js';
 
 // Example measurements, replaced by the chosen cut's until the cook enters their own. The method fields (METHOD) are filled in from the chosen cook profile.
 const st = { weight: 9.6, ribs: 4, length: 9.5, girth: 23, start: 38 };
 const METHOD = { bone: 'bone_in', pull: 'pull_temp_f', cold: 'cold_start', oven: 'low_oven_f', rest: 'rest_min', uncovered: 'rest_uncovered', searF: 'sear_oven_f', pre: 'sear_preheat_min', sear: 'sear_min', buffer: 'buffer_min', conv: 'convection' };
 const SIZE = ['weight', 'length', 'girth'], typed = new Set();   // typed: measurements the cook has entered
 const NUM = ['weight', 'length', 'girth', 'start', 'oven', 'rest', 'searF', 'pre', 'sear', 'buffer'];
-NUM.forEach(k => { $(k).value = st[k] ?? ''; $(k).addEventListener('input', () => { const v = parseFloat($(k).value); if (!isNaN(v)) { st[k] = v; typed.add(k); changed(); } }); });
+NUM.forEach(k => { $(k).value = st[k] ?? ''; if (k !== 'weight') $(k).addEventListener('input', () => { const v = parseFloat($(k).value); if (!isNaN(v)) { st[k] = v; typed.add(k); changed(); } }); });
+// Weight: decimal pounds in one box, or pounds and ounces in two (the toggle, saved with the settings of this browser).
+// st.weight is always pounds. Until the boxes hold a weight the server takes (limits.ROAST_LIMITS) it is null: no plan
+// is shown and Start waits, so no earlier weight stands in for it.
+const WEIGHT_LB = [0.5, 60], weightOk = () => st.weight != null, to = (v, d) => Number(v.toFixed(d));
+const lbOz = lb => { const oz = to(lb * 16, 1), whole = Math.floor(oz / 16); return [whole, to(oz - whole * 16, 1)]; };
+const lbOzText = (lb, oz) => [[lb, 'lb'], [oz, 'oz']].filter(([v]) => Number(v)).map(([v, u]) => `${v} ${u}`).join(' ');
+let unit = prefs.weightUnit, entered = { lb: String(st.weight), oz: '', unit: 'lb' };   // entered: what was typed, and with which unit chosen
+const weightText = () => (weightOk() ? lbOzText($('weight').value, $('weightOz').value) : '-- lb');
+function readWeight() {
+  const els = unit === 'lb_oz' ? [$('weight'), $('weightOz')] : [$('weight')], [lb, oz = 0] = els.map(el => Number(el.value));
+  const total = oz ? to(lb + oz / 16, 2) : lb, blank = els.every(el => el.value === '' && !el.validity.badInput);
+  const ok = els.every(el => !el.validity.badInput) && lb >= 0 && oz >= 0 && total >= WEIGHT_LB[0] && total <= WEIGHT_LB[1];
+  entered = { lb: $('weight').value, oz: $('weightOz').value, unit };
+  st.weight = ok ? total : null;
+  if (blank) typed.delete('weight'); else typed.add('weight');   // empty: another cut fills in its example again
+  changed();
+}
+// The weight in the chosen unit. Going back to the unit it was typed in shows what was typed, so switching never drifts.
+function showWeight() {
+  const split = unit === 'lb_oz';
+  [$('weight').value, $('weightOz').value] = unit === entered.unit ? [entered.lb, entered.oz] : split ? lbOz(st.weight) : [st.weight, ''];
+  document.querySelectorAll('[data-oz]').forEach(el => { el.hidden = !split; });
+  $('weightUnit').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.u === unit));
+}
+function followUnit() {
+  if (prefs.weightUnit === unit) return;
+  unit = prefs.weightUnit;
+  if (weightOk()) { showWeight(); render(lastPreview, false); gate(); return; }
+  entered = { lb: entered.lb, oz: '', unit }; showWeight(); readWeight();   // nothing to convert: keep the pounds box as it is
+}
+function weightWords() {
+  const [lb, oz] = weightOk() ? lbOz(st.weight) : [];
+  $('weightHint').textContent = !weightOk() ? `Enter a weight from ${WEIGHT_LB.join(' to ')} lb` : !oz ? '' : unit === 'lb_oz' ? `= ${st.weight} lb` : `= ${lbOzText(lb, oz)}`;
+  ['weight', 'weightOz'].forEach(id => $(id).setAttribute('aria-invalid', !weightOk()));
+}
+[['weight', 'weightOz'], ['weightOz', 'weight']].forEach(([id, other]) => $(id).addEventListener('input', () => {
+  if (!typed.has('weight')) $(other).value = '';   // the other box still holds the example's part: don't mix it with the cook's
+  readWeight();
+}));
+$('weightUnit').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { prefs.weightUnit = b.dataset.u; save(); } });
+window.addEventListener('rc-prefs', followUnit);   // the toggle, the settings, or another tab
+showWeight();
 $('dinner').addEventListener('input', changed);
 // button groups: the element id is also the st key
 const press = id => $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', parseFloat(b.dataset.v) === st[id]));
@@ -64,7 +107,7 @@ const pullKey = () => `${prof && prof.id} ${st.pull}`;
 // the page first. It never waits on the result: an unsafe pull warns only, and a check that fails or takes too long lets go.
 const CHECK_WAIT_MS = 10000;
 let gaveUp = false, checkTimer = 0;
-const checking = () => !!(custom && prof && prof.safe_temp_f && st.pull != null && !gaveUp && !(lastPreview && lastPreview.pullKey === pullKey()));
+const checking = () => !!(custom && weightOk() && prof && prof.safe_temp_f && st.pull != null && !gaveUp && !(lastPreview && lastPreview.pullKey === pullKey()));
 function waitForCheck() {
   clearTimeout(checkTimer); gaveUp = false;
   if (checking()) checkTimer = setTimeout(() => { gaveUp = true; render(lastPreview, true); gate(); }, CHECK_WAIT_MS);
@@ -77,7 +120,7 @@ function useProfile(p) {
   custom = false; $('pullIn').value = '';   // a custom pull belongs to the cut it was typed for
   for (const [k, f] of Object.entries(METHOD)) { st[k] = Number(p[f]); if (NUM.includes(k)) $(k).value = st[k]; else press(k); }
   showPull();
-  SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; $(k).value = st[k]; } });
+  SIZE.forEach((k, i) => { if (!typed.has(k)) { st[k] = p.example[i]; if (k === 'weight') { entered = { lb: String(st.weight), oz: '', unit: 'lb' }; showWeight(); } else $(k).value = st[k]; } });
   if (p.has_ribs && !typed.has('weight')) { st.ribs = 4; press('ribs'); }
   $('probeHint').textContent = `Probe it before it goes in, ${p.probe_hint}`;
   $('ovenLabel').textContent = hasSear(p) ? 'Low oven set point' : 'Oven set point';
@@ -130,13 +173,13 @@ function localPreview(din) {
 let timer = 0, seq = 0;
 function changed() {
   clearTimeout(timer);
-  if (pullOk()) timer = setTimeout(fetchPreview, 350); else { seq++; lastPreview = null; }   // drop a preview on its way too
+  if (pullOk() && weightOk()) timer = setTimeout(fetchPreview, 350); else { seq++; lastPreview = null; }   // drop a preview on its way too
   waitForCheck();
   render(lastPreview, true); gate();
 }
 let lastPreview = null, offline = false;
 async function fetchPreview() {
-  if (!prof || !pullOk()) return;
+  if (!prof || !pullOk() || !weightOk()) return;
   const my = ++seq, din = dinnerMs(), key = pullKey();
   const b = body();  // same fields as Start cook, so the estimate is for the cook you'd get
   const params = { ...b.roast, ...b.plan, dinner_time: din != null ? isoLocal(din) : '' };
@@ -164,19 +207,20 @@ function checkGirth() {
   const off = g != null && typed.has('girth') && Math.abs(st.girth / g - 1) > GIRTH_TOL;
   el.hidden = !off;
   if (!off) { el.textContent = ''; return; }
-  const usual = `A ${prof.cut_name} of ${st.weight} lb and ${st.length} in is usually about ${g.toFixed(1)} in around.`;
+  const usual = `A ${prof.cut_name} of ${weightText()} and ${st.length} in is usually about ${g.toFixed(1)} in around.`;
   el.textContent = st.girth > g && prof.bone_in
     ? `${usual} If the tape went over bone ends, measure around the meat only. Also check the weight and length.`
     : `${usual} Check the girth, the weight and the length.`;
 }
 
 function render(pv, stale) {
+  weightWords();
   pullWords(pv);
   checkGirth();
   $('restLabel').textContent = prof ? `Rest (${restStyle()})` : 'Rest';
   drawPic();
   if (prof && !pv) {   // no pull temperature, or its plan is still on the way
-    $('ans').textContent = '--'; $('ansP').textContent = pullOk() ? '' : 'Enter a pull temperature to see the plan.';
+    $('ans').textContent = '--'; $('ansP').textContent = !weightOk() ? 'Enter the weight to see the plan.' : pullOk() ? '' : 'Enter a pull temperature to see the plan.';
     ['stats', 'range', 'rl', 'tbl', 'rangeNote', 'sched'].forEach(id => { $(id).innerHTML = ''; });
   }
   if (!pv || !prof) return;
@@ -234,7 +278,7 @@ function drawPic() {
   <text x="${60 + L / 2}" y="${top - 8}" text-anchor="middle" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${st.length} in${ribs ? ` · ${ribs} ribs` : ''}</text>
   <ellipse cx="${60 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="var(--rc-status-warn)" stroke-width="2.5" stroke-dasharray="6 4"/>
   <text x="${70 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${st.girth} in</text>
-  <text x="${70 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${st.weight} lb</text>`;
+  <text x="${70 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${weightText()}</text>`;
   $('pic').innerHTML = prof && prof.cut === 'chicken' ? chickenPic(L, H) : rack ? rackPic(L) + s : s;
 }
 
@@ -255,7 +299,7 @@ function chickenPic(L, H) {
   <text x="${x0 + L / 2}" y="${y0 - 18}" text-anchor="middle" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${st.length} in, neck to tail</text>
   <ellipse cx="${x0 + L * .55}" cy="${140 - H / 2}" rx="7" ry="${H / 2 + 6}" fill="none" stroke="var(--rc-status-warn)" stroke-width="2.5" stroke-dasharray="6 4"/>
   <text x="${80 + L}" y="${140 - H / 2 + 24}" fill="var(--rc-status-warn)" font-size="15" font-weight="600">girth ${st.girth} in</text>
-  <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${st.weight} lb</text>`;
+  <text x="${80 + L}" y="${140 - H / 2 + 5}" fill="var(--rc-text-hi)" font-size="15" font-weight="600">${weightText()}</text>`;
 }
 
 // ---------------------------------------------------------------- probes (#100)
@@ -399,7 +443,7 @@ $('startBtn').addEventListener('click', async () => {
     if (!$('msg').textContent) msg('The probes changed since this page last looked (another cook started or moved one). Check which probes are selected, then press Start again.', true);
     return;
   }
-  if (!pullOk() || checking()) { $('startBtn').textContent = 'Start cook'; gate(); return; }   // edited while the probes were checked
+  if (!weightOk() || !pullOk() || checking()) { $('startBtn').textContent = 'Start cook'; gate(); return; }   // edited while the probes were checked
   const r = await startCook(body());
   // the dashboard asks once whether the dinner time the plan got is right (#130)
   if (r.ok) sessionStorage.setItem('roastCheckDinner', r.cook_id);
@@ -415,15 +459,16 @@ $('resumeBtn').addEventListener('click', async () => {
 });
 // Start needs control and a loaded profile; resume only control.
 const NEED_PROBES = 'Choose this cook\'s probes under "Probes for this cook" first, or "No radio probes".';
+const NEED_WEIGHT = 'Enter the weight of the roast first.';
 const NEED_PULL = `Enter ${PULL_RANGE} for the pull temperature first.`;
 function gate() {
   const v = store.view, can = v.canControl || !!ov?.can_control;
-  $('startBtn').disabled = !can || !prof || !pullOk() || checking() || !probesChosen(); $('resumeBtn').disabled = !can;
+  $('startBtn').disabled = !can || !prof || !weightOk() || !pullOk() || checking() || !probesChosen(); $('resumeBtn').disabled = !can;
   $('ctlChip').textContent = can ? 'Control' : 'View only';
   if ((v.state || ov) && !can && !$('msg').textContent) msg(KEY ? 'This key does not grant control.' : 'Open the control URL (…/?key=…) printed by the server to start a cook.', true);
   // Start waits for the pull temperature and the probe choice; say so beside the button too, since the picker is in the other column
-  const need = !pullOk() ? NEED_PULL : !probesChosen() ? NEED_PROBES : '', now = $('msg').textContent;
-  if (now !== need && (now === NEED_PULL || now === NEED_PROBES || (can && need && !now))) msg(can ? need : '', !!need);
+  const need = !weightOk() ? NEED_WEIGHT : !pullOk() ? NEED_PULL : !probesChosen() ? NEED_PROBES : '', now = $('msg').textContent;
+  if (now !== need && (now === NEED_WEIGHT || now === NEED_PULL || now === NEED_PROBES || (can && need && !now))) msg(can ? need : '', !!need);
 }
 function header() {
   const v = store.view, s = v.state, n = ov ? running().length : 0;

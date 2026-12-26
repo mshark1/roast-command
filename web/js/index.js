@@ -1,7 +1,7 @@
 // Command center (mock-up A) wired to live data.
 import { store, FIXTURE, PLAY, COOK, noticeHtml, noticeText, watchCooks } from './state.js';
 import { command, bindControlVisibility, relinkButtons, bindRelinkButtons, relinkQuestions } from './commands.js';
-import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
+import { MIN, T, $, p2, esc, nextClock, isoLocal, dayWord, planPieces, hm, ampm, hms, clock, hhmmss, f1, f0, PHASES, STOPS, heat, profileAt, line, cssVar, noteLevel, pullDue, pastPull, warnNotes, notYetSafe, linkStatus, phaseTimes, withKey, readyTime, dinnerLine, restEnd, probeOutExpected, cookLabel, postPullMin, restStyle, hasSear, roastName, phaseName } from './util.js';
 import { lookFor } from './looks.js';
 import { restOvenText } from './rest-oven.js';
 import { initAlerts, soundKey, placeKey } from './alerts.js';
@@ -120,7 +120,7 @@ function renderHero(d) {
   const word = pastPull(pullDue(P)) || s[0] + (m != null && P.status !== 'on_track' && P.status !== 'insufficient_data' ? ' ' + m + ' min' : '');
   const el = $('status'); el.style.background = s[2]; el.style.borderColor = s[3];
   el.classList.toggle('dim', !d.st.prediction);
-  el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${s[4]}</svg><div><b style="color:${s[1]}">${word}</b><span>Dinner ready ${ampm(readyTime(d.st))} · target ${dinner != null ? ampm(dinner) : 'not set'}</span></div>`;
+  el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${s[4]}</svg><div><b style="color:${s[1]}">${word}</b><span>${dinnerLine(d.st, dinner)}</span></div>`;
 }
 
 // ------------------------------------------------------------------ side: alarm, rec, probes, notes, fit
@@ -271,7 +271,7 @@ async function load3D(files) {
 }
 
 // ------------------------------------------------------------------ temperature chart
-// The normal chart fits the meat axis to the last hour and the pull temperature; LARGER shows the whole cook (#127).
+// The normal chart fits the meat axis to the last hour and the pull temperature; the larger chart shows the whole cook (#127).
 let bigChart = false, axisWas = null;   // axisWas: the axis on screen { key, range }, so that it only moves in steps
 function drawT() {
   if (!V.state || !V.state.cook_id) return;
@@ -335,7 +335,7 @@ function drawT() {
   ovenS.forEach(sr => { s += `<path d="${line(cut(sr), x, yo)}" fill="none" stroke="${C('--oven')}" stroke-width="2" stroke-linejoin="round"/>`; });
   meatS.map((sr, i) => [sr, i]).reverse().forEach(([sr, i]) => { s += `<path class="meatline" clip-path="url(#meatClip)" d="${line(cut(sr), x, y)}" fill="none" stroke="${col[meat[i].probe_id]}" stroke-width="${i ? 2 : 2.5}" stroke-linejoin="round"/>`; });
   // the lines start below the axis: say where the rest of them is, if there is room left of where they come in
-  const early = meatS.flatMap(sr => steady(cut(sr))), seen = early.filter(p => onAxis(p[1])).map(p => p[0]), more = 'Earlier: LARGER';
+  const early = meatS.flatMap(sr => steady(cut(sr))), seen = early.filter(p => onAxis(p[1])).map(p => p[0]), more = 'Earlier: expand';
   const crowded = pT != null && mTop + mH - y(pT) < fs * 1.5;   // the pull line and its label are down there
   if (!bigChart && !crowded && early.some(p => p[1] < yBot) && x(Math.min(...seen, now)) > L + 12 + tw(more, .85)) s += `<text class="lb" id="earlier" x="${L + 6}" y="${mTop + mH - fs * .5}" fill="${C('--ink3')}" font-size="${fs * .85}">${more}</text>`;
   // now + dinner markers
@@ -394,8 +394,9 @@ function drawT() {
 function setBigChart(on) {
   bigChart = on;
   document.querySelector('.app').classList.toggle('bigchart', on);
-  $('bigBtn').textContent = on ? 'SMALLER' : 'LARGER';
-  $('bigBtn').setAttribute('aria-label', (on ? 'Smaller' : 'Larger') + ' temperature chart');
+  const b = $('bigBtn');   // the chevron points down to expand and flips up to shrink (CSS, on aria-pressed)
+  b.setAttribute('aria-pressed', on);
+  b.title = on ? 'Back to the normal chart (Escape)' : 'Larger chart of the whole cook';
   $('tip').style.display = 'none';
   drawT(); drawE();
 }
