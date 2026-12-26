@@ -2458,6 +2458,19 @@ def _still(page, selector, frames=15):
                            arg=[selector, frames], polling="raf", timeout=10000)
 
 
+def test_the_key_brings_sound_back_after_an_interruption(browser, site):
+    """Safari can report 'interrupted' (a phone call), not only 'suspended': the key's tap must resume from it too."""
+    page = _locked(browser, site, "index.html", 1280, 720, "header.top .snd.snd-ask")
+    page.locator("header.top .snd.snd-ask").click()
+    page.wait_for_function("window.__ctx?.state === 'running'", timeout=3000)
+    page.wait_for_selector("header.top .snd", state="detached", timeout=3000)
+    page.evaluate("() => { window.__ctx.state = 'interrupted'; window.__ctx.onstatechange?.(); }")   # a call comes in
+    page.wait_for_selector("header.top .snd.snd-ask")
+    page.locator("header.top .snd.snd-ask").click()
+    page.wait_for_function("window.__ctx.state === 'running'", timeout=3000)
+    page.close()
+
+
 @pytest.mark.parametrize("w,button", [(1280, "#ctlBtn"), (1280, "#fsBtn"), (1100, "#bigBtn")])
 def test_the_click_that_unlocks_sound_still_presses_the_button(browser, site, w, button):
     page = _locked(browser, site, "index.html", w, 720, "header.top .snd.snd-ask")
