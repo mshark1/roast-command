@@ -6,7 +6,7 @@ import pytest
 
 from roastcmd.profiles import plan_for
 from roastcmd.engine import CookEngine
-from roastcmd.models import Phase, ProbeRole, Reading, Roast
+from roastcmd.models import Phase, Prediction, ProbeRole, Reading, Roast, Status
 from roastcmd.server.app import Hub
 from roastcmd.server.demo import replay_driver
 from roastcmd.session import HISTORY_EVERY, CookSession
@@ -573,3 +573,134 @@ def test_a_late_oven_alarm_in_the_rest_survives_a_restart(cook):
     assert "oven-late" in r.steps_up and r.eng.phase_at(at(136)) == Phase.REST
     r.check_steps()
     assert "oven-late" in r.steps_up
+
+
+ASK = "No meat temperature has been entered since the roast went in"
+
+
+def _asked(s, clock, minutes, heard):
+    """Predict at each minute; the minutes at which a first meat reading was asked for."""
+    out = []
+    for m in minutes:
+        clock.t = at(m)
+        n = len(heard)
+        s.predict()
+        out += [m for text in heard[n:] if text.startswith(ASK)]
+    return out
+
+
+def _listen(s):
+    heard = []
+    s.add_listener(lambda ev: heard.append(ev["text"]) if ev["type"] == "notice" else None)
+    return heard
+
+
+def _forecast(s, monkeypatch, pull=100, lo=80):
+    """Give this session a fixed forecast, so that only the requests are tested."""
+    def predict(now):
+        return Prediction(computed_at=now, status=Status.INSUFFICIENT_DATA, pull_time=at(pull), pull_time_lo=at(lo),
+                          pull_time_hi=at(pull + 20), dinner_ready_time=at(pull + 40), minutes_vs_target=None,
+                          recommendation=None)
+    monkeypatch.setattr(s.eng, "predict", predict)
+
+
+@pytest.fixture
+def unread(cook, monkeypatch):   # #231
+    store, cid, clock = cook
+    s = CookSession(store, cid, CookEngine(ROAST, plan_for(None)), clock=clock)
+    _forecast(s, monkeypatch)
+    s.phase_change(Phase.LOW_ROAST, at(0))
+    return s, clock, _listen(s)
+
+
+def test_a_first_reading_is_asked_for_twice_at_most(unread):
+    s, clock, heard = unread
+    assert _asked(s, clock, range(0, 90), heard) == [50, 65]
+
+
+def test_a_working_probe_or_a_typed_reading_gets_no_request(unread):
+    s, clock, heard = unread
+    clock.t = at(45)
+    s.add_reading("m", 90, at(45))
+    assert _asked(s, clock, range(45, 90), heard) == []
+    assert any("min to the pull" in t for t in heard) and not any("No meat temperature" in t for t in heard)
+
+
+def test_a_reading_that_is_removed_does_not_bring_a_request_at_once(unread):
+    s, clock, heard = unread
+    clock.t = at(45)
+    s.add_reading("m", 90, at(45))
+    assert _asked(s, clock, range(45, 55), heard) == []
+    s.undo()
+    assert _asked(s, clock, range(55, 75), heard) == [65]
+
+
+@pytest.mark.parametrize("stop, after", [(40, [51]), (55, [65]), (70, [])])
+def test_a_resume_does_not_repeat_a_request_and_still_makes_a_missed_one(unread, cook, monkeypatch, stop, after):
+    s, clock, heard = unread
+    before = _asked(s, clock, range(0, stop + 1), heard)
+    store, cid, _ = cook
+    clock.t = at(50 if stop == 40 else stop + 2)
+    r = resume(store, cid, clock)
+    _forecast(r, monkeypatch)
+    heard = _listen(r)
+    start = int((clock.t - T0).total_seconds() // 60)
+    assert _asked(r, clock, range(start, 75), heard)[:1] == after   # not in the first seconds, before a page is back
+    assert len(before) + len(after) <= 2
+
+
+def test_going_in_again_after_an_undo_starts_the_requests_afresh(unread, monkeypatch):
+    s, clock, heard = unread
+    assert _asked(s, clock, range(0, 60), heard) == [50]
+    s.undo()                                   # it was not in yet
+    s.phase_change(Phase.LOW_ROAST, at(59))    # pressed again before any forecast ran
+    _forecast(s, monkeypatch, pull=200, lo=180)
+    assert _asked(s, clock, range(60, 190), heard) == [130, 165]
+
+
+def test_a_start_temperature_typed_just_after_in_does_not_count(unread):
+    s, clock, heard = unread
+    s.add_reading("m", 38, at(1))
+    out = []
+    for m in range(0, 90):
+        clock.t = at(m)
+        n = len(heard)
+        s.predict()
+        out += [m for t in heard[n:] if t.startswith("A meat temperature has been entered only in the first 20 min")]
+    assert out == [50, 65] and not any(t.startswith(ASK) for t in heard)
+
+
+def test_a_request_is_taken_down_by_a_reading_by_the_next_one_and_by_the_pull(unread):
+    s, clock, _ = unread
+    seen = []
+    s.add_listener(lambda ev: seen.append(("+" if ev["type"] == "notice" else "-") + ev["step_alert"])
+                   if ev["type"] in ("notice", "alarm_over") and ev.get("step_alert") == "first-reading" else None)
+
+    def go(m):
+        clock.t = at(m)
+        s.predict()
+        out = seen[:]
+        seen.clear()
+        return out
+    assert go(50) == ["+first-reading"] and "first-reading" in s.steps_up
+    s.add_reading("m", 38, at(1))              # only the start temperature: still asked for
+    assert go(60) == [] and go(65) == ["-first-reading", "+first-reading"]
+    s.add_reading("m", 90, at(66))
+    assert go(66) == ["-first-reading"] and "first-reading" not in s.steps_up
+    s.undo()
+    assert go(67) == []
+    s.steps_up |= {"first-reading"}
+    s.phase_change(Phase.REST, at(68))
+    assert go(68) == ["-first-reading"]
+
+
+def test_two_cooks_are_asked_apart(unread, cook, monkeypatch):
+    s, clock, heard = unread
+    store = cook[0]
+    other = CookSession(store, store.create(ROAST, plan_for(None), T0), CookEngine(ROAST, plan_for(None)), clock=clock)
+    _forecast(other, monkeypatch)
+    other.phase_change(Phase.LOW_ROAST, at(0))
+    other.add_reading("m", 60, at(5))
+    theirs = _listen(other)
+    assert _asked(s, clock, range(40, 60), heard) == [50]
+    assert _asked(other, clock, range(40, 90), theirs) == []

@@ -66,11 +66,14 @@ probe (unchanged); the server says which cook holds each probe:
   among equals `worst` is one with a hint. "Connected" means the transmitter is heard, not that a probe is plugged in
   (an unplugged jack still counts). When rtl_433 itself prints nothing, every transmitter turns "lost", so the card should
   check `radio_silent` first and say the radio is silent, as the pages do. A device that is not ours is named with "or a
-  similar model", because the TP12 decoder also covers other ThermoPro models.
+  similar model", because the TP12 decoder also covers other ThermoPro models. `unheard` lists those never-heard
+  transmitters in the shape of a device (with `probes`), so a page can show them.
   The 10 dB hint is a guess. In 4,795 packets from our logs (Dec 20 to 23) nothing was weaker than -12.1 dB, which looks like
   rtl_433's detection floor, and our best five-minute averages are -2.3 to +1.4 dB, so the hint can only fire when a probe is
   almost out of range. The logs hold no battery change, so they cannot say whether signal follows a dying battery. The
   simulated `fading` scenario goes to -34 dB, well past what can be received, so it makes the hint look more useful than it is.
+  Each of our devices carries `probes`: `{probe_id, probe, label, role, cook_ids, temp_f, read_at}` for
+  the probes mapped to it, with the cooks that hold them. Other devices carry `[]`. The Probes page and the Home card read this.
 * `GET /api/radio/models` lists the supported probe models (`roastcmd/device_models.py`): `{transport, model, name, band,
   probes, battery_reported, tested, note}`. `tested` is `real cooks`, `decoder only` or `untested`.
 * `POST /api/probes/assign` with `{"probe_id", "cook_id", "action": "move" | "share" | "remove"}`
@@ -87,8 +90,8 @@ Each cook warns about its own probes going quiet; a stopped radio is one notice 
 forecast, and need no new readings. They are ordinary notices (`docs/VIEW_STATE.md` "Transport"). Marking the next step takes
 an alert down on every page and stops its sound (`alerts.ended_steps`, `alarm_over`).
 
-Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast and
-its notes use too.
+Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast,
+its notes and the pages' text in the rest (State `rest_oven`) use too.
 
 | Alert | Level | When |
 |---|---|---|
@@ -221,7 +224,8 @@ control key (`docs/VIEW_STATE.md`). A cook can be exported while it is running.
 * The raw radio log is left out unless you ask for it (`--raw`, `?raw=1`), because it holds every nearby
   thermometer heard during the cook, not only yours, with their ids, so look before you share it. It comes from `data/radio/`, cut to the cook's time span (from 5 min before its first
   reading or event to 5 min after its last), or from the cook's folder for a cook from before. Nothing needs it unless the cook has no radio readings in `readings.jsonl`.
-* The cook's notes from the past cooks page (`notes.txt`) go with it.
+* The cook's notes from the past cooks page (`notes.txt`) and its kept alerts (`notices.jsonl`) go with it. A version from
+  before alerts were exported refuses a zip that has them.
 * An import never replaces or merges with a cook. If the id is taken, the cook gets a new one (`...-2`).
 * An imported cook has an `imported.json` in its folder, with its original id and the import time. "Resume
   the latest cook" (`--resume`, `--ask-resume`, the API and the CLI) skips it; replay it, or resume it by id.
@@ -270,7 +274,8 @@ Make sure the home Wi-Fi is set to a *Private* network in Windows. To test local
 
 ## Behavior notes
 
-* Predictions, for each cook on its own: live, at most every 30 s or right after a command. Demo and replay, every
+* Predictions, for each cook on its own: live, at most every 30 s, or right after a command, a typed
+  reading or an alert in the rest. Demo and replay, every
   virtual minute. `prediction_history` keeps one point per 5 (virtual) minutes. Resuming a cook
   refills it from `predictions.jsonl`. Nothing is added once the cook is done.
 * Readings go out in batches, at most once a second. `state` goes out on every change and at
