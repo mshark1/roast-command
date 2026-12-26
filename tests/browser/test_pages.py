@@ -3090,6 +3090,37 @@ def test_every_faq_question_has_an_id_and_its_link_opens_it(browser, site):
     assert not problems, "\n".join(problems)
 
 
+def test_faq_answers_say_what_the_review_asked(browser, site):
+    page, problems = _open(browser, site, "faq.html", 1280, 900)
+    text = page.evaluate("document.querySelector('main').textContent")
+    for need in ("NOT SAFE YET", "no safety note at all", "another thermometer", "about 8 times in 10", "48 of 83",
+                 "no warning does not mean", "well before the forecast", "matter about equally",
+                 "Why do I pull the roast before", "running early or late"):
+        assert need in text, need
+    assert "more than weight" not in text and "Back to the setup page" not in text
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_a_malformed_faq_address_does_not_throw_and_opens_nothing(browser, site):
+    page = browser.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(f"{site}/faq.html?fixture=1#%E0%A4%A")
+    page.wait_for_timeout(800)
+    assert not errors and page.locator("details.q[open]").count() == 0
+    page.close()
+
+
+def test_home_has_a_faq_link_at_the_foot_that_keeps_the_fixture(browser, site):
+    page, problems = _open(browser, site, "cooks.html", 390, 844)
+    href = page.get_attribute("#faqLink", "href")
+    assert href.startswith("/faq.html") and "fixture=1" in href
+    assert page.evaluate("document.querySelector('#faqLink').getBoundingClientRect().top > document.querySelector('main').getBoundingClientRect().top")
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_faq_on_a_phone_does_not_overflow_with_every_answer_open(browser, site):
     page, problems = _open(browser, site, "faq.html", 390, 844)
     page.evaluate("document.querySelectorAll('details.q').forEach(d => d.open = true)")
@@ -3103,6 +3134,9 @@ def test_the_setup_weight_box_points_at_the_first_faq_answer(browser, site):
     page, problems = _open(browser, site, "setup.html", 1280, 900)
     href = page.get_attribute("#weightFaq", "href")
     assert href.startswith("/faq.html") and "fixture=1" in href and href.endswith("#weight")
+    assert page.get_attribute("#weightFaq", "target") == "_blank" and "noopener" in page.get_attribute("#weightFaq", "rel")
+    assert page.locator("#weightFaq").evaluate("a => a.closest('.hint').textContent.trim().startsWith('Which weight')")   # its own line
+    assert "matter about equally" in page.inner_text("body") and "more than weight" not in page.content()
     page.close()
     assert not problems, "\n".join(problems)
 

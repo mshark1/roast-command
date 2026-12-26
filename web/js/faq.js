@@ -5,7 +5,8 @@ import { withKey } from './util.js';
 const qs = () => [...document.querySelectorAll('details.q')];
 const mark = d => { for (const q of qs()) q.classList.toggle('hit', q === d); };   // :target does not follow replaceState
 const openTarget = () => {
-  const id = decodeURIComponent(location.hash.slice(1));
+  let id = '';
+  try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* a malformed address opens nothing */ }
   const d = id && qs().find(q => q.id === id);
   if (d) { d.open = true; mark(d); d.scrollIntoView({ block: 'start' }); }
 };
