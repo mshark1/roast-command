@@ -2818,11 +2818,11 @@ def test_chart_gives_the_meat_more_room_and_a_larger_view(browser, site, w, h):
     big = page.evaluate(_CHART_JS)
     assert big["lo"] <= 38 and big["perDeg"] > 3 and not big["hit"], big      # the whole cook, and still larger
     assert page.evaluate("document.documentElement.scrollWidth") <= w + 1
-    assert _big_state(page) == ("Smaller temperature chart", "true") and page.is_visible("#count")
+    assert _big_state(page) == ("Larger temperature chart of the whole cook", "true") and page.is_visible("#count")
     assert page.locator("#bigBtn svg").count() == 1 and page.inner_text("#bigBtn") == ""
     page.keyboard.press("Escape")
     _chart_settled(page)
-    assert _big_state(page) == ("Larger temperature chart", "false") and page.evaluate("document.activeElement.id") == "bigBtn"
+    assert _big_state(page) == ("Larger temperature chart of the whole cook", "false") and page.evaluate("document.activeElement.id") == "bigBtn"
     assert page.evaluate(_CHART_JS)["perDeg"] == pytest.approx(small["perDeg"])
     page.close()
     assert not problems, problems
@@ -2844,9 +2844,9 @@ def test_larger_chart_never_hides_an_alarm(browser, site, note, shown):
         page.wait_for_selector(top)
         page.keyboard.press("Escape")
         page.wait_for_selector(top, state="hidden")
-        assert _big_state(page) == ("Smaller temperature chart", "true"), opener
+        assert _big_state(page) == ("Larger temperature chart of the whole cook", "true"), opener
     page.keyboard.press("Escape")
-    assert _big_state(page) == ("Larger temperature chart", "false")
+    assert _big_state(page) == ("Larger temperature chart of the whole cook", "false")
     page.close()
 
 

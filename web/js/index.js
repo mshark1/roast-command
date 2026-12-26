@@ -394,7 +394,6 @@ function setBigChart(on) {
   document.querySelector('.app').classList.toggle('bigchart', on);
   const b = $('bigBtn');   // the chevron points down to expand and flips up to shrink (CSS, on aria-pressed)
   b.setAttribute('aria-pressed', on);
-  b.setAttribute('aria-label', (on ? 'Smaller' : 'Larger') + ' temperature chart');
   b.title = on ? 'Smaller chart (Escape to close)' : 'Larger chart of the whole cook';
   $('tip').style.display = 'none';
   drawT(); drawE();
