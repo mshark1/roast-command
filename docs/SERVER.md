@@ -91,7 +91,8 @@ forecast, and need no new readings. They are ordinary notices (`docs/VIEW_STATE.
 an alert down on every page and stops its sound (`alerts.ended_steps`, `alarm_over`).
 
 Whether the oven is at the sear temperature is decided in one place, `CookEngine.sear_oven`, which the forecast,
-its notes and the pages' text in the rest (State `rest_oven`) use too.
+its notes and the pages' text in the rest and the preheat (State `rest_oven`) use too. With no oven probe reading, the
+"check the oven" step and the "Roast in for the sear now" alarm both wait for the end of the rest and the planned preheat.
 
 | Alert | Level | When |
 |---|---|---|

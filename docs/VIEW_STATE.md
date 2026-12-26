@@ -250,14 +250,16 @@ Notes for page builders:
   start when the rest ends, or now if it has. `sear_min` 0 means no sear: dinner is ready `rest_min` after the pull,
   `schedule` has no `sear_preheat` / `sear` rows, and those commands are refused. Use `hasSear(plan)`. `schedule` and `prediction.dinner_ready_time` use the same calculation.
 * `rest_oven` is the engine's answer (`CookEngine.rest_oven`) to what the cook should do about the sear oven. It is null
-  outside the `rest` and `sear_preheat` phases and for a cook with no sear. The rest note in `prediction.notes` says the same, and it goes by
+  outside the `rest` and `sear_preheat` phases and for a cook with no sear, and it is null in the preheat if no pull was logged (the pages then keep
+  their older text). The oven note in `prediction.notes` (the rest note, or in the preheat "Preheating for the sear." and its relatives) agrees with it, and it goes by
   the same check as the "Roast in for the sear now" alarm, so don't judge the oven probe again in a page
   (`web/js/rest-oven.js` has the words). It is worked out for each State, so it can be up to one forecast (30 s) newer than the note.
   `rest_over`: the planned rest has ended. `marked`: the preheat was marked (always true in `sear_preheat`). `target_f`: the sear
   temperature, the one logged with the preheat if there is one. `oven_f`: the last oven reading, null with no recent one.
   `step`: `in` (the oven is at sear temperature: roast in when the rest ends, or now if `rest_over`), `heat` (it is not:
-  heat it now), `heating` (it is not, but the preheat is marked) or `check` (the rest is over and there is no recent
-  oven reading: it may be there already, so look first). An older server does not send the field.
+  heat it now), `heating` (it is not, but the preheat is marked) or `check` (the rest and the planned preheat are over and there is no recent
+  oven reading: it may be there already, so look first; with no oven reading and the preheat marked, `step` stays `heating` until the
+  planned preheat is over, as the alarm waits). An older server does not send the field.
   An alarm that is already up can outlast the answer: if the oven cools or its probe goes silent after "Roast in for the
   sear now", `step` changes and the alarm stays until the next step is marked.
 * `prediction.profile` is `[[depth_fraction, temp_f], ...]` with 0 = surface and

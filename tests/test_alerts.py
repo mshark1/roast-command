@@ -664,6 +664,16 @@ def test_rest_oven_also_answers_in_the_preheat_phase():   # #298
     assert eng.rest_oven(at(27)) is None
 
 
+def test_no_oven_probe_keeps_heating_until_the_planned_preheat_is_over():   # #324: Mike's example
+    eng = cook(rest=30, pull=None)
+    mark(eng, Phase.REST, 0)
+    mark(eng, Phase.SEAR_PREHEAT, 20, 500)
+    assert eng.rest_oven(at(31))["step"] == "heating" and forecast(eng, 31)[0] == "Preheating for the sear."
+    assert not steps(eng, [31, 34])
+    assert eng.rest_oven(at(35))["step"] == "check" and forecast(eng, 35)[0].startswith("Check that the oven is at 500 F")
+    assert "Roast in for the sear now" in steps(eng, [35])[0][2]
+
+
 def test_an_oven_that_was_hot_and_has_cooled_is_to_be_heated():
     eng = cook()
     air(eng, 14, 495)
@@ -682,7 +692,7 @@ def test_rest_oven_is_only_for_the_rest_of_a_cook_with_a_sear():
 
 def test_the_rest_oven_answer_agrees_with_the_alarm_at_every_minute():
     late = False
-    for marked in (None, -2):
+    for marked in (None, -2, 10, 20):   # not marked, before the pull, during the rest, after the rest (15 min)
         for temps in ({}, {m: 495 for m in range(40)}, {m: 250 for m in range(40)}, {m: 250 + 10 * m for m in range(40)}, {3: 495},
                       {m: min(250 + 20 * m, 470) for m in range(40)}):   # the last one levels off below 485
             eng, fired = cook(pull=None), {}
@@ -692,8 +702,13 @@ def test_the_rest_oven_answer_agrees_with_the_alarm_at_every_minute():
             for m, f in temps.items():
                 air(eng, m, f)
             for m in range(40):
+                ro = eng.rest_oven(at(m))
+                if ro and not temps and marked is not None and ro["rest_over"]:   # no oven probe: go by the clock (Mike, #324)
+                    heated = max(15, marked + 15)
+                    assert (ro["step"] == "check") is (m >= heated)
+                    if eng.phase_at(at(m)) == Phase.SEAR_PREHEAT:
+                        assert forecast(eng, m)[0].startswith("Check that the oven is at") is (m >= heated)
                 for *_, text in steps(eng, [m], fired):
-                    ro = eng.rest_oven(at(m))
                     if "Roast in for the sear now" in text:
                         assert ro["rest_over"] and ro["step"] == ("in" if "the oven is hot" in text else "check")
                     elif "Start the sear preheat" in text or "never marked" in text:

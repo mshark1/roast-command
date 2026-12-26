@@ -690,16 +690,20 @@ class CookEngine:
         """What to do about the sear oven in the rest and the preheat, or None in any other phase and for a cook with no sear.
 
         The one answer behind the rest note and the pages (state `rest_oven`), from `sear_oven`. `step`:
-        "in" (at sear temperature: roast in when the rest ends, or now if `rest_over`), "check" (the rest is over with no
-        recent oven reading, so it may be there already), "heating" (not there, preheat marked), "heat" (not there).
+        "in" (at sear temperature: roast in when the rest ends, or now if `rest_over`), "check" (the rest is over and so
+        is the planned preheat, with no recent oven reading, so it may be there already), "heating" (not there, preheat
+        marked; also with no oven reading until the planned preheat is over, as the alarm waits), "heat" (not there).
         """
         pull = self.phase_start(Phase.REST)
         if self.phase_at(now) not in (Phase.REST, Phase.SEAR_PREHEAT) or pull is None or not planner.has_sear(self.plan):
             return None
         over = now >= pull + timedelta(minutes=self.plan.rest_min)
-        marked = self.phase_start(Phase.SEAR_PREHEAT) is not None
+        pre = self.phase_start(Phase.SEAR_PREHEAT)
+        marked = pre is not None
         oven, oven_f, target = self.sear_oven(now)
-        step = "in" if oven == "hot" else "check" if oven == "unknown" and over else "heating" if marked else "heat"
+        # with no oven reading the alarm and the note go by the clock: the rest and the planned preheat (alerts "heated")
+        checked = over and (not marked or now >= pre + timedelta(minutes=self.plan.sear_preheat_min))
+        step = "in" if oven == "hot" else "check" if oven == "unknown" and checked else "heating" if marked else "heat"
         return {"step": step, "rest_over": over, "marked": marked, "target_f": target, "oven_f": oven_f}
 
     def _rest_oven_note(self, now: datetime, pull: datetime) -> str:
@@ -716,7 +720,7 @@ class CookEngine:
             return f"Rest is over: roast in now, and {sear}. The oven has reached sear temp (probe now {oven_f:.0f} F)."
         if step == "in":
             todo = f"oven reached sear temp: roast in when the rest ends at {end:%H:%M}, and {sear}."
-        elif step == "heating" and over:   # as the "oven-late" alarm: an oven that levels off lower must not hold up the sear
+        elif step == "heating" and over and oven_f is not None:   # as the "oven-late" alarm: an oven that levels off lower must not hold up the sear
             todo = f"keep the oven heating to {target:.0f} F, or sear now if it has stopped climbing. S{sear[1:]}."
         elif step == "heating":
             todo = f"keep the oven heating to {target:.0f} F, then {sear}."
@@ -866,7 +870,10 @@ class CookEngine:
                 notes.append(f"Check that the oven is at {target:.0f} F, then roast in! The rest and the planned "
                              "preheat are over, and there is no recent oven probe reading.")
             elif oven != "hot":
-                notes.append("Preheating for the sear.")
+                ro = self.rest_oven(now)
+                # the rest is over and the oven reads low: the same words as the pages and the "oven-late" alarm
+                notes.append(self._rest_oven_note(now, pull) if ro and ro["rest_over"] and oven == "low"
+                             else "Preheating for the sear.")
             elif sear > now:
                 notes.append(f"Oven is at sear temp: roast in when the rest ends at {sear:%H:%M}.")
             else:

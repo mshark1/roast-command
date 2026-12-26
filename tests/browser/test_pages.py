@@ -4382,6 +4382,16 @@ def test_the_rest_text_goes_by_the_engines_oven_answer(browser, site, page_name,
     page.close()
 
 
+def test_the_phone_preheat_advice_says_the_safe_temperature_like_the_rest(browser, site):   # #324
+    page = _open_state(browser, site, "phone.html", 390, 844, _state(profile={"safe_temp_f": 145.0, "safe_spot": "the thickest part"}), "#rec")
+    for ro in ("step: 'heating', marked: true, rest_over: false, target_f: 450, oven_f: 300", None):   # None: an older server
+        _change(page, _preheating(10) + f" st.rest_oven = {'{' + ro + '}' if ro else 'undefined'};")
+        assert "The thickest part must read 145°F before carving." in page.inner_text("#rec")
+    _change(page, "st.profile = {safe_temp_f: null};")        # beef: no safe temperature, nothing added
+    assert "before carving" not in page.inner_text("#rec")
+    page.close()
+
+
 @pytest.mark.parametrize("page_name,w,h,sel", [("phone.html", 390, 844, "#rec"), ("index.html", 1512, 860, "#pullat")])
 def test_the_preheat_text_goes_by_the_engines_oven_answer(browser, site, page_name, w, h, sel):   # #298
     page = _open_state(browser, site, page_name, w, h, _state(), sel)
