@@ -13,6 +13,7 @@ The rules, and why:
   profile's, at least 3 minutes for pork, and at most 2 hours. Accuracy and discipline trophies need one, so
   pulling early, cutting the rest short or lowering the pull temperature can never earn anything.
 * Rewards are about accuracy and completion, never speed, a longer or lower-oven cook, or a streak of days.
+  The one exception is the hidden Long Weekend Campaign, for three days in a row.
   Early and late count the same for a forecast. A trophy compares you with your own past, never another kitchen.
 * Four kinds: **permanent** trophies (levels, kept once earned; a few are hidden until earned), **recurring**
   awards (each calendar month, quarter or year, nothing lost by missing one), **seasonal** editions (a holiday,
@@ -33,7 +34,7 @@ from typing import Any
 from . import archive, debrief, profiles
 from .store import CookStore
 
-RULES_VERSION = 5
+RULES_VERSION = 6
 MIN_PULL_MIN = 30.0        # roast in to pull: shorter is a test click, not a cook
 FORECAST_WITHIN_MIN = 10.0
 PROMPT_PULL_MIN = 5.0
@@ -259,14 +260,16 @@ def _long_weekend(cooks: list[Facts]) -> list[str]:
 
 
 def _second_helping(cooks: list[Facts]) -> list[str]:
-    """The same cut cooked twice in one week (Monday to Sunday): one unit for each cut and week, at the second cook."""
-    seen: dict[tuple[date, str], int] = {}
+    """The same cut cooked on two different days of one week (Monday to Sunday): one unit for each cut and week, at the cook
+    that adds the second day. Two roasts of one cut in the oven on the same day do not count; Dual Operations covers that."""
+    days: dict[tuple[date, str], set[date]] = {}
     out = []
     for f in cooks:
-        key = (_week(f["done_on"]), f["cut"] or "")
-        seen[key] = seen.get(key, 0) + 1
-        if seen[key] == 2:
+        day = _holiday_day(f)
+        seen = days.setdefault((_week(day), f["cut"] or ""), set())
+        if day not in seen and len(seen) == 1:
             out.append(f["id"])
+        seen.add(day)
     return out
 
 
@@ -366,7 +369,7 @@ TROPHIES: tuple[Trophy, ...] = (
            per_cook(lambda f: _full(f) and (f["weight_lb"] or 0) >= HEAVY_ORDNANCE_LB), hidden=True),
     Trophy("light-duty", "Light Duty", "craft", "A full-method cook under 2 lb.", (1,),
            per_cook(lambda f: _full(f) and 0 < (f["weight_lb"] or 0) < LIGHT_DUTY_LB), hidden=True),
-    Trophy("second-helping", "Second Helping", "craft", "The same cut twice in one week.", (1, 3), _second_helping, unit="weeks", hidden=True),
+    Trophy("second-helping", "Second Helping", "craft", "The same cut on two different days of one week.", (1, 3), _second_helping, unit="weeks", hidden=True),
     Trophy("bullseye", "Bullseye", "accuracy", "The forecast within 2 minutes at the quarter, halfway and three-quarter marks of one cook.",
            (1,), per_cook(lambda f: all(_abs_le(k, BULLSEYE_MIN)(f) for k in ("cp25_err", "error_min", "cp75_err"))), hidden=True),
     Trophy("intercalary-service", "Intercalary Service", "service", "A counted cook finished on February 29.", (1,),

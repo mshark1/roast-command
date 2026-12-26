@@ -709,6 +709,11 @@ def test_long_weekend_needs_three_days_in_a_row_and_counts_each_run_once():
     assert len(trophy(awards.evaluate(two, TODAY), "long-weekend-campaign")["earned"]) == 1     # level 2 needs three runs
 
 
+def test_second_helping_needs_two_different_days_not_two_roasts_in_the_oven_together():
+    assert levels(awards.evaluate([cook(1, "2026-11-03"), cook(2, "2026-11-03")], TODAY), "second-helping") == 0
+    assert levels(awards.evaluate([cook(1, "2026-11-03"), cook(2, "2026-11-03"), cook(3, "2026-11-04")], TODAY), "second-helping") == 1
+
+
 def test_second_helping_is_the_same_cut_twice_in_one_week():
     same = [cook(1, "2026-11-02"), cook(2, "2026-11-05")]
     assert levels(awards.evaluate(same, TODAY), "second-helping") == 1

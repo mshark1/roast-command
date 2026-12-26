@@ -3687,6 +3687,8 @@ def test_revealing_hidden_trophies_asks_first_and_can_be_turned_off_without_aski
     box.click()                                                       # asks; nothing is saved yet
     assert page.locator(".set-ask").is_visible() and not box.is_checked()
     assert "spoiler" in page.inner_text(".set-ask").lower()
+    desc = page.locator(".set-ask").get_attribute("aria-describedby")
+    assert desc and page.locator(f"#{desc}").inner_text() == page.locator(".set-ask p").inner_text()
     assert not _saved_prefs(page).get("revealHidden")
     page.get_by_role("button", name="Keep them hidden").click()
     assert page.locator(".set-ask").is_hidden() and not _saved_prefs(page).get("revealHidden")
@@ -3713,6 +3715,25 @@ def test_the_record_page_names_hidden_trophies_only_after_reveal_is_on(browser, 
     assert "Operation Whole Hog" in text and "50 lb" in text and "hidden" in text.lower()
     page.close()
     assert not problems, "\n".join(problems)
+
+def test_the_record_page_follows_the_reveal_option_without_a_reload(browser, live):
+    base, hub, post = live
+    page, problems = _live_page(browser)
+    page.goto(f"{base}/record.html")
+    page.wait_for_selector(".trophy")
+    assert page.locator(".hiddenone").count() >= 8 and "Operation Whole Hog" not in page.inner_text("main")
+    # what Settings does, here or in another tab: save the option and announce it
+    page.evaluate("localStorage.setItem('rc-settings', JSON.stringify({revealHidden: true})); "
+                  "window.dispatchEvent(new StorageEvent('storage', {key: 'rc-settings'}))")
+    page.wait_for_function("document.querySelectorAll('.hiddenone').length === 0")
+    assert "Operation Whole Hog" in page.inner_text("main")
+    page.evaluate("localStorage.setItem('rc-settings', JSON.stringify({revealHidden: false})); "
+                  "window.dispatchEvent(new StorageEvent('storage', {key: 'rc-settings'}))")
+    page.wait_for_function("document.querySelectorAll('.hiddenone').length >= 8")
+    assert "Operation Whole Hog" not in page.inner_text("main")
+    page.close()
+    assert not problems, "\n".join(problems)
+
 
 def _resting(ago: int, **rest_oven) -> str:
     """JS: a cook pulled `ago` minutes ago (30 min rest), with what the engine says about the oven."""

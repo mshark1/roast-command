@@ -136,4 +136,14 @@ async function load() {
   return r.json();
 }
 
-if (document.getElementById('rank')) load().then(render, e => { $('msg').textContent = "The record could not be read (" + e.message + ")."; });
+let shown = null, asked = 0;        // the reveal setting the page on screen was fetched with, and which fetch is the latest
+function refresh() {
+  const seq = ++asked;
+  load().then(a => { if (seq === asked) render(a); }, e => { if (seq === asked) $('msg').textContent = "The record could not be read (" + e.message + ")."; });
+}
+if (document.getElementById('rank')) {
+  shown = prefs.revealHidden;
+  refresh();
+  // Settings opened on this page, or another tab, turns reveal on or off: fetch the awards again so the names follow without a reload
+  window.addEventListener('rc-prefs', () => { if (prefs.revealHidden !== shown) { shown = prefs.revealHidden; refresh(); } });
+}

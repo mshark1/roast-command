@@ -1,5 +1,5 @@
 {
- "rules_version": 5,
+ "rules_version": 6,
  "counted_cooks": 13,
  "skipped": [
   {

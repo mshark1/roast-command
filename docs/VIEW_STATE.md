@@ -529,13 +529,15 @@ going: its last week is this week or the one before, or it is two weeks back and
 only the best with no warning. `current` does not count the forgiven week.
 
 The permanent trophy `weekly-streak` (service) has levels at 2, 4, 8, 12, 26 and 52 weeks. Hidden trophies, from #268: Operation Whole Hog (50 lb), Heavy Ordnance (full method, 20 lb), Light Duty
-(full method, under 2 lb), Second Helping (the same cut twice in a week), Bullseye (all three checks within 2 minutes), Intercalary Service (February 29),
+(full method, under 2 lb), Second Helping (the same cut on two different days of one week; two roasts in the oven together on one day do not count), Bullseye (all three checks within 2 minutes), Intercalary Service (February 29),
 Ill-Omened Service (Friday the 13th) and Long Weekend Campaign (three days in a row), besides On the Minute and Full Muster.
 
 `GET /api/awards?reveal=hidden` returns the name, rule and progress of hidden trophies that are not earned yet (`veiled` is false, `hidden` stays
 true). Anything else for `reveal` is ignored. The Record page asks for it only when the Settings option "Reveal hidden trophies"
 (`revealHidden` in `rc-settings`, off by default, turned on only after an inline spoiler question) is on. A revealed trophy never appears in
-`in_progress`. `rules_version` is 5.
+`in_progress`. The Record page fetches the awards again on the `rc-prefs` event when that option changes, so turning it on or off
+changes the page without a reload. A veiled trophy's `id` is not hidden: it is the trophy's key in the page and in this fixture, and it
+is only a short name for the trophy, but anyone reading the API can see which ids exist. `rules_version` is 6.
 
 `earned_on` is the date of the dinner in the cook's own time zone. Groups: `service`, `accuracy`,
 `completion`, `craft`, `discipline` (and `season` for editions in `latest`). A holiday is judged on the cook's own calendar date.
