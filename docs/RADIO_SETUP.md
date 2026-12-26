@@ -55,9 +55,9 @@ Details from the decoder source:
 You need any RTL2832U-based USB SDR. At a few feet from the transmitters, range doesn't matter.
 
 * **RTL-SDR Blog V4** (about $40 with the dipole antenna kit). It's good hardware. On Windows,
-  `rtl_433.exe` may need the RTL-SDR Blog build of `rtlsdr.dll` beside it (see step 3).
+  rtl_433 may need the RTL-SDR Blog build of `rtlsdr.dll` beside it (see step 3).
 * **RTL-SDR Blog V3** or **Nooelec NESDR Smart v5** (R820T2 tuner). These work with the
-  `rtlsdr.dll` that ships inside the rtl_433 Windows zip, so there's no driver juggling. Pick
+  `librtlsdr.dll` that ships inside the rtl_433 Windows zip, so there's no driver juggling. Pick
   one of these if you want the fewest moving parts.
 
 **Antenna:** The stock telescopic or dipole antenna is plenty at kitchen range. An upgrade won't
@@ -87,13 +87,16 @@ port.
 
 1. Download `rtl_433-win-x64-<version>.zip` from
    https://github.com/merbanan/rtl_433/releases (version 25.12 at the time of writing). It
-   includes `rtl_433.exe` and `rtlsdr.dll`. You can also use
-   `winget install BenjaminLarsson.Rtl_433.MSVC`.
+   includes `rtl_433.exe` and `librtlsdr.dll`. You can also use
+   `winget install BenjaminLarsson.Rtl_433.MSVC`, but then run `rtl_433-rtlsdr`: in that build the
+   plain `rtl_433.exe` has no RTL-SDR support.
 2. Unzip it to `C:\rtl_433\`.
 3. **RTL-SDR Blog V4 only:** If step 4 finds the dongle but then stalls or decodes nothing,
-   download the Windows release of the RTL-SDR Blog drivers from
-   https://github.com/rtlsdrblog/rtl-sdr-blog/releases. Copy its x64 `rtlsdr.dll` (and the
-   `libusb-1.0.dll` next to it) into `C:\rtl_433\`, overwriting the existing files.
+   unzip `rtl_433-win-msvc-x64-<version>.zip` from the same page into `C:\rtl_433\` instead, and use
+   `rtl_433-rtlsdr.exe` wherever this guide says `rtl_433.exe`. (It loads `rtlsdr.dll`; the build in
+   step 1 loads `librtlsdr.dll`, so it would ignore the new file.) Then download the Windows release
+   of the RTL-SDR Blog drivers from https://github.com/rtlsdrblog/rtl-sdr-blog/releases and copy its
+   x64 `rtlsdr.dll` into `C:\rtl_433\`, overwriting the existing file (**VERIFY:** not tried with a V4).
 4. Smoke test in PowerShell:
    ```powershell
    C:\rtl_433\rtl_433.exe -R 84 -R 97 -F json
@@ -117,10 +120,10 @@ rtl_433 -f 433.92M -R 84 -R 97 -F json -M time:iso:usec -M level -g 30
   as `signal` and shown per probe in the view state (#48).
 * `-g 30` fixes the tuner gain. With auto gain, the TP-07S got through only about once a
   minute; at gain 30 it was 4-5 times a minute (tested 2026-12-13). If the closed oven drops
-  readings, try `--gain 49.6` on the cook tool.
+  readings, try `--gain 49.6` on the cook tool or the web server.
 
-To override the flags, pass `--rtl-args ...` as the **last** CLI option, or `args=` to
-`Rtl433Source`.
+To override the flags, pass `--rtl-args ...` as the **last** option of `discover` or `listen`
+(sections 5 and 6), or `args=` to `Rtl433Source`.
 
 ## 5. Discover your probes and write `data/probes.json`
 
@@ -161,9 +164,10 @@ Flags:
 
 | Flag | Effect |
 |---|---|
-| `--auto` | No prompts; maps everything heard with the defaults. |
-| `--merge` | Keeps unrelated entries already in the file. |
-| `--all` | Also shows non-ThermoPro devices. |
+| `--seconds N` | How long to listen (default 90). |
+| `--auto` | No prompts; maps every probe heard with the defaults, except a jack that never sent a temperature. |
+| `--merge` | Keeps unrelated entries already in the file. Without it, the file is replaced. |
+| `--all` | Also shows non-ThermoPro devices. Live, it needs `--rtl-args` too: the usual command decodes only the two ThermoPro models. |
 | `--input file.jsonl` | Works from a recording instead of a live radio. |
 
 **After changing transmitter batteries, one at a time, run discover again** unless Roast Command
@@ -234,8 +238,8 @@ src.stop()
 | Symptom | Fix |
 |---|---|
 | `rtl_433 executable not found` | Pass `--exe C:\rtl_433\rtl_433.exe`. |
-| `No supported devices found` / `usb_claim_interface error -3` | Redo Zadig (step 2) for this USB port. Close SDR#, SDR++, or anything else using the dongle. |
-| Tuner found, then nothing at all (V4) | Use the RTL-SDR Blog `rtlsdr.dll` (step 3.3). |
+| `No supported devices found` (the app says "No USB receiver was found. Is it plugged in?") / `usb_claim_interface error -3` | Redo Zadig (step 2) for this USB port. Close SDR#, SDR++, or anything else using the dongle. |
+| Tuner found, then nothing at all (V4) | Use the RTL-SDR Blog `rtlsdr.dll` (section 3, step 3). |
 | No ThermoPro lines | Is the transmitter on? Check that the receiver shows temps. Try running without `-R` (all decoders); this is a known workaround in issue #1941. Try `-Y classic`. Try `-f 915M` in case your unit is a 915 MHz variant. |
 | The cook tool says "The USB receiver could not be opened", or rtl_433 exits at once with `usb_open error -3` | Another program holds the receiver, often an `rtl_433` left running after an earlier start, or the driver or permissions are wrong (Zadig on Windows, udev rules on Linux). Find it (`Get-Process rtl_433` on Windows, `pgrep rtl_433` elsewhere), check that it is not something you want, and stop the one that started before the server. The cook tool gets the receiver on its next retry, so no restart is needed. |
 | Lots of missed packets with the transmitter right beside the dongle | Move it 1-3 m away. Use a USB extension cable. Collapse the antenna. |
@@ -285,6 +289,9 @@ python -m roastcmd.cli new --radio        # or: python -m roastcmd.cli resume --
 * With the web server, one radio serves several cooks, and each probe belongs to a cook (two ovens:
   each its own meat probes and air probe; one oven: the air probe shared). See `docs/SERVER.md`,
   "One radio, probes assigned to cooks".
+* With the web server, the **Probes** page shows each of your transmitters as connected, weak, lost or
+  not heard, with its packets a minute, signal, last readings and the cook that holds each probe. It
+  only shows; it changes nothing. Other transmitters' ids need the control link.
 * **Battery changes.** **Change one transmitter's batteries at a time, and only while it is
   switched on in the cook tool's sight:** let the tool hear it first, then swap the batteries
   and switch it straight back on. That is the case the tool can recognize. A wrong match

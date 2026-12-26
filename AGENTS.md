@@ -18,7 +18,8 @@ python -m roastcmd.server --demo --open    # simulated cook in the browser, no h
 
 `scripts/check.py` compares your branch with `master`. To run `--quick` before every push and have commit
 subjects checked, opt in once with `python scripts/check.py --install-hooks` (skip one with `--no-verify`).
-`--quick` is ruff and the rules only. The browser tests need
+`--quick` is ruff and the rules only. Ruff is not in `requirements.txt`: if the script says it is missing, run
+the install command it prints. The browser tests need
 `python -m pip install -r requirements-browser.txt` and either `python -m playwright install chromium` or
 `PW_CHANNEL=chrome` for an installed Chrome.
 
@@ -58,7 +59,7 @@ Follow `docs/NEW_PROFILE.md`. It covers a new method, a new cut, food safety, an
 - Labels: one `area:` label (`engine`, `server`, `dashboard`, `radio`, `3d`), plus one of `bug`,
   `enhancement`, `accuracy`, `security`, `tests`, `ci`, `dependencies` or `documentation`. `scenario`
   marks the cooking stories.
-- Milestones group work by release: the next cook, hardening, public release.
+- Milestones group work by release, from `v0.1 Christmas cook` to `v1.0 Public release`.
 
 ## Reviewing and merging
 

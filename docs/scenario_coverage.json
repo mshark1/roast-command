@@ -18,7 +18,7 @@
    "number": 166,
    "title": "Too fast",
    "status": "partial",
-   "gaps": "The app does give lower-oven advice (replaying the marked test's cook, \"Lower oven to 170 F now\" from 80 min), but no test checks the advice is to lower, and nothing explains how to hold a roast that is already done."
+   "gaps": "The app does give lower-oven advice (in the run of #163, \"Lower oven to 200 F now\"), but no test checks the advice is to lower, and nothing explains how to hold a roast that is already done."
   },
   {
    "number": 167,

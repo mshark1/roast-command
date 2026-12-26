@@ -17,7 +17,7 @@ review changed.
 | **A. New method, existing cut** | Prime rib, rare (PR #25) | `PROFILES` in `roastcmd/profiles.py`, the regenerated `web/fixtures/profiles.json`, a test. No model, no page changes. |
 | **B. New cut, existing shape** | A boneless, tied beef roast that looks like `rib_roast` | A, plus `CUTS`, cut-specific text (step 5) and tests. Reuse the look only if the girth people cook is 0.7-1.4x its reference girth. |
 | **C. New cut, new shape** | Roast chicken (PR #29) | B, plus a model script, glb, cross-section JSON, `web/js/looks.js` and `web/roast3d/demo.html`. |
-| **D. Not a profile** | Brisket, pork butt, a smoker, two cooks in one oven | The engine can't describe it yet. Stop and open an issue, or add to #39. |
+| **D. Not a profile** | Brisket, pork butt, a smoker | The engine can't describe it yet. Stop and open an issue, or add to #39. |
 
 It is kind D if any of these is true:
 
@@ -30,13 +30,14 @@ It is kind D if any of these is true:
 
 ### Experimental or not
 
-A profile tells the cook that the times can be relied on. The model is calibrated for a rib roast, and
-so far only against simulated cooks. So:
+A profile tells the cook that the times can be relied on. The model was built for a rib roast, and
+its surface heat is set from only five logged beef and pork roasts (`physics.H_CONVENTIONAL`). So:
 
 - **A new cut is experimental** until at least one real cook has been logged and replayed with
   `python -m roastcmd.backtest --cook <cook_id>`, with the result in a PR.
 - Experimental means the description starts with `Experimental: the timing has not been checked against
-  a real <cut>, so go by the probe.`
+  a real <cut>, so go by the probe.` The cuts with only one or two logged roasts are still marked, and say so:
+  `checked against only one real top loin`.
 - A new prime rib method is not marked, but the PR says that no real cook has used it.
 
 Issues #24 and #39 disagree on whether a cut may ship before it has its own backtest numbers: #24 says
@@ -54,9 +55,11 @@ python -c "from roastcmd.models import *; from roastcmd import planner; from mat
 
 - **Roundness** should be 0.62 to 1. Below 0.62 the piece is flatter than the model allows for and it
   clamps the thickness. Above 1 is impossible: the measurements do not belong to one solid piece. Prime
-  rib gives 0.64 and chicken 0.65.
+  rib gives 0.64 and chicken 0.65. Tri-tip (0.42) is the one exception so far: the engine sizes it from the girth
+  alone, and it is experimental (#158).
 - **Minutes**: p50 should fall inside published times for that weight, oven and pull temperature. Try a
-  small, a typical and a large piece, and at least two sources. Chicken gives 79 min for 4.5 lb at 425 F.
+  small, a typical and a large piece, and at least two sources. The numbers above give 93 min, with the default
+  surface heat; the chicken profile gives 79, because its cut sets its own `surface_h`.
   The default surface heat follows logged roasts, so a recipe can be faster than p50: tri-tip and a small pork
   loin are. Say so in the PR and mark the profile experimental.
 - If the times are off, do not adjust other fields to hide it. That is a model change (`physics.py`),
@@ -77,7 +80,7 @@ in `roastcmd/limits.py`; they catch typos, so being inside them does not make a 
 | `pull_options` | `((F, text), ...)`, coolest first | Setup page buttons | What each temperature gives after the rest. See step 4. Don't write "(recommended)" in a list that several profiles share: it may only be on the profile's own `pull_temp_f` (#42). |
 | `pull_temp_f` | F, 90-210 | Engine, planner | Must be one of `pull_options`. Center temperature when it leaves the oven, before carryover. |
 | `low_oven_f` | F, 60-700 | Engine, planner | Starting set point, from your sources. Also the only oven temperature when there is no sear. |
-| `oven_min_f`, `oven_max_f` | F, 60-700 | Planner, setup page table | The range the planner may move the oven in when dinner is early or late. Every value in it must still give good food. A cook outside it shows as "(changed)". The existing ranges are 75-100 F wide. The setup page lists `oven_min_f` and every 10 F above it, so put `low_oven_f` on one of those steps. |
+| `oven_min_f`, `oven_max_f` | F, 60-700 | Planner, setup page table | The range the planner may move the oven in when dinner is early or late. Every value in it must still give good food. A cook outside it shows as "(changed)". The existing ranges are 75-100 F wide, except the pork ones (205 F). The setup page lists `oven_min_f` and every 10 F above it, so put `low_oven_f` on one of those steps. |
 | `rest_min` | min, 0-600 | Engine, schedule | Rest before the sear, or before carving. It delays dinner, and the probes can't correct it: see "Check the rest and the sear". |
 | `rest_uncovered` | bool | Engine (heat loss), advice text | True for a bare rest that keeps the surface dry, False for tented with foil. |
 | `sear_min` | min, 0-600 | Everything | 0 means no sear: roast, rest, serve. |
@@ -108,10 +111,10 @@ at the end: the first one is the default.
 | `serve_min_pull_f` | Engine | F. The lowest pull the engine may choose for a serving temperature. Set it for any cut with both `safe_temp_f` and `serve_rise_share`; 135 for pork (provisional, #128). |
 | `probe_hint` | Setup page, CLI | Where the tip goes. It completes "Probe it before it goes in, ...". |
 | `probe2_hint` | Setup page, CLI, engine | Only for a second muscle that heats differently, such as a thigh. It also turns off the "off-center" warning when two probes disagree. Leave it out for a uniform cut. |
-| `length_hint`, `girth_hint` | Setup page, CLI | How to measure, if people could do it in another way. They follow "Length: " and "Girth: ". |
-| `example` | Setup page | `(weight lb, length in, girth in)` of a typical piece. The three must fit together: see roundness in step 2. |
+| `length_hint`, `girth_hint` | Setup page, CLI | How to measure, if people could do it in another way. They follow "Length: " and "Girth: " in the CLI, and "Measure it: " and "Measure " on the setup page. |
+| `example` | Setup page | `(weight lb, length in, girth in)` of a typical piece. The three must fit together: see roundness in step 2. The setup page also warns about a typed girth more than 15% off this shape. |
 
-A field you add to `Cut` reaches the pages only if you also add it to `catalog()`, and to
+A field you add to `Cut` reaches the pages only if you also add it to `_CUT_FIELDS`, which `catalog()` sends, and to
 [VIEW_STATE.md](VIEW_STATE.md).
 
 ### Check the rest and the sear
@@ -132,6 +135,8 @@ It simulates the roast, rest and sear in 3D. Run it for a small, a typical and a
 - It is a simulation, without bones or a fat cap. A logged cook overrules it. It can't do a cut that is not solid,
   such as a bird: use published rests for those. For a solid cut with a `carryover_f` it checks that the simulated
   rise is at least that much.
+- It gives the piece one thickness from end to end. `tests/test_profile_check.py` runs it for every profile, so a cut
+  that tapers needs a size there in `SIM_SIZE`, as tri-tip has.
 
 ## 4. Temperatures and food safety
 
@@ -169,6 +174,9 @@ Only for a new cut. Some code knows only "rib roast" and "chicken" (tracked in #
 | `index.html` `#ptIn` | Pull temperature 100-185 F | Widen if needed. |
 | `planner.py` `shows_gray_band`, `index.js` `GRAY>140°` | A pull temperature below 145 F and no `safe_temp_f` means the gray (overcooked) band matters | Decide whether it makes sense for your cut. |
 | `index.js` `renderRoast2D`, `phone.js` `FACE` | One beef outline, for screens without WebGL and for the phone | Leave it; it is a known gap. |
+| `awards.py` `CUTS` | The cuts that have a campaign medal and count for Full Muster | Add yours, with True while it is experimental. |
+| `awards.py` `_rest_needed` | For a trophy, only a cut id that starts with `pork` must rest at least 3 min | Check it for a cut with a `safe_temp_f`. |
+| `README.md`, `site/index.html` | A sentence that names the cuts | Add yours. To show a new shape in the site's 3D viewer, also add it to `MODELS` in `site/build.py` and the list in `site/site.js`. |
 
 If you can do it without a large change, read the text from a field on `Cut` instead of adding another
 `cut === '...'` test.
@@ -248,9 +256,9 @@ boxes to a small and a large piece.
 
 ## 7. Fixtures and tests
 
-1. Run `python web/fixtures/make_fixtures.py`. Commit `web/fixtures/profiles.json`. Commit `state.json` and
-   `cook_timeline.json` only if something other than the last digits changed (#42); otherwise
-   `git checkout web/fixtures/state.json web/fixtures/cook_timeline.json`.
+1. Run `python web/fixtures/make_fixtures.py`. Commit `web/fixtures/profiles.json`. Commit `state.json`,
+   `overview.json` and `cook_timeline.json` only if something other than the last digits changed (#42); otherwise
+   `git checkout web/fixtures/state.json web/fixtures/overview.json web/fixtures/cook_timeline.json`.
 2. Add tests to `tests/test_engine.py`. `test_profile_is_valid` covers every profile by itself. For a
    variation, add to `test_profiles_differ_the_way_they_say`. For a new cut, write the equivalent of the
    `test_chicken_*` tests that apply:
@@ -275,7 +283,7 @@ nothing about a new cut. If you changed anything under `roastcmd/` other than `p
 
 ## 8. Try a whole cook
 
-`--demo` always cooks a prime rib, so run a normal server with a temporary data folder:
+`--demo` always cooks a prime rib (`--cooks 2` adds a top loin), so run a normal server with a temporary data folder:
 
 ```powershell
 python -m roastcmd.server --host 127.0.0.1 --port 8766 --key test --allow-sleep --data "$env:TEMP\rc-cooks"

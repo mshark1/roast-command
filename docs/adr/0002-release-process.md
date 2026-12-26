@@ -17,7 +17,7 @@ what has to be true before `1.0`.
   with notes generated from the merged pull requests, grouped by label (`.github/release.yml`).
 - `__version__` is `0.2.0`, but **no tag and no release exist yet**, and the `v0.2 Hardening` milestone
   still has open issues. The number is ahead of what has been shipped.
-- Open: #40 (protect `master` and release tags).
+- `master` is protected (#40): it takes a reviewed pull request with green checks. Release tags are not protected.
 
 ## The facts that shape the choice
 
